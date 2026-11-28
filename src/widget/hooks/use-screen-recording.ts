@@ -94,7 +94,9 @@ export function useScreenRecording(options: UseScreenRecordingOptions) {
   const [isWholeScreen, setIsWholeScreen] = useState(false);
 
   const statusRef = useRef<RecordingStatus>('idle');
-  const requestingMicrophoneRef = useRef(false);
+  // The capture that is waiting for microphone permission. Tying the request to its capture keeps
+  // an unanswered prompt of a discarded capture from blocking the next one.
+  const microphoneRequestRef = useRef<PendingCapture | null>(null);
   const pendingRef = useRef<PendingCapture | null>(null);
   const sessionRef = useRef<RecordingSession | null>(null);
   const failedRef = useRef(false);
@@ -111,6 +113,8 @@ export function useScreenRecording(options: UseScreenRecordingOptions) {
     const pending = pendingRef.current;
     if (!pending) return null;
     pendingRef.current = null;
+    microphoneRequestRef.current = null;
+    setIsRequestingMicrophone(false);
     pending.videoTrack?.removeEventListener('ended', pending.handleEnded);
     if (pending.microphone && pending.handleMicrophoneEnded) {
       pending.microphone.removeEventListener('ended', pending.handleMicrophoneEnded);
@@ -294,7 +298,7 @@ export function useScreenRecording(options: UseScreenRecordingOptions) {
   }, [cancelCountdown, updateStatus]);
 
   const toggleMicrophone = useCallback(async () => {
-    if (statusRef.current !== 'ready' || requestingMicrophoneRef.current) return;
+    if (statusRef.current !== 'ready' || microphoneRequestRef.current) return;
     const pending = pendingRef.current;
     if (!pending) return;
 
@@ -309,7 +313,7 @@ export function useScreenRecording(options: UseScreenRecordingOptions) {
       return;
     }
 
-    requestingMicrophoneRef.current = true;
+    microphoneRequestRef.current = pending;
     setIsRequestingMicrophone(true);
     const requestMicrophone =
       optionsRef.current.dependencies?.requestMicrophoneTrack ?? requestMicrophoneTrack;
@@ -317,8 +321,10 @@ export function useScreenRecording(options: UseScreenRecordingOptions) {
     try {
       microphone = await requestMicrophone();
     } finally {
-      requestingMicrophoneRef.current = false;
-      if (mountedRef.current) setIsRequestingMicrophone(false);
+      if (microphoneRequestRef.current === pending) {
+        microphoneRequestRef.current = null;
+        if (mountedRef.current) setIsRequestingMicrophone(false);
+      }
     }
 
     if (!mountedRef.current || statusRef.current !== 'ready' || pendingRef.current !== pending) {
@@ -346,7 +352,7 @@ export function useScreenRecording(options: UseScreenRecordingOptions) {
   }, []);
 
   const startCountdown = useCallback(() => {
-    if (statusRef.current === 'ready') {
+    if (statusRef.current === 'ready' && !microphoneRequestRef.current) {
       updateStatus('countdown');
     }
   }, [updateStatus]);

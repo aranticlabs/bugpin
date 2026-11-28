@@ -937,6 +937,53 @@ describe('App screen recording', () => {
     expect(lateMic.stopCount).toBe(1);
   });
 
+  it('blocks the record button while microphone permission is pending', async () => {
+    let resolveMic!: (track: MediaStreamTrack | null) => void;
+    requestMicrophoneTrack = mock(
+      () =>
+        new Promise<MediaStreamTrack | null>((resolve) => {
+          resolveMic = resolve;
+        })
+    );
+    await renderOpenApp();
+    startFromDialog();
+    for (let i = 0; i < 100 && !button(t('recording.microphone')); i++) await flush();
+
+    button(t('recording.microphone'))?.click();
+    await flush();
+    expect(button(t('recording.record'))?.disabled).toBe(true);
+    button(t('recording.record'))?.click();
+    await flush();
+    expect(startRecording).toHaveBeenCalledTimes(0);
+
+    const microphone = new FakeTrack();
+    resolveMic(microphone as unknown as MediaStreamTrack);
+    await flush();
+    expect(button(t('recording.record'))?.disabled).toBe(false);
+
+    await beginFromBar();
+    expect(startRecording.mock.calls[0]?.[1]).toBe(microphone as unknown as MediaStreamTrack);
+  });
+
+  it('can request the microphone again after discarding with an unanswered prompt', async () => {
+    requestMicrophoneTrack = mock(() => new Promise<MediaStreamTrack | null>(() => undefined));
+    await renderOpenApp();
+    startFromDialog();
+    for (let i = 0; i < 100 && !button(t('recording.microphone')); i++) await flush();
+    button(t('recording.microphone'))?.click();
+    await flush();
+    button(t('recording.discard'))?.click();
+    await flush();
+
+    track = new FakeTrack();
+    startFromDialog();
+    for (let i = 0; i < 100 && !button(t('recording.record')); i++) await flush();
+    expect(button(t('recording.record'))?.disabled).toBe(false);
+    button(t('recording.microphone'))?.click();
+    await flush();
+    expect(requestMicrophoneTrack).toHaveBeenCalledTimes(2);
+  });
+
   it('resets the microphone option after each recording', async () => {
     const microphone = new FakeTrack();
     requestMicrophoneTrack = mock(async () => microphone as unknown as MediaStreamTrack);

@@ -340,6 +340,7 @@ export const VideoCaptureBar: FunctionComponent<VideoCaptureBarProps> = ({
                   variant="destructive"
                   class="w-auto gap-1.5 px-3 text-sm"
                   data-recording-stop={isReady ? undefined : ''}
+                  disabled={isReady && isRequestingMicrophone}
                   onClick={isReady ? handleStart : onStop}
                 >
                   {isReady ? (

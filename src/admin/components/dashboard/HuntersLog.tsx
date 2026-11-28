@@ -58,11 +58,11 @@ export const ACHIEVEMENTS: Record<AchievementId, { title: string; description: s
   },
   firefly: {
     title: 'Firefly',
-    description: `Resolve ${ACHIEVEMENT_TARGETS.firefly} highest-priority bugs within ${FIREFLY_RESOLVE_HOURS} h of first assignment`,
+    description: `Resolve ${ACHIEVEMENT_TARGETS.firefly} highest-priority bugs within ${FIREFLY_RESOLVE_HOURS} h of first assignment, or of arrival if unassigned`,
   },
   dragonfly: {
     title: 'Dragonfly',
-    description: `Resolve ${ACHIEVEMENT_TARGETS.dragonfly} bugs within ${EARLY_RESOLVE_MINUTES} min of first assignment`,
+    description: `Resolve ${ACHIEVEMENT_TARGETS.dragonfly} bugs within ${EARLY_RESOLVE_MINUTES} min of first assignment, or of arrival if unassigned`,
   },
   stag_beetle: {
     title: 'Stag beetle',

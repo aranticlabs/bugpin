@@ -63,6 +63,7 @@ export function NotificationDefaults() {
         onTeamChange={(next) => team.patch(changedFields(next, teamValue))}
         reporter={reporterValue}
         onReporterChange={(next) => reporter.patch(changedFields(next, reporterValue))}
+        disabled={mutation.isPending}
         renderPanel={(form) => (
           <SectionCard section="notifications" showHeader={false}>
             {form}
