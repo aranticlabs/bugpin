@@ -23,7 +23,6 @@ import { LoadError } from './LoadError';
 import { reportOriginState } from '../../lib/reportOrigin';
 import { DASHBOARD_ORIGIN, daysSince, formatTimeAgo } from '../../lib/dashboard';
 import { useUpdateDashboardReport, type DashboardReportList } from '../../hooks/useDashboard';
-import { useWorkflow } from '../../hooks/useWorkflow';
 import {
   ASSIGNED_TO_ME_FILTER,
   type DashboardAttentionItem,
@@ -335,7 +334,6 @@ export function ReportListsCard({
   resolveXp: Record<string, number> | null;
   currentUserId: string;
 }) {
-  const openStatusFilter = useWorkflow(projectId).openStatusIds.join(',');
   return (
     <Card className="gap-0 pb-0">
       <Tabs defaultValue="attention" className="gap-0">
@@ -369,7 +367,7 @@ export function ReportListsCard({
               shown={needsAttention.length}
               total={needsAttentionTotal}
               to={reportsUrl({
-                status: openStatusFilter,
+                statusCategory: 'open',
                 sort: 'priority',
                 dir: 'desc',
                 projectId,
@@ -385,7 +383,7 @@ export function ReportListsCard({
                 total={assigned.data?.total ?? 0}
                 to={reportsUrl({
                   assignedTo: ASSIGNED_TO_ME_FILTER,
-                  status: openStatusFilter,
+                  statusCategory: 'open',
                   projectId,
                 })}
                 label="View all assigned to you"

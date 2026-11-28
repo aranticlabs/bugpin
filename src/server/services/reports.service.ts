@@ -906,7 +906,11 @@ export const reportsService = {
   async list(filter: ReportFilter): Promise<Result<PaginatedResponse<Report>>> {
     let result: Awaited<ReturnType<typeof reportsRepo.find>>;
     try {
-      result = await reportsRepo.find(filter, await workflowSortOrder(filter.projectId));
+      result = await reportsRepo.find(
+        filter,
+        await workflowSortOrder(filter.projectId),
+        filter.statusCategory ? await workflowService.getProjectScope() : undefined
+      );
     } catch (error) {
       if (error instanceof InvalidReportCursorError) {
         return Result.fail('The cursor does not match this list', 'INVALID_CURSOR');
@@ -1093,6 +1097,9 @@ export const reportsService = {
 
     const adoptSort = target.adoptSort?.sortBy === 'position' ? undefined : target.adoptSort;
     const sortOrder = adoptSort ? await workflowSortOrder(adoptSort.scope?.projectId) : undefined;
+    const scopeWorkflows = adoptSort?.scope?.statusCategory
+      ? await workflowService.getProjectScope()
+      : undefined;
 
     try {
       reportsRepo.transaction(() => {
@@ -1101,7 +1108,8 @@ export const reportsService = {
             adoptSort.sortBy,
             adoptSort.sortOrder,
             adoptSort.scope ?? {},
-            sortOrder
+            sortOrder,
+            scopeWorkflows
           );
         }
         existing.forEach(({ report, status, category, from }, index) => {

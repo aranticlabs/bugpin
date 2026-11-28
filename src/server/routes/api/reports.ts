@@ -13,6 +13,7 @@ import {
   type ReportSource,
   type ReportSortKey,
   type ReportStatus,
+  type StatusCategory,
 } from '@shared/types';
 import { normalizeMimeType } from '@shared/mime';
 import { createFileResponse } from '../../utils/range.js';
@@ -33,6 +34,7 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
     reporterActivity: query.reporterActivity as 'new' | undefined,
     source: query.source as ReportSource | undefined,
     status: query.status?.split(',') as ReportStatus[],
+    statusCategory: query.statusCategory as StatusCategory | undefined,
     priority: query.priority?.split(',') as ReportPriority[],
     assignedTo: query.assignedTo === ASSIGNED_TO_ME_FILTER ? c.get('user').id : query.assignedTo,
     search: query.search,

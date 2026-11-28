@@ -23,6 +23,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { ReportViewSwitcher } from '@shared-ui/components/report-board/ReportViewSwitcher';
 import { useWorkflow } from '../../hooks/useWorkflow';
+import { OPEN_STATUSES_OPTION } from '../../lib/openStatusFilter';
 import { AssigneeDisplay } from './ReportFields';
 
 export type ReportsFilterKey =
@@ -37,11 +38,6 @@ const BOARD_SORT_OPTIONS: { key: ReportSortKey; label: string }[] = [
   { key: 'project', label: 'Project' },
   { key: 'assignee', label: 'Assignee' },
 ];
-
-function sameStatusSet(value: string, statusIds: readonly string[]): boolean {
-  const picked = new Set(value.split(',').filter(Boolean));
-  return picked.size === statusIds.length && statusIds.every((id) => picked.has(id));
-}
 
 interface ReportsToolbarProps {
   search: string;
@@ -81,10 +77,10 @@ export function ReportsToolbar({
 }: ReportsToolbarProps) {
   const { status, priority, projectId, assignedTo } = filters;
   const { visibleStatuses, visiblePriorities, openStatusIds } = useWorkflow(projectId || null);
-  const openStatusValue = openStatusIds.join(',');
-  const statusValue = sameStatusSet(status, openStatusIds) ? openStatusValue : status;
   const openStatusLabel =
-    openStatusValue === ACTIVE_REPORT_STATUSES.join(',') ? 'Open + In Progress' : 'All open';
+    openStatusIds.join(',') === ACTIVE_REPORT_STATUSES.join(',')
+      ? 'Open + In Progress'
+      : 'All open';
 
   // Below xl the filters wrap onto their own row under search and the create button; from xl up
   // the wrapper dissolves so everything shares one row.
@@ -100,16 +96,13 @@ export function ReportsToolbar({
           aria-label="Search reports"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search reports..."
+          placeholder="Search reports"
           className="pl-10"
         />
       </form>
 
       <div className="order-last flex w-full flex-wrap items-center gap-2 xl:contents">
-        <Select
-          value={statusValue || 'all'}
-          onValueChange={(value) => onFilterChange('status', value)}
-        >
+        <Select value={status || 'all'} onValueChange={(value) => onFilterChange('status', value)}>
           <SelectTrigger
             className="min-w-32 flex-1 xl:min-w-20 xl:max-w-42.5"
             aria-label="Filter by status"
@@ -119,8 +112,8 @@ export function ReportsToolbar({
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
             {/* With a single open status, that status's own option already covers it. */}
-            {openStatusIds.length > 1 && (
-              <SelectItem value={openStatusValue}>{openStatusLabel}</SelectItem>
+            {(openStatusIds.length > 1 || status === OPEN_STATUSES_OPTION) && (
+              <SelectItem value={OPEN_STATUSES_OPTION}>{openStatusLabel}</SelectItem>
             )}
             {visibleStatuses.map((item) => (
               <SelectItem key={item.id} value={item.id}>

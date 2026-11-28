@@ -2,7 +2,7 @@ import type { RecordingQuality } from './recording-quality';
 import type { MediaMetadata } from './media-metadata';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
-import type { WorkflowLayout, WorkflowSettings } from './workflow';
+import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
 
 export * from './workflow';
 
@@ -706,6 +706,8 @@ export interface ReportFilter {
   projectId?: string;
   source?: ReportSource;
   status?: ReportStatus[];
+  /** Matches statuses of this category in each report's own project workflow */
+  statusCategory?: StatusCategory;
   priority?: ReportPriority[];
   assignedTo?: string;
   search?: string;
@@ -722,7 +724,14 @@ export interface ReportFilter {
 /** The reports a board shows, which limits the cards a drop on a sorted board reorders */
 export type ReportBoardScope = Pick<
   ReportFilter,
-  'projectId' | 'reporterId' | 'reporterActivity' | 'status' | 'priority' | 'assignedTo' | 'search'
+  | 'projectId'
+  | 'reporterId'
+  | 'reporterActivity'
+  | 'status'
+  | 'statusCategory'
+  | 'priority'
+  | 'assignedTo'
+  | 'search'
 >;
 
 /** Where a report is dropped on the board */

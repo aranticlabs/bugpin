@@ -94,8 +94,6 @@ import {
   type Project,
   type ProjectSummary,
 } from '@shared/types';
-import { getOpenStatusIds } from '@shared/workflow';
-import { useWorkflow } from '../../hooks/useWorkflow';
 
 type ApiError = Error & { response?: { data?: { message?: string } } };
 
@@ -278,9 +276,6 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const { workflowForProject } = useWorkflow();
-  const openStatusParam = (projectId: string) =>
-    getOpenStatusIds(workflowForProject(projectId)).join(',');
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get('q') ?? '';
   const statusFilter = parseStatusFilter(searchParams.get('status'));
@@ -529,7 +524,7 @@ export function ProjectsPage() {
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="Search projects"
-              placeholder="Search projects..."
+              placeholder="Search projects"
               value={search}
               onChange={(event) => updateParams({ q: event.target.value })}
               className="pl-10"
@@ -868,9 +863,7 @@ export function ProjectsPage() {
                             <TableCell className="text-right">
                               <CountCell
                                 count={project.openReportsCount ?? 0}
-                                to={projectUrl(project.id, {
-                                  status: openStatusParam(project.id),
-                                })}
+                                to={projectUrl(project.id, { statusCategory: 'open' })}
                               />
                             </TableCell>
                             <TableCell className="text-right">

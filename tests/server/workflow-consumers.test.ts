@@ -18,6 +18,8 @@ import { gamificationRepo } from '../../src/server/database/repositories/gamific
 import { dashboardService } from '../../src/server/services/dashboard.service';
 import { buildProgress, xpForPriority } from '../../src/server/services/gamification.service';
 import { emailService } from '../../src/server/services/email.service';
+import { reportsService } from '../../src/server/services/reports.service';
+import { workspaceViewsService } from '../../src/server/services/workspace-views.service';
 import { workflowService } from '../../src/server/services/workflow.service';
 import { getPriorityLabel, getStatusLabel } from '../../src/server/i18n/labels';
 import {
@@ -259,6 +261,35 @@ describe('dashboard with custom workflows', () => {
     ]);
     expect(overview.value.needsAttentionTotal).toBe(2);
     expect(overview.value.needsAttention[0]).not.toHaveProperty('priorityRank');
+  });
+});
+
+describe('open reports across projects', () => {
+  it('judges each report by its own project, in the list and the view counts', async () => {
+    const createdAt = ago(DAY);
+    const triage = await createReport({
+      projectId: shippingProjectId,
+      status: 'triage',
+      createdAt,
+    });
+    await createReport({ projectId: shippingProjectId, status: 'review', createdAt });
+    const inReview = await createReport({
+      projectId: reviewProjectId,
+      status: 'review',
+      createdAt,
+    });
+    await createReport({ projectId: reviewProjectId, status: 'done', createdAt });
+
+    const open = await reportsService.list({ statusCategory: 'open' });
+    expect(open.success && open.value.data.map((report) => report.id).sort()).toEqual(
+      [triage, inReview].sort()
+    );
+    const reviewColumn = await reportsService.list({ status: ['review'], statusCategory: 'open' });
+    expect(reviewColumn.success && reviewColumn.value.data.map((report) => report.id)).toEqual([
+      inReview,
+    ]);
+    const counts = await workspaceViewsService.getViewCounts(user.id);
+    expect(counts.success && counts.value).toEqual({ assignedToMe: 0, unassigned: 2, open: 2 });
   });
 });
 

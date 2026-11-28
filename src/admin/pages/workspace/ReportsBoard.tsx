@@ -62,13 +62,14 @@ import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 const BOARD_MIN_HEIGHT = 320;
 // A dragged column order belongs to the board, project and columns on screen.
 // `tab` covers the project page, where leaving the Reports tab unmounts the board.
-const BOARD_SCOPE_PARAMS = ['projectId', 'view', 'status', 'tab'] as const;
+const BOARD_SCOPE_PARAMS = ['projectId', 'view', 'status', 'statusCategory', 'tab'] as const;
 const BOARD_PAGE_SIZE = 20;
 const NO_COLLAPSED_COLUMNS: ReportStatus[] = [];
 
 export interface ReportsBoardFilters {
   reporterActivity?: 'new' | '';
   reporterId?: string;
+  statusCategory?: 'open';
   priority: string;
   projectId: string;
   assignedTo: string;
@@ -103,6 +104,7 @@ function boardScope(
     reporterId: filters.reporterId || undefined,
     reporterActivity: filters.reporterActivity || undefined,
     status: [...statuses],
+    statusCategory: filters.statusCategory,
     priority: priority.length > 0 ? priority : undefined,
     assignedTo: filters.assignedTo || undefined,
     search: filters.search || undefined,
@@ -137,6 +139,7 @@ function BoardColumnSource({ status, filters, onColumn }: BoardColumnSourceProps
         sortOrder: filters.sortOrder,
       };
       if (pageParam) params.after = pageParam;
+      if (filters.statusCategory) params.statusCategory = filters.statusCategory;
       if (filters.priority) params.priority = filters.priority;
       if (filters.projectId) params.projectId = filters.projectId;
       if (filters.assignedTo) params.assignedTo = filters.assignedTo;

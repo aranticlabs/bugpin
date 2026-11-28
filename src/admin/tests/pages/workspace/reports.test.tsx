@@ -399,6 +399,44 @@ describe('Reports Page - Bulk Actions', () => {
     expect(screen.getByText(/Download CSV/i)).toBeInTheDocument();
   });
 
+  it('asks the server for open reports by category, not by status', async () => {
+    const queries: URLSearchParams[] = [];
+    server.use(
+      http.get('/api/reports', ({ request }) => {
+        queries.push(new URL(request.url).searchParams);
+        return HttpResponse.json({
+          success: true,
+          data: [],
+          total: 0,
+          page: 1,
+          limit: 20,
+          totalPages: 0,
+        });
+      })
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?statusCategory=open'] });
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Filter by status' })).toHaveTextContent(
+        'Open + In Progress'
+      )
+    );
+    await waitFor(() => expect(queries[queries.length - 1]?.get('statusCategory')).toBe('open'));
+    expect(queries[queries.length - 1]?.has('status')).toBe(false);
+
+    // Picking a status replaces the category, and picking "All open" brings it back.
+    const user = userEvent.setup();
+    const picker = screen.getByRole('combobox', { name: 'Filter by status' });
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Resolved' }));
+    await waitFor(() => expect(queries[queries.length - 1]?.get('status')).toBe('resolved'));
+    expect(queries[queries.length - 1]?.has('statusCategory')).toBe(false);
+
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Open + In Progress' }));
+    await waitFor(() => expect(picker).toHaveTextContent('Open + In Progress'));
+  });
+
   it('filters reports by assignee', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Reports />);

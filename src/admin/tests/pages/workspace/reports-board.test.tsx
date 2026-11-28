@@ -242,6 +242,7 @@ describe('reports board moves', () => {
       scope: {
         projectId: 'project-1',
         status: ['open', 'in_progress'],
+        statusCategory: 'open',
         priority: ['high'],
         assignedTo: '__me__',
         search: 'crash',

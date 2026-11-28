@@ -1,4 +1,5 @@
 import { getDb, transaction } from '../database.js';
+import { DEFAULT_WORKFLOW_SCOPE, statusInCategories, type WorkflowScope } from '../workflow-sql.js';
 import { generateReportId } from '../../utils/id.js';
 import type { CreateReportData } from './interfaces.js';
 import type {
@@ -187,6 +188,7 @@ type ReportConditionFilter = Pick<
   | 'reporterActivity'
   | 'source'
   | 'status'
+  | 'statusCategory'
   | 'priority'
   | 'assignedTo'
   | 'search'
@@ -195,7 +197,10 @@ type ReportConditionFilter = Pick<
 >;
 
 /** WHERE conditions and the full-text join for a report filter */
-function reportConditions(filter: ReportConditionFilter): {
+function reportConditions(
+  filter: ReportConditionFilter,
+  workflows: WorkflowScope = DEFAULT_WORKFLOW_SCOPE
+): {
   join: string;
   conditions: string[];
   params: SortValue[];
@@ -221,6 +226,14 @@ function reportConditions(filter: ReportConditionFilter): {
   if (filter.status && filter.status.length > 0) {
     conditions.push(`reports.status IN (${filter.status.map(() => '?').join(', ')})`);
     params.push(...filter.status);
+  }
+
+  if (filter.statusCategory) {
+    const inCategory = statusInCategories(workflows, 'reports.status', 'reports.project_id', [
+      filter.statusCategory,
+    ]);
+    conditions.push(inCategory.sql);
+    params.push(...inCategory.params);
   }
 
   if (filter.priority && filter.priority.length > 0) {
@@ -456,10 +469,11 @@ export const reportsRepo = {
    */
   async find(
     filter: ReportFilter,
-    workflowOrder?: WorkflowSortOrder
+    workflowOrder?: WorkflowSortOrder,
+    workflows?: WorkflowScope
   ): Promise<{ data: Report[]; total: number; nextCursor: string | null }> {
     const db = getDb();
-    const { join, conditions, params } = reportConditions(filter);
+    const { join, conditions, params } = reportConditions(filter, workflows);
 
     const countQuery = `SELECT COUNT(*) as count FROM reports ${join} ${whereClause(conditions)}`;
     const countResult = db.query(countQuery).get(...params) as { count: number };
@@ -708,9 +722,10 @@ export const reportsRepo = {
     sortBy: ReportSortKey,
     sortOrder: 'asc' | 'desc',
     scope: ReportBoardScope,
-    workflowOrder?: WorkflowSortOrder
+    workflowOrder?: WorkflowSortOrder,
+    workflows?: WorkflowScope
   ): void {
-    const { join, conditions, params } = reportConditions(scope);
+    const { join, conditions, params } = reportConditions(scope, workflows);
     const orderBy = orderByClause(
       reportSortTerms(sortBy, sortOrder === 'asc' ? 'ASC' : 'DESC', workflowOrder)
     );

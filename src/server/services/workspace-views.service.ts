@@ -3,9 +3,9 @@ import { recentReportsRepo } from '../database/repositories/recent-reports.repo.
 import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
 import { workflowService } from './workflow.service.js';
+import type { WorkflowScope } from '../database/workflow-sql.js';
 import { Result } from '../utils/result.js';
 import {
-  getOpenStatusIds,
   UNASSIGNED_FILTER,
   type PinnedProject,
   type RecentReport,
@@ -15,8 +15,12 @@ import {
 
 const RECENT_REPORTS_KEPT = 20;
 
-async function countReports(filter: ReportFilter): Promise<number> {
-  const { total } = await reportsRepo.find({ ...filter, page: 1, limit: 1 });
+async function countOpenReports(filter: ReportFilter, workflows: WorkflowScope): Promise<number> {
+  const { total } = await reportsRepo.find(
+    { ...filter, statusCategory: 'open', page: 1, limit: 1 },
+    undefined,
+    workflows
+  );
   return total;
 }
 
@@ -72,13 +76,12 @@ export const workspaceViewsService = {
   },
 
   async getViewCounts(userId: string): Promise<Result<ReportViewCounts>> {
-    // Matches the cross-project report views, which filter by the merged workflow's statuses
-    const { merged } = await workflowService.getEffectiveForProjects();
-    const openStatuses = getOpenStatusIds(merged);
+    // Matches the report views, which judge each report by its own project's workflow
+    const workflows = await workflowService.getProjectScope();
     const [assignedToMe, unassigned, open] = await Promise.all([
-      countReports({ assignedTo: userId, status: openStatuses }),
-      countReports({ assignedTo: UNASSIGNED_FILTER, status: openStatuses }),
-      countReports({ status: openStatuses }),
+      countOpenReports({ assignedTo: userId }, workflows),
+      countOpenReports({ assignedTo: UNASSIGNED_FILTER }, workflows),
+      countOpenReports({}, workflows),
     ]);
     return Result.ok({ assignedToMe, unassigned, open });
   },

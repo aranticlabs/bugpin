@@ -142,7 +142,7 @@ describe('ProjectsPage', () => {
     expect(within(beta).getByText('Active')).toBeInTheDocument();
     expect(within(beta).getByRole('link', { name: '2' })).toHaveAttribute(
       'href',
-      '/projects/p-beta?status=open%2Cin_progress'
+      '/projects/p-beta?statusCategory=open'
     );
     expect(within(beta).getByRole('link', { name: '9' })).toHaveAttribute(
       'href',

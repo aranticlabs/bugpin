@@ -70,6 +70,7 @@ import {
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
 import { useWorkflow } from '../../hooks/useWorkflow';
+import { isOpenStatusesFilter, OPEN_STATUSES_OPTION } from '../../lib/openStatusFilter';
 import { getDefaultPriorityId, getVisibleChannels, getVisiblePriorities } from '@shared/workflow';
 import { ReporterActivityIndicator } from '../../components/report/ReporterActivityIndicator';
 import { ReportsToolbar, type ReportsFilterKey } from '../../components/report/ReportsToolbar';
@@ -251,7 +252,14 @@ export function Reports({
   const priority = searchParams.get('priority') || '';
   const projectId = fixedProjectId ?? (searchParams.get('projectId') || '');
   // A single project in scope gets its own workflow; All Projects gets every workflow combined.
-  const { workflow, workflowForProject } = useWorkflow(projectId || null);
+  const { workflow, workflowForProject, openStatusIds } = useWorkflow(projectId || null);
+  // "All open" is judged per project by the server, since a status can be open in only some.
+  const openOnly = isOpenStatusesFilter(searchParams, openStatusIds);
+  const statusParams: { status?: string; statusCategory?: 'open' } = openOnly
+    ? { statusCategory: 'open' }
+    : status
+      ? { status }
+      : {};
   const assignedTo = searchParams.get('assignedTo') || '';
   const reporterId = searchParams.get('reporterId') || '';
   const reporterActivity = searchParams.get('reporterActivity') === 'new' ? 'new' : '';
@@ -294,7 +302,7 @@ export function Reports({
       {
         page,
         pageSize,
-        status,
+        ...statusParams,
         priority,
         projectId,
         assignedTo,
@@ -306,7 +314,7 @@ export function Reports({
     ],
     queryFn: async () => {
       const params: Record<string, string> = { page: String(page), limit: String(pageSize) };
-      if (status) params.status = status;
+      Object.assign(params, statusParams);
       if (priority) params.priority = priority;
       if (projectId) params.projectId = projectId;
       if (assignedTo) params.assignedTo = assignedTo;
@@ -570,7 +578,12 @@ export function Reports({
 
   const handleFilterChange = (key: ReportsFilterKey, value: string) => {
     const params = new URLSearchParams(searchParams);
-    if (value && value !== 'all') {
+    // The status picker covers two parameters, so each choice replaces both.
+    if (key === 'status') params.delete('statusCategory');
+    if (key === 'status' && value === OPEN_STATUSES_OPTION) {
+      params.delete('status');
+      params.set('statusCategory', 'open');
+    } else if (value && value !== 'all') {
       params.set(key, value);
     } else {
       params.delete(key);
@@ -685,7 +698,13 @@ export function Reports({
         search={search}
         onSearchChange={setSearch}
         onSearchSubmit={handleSearch}
-        filters={{ status, priority, projectId, assignedTo, reporterActivity }}
+        filters={{
+          status: openOnly ? OPEN_STATUSES_OPTION : status,
+          priority,
+          projectId,
+          assignedTo,
+          reporterActivity,
+        }}
         onFilterChange={handleFilterChange}
         projects={projectsData}
         showProjectFilter={!fixedProjectId}
@@ -1009,12 +1028,13 @@ export function Reports({
             assignedTo,
             reporterId,
             reporterActivity,
+            statusCategory: statusParams.statusCategory,
             search: searchParams.get('search') || '',
             sortBy: boardSort.key,
             sortOrder: boardSort.direction,
           }}
           visibleStatuses={parseStatusFilter(
-            status,
+            openOnly ? openStatusIds.join(',') : status,
             workflow.statuses.map((item) => item.id)
           )}
           canManageReports={canManageReports}

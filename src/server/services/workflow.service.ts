@@ -18,6 +18,7 @@ import type { ProjectSettings } from '@shared/types';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
 import { settingsRepo } from '../database/repositories/settings.repo.js';
+import type { WorkflowScope } from '../database/workflow-sql.js';
 import { settingsCacheService } from './settings-cache.service.js';
 import { realtimeService } from './realtime.service.js';
 import { checkProjectLicense } from '../utils/project-license.js';
@@ -208,6 +209,12 @@ export const workflowService = {
       projectWorkflows,
       projectLayouts,
     };
+  },
+
+  /** Each project's effective workflow, for queries that judge reports by their own project */
+  async getProjectScope(): Promise<WorkflowScope> {
+    const { global, byProject } = await this.getEffectiveForProjects();
+    return { fallback: global, byProject };
   },
 
   /** Counts open reports per project using each project's effective open statuses */

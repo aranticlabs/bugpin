@@ -73,9 +73,9 @@ describe('Dashboard Page', () => {
     expect(await screen.findByText('5 open')).toBeInTheDocument();
     const card = screen.getByText('Active reports by priority').closest('.rounded-xl');
     expect(card).not.toBeNull();
-    expect(within(card as HTMLElement).getByText('Urgent').nextElementSibling).toHaveTextContent(
-      '3'
-    );
+    expect(
+      (await within(card as HTMLElement).findByText('Urgent')).nextElementSibling
+    ).toHaveTextContent('3');
     expect(within(card as HTMLElement).getByText('High').nextElementSibling).toHaveTextContent('2');
     expect(within(card as HTMLElement).queryByText('Lowest')).not.toBeInTheDocument();
   });
@@ -120,13 +120,13 @@ describe('Dashboard Page', () => {
     expect(screen.getByText('Showing 1 of 23')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /View open reports/ })).toHaveAttribute(
       'href',
-      '/reports?status=open%2Cin_progress&sort=priority&dir=desc'
+      '/reports?statusCategory=open&sort=priority&dir=desc'
     );
 
     await user.click(screen.getByRole('tab', { name: /Assigned to you/ }));
     expect(await screen.findByRole('link', { name: /View all assigned to you/ })).toHaveAttribute(
       'href',
-      '/reports?assignedTo=__me__&status=open%2Cin_progress'
+      '/reports?assignedTo=__me__&statusCategory=open'
     );
   });
 

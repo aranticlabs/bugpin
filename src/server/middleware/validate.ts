@@ -512,6 +512,7 @@ const boardMoveShape = {
           reporterId: z.string().min(1).max(64).optional(),
           reporterActivity: z.literal('new').optional(),
           status: z.array(workflowIdSchema).max(50).optional(),
+          statusCategory: z.enum(STATUS_CATEGORIES).optional(),
           priority: z.array(workflowIdSchema).max(50).optional(),
           assignedTo: z.string().min(1).max(64).optional(),
           search: z.string().min(1).max(200).optional(),
@@ -558,6 +559,7 @@ export const schemas = {
     reporterId: z.string().min(1).max(64).optional(),
     source: z.enum(['widget', 'manual', 'portal']).optional(),
     status: z.string().optional(), // comma-separated list
+    statusCategory: z.enum(STATUS_CATEGORIES).optional(),
     priority: z.string().optional(), // comma-separated list
     assignedTo: z.string().optional(),
     search: z.string().optional(),

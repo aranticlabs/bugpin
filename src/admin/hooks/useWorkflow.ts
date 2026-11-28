@@ -57,7 +57,7 @@ export interface UseWorkflowResult {
   visibleChannels: WorkflowChannel[];
   /** Statuses with a column on the Kanban board, in board order */
   boardStatuses: WorkflowStatus[];
-  /** Statuses that count as Open, the ones that still need work */
+  /** Statuses that count as Open in any workflow in scope, the ones that can still need work */
   openStatusIds: string[];
   /** The workflow a specific report follows, for rows from several projects on one page */
   workflowForProject: (projectId: string | null | undefined) => WorkflowSettings;
@@ -115,6 +115,11 @@ export function useWorkflow(projectId?: string | null): UseWorkflowResult {
     const statusById = new Map(workflow.statuses.map((s) => [s.id, s]));
     const priorityById = new Map(workflow.priorities.map((p) => [p.id, p]));
     const channelById = new Map(workflow.channels.map((c) => [c.id, c]));
+    // A status can count as Open in one project and not in another.
+    const inScope = projectId
+      ? [workflow]
+      : [bundle.workflow, ...Object.values(bundle.projectWorkflows)];
+    const openIds = new Set(inScope.flatMap(getOpenStatusIds));
     return {
       workflow,
       isLoading,
@@ -125,10 +130,10 @@ export function useWorkflow(projectId?: string | null): UseWorkflowResult {
       visiblePriorities: getVisiblePriorities(workflow),
       visibleChannels: getVisibleChannels(workflow),
       boardStatuses: getBoardStatuses(workflow),
-      openStatusIds: getOpenStatusIds(workflow),
+      openStatusIds: workflow.statuses.map((s) => s.id).filter((id) => openIds.has(id)),
       workflowForProject,
     };
-  }, [workflow, isLoading, workflowForProject]);
+  }, [workflow, isLoading, workflowForProject, projectId, bundle]);
 }
 
 /** Statuses in the given order, followed by the ones the order does not list */

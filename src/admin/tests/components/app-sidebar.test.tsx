@@ -147,20 +147,20 @@ describe('AppSidebar', () => {
     expect(badgeOf('Reports')).toHaveTextContent('17');
     expect(await screen.findByRole('link', { name: 'Assigned to me' })).toHaveAttribute(
       'href',
-      '/reports?assignedTo=__me__&status=open%2Cin_progress'
+      '/reports?assignedTo=__me__&statusCategory=open'
     );
     expect(screen.getByRole('link', { name: 'Unassigned' })).toHaveAttribute(
       'href',
-      '/reports?assignedTo=__unassigned__&status=open%2Cin_progress'
+      '/reports?assignedTo=__unassigned__&statusCategory=open'
     );
     expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute(
       'href',
-      '/reports?status=open%2Cin_progress'
+      '/reports?statusCategory=open'
     );
   });
 
   it('highlights the view that matches the current filters', async () => {
-    renderSidebar('/reports?status=open%2Cin_progress');
+    renderSidebar('/reports?statusCategory=open');
 
     expect(await screen.findByRole('link', { name: 'Open' })).toHaveAttribute(
       'data-active',
