@@ -65,6 +65,7 @@ afterEach(() => {
   Object.assign(settingsRepo, originalSettingsRepo);
   Object.assign(logger, originalLogger);
   emailService.createTransporter = originalCreateTransporter;
+  settingsCacheService.invalidate();
 });
 
 describe('emailService.sendEmail', () => {

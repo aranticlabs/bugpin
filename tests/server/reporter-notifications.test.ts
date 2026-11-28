@@ -121,6 +121,7 @@ afterEach(() => {
   Object.assign(settingsRepo, originalSettingsRepo);
   Object.assign(emailService, originalEmailService);
   Object.assign(logger, originalLogger);
+  settingsCacheService.invalidate();
 });
 
 describe('notificationsService.notifyReporterSubmission', () => {

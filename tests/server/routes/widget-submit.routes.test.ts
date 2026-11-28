@@ -167,6 +167,7 @@ afterEach(() => {
   Object.assign(filesRepo, originalFilesRepo);
   Object.assign(widgetPackageCompatibilityService, originalWidgetPackageCompatibilityService);
   Object.assign(logger, originalLogger);
+  settingsCacheService.invalidate();
 });
 
 function createApp() {
