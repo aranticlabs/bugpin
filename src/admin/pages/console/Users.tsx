@@ -10,6 +10,7 @@ import { api } from '../../api/client';
 import { apiErrorMessage } from '../../lib/apiError';
 import { useAuth } from '../../contexts/AuthContext';
 import { Card } from '../../components/ui/card';
+import { Alert, AlertDescription } from '../../components/ui/alert';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
@@ -387,6 +388,16 @@ export function Users() {
           Invite User
         </Button>
       </div>
+
+      <Alert role="note">
+        <AlertDescription>
+          Reporter accounts are managed in{' '}
+          <Link to="/settings/reporter-portal?tab=reporters" className="underline">
+            Reporter Portal › Reporters
+          </Link>
+          .
+        </AlertDescription>
+      </Alert>
 
       <Card>
         <Table>

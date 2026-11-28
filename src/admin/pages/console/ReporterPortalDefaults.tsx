@@ -21,15 +21,22 @@ import { Spinner } from '../../components/ui/spinner';
 import { ReporterPortalSwitches } from '../../components/ReporterPortalSwitches';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { apiErrorMessage } from '../../lib/apiError';
+import { securePortalUrlsPath } from '../../lib/securePortalUrlsPath';
 import { useSettings, useUpdateSettings } from '../../hooks/useSettings';
 
 const overviewKey = ['settings', 'reporter-portal'] as const;
 
-const prerequisiteLabels: Record<string, { label: string; path: string }> = {
+// The page for "https" depends on which address is insecure.
+const prerequisiteLabels: Record<string, { label: string; path?: string }> = {
   appUrl: { label: 'an Application URL', path: '/settings/general' },
   smtp: { label: 'outgoing email (SMTP)', path: '/settings/email' },
-  https: { label: 'secure portal URLs', path: '/settings/general' },
+  https: { label: 'secure portal URLs' },
 };
+
+/** The Portal Base URL sits on the same page, so a link to it focuses the field */
+function focusPortalBaseUrl() {
+  document.getElementById('portal-base-url')?.focus();
+}
 
 interface Overview {
   prerequisites: string[];
@@ -73,6 +80,10 @@ export function ReporterPortalDefaults() {
   const missing = overview.data?.prerequisites ?? [];
   const ready = overview.isSuccess && missing.length === 0;
   const claimable = overview.data?.claimableReports ?? 0;
+  const prerequisitePath = (key: string) =>
+    key === 'https'
+      ? securePortalUrlsPath(settings)
+      : (prerequisiteLabels[key]?.path ?? '/settings/general');
   const save = async () => {
     try {
       await mutation.mutateAsync({ reporterPortal: portal });
@@ -111,7 +122,12 @@ export function ReporterPortalDefaults() {
                   <span key={key}>
                     {index > 0 && (index === missing.length - 1 ? ' and ' : ', ')}
                     <Link
-                      to={prerequisiteLabels[key]?.path ?? '/settings/general'}
+                      to={prerequisitePath(key)}
+                      onClick={
+                        prerequisitePath(key) === '/settings/reporter-portal'
+                          ? focusPortalBaseUrl
+                          : undefined
+                      }
                       className="underline"
                     >
                       {prerequisiteLabels[key]?.label ?? key}

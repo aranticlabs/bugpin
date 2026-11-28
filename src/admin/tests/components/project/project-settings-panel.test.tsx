@@ -419,7 +419,7 @@ describe('ProjectSettingsPanel', () => {
     const dialogDefaultsLinks = screen.getAllByRole('link', { name: 'Edit project defaults' });
     expect(dialogDefaultsLinks).toHaveLength(2);
     for (const link of dialogDefaultsLinks) {
-      expect(link).toHaveAttribute('href', '/settings/project-defaults/dialog');
+      expect(link).toHaveAttribute('href', '/settings/widget-defaults/dialog');
     }
 
     await user.click(screen.getByRole('button', { name: 'Show launcher' }));
@@ -427,7 +427,7 @@ describe('ProjectSettingsPanel', () => {
     expect(screen.getByText('Launcher button fields')).toHaveAttribute('data-disabled', 'true');
     expect(screen.getByRole('link', { name: 'Edit project defaults' })).toHaveAttribute(
       'href',
-      '/settings/project-defaults/launcher-button'
+      '/settings/widget-defaults/launcher-button'
     );
 
     await user.click(screen.getByRole('button', { name: 'Show capture' }));

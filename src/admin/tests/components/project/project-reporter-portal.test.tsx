@@ -29,10 +29,12 @@ function Harness({
   missing = [],
   settings = {},
   locked = false,
+  instance = globalSettings,
 }: {
   missing?: string[];
   settings?: ProjectSettings;
   locked?: boolean;
+  instance?: typeof globalSettings;
 }) {
   const [form, setForm] = useState(() => projectSettingsToForm(settings, null));
   return (
@@ -41,12 +43,29 @@ function Harness({
       form={form}
       update={(changes) => setForm((previous) => ({ ...previous, ...changes }))}
       project={{ settings, reporterPortalPrerequisites: missing, licenseLocked: locked }}
-      globalSettings={globalSettings}
+      globalSettings={instance}
     />
   );
 }
 
 describe('Project Reporter Portal', () => {
+  it('configures an insecure separate portal address on the Reporter Portal page', () => {
+    renderWithProviders(
+      <Harness
+        missing={['https']}
+        instance={{
+          ...globalSettings,
+          appUrl: 'https://bugpin.example.com',
+          portalBaseUrl: 'http://portal.example.com',
+        }}
+      />
+    );
+    expect(screen.getByRole('link', { name: 'Configure' })).toHaveAttribute(
+      'href',
+      '/settings/reporter-portal'
+    );
+  });
+
   it('gates enablement and test login on prerequisites and explains disabled emails', () => {
     renderWithProviders(
       <Harness

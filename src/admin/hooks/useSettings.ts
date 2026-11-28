@@ -53,6 +53,8 @@ export function useUpdateSettings({
     onSuccess: (settings) => {
       queryClient.setQueryData(settingsKeys.all, settings);
       void queryClient.invalidateQueries({ queryKey: ['settings', 'workflow'] });
+      // The portal requirements depend on the instance's addresses and email setup.
+      void queryClient.invalidateQueries({ queryKey: ['settings', 'reporter-portal'] });
       queryClient.invalidateQueries({ queryKey: ['password-policy'] });
       queryClient.invalidateQueries({ queryKey: ['portal-team-sign-in'] });
       void queryClient.invalidateQueries({ queryKey: ['settings', 'address-check'] });

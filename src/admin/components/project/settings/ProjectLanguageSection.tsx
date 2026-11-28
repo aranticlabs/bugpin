@@ -36,10 +36,7 @@ export function ProjectLanguageSection({
         />
       }
     >
-      <InheritedFields
-        custom={useCustomLanguage}
-        defaultsPath="/settings/project-defaults/language"
-      >
+      <InheritedFields custom={useCustomLanguage} defaultsPath="/settings/widget-defaults/language">
         <LanguageSettingsForm
           value={useCustomLanguage ? languageSettings : globalLanguage}
           onChange={(next) => update({ languageSettings: next })}

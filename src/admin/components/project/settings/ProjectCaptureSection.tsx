@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs';
 import { CustomSwitch, InheritedBadge, InheritedFields } from './ProjectSettingsControls';
 import type { ProjectSettingsForm, UpdateProjectSettingsForm } from './projectSettingsForm';
 
-const CAPTURE_DEFAULTS_PATH = '/settings/project-defaults/capture';
+const CAPTURE_DEFAULTS_PATH = '/settings/widget-defaults/capture';
 
 export function ProjectCaptureSection({
   form,

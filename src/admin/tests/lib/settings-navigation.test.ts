@@ -5,6 +5,7 @@ import {
   canOpenSettingsPage,
   findSettingsNavItem,
   isSettingsPath,
+  searchSettingsNavigation,
   settingsNavigationFor,
 } from '../../lib/settingsNavigation';
 
@@ -34,19 +35,31 @@ describe('settings navigation', () => {
     expect(match?.item.adminOnly).toBeFalsy();
   });
 
-  it('places Reporters under Access for admins only', () => {
-    expect(findSettingsNavItem('/settings/reporters')).toMatchObject({
-      group: { label: 'Access', adminOnly: true },
-      item: { title: 'Reporters' },
+  it('places the Reporter Portal in the Workspace group for admins only', () => {
+    expect(findSettingsNavItem('/settings/reporter-portal')).toMatchObject({
+      group: { label: 'Workspace', adminOnly: true },
+      item: { title: 'Reporter Portal' },
     });
-    expect(canOpenSettingsPage({ role: 'admin' }, '/settings/reporters')).toBe(true);
+    expect(canOpenSettingsPage({ role: 'admin' }, '/settings/reporter-portal')).toBe(true);
     for (const role of ['editor', 'viewer'] as const)
-      expect(canOpenSettingsPage({ role }, '/settings/reporters')).toBe(false);
+      expect(canOpenSettingsPage({ role }, '/settings/reporter-portal')).toBe(false);
+  });
+
+  it.each([
+    ['smtp', ['Email']],
+    ['white-label', ['Branding']],
+    ['rate limits', ['Reporter Portal']],
+    ['  BRAND ', ['Branding']],
+    ['widget defaults', ['Launcher Button', 'Dialog', 'Capture', 'Language']],
+    ['nothing like this', []],
+  ])('finds pages by their content when searching for %s', (query, titles) => {
+    const found = searchSettingsNavigation(SETTINGS_NAVIGATION, query);
+    expect(found.flatMap((group) => group.items.map((item) => item.title))).toEqual(titles);
   });
 
   it('finds the group and page for a path', () => {
     expect(findSettingsNavItem('/settings/authentication')).toMatchObject({
-      group: { label: 'Access' },
+      group: { label: 'Security & Privacy' },
       item: { title: 'Authentication' },
     });
     expect(findSettingsNavItem('/settings')).toBeNull();

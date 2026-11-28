@@ -7,12 +7,14 @@ import {
   waitFor,
   fireEvent,
 } from '../../utils';
+import { PortalSetup } from '../../../pages/console/PortalSetup';
 import { DataRetention, Settings } from '../../../pages/console/Settings';
 import { Recording } from '../../../pages/widget/Recording';
 import { Screenshot } from '../../../pages/widget/Screenshot';
 import {
   InvitationSettingsCard,
   NetworkSettingsCard,
+  ReporterPortalLimitsCard,
   PasswordPolicyCard,
   SessionSettingsCard,
   TwoFactorPolicyCard,
@@ -37,38 +39,44 @@ afterEach(() => {
 });
 
 describe('Settings sections', () => {
-  it.each([
-    { appUrl: '', portalBaseUrl: '' },
-    { appUrl: 'https://bugpin.example.com', portalBaseUrl: 'https://feedback.example.com' },
-  ])(
-    'requires the Application URL while a separate portal origin is present: %j',
-    async (initial) => {
-      const settingsServer = mockSettingsServer(initial);
-      const user = userEvent.setup();
-      renderWithProviders(<Settings />);
-      const appUrl = await screen.findByLabelText('Application URL');
-      if (initial.appUrl) await user.clear(appUrl);
-      else
-        await user.type(screen.getByLabelText('Portal Base URL'), 'https://feedback.example.com');
-      await user.click(screen.getByRole('button', { name: /save changes/i }));
-      expect(
-        await screen.findByText(
-          'A valid Application URL is required while a Portal Base URL is configured'
-        )
-      ).toBeInTheDocument();
-      expect(settingsServer.puts).toHaveLength(0);
-      await user.type(appUrl, 'https://staff.example.com');
-      await user.click(screen.getByRole('button', { name: /save changes/i }));
-      await waitFor(() => expect(settingsServer.puts).toHaveLength(1));
-    }
-  );
+  const APP_URL_REQUIRED =
+    'A valid Application URL is required while a Portal Base URL is configured';
+
+  it('keeps the Application URL while a separate portal origin is configured', async () => {
+    const settingsServer = mockSettingsServer({
+      portalBaseUrl: 'https://feedback.example.com',
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<Settings />);
+    const appUrl = await screen.findByLabelText('Application URL');
+    await user.clear(appUrl);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText(APP_URL_REQUIRED)).toBeInTheDocument();
+    expect(settingsServer.puts).toHaveLength(0);
+    await user.type(appUrl, 'https://staff.example.com');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(settingsServer.puts).toHaveLength(1));
+  });
+
+  it('requires an Application URL before a separate portal origin can be saved', async () => {
+    const settingsServer = mockSettingsServer({ appUrl: '' });
+    const user = userEvent.setup();
+    renderWithProviders(<PortalSetup />);
+    await user.type(
+      await screen.findByLabelText('Portal Base URL'),
+      'https://feedback.example.com'
+    );
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText(APP_URL_REQUIRED)).toBeInTheDocument();
+    expect(settingsServer.puts).toHaveLength(0);
+  });
 
   it('saves and clears the separate portal URL without changing other settings and shows retention scope', async () => {
     const settingsServer = mockSettingsServer();
     const user = userEvent.setup();
     renderWithProviders(
       <>
-        <Settings />
+        <PortalSetup />
         <DataRetention />
       </>
     );
@@ -92,7 +100,7 @@ describe('Settings sections', () => {
       portalTeamSignInSaved: false,
     });
     const user = userEvent.setup();
-    renderWithProviders(<Settings />);
+    renderWithProviders(<PortalSetup />);
     const toggle = await screen.findByRole('switch', {
       name: 'Team Sign-in to the Reporter Portal',
     });
@@ -119,7 +127,7 @@ describe('Settings sections', () => {
       portalTeamSignInSaved: true,
     });
     const user = userEvent.setup();
-    renderWithProviders(<Settings />);
+    renderWithProviders(<PortalSetup />);
     const toggle = await screen.findByRole('switch', {
       name: 'Team Sign-in to the Reporter Portal',
     });
@@ -131,12 +139,12 @@ describe('Settings sections', () => {
     );
   });
 
-  it('saves only edited portal limits on Network and resets them without changing network settings', async () => {
+  it('saves only edited portal limits and resets them to the defaults', async () => {
     const settingsServer = mockSettingsServer({
       reporterPortalLimits: { messagesPerReporterPerMinute: 20, sseStreamsPerSession: 5 },
     });
     const user = userEvent.setup();
-    renderWithProviders(<NetworkSettingsCard />);
+    renderWithProviders(<ReporterPortalLimitsCard />);
     const streams = await screen.findByLabelText('Event streams per session');
     fireEvent.change(streams, { target: { value: '11' } });
     expect(streams).toHaveAttribute('aria-invalid', 'true');

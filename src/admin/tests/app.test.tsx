@@ -81,7 +81,7 @@ describe('App routes', () => {
     ['/security', '/settings/authentication'],
     ['/users', '/settings/users'],
     ['/license', '/settings/license'],
-    ['/button', '/settings/project-defaults/launcher-button'],
+    ['/button', '/settings/widget-defaults/launcher-button'],
     ['/notifications#email-templates', '/settings/email'],
   ])('redirects the former page %s to %s', async (entry, target) => {
     mockUseAuth.mockReturnValue({ user: { role: 'admin' }, isLoading: false });

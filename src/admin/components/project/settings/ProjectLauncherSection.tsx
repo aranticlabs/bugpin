@@ -64,7 +64,7 @@ export function ProjectLauncherSection({
             >
               <InheritedFields
                 custom={useCustomButton}
-                defaultsPath="/settings/project-defaults/launcher-button"
+                defaultsPath="/settings/widget-defaults/launcher-button"
               >
                 <WidgetLauncherButtonSettingsForm
                   part={part}

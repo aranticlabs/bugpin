@@ -173,14 +173,8 @@ export function NetworkSettingsCard() {
     select: (settings) => ({
       enforceHttps: settings.enforceHttps || false,
       rateLimitPerMinute: settings.rateLimitPerMinute || 60,
-      ...DEFAULT_REPORTER_PORTAL_LIMITS,
-      ...settings.reporterPortalLimits,
     }),
-    toPayload: ({ enforceHttps, rateLimitPerMinute, ...limits }) => ({
-      ...(enforceHttps !== undefined ? { enforceHttps } : {}),
-      ...(rateLimitPerMinute !== undefined ? { rateLimitPerMinute } : {}),
-      ...(Object.keys(limits).length ? { reporterPortalLimits: limits } : {}),
-    }),
+    toPayload: (changes) => changes,
     successMessage: 'Network settings saved',
   });
 
@@ -189,7 +183,7 @@ export function NetworkSettingsCard() {
   return (
     <Card>
       {guard}
-      <CardContent className="space-y-4 pt-6">
+      <CardContent className="pt-6">
         <SettingRows>
           <SettingRow
             label="Enforce HTTPS"
@@ -229,48 +223,58 @@ export function NetworkSettingsCard() {
             />
           </SettingRow>
         </SettingRows>
-        <div className="border-t pt-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-medium">Reporter portal limits</h3>
-              <p className="text-sm text-muted-foreground">
-                Limits help prevent abuse of reporter sign-in, messages, and uploads.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              onClick={() =>
-                PORTAL_LIMIT_FIELDS.forEach(([key]) =>
-                  set(key, DEFAULT_REPORTER_PORTAL_LIMITS[key])
-                )
-              }
-            >
-              Reset to defaults
-            </Button>
-          </div>
-          <SettingRows>
-            {PORTAL_LIMIT_FIELDS.map(([key, label]) => (
-              <SettingRow
-                key={key}
-                label={label}
-                htmlFor={`portal-limit-${key}`}
-                controlClassName="@sm:w-28"
-              >
-                <SettingsNumberInput
-                  id={`portal-limit-${key}`}
-                  min={1}
-                  max={
-                    key === 'sseStreamsPerSession' ? 10 : DEFAULT_REPORTER_PORTAL_LIMITS[key] * 10
-                  }
-                  value={value[key]}
-                  onChange={(limit) => set(key, limit)}
-                />
-              </SettingRow>
-            ))}
-          </SettingRows>
-        </div>
       </CardContent>
     </Card>
+  );
+}
+
+export function ReporterPortalLimitsCard() {
+  const { value, set, guard } = useSettingsSection<ReporterPortalLimits>({
+    select: (settings) => ({
+      ...DEFAULT_REPORTER_PORTAL_LIMITS,
+      ...settings.reporterPortalLimits,
+    }),
+    toPayload: (changes) => ({ reporterPortalLimits: changes }),
+    successMessage: 'Reporter Portal limits saved',
+  });
+
+  if (!value) return <LoadingCard />;
+
+  return (
+    <SettingsCard
+      title="Reporter Portal limits"
+      description="Limits help prevent abuse of reporter sign-in, messages, and uploads."
+      action={
+        <Button
+          variant="outline"
+          onClick={() =>
+            PORTAL_LIMIT_FIELDS.forEach(([key]) => set(key, DEFAULT_REPORTER_PORTAL_LIMITS[key]))
+          }
+        >
+          Reset to defaults
+        </Button>
+      }
+    >
+      {guard}
+      <SettingRows>
+        {PORTAL_LIMIT_FIELDS.map(([key, label]) => (
+          <SettingRow
+            key={key}
+            label={label}
+            htmlFor={`portal-limit-${key}`}
+            controlClassName="@sm:w-28"
+          >
+            <SettingsNumberInput
+              id={`portal-limit-${key}`}
+              min={1}
+              max={key === 'sseStreamsPerSession' ? 10 : DEFAULT_REPORTER_PORTAL_LIMITS[key] * 10}
+              value={value[key]}
+              onChange={(limit) => set(key, limit)}
+            />
+          </SettingRow>
+        ))}
+      </SettingRows>
+    </SettingsCard>
   );
 }
 

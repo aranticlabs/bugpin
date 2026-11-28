@@ -74,7 +74,14 @@ describe('AppSidebar', () => {
       'href',
       '/'
     );
-    for (const group of ['System', 'Account', 'Access', 'Project Defaults', 'Customization']) {
+    for (const group of [
+      'Account',
+      'Workspace',
+      'Widget Defaults',
+      'Team',
+      'Security & Privacy',
+      'System',
+    ]) {
       expect(screen.getByText(group)).toBeInTheDocument();
     }
     expect(screen.getByRole('link', { name: 'General' })).toHaveAttribute('data-active', 'true');

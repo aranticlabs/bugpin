@@ -419,7 +419,7 @@ export function IntegrationDialog({
                 </Label>
                 <Input
                   id="name"
-                  placeholder="e.g., Main Repository"
+                  placeholder="e.g. Main Repository"
                   {...register('name')}
                   aria-invalid={!!errors.name}
                 />
