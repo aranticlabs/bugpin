@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { cn } from '../../lib/utils';
 import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DragDropProvider, type DragEndEvent } from '@dnd-kit/react';
-import { isSortable, useSortable } from '@dnd-kit/react/sortable';
+import { useSortable } from '@dnd-kit/react/sortable';
 import {
   type LucideIcon,
   ChevronDown,
@@ -21,7 +20,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { Badge } from '../ui/badge';
 import { api } from '../../api/client';
-import { sortableSensors } from '../../lib/sortable-sensors';
+import { SortableListProvider } from '../SortableList';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import {
   SidebarGroup,
@@ -223,18 +222,7 @@ export function NavMain() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['pinned-projects'] }),
   });
 
-  const handlePinnedDragEnd = (event: DragEndEvent) => {
-    if (event.canceled) return;
-    const { source } = event.operation;
-    if (!isSortable(source)) return;
-    const { initialIndex, index } = source;
-    if (initialIndex === index) return;
-
-    const next = [...pinnedProjects];
-    const [moved] = next.splice(initialIndex, 1);
-    if (!moved) return;
-    next.splice(index, 0, moved);
-
+  const handlePinnedReorder = (next: PinnedProject[]) => {
     void queryClient.cancelQueries({ queryKey: ['pinned-projects'] });
     queryClient.setQueryData(['pinned-projects'], next);
     reorderPinned.mutate(next.map((project) => project.id));
@@ -325,7 +313,7 @@ export function NavMain() {
                     </SidebarMenuAction>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
-                    <DragDropProvider sensors={sortableSensors} onDragEnd={handlePinnedDragEnd}>
+                    <SortableListProvider items={pinnedProjects} onReorder={handlePinnedReorder}>
                       <SidebarMenuSub aria-label="Pinned projects">
                         {pinnedProjects.map((project, index) => (
                           <SortablePinnedProject
@@ -337,7 +325,7 @@ export function NavMain() {
                           />
                         ))}
                       </SidebarMenuSub>
-                    </DragDropProvider>
+                    </SortableListProvider>
                   </CollapsibleContent>
                 </>
               )}

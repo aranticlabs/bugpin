@@ -8,10 +8,8 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { DragDropProvider, type DragEndEvent } from '@dnd-kit/react';
-import { isSortable, useSortable } from '@dnd-kit/react/sortable';
+import { useSortable } from '@dnd-kit/react/sortable';
 import {
-  GripVertical,
   KeyRound,
   ListOrdered,
   MoreHorizontal,
@@ -30,7 +28,7 @@ import { licenseApi } from '../../api/license';
 import { useAuth } from '../../contexts/AuthContext';
 import { cn } from '../../lib/utils';
 import { formatDateTime } from '../../lib/format';
-import { sortableSensors } from '../../lib/sortable-sensors';
+import { DragHandle, SortableListProvider } from '../../components/SortableList';
 import { SortableTableHead, type SortDirection } from '../../components/SortableTableHead';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { useElementHeight } from '../../hooks/useElementHeight';
@@ -495,18 +493,7 @@ export function ProjectsPage() {
     updateParams({ sort: key, dir: direction });
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    if (event.canceled) return;
-    const { source } = event.operation;
-    if (!isSortable(source)) return;
-    const { initialIndex, index } = source;
-    if (initialIndex === index) return;
-
-    const next = [...projects];
-    const [moved] = next.splice(pageOffset + initialIndex, 1);
-    if (!moved) return;
-    next.splice(pageOffset + index, 0, moved);
-
+  const handleReorder = (next: ProjectSummary[]) => {
     void queryClient.cancelQueries({ queryKey: ['project-summaries'] });
     queryClient.setQueryData(['project-summaries'], next);
     reorderProjects.mutate(next.map((project) => project.id));
@@ -692,7 +679,12 @@ export function ProjectsPage() {
         )}
 
         <Card style={{ '--table-sticky-top': `${bulkBarHeight}px` } as CSSProperties}>
-          <DragDropProvider sensors={sortableSensors} onDragEnd={handleDragEnd}>
+          <SortableListProvider
+            items={projects}
+            indexOffset={pageOffset}
+            disabled={!canReorder}
+            onReorder={handleReorder}
+          >
             <Table stickyHeader>
               <TableHeader>
                 <TableRow>
@@ -824,16 +816,11 @@ export function ProjectsPage() {
                                       : 'Clear search and filters to reorder'
                                   }
                                 >
-                                  <Button
+                                  <DragHandle
                                     ref={handleRef}
-                                    variant="ghost"
-                                    size="sm"
+                                    label={project.name}
                                     disabled={!canReorder}
-                                    aria-label={`Reorder ${project.name}`}
-                                    className="h-7 w-7 cursor-grab p-0 text-muted-foreground active:cursor-grabbing"
-                                  >
-                                    <GripVertical />
-                                  </Button>
+                                  />
                                 </WithTooltip>
                               </TableCell>
                             )}
@@ -1015,7 +1002,7 @@ export function ProjectsPage() {
                 )}
               </TableBody>
             </Table>
-          </DragDropProvider>
+          </SortableListProvider>
           {!isLoading && (
             <TablePagination
               className="border-t px-4 py-3"
