@@ -8,6 +8,7 @@ import {
   Key,
   KeyRound,
   Languages,
+  ListTree,
   Mail,
   MessagesSquare,
   MousePointerClick,
@@ -75,6 +76,12 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         description: 'Application name, URL and update checks',
         path: '/settings/general',
         icon: SlidersHorizontal,
+      },
+      {
+        title: 'Workflow',
+        description: 'Customize report statuses, transitions, priorities and channels',
+        path: '/settings/workflow',
+        icon: ListTree,
       },
       {
         title: 'Privacy & Data',

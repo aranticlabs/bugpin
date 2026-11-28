@@ -66,6 +66,13 @@ if (typeof Element.prototype.scrollIntoView !== 'function') {
   Element.prototype.scrollIntoView = () => undefined;
 }
 
+if (typeof globalThis.DOMMatrixReadOnly === 'undefined') {
+  globalThis.DOMMatrixReadOnly = class DOMMatrixReadOnly {
+    m22 = 1;
+    constructor(_init?: string | number[]) {}
+  } as unknown as typeof globalThis.DOMMatrixReadOnly;
+}
+
 // Start MSW server before all tests
 beforeAll(() => server.listen({ onUnhandledRequest: 'warn' }));
 

@@ -59,6 +59,11 @@
   @apply select-none opacity-60 grayscale;
 }
 
+/* Full-height canvas views host the floating save bar inside the canvas without extra scroll */
+:has([data-fill-viewport-height]) > [data-floating-bar-spacer] {
+  display: none;
+}
+
 /* Connection status */
 .status-online {
   @apply text-emerald-600 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-900/50;

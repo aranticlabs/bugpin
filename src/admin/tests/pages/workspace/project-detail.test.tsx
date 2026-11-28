@@ -75,6 +75,7 @@ describe('ProjectDetail', () => {
       'Capture',
       'Notifications',
       'Reporter Portal',
+      'Workflow',
       'Integrations',
     ]);
   });

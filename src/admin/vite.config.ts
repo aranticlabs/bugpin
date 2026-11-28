@@ -12,7 +12,21 @@ const packageJson = JSON.parse(
 const apiProxyTarget = process.env.BUGPIN_API_PROXY_TARGET ?? 'http://localhost:4300';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'bugpin-notice',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'NOTICE.txt',
+          source: readFileSync(path.resolve(import.meta.dirname, '../../NOTICE'), 'utf-8'),
+        });
+      },
+    },
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version),
   },

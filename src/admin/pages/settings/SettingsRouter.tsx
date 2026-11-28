@@ -26,6 +26,9 @@ const ApiTokens = lazyWithRetry(() =>
 const General = lazyWithRetry(() =>
   import('../console/Settings').then((m) => ({ default: m.Settings }))
 );
+const Workflow = lazyWithRetry(() =>
+  import('../console/Workflow').then((m) => ({ default: m.Workflow }))
+);
 const DataPrivacy = lazyWithRetry(() =>
   import('../console/DataPrivacy').then((m) => ({ default: m.DataPrivacy }))
 );
@@ -176,6 +179,14 @@ export function SettingsRouter() {
         element={
           <SettingsPage adminOnly>
             <General />
+          </SettingsPage>
+        }
+      />
+      <Route
+        path="workflow"
+        element={
+          <SettingsPage adminOnly wide>
+            <Workflow />
           </SettingsPage>
         }
       />

@@ -8,6 +8,7 @@ interface SettingsCardProps {
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  contentClassName?: string;
 }
 
 export function SettingsCard({
@@ -17,6 +18,7 @@ export function SettingsCard({
   action,
   children,
   className,
+  contentClassName,
 }: SettingsCardProps) {
   return (
     <Card className={className}>
@@ -32,7 +34,7 @@ export function SettingsCard({
         </div>
         {action}
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      <CardContent className={contentClassName}>{children}</CardContent>
     </Card>
   );
 }

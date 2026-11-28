@@ -37,6 +37,7 @@
     "@tiptap/pm": "^3.32.2",
     "@tiptap/react": "^3.32.2",
     "@tiptap/starter-kit": "^3.32.2",
+    "@xyflow/react": "^12.8.2",
     "axios": "^1.21.0",
     "class-variance-authority": "^0.7.1",
     "jspdf": "^4.2.1",
