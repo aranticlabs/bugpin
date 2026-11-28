@@ -390,10 +390,12 @@ export function MyReports() {
   const rawStatus = search.get('status') || undefined;
   const sort = PORTAL_REPORT_SORTS.find((value) => value === search.get('sort')) ?? 'updated';
   const q = search.get('q')?.trim() || undefined;
-  const board = search.get('view') === 'board';
   const [term, setTerm] = useState(q ?? '');
   const overviewQuery = useStatusOverview({ projectId, q });
   const overview = overviewQuery.data;
+  // Without a status to show as a column, the list is the only view that can show the reports.
+  const boardAvailable = overview?.statuses.length !== 0;
+  const board = boardAvailable && search.get('view') === 'board';
   // A status the portal no longer shows falls back to all reports.
   const status =
     rawStatus && overview && !overview.statuses.some((info) => info.id === rawStatus)
@@ -514,13 +516,15 @@ export function MyReports() {
             ))}
           </SelectContent>
         </Select>
-        <div className="sm:ml-auto">
-          <ReportViewSwitcher
-            value={board ? 'board' : 'list'}
-            onChange={(value) => filter('view', value)}
-            labels={{ view: t('reportView'), list: t('list'), board: t('board') }}
-          />
-        </div>
+        {boardAvailable && (
+          <div className="sm:ml-auto">
+            <ReportViewSwitcher
+              value={board ? 'board' : 'list'}
+              onChange={(value) => filter('view', value)}
+              labels={{ view: t('reportView'), list: t('list'), board: t('board') }}
+            />
+          </div>
+        )}
       </div>
       {projects.isError && <QueryState retry={() => void projects.refetch()} />}
       {board ? (

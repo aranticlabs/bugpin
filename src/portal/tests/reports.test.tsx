@@ -1609,3 +1609,22 @@ it('keeps a 413 upload quota error in the composer across a background report re
   expect(screen.getByRole('alert')).toHaveTextContent('upload quota');
   expect(screen.getByLabelText('Message')).toHaveValue('Quota draft');
 });
+
+it('shows the list without a view switch when no status has a board column', async () => {
+  server.use(
+    http.get('/api/portal/reports', () =>
+      HttpResponse.json({
+        success: true,
+        reports: [summary],
+        nextCursor: null,
+        total: 1,
+        unreadCount: 1,
+        statuses: [],
+        statusCounts: { resolved: 1 },
+      })
+    )
+  );
+  mount('/reports?view=board');
+  expect(await screen.findByText(summary.title)).toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Board' })).not.toBeInTheDocument();
+});
