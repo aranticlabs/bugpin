@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:te
 import { render, type ComponentProps } from 'preact';
 import type { WidgetDialog } from '../../components/WidgetDialog';
 import type { AnnotationCanvas } from '../../annotate/AnnotationCanvas';
-import { defaultConfig, type WidgetConfig } from '../../config';
+import type { WidgetConfig } from '../../config';
+import { DEFAULT_WORKFLOW_PRIORITIES } from '@shared/workflow.js';
 import type { FormData as WidgetFormData } from '../../components/WidgetDialog';
 import { installDom } from '../helpers/dom';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
@@ -112,7 +113,7 @@ const baseConfig: WidgetConfig = {
   dialogDescriptionPlaceholder: { project: undefined, global: null, builtin: null },
   dialogSubmitButtonText: { project: undefined, global: null, builtin: null },
   dialogShowPriority: true,
-  dialogPriorities: defaultConfig.dialogPriorities,
+  dialogPriorities: DEFAULT_WORKFLOW_PRIORITIES.map(({ id, label }) => ({ id, label })),
   dialogDefaultPriority: 'medium',
   enableScreenshot: true,
   enableAnnotation: true,

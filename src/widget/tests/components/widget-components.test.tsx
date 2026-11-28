@@ -17,7 +17,8 @@ import { Icon } from '../../components/Icon';
 import { WidgetLauncherButton } from '../../components/WidgetLauncherButton';
 import { ScreenshotManager, type CapturedMedia } from '../../components/ScreenshotManager';
 import { WidgetDialog } from '../../components/WidgetDialog';
-import { defaultConfig, type WidgetConfig } from '../../config';
+import type { WidgetConfig } from '../../config';
+import { DEFAULT_WORKFLOW_PRIORITIES } from '@shared/workflow.js';
 
 let restoreDom: (() => void) | null = null;
 
@@ -92,7 +93,7 @@ const baseConfig: WidgetConfig = {
   dialogDescriptionPlaceholder: { project: undefined, global: null, builtin: null },
   dialogSubmitButtonText: { project: undefined, global: null, builtin: null },
   dialogShowPriority: true,
-  dialogPriorities: defaultConfig.dialogPriorities,
+  dialogPriorities: DEFAULT_WORKFLOW_PRIORITIES.map(({ id, label }) => ({ id, label })),
   dialogDefaultPriority: 'medium',
   enableScreenshot: true,
   enableAnnotation: true,

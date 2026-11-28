@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { render } from 'preact';
-import { defaultConfig, type WidgetConfig } from '../../config';
+import type { WidgetConfig } from '../../config';
+import { DEFAULT_WORKFLOW_PRIORITIES } from '@shared/workflow.js';
 import { installDom } from '../helpers/dom';
 import { installFabricMock } from '../helpers/fabric-mock';
 import { installMockXMLHttpRequest } from '../helpers/xhr';
@@ -82,7 +83,7 @@ const baseConfig: WidgetConfig = {
   dialogDescriptionPlaceholder: { project: undefined, global: null, builtin: null },
   dialogSubmitButtonText: { project: undefined, global: null, builtin: null },
   dialogShowPriority: true,
-  dialogPriorities: defaultConfig.dialogPriorities,
+  dialogPriorities: DEFAULT_WORKFLOW_PRIORITIES.map(({ id, label }) => ({ id, label })),
   dialogDefaultPriority: 'medium',
   enableScreenshot: true,
   enableAnnotation: true,
