@@ -19,6 +19,8 @@ import { normalizeLocale } from '../../utils/locale.js';
 import {
   UNASSIGNED_FILTER,
   WORKFLOW_ID_PATTERN,
+  type ChannelUsageCounts,
+  type PriorityUsageCounts,
   type ReportSortKey,
   type WorkflowUsageCounts,
 } from '@shared/types';
@@ -899,7 +901,7 @@ export const reportsRepo = {
     return rows.map((row) => row.id);
   },
 
-  /** Report counts grouped by status, priority, and manual channel, optionally scoped by project */
+  /** Report counts grouped by status, optionally scoped by project */
   getWorkflowUsageCounts(scope?: {
     projectId?: string;
     excludeProjectIds?: readonly string[];
@@ -916,17 +918,59 @@ export const reportsRepo = {
       params.push(...scope.excludeProjectIds);
     }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const statusRows = db
+      .query(`SELECT status AS id, COUNT(*) AS count FROM reports ${where} GROUP BY status`)
+      .all(...params) as { id: string; count: number }[];
+    const statuses: Record<string, number> = {};
+    for (const row of statusRows) statuses[row.id] = row.count;
+    return { statuses };
+  },
+
+  /** Report counts grouped by priority, optionally scoped by project */
+  getPriorityUsageCounts(scope?: {
+    projectId?: string;
+    excludeProjectIds?: readonly string[];
+  }): PriorityUsageCounts {
+    const db = getDb();
+    const conditions: string[] = [];
+    const params: string[] = [];
+    if (scope?.projectId) {
+      conditions.push('project_id = ?');
+      params.push(scope.projectId);
+    } else if (scope?.excludeProjectIds && scope.excludeProjectIds.length > 0) {
+      const placeholders = scope.excludeProjectIds.map(() => '?').join(', ');
+      conditions.push(`project_id NOT IN (${placeholders})`);
+      params.push(...scope.excludeProjectIds);
+    }
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const priorityRows = db
+      .query(`SELECT priority AS id, COUNT(*) AS count FROM reports ${where} GROUP BY priority`)
+      .all(...params) as { id: string; count: number }[];
+    const priorities: Record<string, number> = {};
+    for (const row of priorityRows) priorities[row.id] = row.count;
+    return { priorities };
+  },
+
+  /** Report counts grouped by manual channel, optionally scoped by project */
+  getChannelUsageCounts(scope?: {
+    projectId?: string;
+    excludeProjectIds?: readonly string[];
+  }): ChannelUsageCounts {
+    const db = getDb();
+    const conditions: string[] = [];
+    const params: string[] = [];
+    if (scope?.projectId) {
+      conditions.push('project_id = ?');
+      params.push(scope.projectId);
+    } else if (scope?.excludeProjectIds && scope.excludeProjectIds.length > 0) {
+      const placeholders = scope.excludeProjectIds.map(() => '?').join(', ');
+      conditions.push(`project_id NOT IN (${placeholders})`);
+      params.push(...scope.excludeProjectIds);
+    }
     const channelWhere =
       conditions.length > 0
         ? `WHERE ${conditions.join(' AND ')} AND source = 'manual'`
         : `WHERE source = 'manual'`;
-
-    const statusRows = db
-      .query(`SELECT status AS id, COUNT(*) AS count FROM reports ${where} GROUP BY status`)
-      .all(...params) as { id: string; count: number }[];
-    const priorityRows = db
-      .query(`SELECT priority AS id, COUNT(*) AS count FROM reports ${where} GROUP BY priority`)
-      .all(...params) as { id: string; count: number }[];
     const channelRows = db
       .query(
         `SELECT json_extract(metadata, '$.manualContext.channel') AS id, COUNT(*) AS count
@@ -935,16 +979,11 @@ export const reportsRepo = {
          GROUP BY id`
       )
       .all(...params) as { id: string; count: number }[];
-
-    const statuses: Record<string, number> = {};
-    for (const row of statusRows) statuses[row.id] = row.count;
-    const priorities: Record<string, number> = {};
-    for (const row of priorityRows) priorities[row.id] = row.count;
     const channels: Record<string, number> = {};
     for (const row of channelRows) {
       if (row.id) channels[row.id] = row.count;
     }
-    return { statuses, priorities, channels };
+    return { channels };
   },
 
   /**

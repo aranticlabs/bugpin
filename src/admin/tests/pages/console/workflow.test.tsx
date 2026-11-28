@@ -25,6 +25,14 @@ async function findDiagramNode(container: HTMLElement, statusId: string): Promis
   return waitFor(() => getNode(container, statusId));
 }
 
+function editorProps() {
+  return {
+    layout: EMPTY_WORKFLOW_LAYOUT,
+    onSave: vi.fn(async (draft: WorkflowSettings) => draft),
+    onSaveLayout: vi.fn(),
+  };
+}
+
 async function optionNames(trigger: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
   await user.click(trigger);
   const listbox = await screen.findByRole('listbox');
@@ -37,64 +45,32 @@ async function optionNames(trigger: HTMLElement, user: ReturnType<typeof userEve
 }
 
 describe('Workflow settings page', () => {
-  it('renders the interactive flow diagram and all tabs, and saves a new channel', async () => {
-    const user = userEvent.setup();
-    const api = mockSettingsServer();
+  it('renders the interactive flow diagram with the status tabs only', async () => {
+    mockSettingsServer();
     mockWorkflowServer();
     renderWithProviders(<Workflow />);
 
     expect(await screen.findByTestId('workflow-diagram-canvas')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Diagram' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Statuses' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Priorities' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Channels' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Board Buckets' })).not.toBeInTheDocument();
-
-    // Switch to Channels tab and add a custom channel
-    await user.click(screen.getByRole('tab', { name: 'Channels' }));
-    expect(await screen.findByText('Email')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /add channel/i }));
-    await user.type(screen.getByLabelText('Label'), 'Slack');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
-
-    expect(await screen.findByText('Slack')).toBeInTheDocument();
-
-    // Save changes via the floating save bar
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    await waitFor(() => {
-      expect(api.puts.length).toBe(1);
-    });
-    const sent = api.puts[0] as { workflow?: { channels?: { id: string; label: string }[] } };
-    expect(sent.workflow?.channels?.some((c) => c.id === 'slack' && c.label === 'Slack')).toBe(
-      true
-    );
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Diagram',
+      'Statuses',
+    ]);
   });
 
-  it('provides a reorder handle for each workflow item and disables it for a single item', async () => {
+  it('provides a reorder handle for each status', async () => {
     const user = userEvent.setup();
     const workflow = cloneDefaultWorkflowSettings();
-    workflow.channels = workflow.channels.slice(0, 1);
-    mockSettingsServer({ workflow });
     mockWorkflowServer(workflow);
-    renderWithProviders(<Workflow />);
 
-    const lists = [
-      ['Statuses', workflow.statuses],
-      ['Priorities', workflow.priorities],
-      ['Channels', workflow.channels],
-    ] as const;
-    for (const [tab, items] of lists) {
-      await user.click(await screen.findByRole('tab', { name: tab }));
-      const rows = within(screen.getByRole('tabpanel')).getAllByRole('listitem');
-      expect(rows).toHaveLength(items.length);
-      items.forEach((item, index) => {
-        const handle = within(rows[index]!).getByRole('button', { name: `Reorder ${item.label}` });
-        if (items.length === 1) expect(handle).toBeDisabled();
-        else expect(handle).toBeEnabled();
-      });
-    }
+    renderWithProviders(<WorkflowEditor saved={workflow} {...editorProps()} />);
+    await user.click(await screen.findByRole('tab', { name: 'Statuses' }));
+    const statusRows = within(screen.getByRole('tabpanel')).getAllByRole('listitem');
+    expect(statusRows).toHaveLength(workflow.statuses.length);
+    workflow.statuses.forEach((item, index) => {
+      expect(
+        within(statusRows[index]!).getByRole('button', { name: `Reorder ${item.label}` })
+      ).toBeEnabled();
+    });
   });
 
   it('hides a status from the board with its On board switch and saves it', async () => {
@@ -335,15 +311,12 @@ describe('Workflow flow diagram', () => {
   });
 });
 
-function workflowWithUsage(usage: {
-  statuses?: Record<string, number>;
-  priorities?: Record<string, number>;
-}) {
+function workflowWithUsage(statuses: Record<string, number>) {
   server.use(
     http.get('/api/settings/workflow/usage', () =>
       HttpResponse.json({
         success: true,
-        usage: { statuses: {}, priorities: {}, channels: {}, ...usage },
+        usage: { statuses },
       })
     )
   );
@@ -390,10 +363,8 @@ describe('Workflow settings page loading and saving', () => {
     );
     renderWithProviders(<Workflow />);
 
-    await user.click(await screen.findByRole('tab', { name: 'Channels' }));
-    await user.click(await screen.findByRole('button', { name: /add channel/i }));
-    await user.type(screen.getByLabelText('Label'), 'Slack');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(await screen.findByRole('tab', { name: 'Statuses' }));
+    await user.click(screen.getByRole('switch', { name: 'Show Closed on the board' }));
     await user.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => expect(api.puts.length).toBe(1));
@@ -401,7 +372,7 @@ describe('Workflow settings page loading and saving', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /save changes/i })).not.toBeInTheDocument()
     );
-    expect(screen.getByText('Slack')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Show Closed on the board' })).not.toBeChecked();
   });
 });
 
@@ -482,46 +453,12 @@ describe('Workflow editor saved workflow changes', () => {
   });
 });
 
-describe('Workflow editor archiving', () => {
-  it('moves the default priority to the first active one when it is archived', async () => {
-    const user = userEvent.setup();
-    const api = mockSettingsServer();
-    mockWorkflowServer();
-    renderWithProviders(<Workflow />);
-
-    await user.click(await screen.findByRole('tab', { name: 'Priorities' }));
-    await user.click(screen.getByRole('button', { name: 'Archive Medium' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    await waitFor(() => expect(api.puts.length).toBe(1));
-    const sent = api.puts[0] as { workflow?: WorkflowSettings };
-    expect(sent.workflow?.priorities.find((p) => p.id === 'medium')?.archived).toBe(true);
-    expect(sent.workflow?.defaultPriorityId).toBe('highest');
-  });
-
-  it('reassigns the default priority when a used priority is archived from the delete dialog', async () => {
-    const user = userEvent.setup();
-    const api = mockSettingsServer();
-    mockWorkflowServer();
-    workflowWithUsage({ priorities: { medium: 4 } });
-    renderWithProviders(<Workflow />);
-
-    await user.click(await screen.findByRole('tab', { name: 'Priorities' }));
-    await user.click(screen.getByRole('button', { name: 'Delete Medium' }));
-    await user.click(await screen.findByRole('button', { name: 'Archive' }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    await waitFor(() => expect(api.puts.length).toBe(1));
-    const sent = api.puts[0] as { workflow?: WorkflowSettings };
-    expect(sent.workflow?.priorities.find((p) => p.id === 'medium')?.archived).toBe(true);
-    expect(sent.workflow?.defaultPriorityId).toBe('highest');
-  });
-
+describe('Workflow archiving', () => {
   it('reassigns the initial status when a used status is archived from the delete dialog', async () => {
     const user = userEvent.setup();
     const api = mockSettingsServer();
     mockWorkflowServer();
-    workflowWithUsage({ statuses: { open: 3 } });
+    workflowWithUsage({ open: 3 });
     renderWithProviders(<Workflow />);
 
     await user.click(await screen.findByRole('tab', { name: 'Statuses' }));

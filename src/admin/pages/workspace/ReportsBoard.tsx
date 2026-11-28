@@ -27,6 +27,7 @@ import { ReporterActivityIndicator } from '../../components/report/ReporterActiv
 import { api, getApiErrorMessage } from '../../api/client';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { useFillScrollParentHeight } from '../../hooks/useFillScrollParentHeight';
+import { usePriorities } from '../../hooks/usePriorities';
 import {
   orderStatuses,
   useSaveStatusOrder,
@@ -464,7 +465,8 @@ export function ReportsBoard({
 }: ReportsBoardProps) {
   const queryClient = useQueryClient();
   const scopeProjectId = filters.projectId || null;
-  const { workflow, statusById, boardStatuses, workflowForProject } = useWorkflow(scopeProjectId);
+  const { statusById, boardStatuses, workflowForProject } = useWorkflow(scopeProjectId);
+  const { priorities: prioritySettings } = usePriorities(scopeProjectId);
   const [collapsed, setCollapsed] = usePreference('reportsBoardCollapsed', NO_COLLAPSED_COLUMNS);
 
   // Column order is the order of one workflow's statuses, so dragging columns needs the board to
@@ -748,7 +750,7 @@ export function ReportsBoard({
   };
 
   const manualOrder = filters.sortBy === 'position';
-  const validPriorities = new Set(workflow.priorities.map((p) => p.id));
+  const validPriorities = new Set(prioritySettings.priorities.map((p) => p.id));
   const adoptSort = manualOrder
     ? undefined
     : {

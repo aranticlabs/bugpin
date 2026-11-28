@@ -280,17 +280,19 @@ describe('SettingsRouter', () => {
     }
   );
 
-  it.each(['/settings/general', '/settings/users', '/settings/users/user-3'])(
-    'sends viewers from the admin-only page %s to their profile',
-    async (path) => {
-      signInAs(mockUsers.viewer);
-      renderSettings(path);
+  it.each([
+    '/settings/general',
+    '/settings/users',
+    '/settings/users/user-3',
+    '/settings/priorities-channels',
+  ])('sends viewers from the admin-only page %s to their profile', async (path) => {
+    signInAs(mockUsers.viewer);
+    renderSettings(path);
 
-      expect(await screen.findByRole('tab', { name: 'Account' })).toBeInTheDocument();
-      expect(screen.getByLabelText('Current path')).toHaveTextContent('/settings/account/profile');
-      expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
-    }
-  );
+    expect(await screen.findByRole('tab', { name: 'Account' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/settings/account/profile');
+    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+  });
 
   it('keeps API tokens from users without API access', async () => {
     signInAs({ ...mockUsers.viewer, apiAccessEnabled: false });

@@ -1,4 +1,6 @@
 import { http, HttpResponse } from 'msw';
+import { DEFAULT_CHANNEL_SETTINGS } from '@shared/channels';
+import { DEFAULT_PRIORITY_SETTINGS } from '@shared/priorities';
 import { DEFAULT_WORKFLOW_SETTINGS } from '@shared/workflow';
 import { UNASSIGNED_FILTER } from '@shared/types';
 import type { DashboardOverview, DashboardPersonal, GamificationSettings } from '@shared/types';
@@ -714,6 +716,22 @@ export const handlers = [
     });
   }),
 
+  http.get('/api/settings/priorities', () => {
+    return HttpResponse.json({
+      success: true,
+      priorities: DEFAULT_PRIORITY_SETTINGS,
+      projectPriorities: {},
+    });
+  }),
+
+  http.get('/api/settings/channels', () => {
+    return HttpResponse.json({
+      success: true,
+      channels: DEFAULT_CHANNEL_SETTINGS,
+      projectChannels: {},
+    });
+  }),
+
   http.get('/api/settings/address-check', ({ request }) => {
     return HttpResponse.json({
       success: true,
@@ -844,6 +862,8 @@ export const handlers = [
           darkTextHoverColor: '#FFFFFF',
         },
         workflow: DEFAULT_WORKFLOW_SETTINGS,
+        priorities: DEFAULT_PRIORITY_SETTINGS,
+        channels: DEFAULT_CHANNEL_SETTINGS,
       },
     });
   }),

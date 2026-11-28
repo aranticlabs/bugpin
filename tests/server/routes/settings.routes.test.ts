@@ -4,6 +4,8 @@ import { settingsRoutes } from '../../../src/server/routes/api/settings';
 import { reporterPortalSettingsService } from '../../../src/server/services/reporter-portal-settings.service';
 import { settingsService } from '../../../src/server/services/settings.service';
 import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
+import { prioritiesService } from '../../../src/server/services/priorities.service';
+import { channelsService } from '../../../src/server/services/channels.service';
 import { emailService } from '../../../src/server/services/email.service';
 import { authService } from '../../../src/server/services/auth.service';
 import { cleanupService } from '../../../src/server/services/cleanup.service';
@@ -31,6 +33,8 @@ const baseSession: Session = {
 
 const originalAuthService = { ...authService };
 const originalSettingsService = { ...settingsService };
+const originalPrioritiesService = { ...prioritiesService };
+const originalChannelsService = { ...channelsService };
 const originalEmailService = { ...emailService };
 const originalCleanupService = { ...cleanupService };
 const originalSettingsRepo = { ...settingsRepo };
@@ -94,6 +98,8 @@ afterEach(() => {
   settingsCacheService.getAll = originalSettingsCacheGetAll;
   Object.assign(authService, originalAuthService);
   Object.assign(settingsService, originalSettingsService);
+  Object.assign(prioritiesService, originalPrioritiesService);
+  Object.assign(channelsService, originalChannelsService);
   Object.assign(emailService, originalEmailService);
   Object.assign(cleanupService, originalCleanupService);
   Object.assign(settingsRepo, originalSettingsRepo);
@@ -542,6 +548,16 @@ describe('settings routes permissions', () => {
         }),
     },
     {
+      name: 'GET /settings/priorities/usage',
+      path: '/settings/priorities/usage',
+      init: () => ({ method: 'GET' }),
+    },
+    {
+      name: 'GET /settings/channels/usage',
+      path: '/settings/channels/usage',
+      init: () => ({ method: 'GET' }),
+    },
+    {
       name: 'DELETE /settings/data',
       path: '/settings/data',
       init: () => jsonRequest('DELETE', { confirmation: 'delete' }),
@@ -609,4 +625,67 @@ it('returns Reporter Portal prerequisites and maps overview failures', async () 
   } finally {
     overview.mockRestore();
   }
+});
+
+describe('priorities and channels settings routes', () => {
+  it('allows any authenticated staff member to read priorities and channels bundles', async () => {
+    prioritiesService.getAllForClient = async () => ({
+      priorities: {
+        priorities: [{ id: 'medium', label: 'Medium', color: 'amber', icon: 'signal-high' }],
+        defaultPriorityId: 'medium',
+      },
+      projectPriorities: {},
+    });
+    channelsService.getAllForClient = async () => ({
+      channels: { channels: [{ id: 'email', label: 'Email', color: 'sky' }] },
+      projectChannels: {},
+    });
+
+    for (const role of ['viewer', 'editor', 'admin'] as const) {
+      asRole(role);
+      const app = createApp();
+      const prioRes = await app.request('http://localhost/settings/priorities', {
+        headers: { cookie: 'session=sess_1' },
+      });
+      expect(prioRes.status).toBe(200);
+      expect(await prioRes.json()).toMatchObject({
+        success: true,
+        priorities: { defaultPriorityId: 'medium' },
+        projectPriorities: {},
+      });
+
+      const chanRes = await app.request('http://localhost/settings/channels', {
+        headers: { cookie: 'session=sess_1' },
+      });
+      expect(chanRes.status).toBe(200);
+      expect(await chanRes.json()).toMatchObject({
+        success: true,
+        channels: { channels: [{ id: 'email', label: 'Email', color: 'sky' }] },
+        projectChannels: {},
+      });
+    }
+  });
+
+  it('rejects invalid priorities and channels payloads on PUT /settings', async () => {
+    const app = createApp();
+    const badPriority = await app.request(
+      'http://localhost/settings',
+      jsonRequest('PUT', {
+        priorities: {
+          priorities: [{ id: 'Bad ID!', label: 'Bad', color: 'amber', icon: 'signal-high' }],
+        },
+      })
+    );
+    expect(badPriority.status).toBe(400);
+
+    const badChannel = await app.request(
+      'http://localhost/settings',
+      jsonRequest('PUT', {
+        channels: {
+          channels: [{ id: 'slack', label: 'Slack', color: 'not-a-color' }],
+        },
+      })
+    );
+    expect(badChannel.status).toBe(400);
+  });
 });

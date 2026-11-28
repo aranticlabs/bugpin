@@ -12,13 +12,9 @@ import {
   EMPTY_WORKFLOW_LAYOUT,
   getOpenStatusIds,
   getBoardStatuses,
-  getVisibleChannels,
-  getVisiblePriorities,
   getVisibleStatuses,
   mergeWorkflows,
-  type WorkflowChannel,
   type WorkflowLayout,
-  type WorkflowPriority,
   type WorkflowSettings,
   type WorkflowStatus,
 } from '@shared/workflow';
@@ -50,11 +46,7 @@ export interface UseWorkflowResult {
   workflow: WorkflowSettings;
   isLoading: boolean;
   statusById: Map<string, WorkflowStatus>;
-  priorityById: Map<string, WorkflowPriority>;
-  channelById: Map<string, WorkflowChannel>;
   visibleStatuses: WorkflowStatus[];
-  visiblePriorities: WorkflowPriority[];
-  visibleChannels: WorkflowChannel[];
   /** Statuses with a column on the Kanban board, in board order */
   boardStatuses: WorkflowStatus[];
   /** Statuses that count as Open in any workflow in scope, the ones that can still need work */
@@ -113,8 +105,6 @@ export function useWorkflow(projectId?: string | null): UseWorkflowResult {
 
   return useMemo(() => {
     const statusById = new Map(workflow.statuses.map((s) => [s.id, s]));
-    const priorityById = new Map(workflow.priorities.map((p) => [p.id, p]));
-    const channelById = new Map(workflow.channels.map((c) => [c.id, c]));
     // A status can count as Open in one project and not in another.
     const inScope = projectId
       ? [workflow]
@@ -124,11 +114,7 @@ export function useWorkflow(projectId?: string | null): UseWorkflowResult {
       workflow,
       isLoading,
       statusById,
-      priorityById,
-      channelById,
       visibleStatuses: getVisibleStatuses(workflow),
-      visiblePriorities: getVisiblePriorities(workflow),
-      visibleChannels: getVisibleChannels(workflow),
       boardStatuses: getBoardStatuses(workflow),
       openStatusIds: workflow.statuses.map((s) => s.id).filter((id) => openIds.has(id)),
       workflowForProject,

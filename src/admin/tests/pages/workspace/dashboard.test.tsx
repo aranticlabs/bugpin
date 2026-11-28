@@ -6,7 +6,7 @@ import { renderWithProviders } from '../../utils';
 import { Dashboard } from '../../../pages/workspace/Dashboard';
 import { server } from '../../mocks/server';
 import { mockDashboardOverview, mockDashboardPersonal, mockUsers } from '../../mocks/handlers';
-import { cloneDefaultWorkflowSettings } from '@shared/workflow';
+import { cloneDefaultPrioritySettings } from '@shared/priorities';
 import type { DashboardActivityItem, DashboardPersonal, UserPreferences } from '@shared/types';
 
 const withGamification: DashboardPersonal = {
@@ -51,16 +51,18 @@ describe('Dashboard Page', () => {
     );
   });
 
-  it('lists the workflow priorities present in the backlog, including custom ones', async () => {
-    const workflow = cloneDefaultWorkflowSettings();
-    workflow.priorities.push({
+  it('lists the configured priorities present in the backlog, including custom ones', async () => {
+    const priorities = cloneDefaultPrioritySettings();
+    priorities.priorities.push({
       id: 'urgent',
       label: 'Urgent',
       color: 'red',
       icon: 'triangle-alert',
     });
     server.use(
-      http.get('/api/settings/workflow', () => HttpResponse.json({ success: true, workflow })),
+      http.get('/api/settings/priorities', () =>
+        HttpResponse.json({ success: true, priorities, projectPriorities: {} })
+      ),
       http.get('/api/dashboard/overview', () =>
         HttpResponse.json({
           success: true,

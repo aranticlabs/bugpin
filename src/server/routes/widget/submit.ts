@@ -24,7 +24,7 @@ import {
   type LauncherTextBundle,
   type ReportMetadata,
 } from '@shared/types';
-import { workflowService } from '../../services/workflow.service.js';
+import { prioritiesService } from '../../services/priorities.service.js';
 import { normalizeMimeType } from '@shared/mime';
 
 const widget = new Hono();
@@ -630,9 +630,12 @@ widget.get('/config/:apiKey', async (c) => {
     builtin: null,
   });
   const dialogShowPriority = projDialogContent?.showPriority ?? globalDialogContent.showPriority;
-  const workflow = await workflowService.getForProjectSettings(project.settings);
-  const dialogPriorities = getVisiblePriorities(workflow).map(({ id, label }) => ({ id, label }));
-  const dialogDefaultPriority = getDefaultPriorityId(workflow);
+  const priorityConfig = await prioritiesService.getForProjectSettings(project.settings);
+  const dialogPriorities = getVisiblePriorities(priorityConfig).map(({ id, label }) => ({
+    id,
+    label,
+  }));
+  const dialogDefaultPriority = getDefaultPriorityId(priorityConfig);
 
   // Widget Button light mode colors
   const lightButtonColor = projButton?.lightButtonColor ?? globalButton.lightButtonColor;

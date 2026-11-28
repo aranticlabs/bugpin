@@ -14,21 +14,27 @@ import { settingsCacheService } from '../../../src/server/services/settings-cach
 import { projectsService } from '../../../src/server/services/projects.service';
 import { reportsService } from '../../../src/server/services/reports.service';
 import { workflowService } from '../../../src/server/services/workflow.service';
+import { prioritiesService } from '../../../src/server/services/priorities.service';
+import { channelsService } from '../../../src/server/services/channels.service';
+import { realtimeService } from '../../../src/server/services/realtime.service';
 import { usersService } from '../../../src/server/services/users.service';
 import { usersRepo } from '../../../src/server/database/repositories/users.repo';
-import { DEFAULT_WORKFLOW_SETTINGS, type WorkflowSettings } from '../../../src/shared/workflow';
+import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
+import { runSettingsWrite } from '../../../src/server/utils/settings-write-queue';
+import { getEEProjectLicenseService } from '../../../src/server/utils/ee';
+import { Result } from '../../../src/server/utils/result';
+import type { StaffEventData, StaffEventType } from '../../../src/shared/staff-events';
+import {
+  cloneDefaultChannelSettings,
+  cloneDefaultPrioritySettings,
+  cloneDefaultWorkflowSettings,
+  type WorkflowSettings,
+} from '../../../src/shared/types';
 
 const originalConfig = { ...config };
 
 function cloneWorkflow(): WorkflowSettings {
-  return {
-    statuses: DEFAULT_WORKFLOW_SETTINGS.statuses.map((s) => ({ ...s })),
-    priorities: DEFAULT_WORKFLOW_SETTINGS.priorities.map((p) => ({ ...p })),
-    channels: DEFAULT_WORKFLOW_SETTINGS.channels.map((c) => ({ ...c })),
-    initialStatusId: DEFAULT_WORKFLOW_SETTINGS.initialStatusId,
-    defaultPriorityId: DEFAULT_WORKFLOW_SETTINGS.defaultPriorityId,
-    transitions: DEFAULT_WORKFLOW_SETTINGS.transitions.map((t) => ({ ...t })),
-  };
+  return cloneDefaultWorkflowSettings();
 }
 
 describe('Workflow Settings & Custom Report Fields', () => {
@@ -71,42 +77,50 @@ describe('Workflow Settings & Custom Report Fields', () => {
     Object.assign(config, originalConfig);
   });
 
-  it('saves custom statuses, priorities, channels, and board visibility and allows reports to use them', async () => {
-    const custom = cloneWorkflow();
-    custom.statuses.splice(1, 0, {
+  it('saves custom statuses, priorities, channels, and board visibility independently and allows reports to use them', async () => {
+    const customWorkflow = cloneWorkflow();
+    customWorkflow.statuses.splice(1, 0, {
       id: 'qa_review',
       label: 'QA Review',
       category: 'open',
       color: 'violet',
       icon: 'eye',
     });
-    custom.transitions.push({
+    customWorkflow.transitions.push({
       id: 'any_to_qa_review',
       from: 'any',
       to: 'qa_review',
       label: 'Any',
     });
-    custom.priorities.unshift({
+    customWorkflow.statuses = customWorkflow.statuses.map((status) =>
+      status.id === 'closed' ? { ...status, hiddenFromBoard: true } : status
+    );
+
+    const customPriorities = cloneDefaultPrioritySettings();
+    customPriorities.priorities.unshift({
       id: 'blocker',
       label: 'Blocker',
       color: 'rose',
       icon: 'flame',
     });
-    custom.channels.push({
+
+    const customChannels = cloneDefaultChannelSettings();
+    customChannels.channels.push({
       id: 'slack',
       label: 'Slack',
       color: 'violet',
     });
-    custom.statuses = custom.statuses.map((status) =>
-      status.id === 'closed' ? { ...status, hiddenFromBoard: true } : status
-    );
 
-    const saved = await settingsService.update({ workflow: custom });
+    const saved = await settingsService.update({
+      workflow: customWorkflow,
+      priorities: customPriorities,
+      channels: customChannels,
+    });
     expect(saved.success).toBe(true);
     if (!saved.success) return;
     expect(saved.value.workflow.statuses.some((s) => s.id === 'qa_review')).toBe(true);
-    expect(saved.value.workflow.priorities[0]?.id).toBe('blocker');
-    expect(saved.value.workflow.channels.some((c) => c.id === 'slack')).toBe(true);
+    expect(saved.value.priorities.priorities[0]?.id).toBe('blocker');
+    expect(saved.value.channels.channels.some((c) => c.id === 'slack')).toBe(true);
     expect(saved.value.workflow.statuses.find((s) => s.id === 'closed')?.hiddenFromBoard).toBe(
       true
     );
@@ -131,12 +145,13 @@ describe('Workflow Settings & Custom Report Fields', () => {
     expect(updated.value.status).toBe('qa_review');
   });
 
-  it('prevents deleting a status or priority currently used by existing reports, but allows archiving', async () => {
+  it('prevents deleting a status, priority, or channel currently used by existing reports, but allows archiving', async () => {
     const created = await reportsService.createManual(
       {
         projectId,
-        title: 'In-use status check',
+        title: 'In-use item check',
         priority: 'high',
+        channel: 'email',
       },
       userId
     );
@@ -156,20 +171,29 @@ describe('Workflow Settings & Custom Report Fields', () => {
     }
 
     // Attempt to delete 'high' priority (used by the newly created report)
-    const deletePriority = cloneWorkflow();
+    const deletePriority = cloneDefaultPrioritySettings();
     deletePriority.priorities = deletePriority.priorities.filter((p) => p.id !== 'high');
-    const priorityResult = await settingsService.update({ workflow: deletePriority });
+    const priorityResult = await settingsService.update({ priorities: deletePriority });
     expect(priorityResult.success).toBe(false);
     if (!priorityResult.success) {
-      expect(priorityResult.code).toBe('WORKFLOW_ITEM_IN_USE');
+      expect(priorityResult.code).toBe('PRIORITY_ITEM_IN_USE');
+    }
+
+    // Attempt to delete 'email' channel (used by the newly created report)
+    const deleteChannel = cloneDefaultChannelSettings();
+    deleteChannel.channels = deleteChannel.channels.filter((c) => c.id !== 'email');
+    const channelResult = await settingsService.update({ channels: deleteChannel });
+    expect(channelResult.success).toBe(false);
+    if (!channelResult.success) {
+      expect(channelResult.code).toBe('CHANNEL_ITEM_IN_USE');
     }
 
     // Archiving 'high' priority is allowed
-    const archivePriority = cloneWorkflow();
+    const archivePriority = cloneDefaultPrioritySettings();
     archivePriority.priorities = archivePriority.priorities.map((p) =>
       p.id === 'high' ? { ...p, archived: true } : p
     );
-    const archiveResult = await settingsService.update({ workflow: archivePriority });
+    const archiveResult = await settingsService.update({ priorities: archivePriority });
     expect(archiveResult.success).toBe(true);
   });
 
@@ -314,6 +338,74 @@ describe('Workflow Settings & Custom Report Fields', () => {
     }
   });
 
+  it('checks a board move against the status left by the report writes ahead of it', async () => {
+    const strict = cloneWorkflow();
+    strict.transitions = [
+      { id: 'open_to_in_progress', from: 'open', to: 'in_progress' },
+      { id: 'open_to_closed', from: 'open', to: 'closed' },
+    ];
+    expect((await settingsService.update({ workflow: strict })).success).toBe(true);
+    const report = await reportsService.createManual(
+      { projectId, title: 'Report moved twice' },
+      userId
+    );
+    if (!report.success) throw new Error(report.error);
+
+    const { queued } = await runSettingsWrite(async () => {
+      const updated = reportsService.update(report.value.id, { status: 'in_progress' }, userId);
+      await Bun.sleep(20);
+      const moved = reportsService.moveOnBoard(report.value.id, { status: 'closed' }, userId);
+      await Bun.sleep(20);
+      return { queued: Promise.all([updated, moved]) };
+    });
+
+    const [updated, moved] = await queued;
+    expect(updated.success).toBe(true);
+    expect(!moved.success && moved.code).toBe('INVALID_STATUS_TRANSITION');
+  });
+
+  it('never creates a report with a priority or channel removed ahead of it in the queue', async () => {
+    const priorities = cloneDefaultPrioritySettings();
+    priorities.priorities.unshift({ id: 'p0', label: 'P0', color: 'red', icon: 'flame' });
+    expect((await prioritiesService.saveProject(projectId, priorities)).success).toBe(true);
+    const channels = cloneDefaultChannelSettings();
+    channels.channels.push({ id: 'pagerduty', label: 'PagerDuty', color: 'red' });
+    expect((await channelsService.saveProject(projectId, channels)).success).toBe(true);
+    const project = await projectsRepo.findById(projectId);
+    if (!project) throw new Error('Project not found');
+
+    const { queued } = await runSettingsWrite(async () => {
+      const queued = Promise.all([
+        reportsService.createManual(
+          { projectId, title: 'Removed priority', priority: 'p0' },
+          userId
+        ),
+        reportsService.createManual(
+          { projectId, title: 'Removed channel', channel: 'pagerduty' },
+          userId
+        ),
+        reportsService.create({
+          apiKey: project.apiKey,
+          title: 'Widget report',
+          priority: 'p0',
+          metadata: { timestamp: new Date().toISOString() },
+        }),
+      ]);
+      await Bun.sleep(20);
+      projectsRepo.mutateSettings(
+        projectId,
+        ({ priorities: _priorities, channels: _channels, ...rest }) => rest
+      );
+      return { queued };
+    });
+
+    const [byPriority, byChannel, fromWidget] = await queued;
+    expect(!byPriority.success && byPriority.code).toBe('INVALID_PRIORITY');
+    expect(!byChannel.success && byChannel.code).toBe('INVALID_CHANNEL');
+    if (!fromWidget.success) throw new Error(fromWidget.error);
+    expect(fromWidget.value.priority).toBe('medium');
+  });
+
   describe('per-project workflows', () => {
     function withQaStatus(): WorkflowSettings {
       const workflow = cloneWorkflow();
@@ -325,7 +417,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
         icon: 'eye',
       });
       workflow.initialStatusId = 'qa';
-      workflow.defaultPriorityId = 'high';
       workflow.transitions.push({ id: 'any_to_qa', from: 'any', to: 'qa' });
       return workflow;
     }
@@ -335,6 +426,33 @@ describe('Workflow Settings & Custom Report Fields', () => {
       if (!result.success) throw new Error(result.error);
       return result.value.id;
     }
+
+    it('checks a status change against the workflow left by the settings writes ahead of it', async () => {
+      expect((await workflowService.saveProjectWorkflow(projectId, withQaStatus())).success).toBe(
+        true
+      );
+      const report = await reportsService.createManual(
+        { projectId, title: 'Report to move' },
+        userId
+      );
+      if (!report.success) throw new Error(report.error);
+      const moved = await reportsService.update(report.value.id, { status: 'open' }, userId);
+      expect(moved.success).toBe(true);
+
+      const { queued } = await runSettingsWrite(async () => {
+        const queued = Promise.all([
+          reportsService.update(report.value.id, { status: 'qa' }, userId),
+          reportsService.moveManyOnBoard([report.value.id], { status: 'qa' }, userId),
+        ]);
+        await Bun.sleep(20);
+        projectsRepo.mutateSettings(projectId, ({ workflow: _workflow, ...rest }) => rest);
+        return { queued };
+      });
+
+      for (const result of await queued) {
+        expect(!result.success && result.code).toBe('INVALID_STATUS');
+      }
+    });
 
     it('keeps a custom project workflow separate from projects that inherit the global one', async () => {
       const otherProjectId = await createProject('Inheriting Project');
@@ -351,7 +469,7 @@ describe('Workflow Settings & Custom Report Fields', () => {
       );
       if (!custom.success || !inherited.success) throw new Error('Report creation failed');
       expect(custom.value.status).toBe('qa');
-      expect(custom.value.priority).toBe('high');
+      expect(custom.value.priority).toBe('medium');
       expect(inherited.value.status).toBe('open');
       expect(inherited.value.priority).toBe('medium');
 
@@ -465,6 +583,183 @@ describe('Workflow Settings & Custom Report Fields', () => {
       expect(bundle.value.layout.statusPositions.qa).toEqual({ x: 10, y: 20 });
       expect(bundle.value.layout.startPosition).toEqual({ x: 1, y: 2 });
       expect(bundle.value.workflow.initialStatusId).toBe('qa');
+    });
+  });
+
+  describe('per-project priorities and channels', () => {
+    it('overrides priorities and channels independently of workflow and of each other', async () => {
+      const customPriorities = cloneDefaultPrioritySettings();
+      customPriorities.priorities.unshift({
+        id: 'p0',
+        label: 'P0',
+        color: 'red',
+        icon: 'flame',
+      });
+      customPriorities.defaultPriorityId = 'p0';
+
+      const savedPrio = await prioritiesService.saveProject(projectId, customPriorities);
+      expect(savedPrio.success).toBe(true);
+
+      // Workflow and channels remain inherited while priorities are custom
+      const [wfBundle, prioBundle, chanBundle] = await Promise.all([
+        workflowService.getProjectBundle(projectId),
+        prioritiesService.getProjectBundle(projectId),
+        channelsService.getProjectBundle(projectId),
+      ]);
+      if (!wfBundle.success || !prioBundle.success || !chanBundle.success) {
+        throw new Error('Failed to load project bundles');
+      }
+      expect(wfBundle.value.isCustom).toBe(false);
+      expect(prioBundle.value.isCustom).toBe(true);
+      expect(chanBundle.value.isCustom).toBe(false);
+
+      const report = await reportsService.createManual(
+        { projectId, title: 'Custom priority report' },
+        userId
+      );
+      if (!report.success) throw new Error(report.error);
+      expect(report.value.status).toBe('open');
+      expect(report.value.priority).toBe('p0');
+
+      // Reverting priorities fails while a report uses the custom-only priority
+      const blockedRevert = await prioritiesService.resetProject(projectId);
+      expect(blockedRevert.success).toBe(false);
+      if (!blockedRevert.success) expect(blockedRevert.code).toBe('PRIORITY_ITEM_IN_USE');
+
+      // Reassigning priority allows reverting
+      await reportsService.update(report.value.id, { priority: 'medium' }, userId);
+      const reverted = await prioritiesService.resetProject(projectId);
+      expect(reverted.success).toBe(true);
+      if (reverted.success) expect(reverted.value.isCustom).toBe(false);
+
+      // Custom channels work independently as well
+      const customChannels = cloneDefaultChannelSettings();
+      customChannels.channels.push({ id: 'pagerduty', label: 'PagerDuty', color: 'red' });
+      const savedChan = await channelsService.saveProject(projectId, customChannels);
+      expect(savedChan.success).toBe(true);
+
+      const chanReport = await reportsService.createManual(
+        { projectId, title: 'PagerDuty report', channel: 'pagerduty' },
+        userId
+      );
+      expect(chanReport.success).toBe(true);
+
+      const blockedChanRevert = await channelsService.resetProject(projectId);
+      expect(blockedChanRevert.success).toBe(false);
+      if (!blockedChanRevert.success) expect(blockedChanRevert.code).toBe('CHANNEL_ITEM_IN_USE');
+    });
+
+    it('falls back when a partial priority update archives the default without sending defaultPriorityId, and rejects an explicit archived default', async () => {
+      const archivedMedium = cloneDefaultPrioritySettings().priorities.map((p) =>
+        p.id === 'medium' ? { ...p, archived: true } : p
+      );
+
+      // Omitting defaultPriorityId falls back to the first active priority
+      const partialGlobal = await settingsService.update({
+        priorities: { priorities: archivedMedium },
+      });
+      expect(partialGlobal.success).toBe(true);
+      if (partialGlobal.success) {
+        expect(partialGlobal.value.priorities.defaultPriorityId).toBe('highest');
+      }
+
+      // Explicitly passing an archived defaultPriorityId fails
+      const explicitBad = await settingsService.update({
+        priorities: { priorities: archivedMedium, defaultPriorityId: 'medium' },
+      });
+      expect(explicitBad.success).toBe(false);
+      if (!explicitBad.success) expect(explicitBad.code).toBe('INVALID_PRIORITIES');
+
+      // Same behavior on per-project partial save
+      const partialProject = await prioritiesService.saveProject(projectId, {
+        priorities: archivedMedium,
+      });
+      expect(partialProject.success).toBe(true);
+      if (partialProject.success) {
+        expect(partialProject.value.priorities.defaultPriorityId).toBe('highest');
+      }
+    });
+
+    it('publishes priorities.updated and channels.updated events on global and project writes', async () => {
+      const events: Array<{ type: StaffEventType; data: StaffEventData }> = [];
+      const sub = realtimeService.subscribe(
+        'test_sess',
+        (type, data) => events.push({ type, data }),
+        5
+      );
+      if (!sub.success) throw new Error(sub.error);
+      try {
+        const globalPrio = await settingsService.update({
+          priorities: cloneDefaultPrioritySettings(),
+        });
+        expect(globalPrio.success).toBe(true);
+
+        const globalChan = await settingsService.update({
+          channels: cloneDefaultChannelSettings(),
+        });
+        expect(globalChan.success).toBe(true);
+
+        const projectPrio = await prioritiesService.saveProject(
+          projectId,
+          cloneDefaultPrioritySettings()
+        );
+        expect(projectPrio.success).toBe(true);
+
+        const projectPrioReset = await prioritiesService.resetProject(projectId);
+        expect(projectPrioReset.success).toBe(true);
+
+        const projectChan = await channelsService.saveProject(
+          projectId,
+          cloneDefaultChannelSettings()
+        );
+        expect(projectChan.success).toBe(true);
+
+        const projectChanReset = await channelsService.resetProject(projectId);
+        expect(projectChanReset.success).toBe(true);
+
+        expect(events).toEqual([
+          { type: 'priorities.updated', data: {} },
+          { type: 'channels.updated', data: {} },
+          { type: 'priorities.updated', data: { projectId } },
+          { type: 'priorities.updated', data: { projectId } },
+          { type: 'channels.updated', data: { projectId } },
+          { type: 'channels.updated', data: { projectId } },
+        ]);
+      } finally {
+        sub.value();
+      }
+    });
+
+    it('rejects project priority and channel saves and resets with PROJECT_NOT_LICENSED when locked', async () => {
+      const licenseService = getEEProjectLicenseService();
+      if (!licenseService) return;
+      const originalCheckAccess = licenseService.checkAccess;
+      licenseService.checkAccess = () => Result.fail('Project is locked', 'PROJECT_NOT_LICENSED');
+      try {
+        const prioSave = await prioritiesService.saveProject(
+          projectId,
+          cloneDefaultPrioritySettings()
+        );
+        expect(prioSave.success).toBe(false);
+        if (!prioSave.success) expect(prioSave.code).toBe('PROJECT_NOT_LICENSED');
+
+        const prioReset = await prioritiesService.resetProject(projectId);
+        expect(prioReset.success).toBe(false);
+        if (!prioReset.success) expect(prioReset.code).toBe('PROJECT_NOT_LICENSED');
+
+        const chanSave = await channelsService.saveProject(
+          projectId,
+          cloneDefaultChannelSettings()
+        );
+        expect(chanSave.success).toBe(false);
+        if (!chanSave.success) expect(chanSave.code).toBe('PROJECT_NOT_LICENSED');
+
+        const chanReset = await channelsService.resetProject(projectId);
+        expect(chanReset.success).toBe(false);
+        if (!chanReset.success) expect(chanReset.code).toBe('PROJECT_NOT_LICENSED');
+      } finally {
+        licenseService.checkAccess = originalCheckAccess;
+      }
     });
   });
 });

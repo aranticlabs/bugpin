@@ -1,4 +1,6 @@
 import { http, HttpResponse } from 'msw';
+import { DEFAULT_CHANNEL_SETTINGS, type ChannelSettings } from '@shared/channels';
+import { DEFAULT_PRIORITY_SETTINGS, type PrioritySettings } from '@shared/priorities';
 import {
   DEFAULT_WORKFLOW_SETTINGS,
   type WorkflowLayout,
@@ -8,8 +10,7 @@ import { server } from '../../mocks/server';
 
 /**
  * Serves the workflow bundle, records every layout PUT body in `layoutPuts`, counts bundle
- * reads in `counts`, and reports zero
- * usage for every status, priority, and channel.
+ * reads in `counts`, and reports zero usage for every status.
  */
 export function mockWorkflowServer(workflow: WorkflowSettings = DEFAULT_WORKFLOW_SETTINGS) {
   let layout: WorkflowLayout = { statusPositions: {} };
@@ -37,7 +38,7 @@ export function mockWorkflowServer(workflow: WorkflowSettings = DEFAULT_WORKFLOW
     http.get('/api/settings/workflow/usage', () =>
       HttpResponse.json({
         success: true,
-        usage: { statuses: {}, priorities: {}, channels: {} },
+        usage: { statuses: {} },
       })
     ),
     http.put('/api/settings/workflow/layout', async ({ request }) => {
@@ -53,4 +54,40 @@ export function mockWorkflowServer(workflow: WorkflowSettings = DEFAULT_WORKFLOW
   );
 
   return { layoutPuts, counts };
+}
+
+export function mockPrioritiesServer(priorities: PrioritySettings = DEFAULT_PRIORITY_SETTINGS) {
+  server.use(
+    http.get('/api/settings/priorities', () =>
+      HttpResponse.json({
+        success: true,
+        priorities,
+        projectPriorities: {},
+      })
+    ),
+    http.get('/api/settings/priorities/usage', () =>
+      HttpResponse.json({
+        success: true,
+        usage: { priorities: {} },
+      })
+    )
+  );
+}
+
+export function mockChannelsServer(channels: ChannelSettings = DEFAULT_CHANNEL_SETTINGS) {
+  server.use(
+    http.get('/api/settings/channels', () =>
+      HttpResponse.json({
+        success: true,
+        channels,
+        projectChannels: {},
+      })
+    ),
+    http.get('/api/settings/channels/usage', () =>
+      HttpResponse.json({
+        success: true,
+        usage: { channels: {} },
+      })
+    )
+  );
 }

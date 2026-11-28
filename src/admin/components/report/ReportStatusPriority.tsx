@@ -10,7 +10,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
-import type { DefaultReportPriority, WorkflowColor, WorkflowPriorityIcon } from '@shared/types';
+import type { DefaultReportPriority, PriorityIcon, WorkflowColor } from '@shared/types';
 import {
   REPORT_STATUS_LABELS,
   hasOwnKey,
@@ -18,6 +18,8 @@ import {
   WORKFLOW_COLOR_BG,
   WORKFLOW_COLOR_TEXT,
 } from '@shared-ui/lib/status';
+import { useChannels } from '../../hooks/useChannels';
+import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
 import { cn } from '../../lib/utils';
 
@@ -31,7 +33,7 @@ export const REPORT_PRIORITY_LABELS: Record<string, string> = {
   lowest: 'Lowest',
 };
 
-export const PRIORITY_ICON_MAP: Record<WorkflowPriorityIcon, LucideIcon> = {
+export const PRIORITY_ICON_MAP: Record<PriorityIcon, LucideIcon> = {
   'triangle-alert': TriangleAlert,
   'signal-full': Signal,
   'signal-high': SignalHigh,
@@ -45,7 +47,7 @@ export const PRIORITY_ICON_MAP: Record<WorkflowPriorityIcon, LucideIcon> = {
 
 const DEFAULT_PRIORITY_VISUALS: Record<
   DefaultReportPriority,
-  { icon: WorkflowPriorityIcon; color: WorkflowColor; barClassName: string }
+  { icon: PriorityIcon; color: WorkflowColor; barClassName: string }
 > = {
   highest: { icon: 'triangle-alert', color: 'red', barClassName: 'bg-red-500' },
   high: {
@@ -113,7 +115,7 @@ export function ReportPriorityIcon({
   priority: string;
   projectId?: string | null;
 }) {
-  const { priorityById } = useWorkflow(projectId);
+  const { priorityById } = usePriorities(projectId);
   const item = priorityById.get(priority);
   const fallback = isDefaultPriority(priority) ? DEFAULT_PRIORITY_VISUALS[priority] : undefined;
   if (!item && !fallback) return null;
@@ -138,7 +140,7 @@ export function ReportPriorityLabel({
   priority: string;
   projectId?: string | null;
 }) {
-  const { priorityById } = useWorkflow(projectId);
+  const { priorityById } = usePriorities(projectId);
   const item = priorityById.get(priority);
   const fallback = isDefaultPriority(priority) ? DEFAULT_PRIORITY_VISUALS[priority] : undefined;
 
@@ -167,7 +169,7 @@ export function ReportChannelLabel({
   channel: string;
   projectId?: string | null;
 }) {
-  const { channelById } = useWorkflow(projectId);
+  const { channelById } = useChannels(projectId);
   const item = channelById.get(channel);
   const dotClass = item ? WORKFLOW_COLOR_BG[item.color] : 'bg-muted-foreground';
   return (

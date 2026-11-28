@@ -15,7 +15,9 @@ import { reporterCopy } from '../i18n/reporter-copy.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { getStatusLabel, getPriorityLabel, formatReportDate } from '../i18n/labels.js';
 import { workflowService } from './workflow.service.js';
+import { prioritiesService } from './priorities.service.js';
 import {
+  DEFAULT_PRIORITY_SETTINGS,
   DEFAULT_WORKFLOW_SETTINGS,
   isClosedStatus,
   type Report,
@@ -23,6 +25,7 @@ import {
   type EmailTemplateType,
   type LocaleCode,
   type CustomEmailTemplates,
+  type PrioritySettings,
   type WorkflowSettings,
 } from '@shared/types';
 
@@ -62,6 +65,19 @@ async function reportWorkflow(report: Pick<Report, 'projectId'>): Promise<Workfl
       error: error instanceof Error ? error.message : String(error),
     });
     return DEFAULT_WORKFLOW_SETTINGS;
+  }
+}
+
+/** Priority labels in an email follow the report's project priorities; a failed lookup keeps defaults */
+async function reportPriorities(report: Pick<Report, 'projectId'>): Promise<PrioritySettings> {
+  try {
+    return await prioritiesService.getForProject(report.projectId);
+  } catch (error) {
+    logger.warn('Failed to load the project priorities for an email', {
+      projectId: report.projectId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return DEFAULT_PRIORITY_SETTINGS;
   }
 }
 
@@ -311,7 +327,10 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl } = data;
-    const workflow = await reportWorkflow(report);
+    const [workflow, priorities] = await Promise.all([
+      reportWorkflow(report),
+      reportPriorities(report),
+    ]);
 
     const template = await this.getTemplate('newReport', teamLocale);
     const templateData = {
@@ -328,7 +347,7 @@ export const emailService = {
         status: report.status,
         statusFormatted: getStatusLabel(report.status, teamLocale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority, teamLocale, workflow),
+        priorityFormatted: getPriorityLabel(report.priority, teamLocale, priorities),
         url: reportUrl,
         pageUrl: report.metadata?.url || '',
         createdAt: formatReportDate(report.createdAt, teamLocale),
@@ -407,7 +426,7 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl, oldPriority, newPriority } = data;
-    const workflow = await reportWorkflow(report);
+    const priorities = await reportPriorities(report);
 
     const template = await this.getTemplate('priorityChange', teamLocale);
     const templateData = {
@@ -424,9 +443,9 @@ export const emailService = {
         url: reportUrl,
       },
       oldPriority,
-      oldPriorityFormatted: getPriorityLabel(oldPriority, teamLocale, workflow),
+      oldPriorityFormatted: getPriorityLabel(oldPriority, teamLocale, priorities),
       newPriority,
-      newPriorityFormatted: getPriorityLabel(newPriority, teamLocale, workflow),
+      newPriorityFormatted: getPriorityLabel(newPriority, teamLocale, priorities),
     };
 
     const subject = templateService.compileTemplate(template.subject, templateData);
@@ -454,7 +473,10 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName } = data;
-    const workflow = await reportWorkflow(report);
+    const [workflow, priorities] = await Promise.all([
+      reportWorkflow(report),
+      reportPriorities(report),
+    ]);
 
     const template = await this.getTemplate('reportDeleted', teamLocale);
     const templateData = {
@@ -471,7 +493,7 @@ export const emailService = {
         status: report.status,
         statusFormatted: getStatusLabel(report.status, teamLocale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority, teamLocale, workflow),
+        priorityFormatted: getPriorityLabel(report.priority, teamLocale, priorities),
       },
     };
 
@@ -603,7 +625,10 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl } = data;
-    const workflow = await reportWorkflow(report);
+    const [workflow, priorities] = await Promise.all([
+      reportWorkflow(report),
+      reportPriorities(report),
+    ]);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
     const template = await this.getTemplate('reporterConfirmation', locale);
@@ -623,7 +648,7 @@ export const emailService = {
         status: report.status,
         statusFormatted: getStatusLabel(report.status, locale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority, locale, workflow),
+        priorityFormatted: getPriorityLabel(report.priority, locale, priorities),
         createdAt: formatReportDate(report.createdAt, locale),
       },
     };
@@ -723,7 +748,7 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, oldPriority, newPriority } = data;
-    const workflow = await reportWorkflow(report);
+    const priorities = await reportPriorities(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
     const template = await this.getTemplate('reporterPriorityChange', locale);
@@ -741,12 +766,12 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority, locale, workflow),
+        priorityFormatted: getPriorityLabel(report.priority, locale, priorities),
       },
       oldPriority,
-      oldPriorityFormatted: getPriorityLabel(oldPriority, locale, workflow),
+      oldPriorityFormatted: getPriorityLabel(oldPriority, locale, priorities),
       newPriority,
-      newPriorityFormatted: getPriorityLabel(newPriority, locale, workflow),
+      newPriorityFormatted: getPriorityLabel(newPriority, locale, priorities),
     };
 
     const subject = templateService.compileTemplate(template.subject, templateData);

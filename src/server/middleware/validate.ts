@@ -18,9 +18,9 @@ import {
   TABLE_PAGE_SIZES,
   THEME_PREFERENCES,
   ANY_TRANSITION_SOURCE,
+  PRIORITY_ICONS,
   WORKFLOW_COLORS,
   WORKFLOW_ID_PATTERN,
-  WORKFLOW_PRIORITY_ICONS,
   WORKFLOW_SIDES,
   WORKFLOW_STATUS_ICONS,
   type LocaleCode,
@@ -63,21 +63,20 @@ const workflowStatusSchema = z
     archived: z.boolean().optional(),
     hiddenFromBoard: z.boolean().optional(),
     hiddenFromPortal: z.boolean().optional(),
-    position: workflowPositionSchema.optional(),
   })
   .strict();
 
-const workflowPrioritySchema = z
+const priorityItemSchema = z
   .object({
     id: workflowIdSchema,
     label: z.string().trim().min(1).max(60),
     color: z.enum(WORKFLOW_COLORS),
-    icon: z.enum(WORKFLOW_PRIORITY_ICONS),
+    icon: z.enum(PRIORITY_ICONS),
     archived: z.boolean().optional(),
   })
   .strict();
 
-const workflowChannelSchema = z
+const channelItemSchema = z
   .object({
     id: workflowIdSchema,
     label: z.string().trim().min(1).max(60),
@@ -89,11 +88,7 @@ const workflowChannelSchema = z
 const workflowSettingsSchema = z
   .object({
     statuses: z.array(workflowStatusSchema).min(1).max(50).optional(),
-    priorities: z.array(workflowPrioritySchema).min(1).max(50).optional(),
-    channels: z.array(workflowChannelSchema).max(50).optional(),
     initialStatusId: workflowIdSchema.optional(),
-    defaultPriorityId: workflowIdSchema.optional(),
-    startPosition: workflowPositionSchema.optional(),
     startEdge: z
       .object({
         statusId: workflowIdSchema,
@@ -103,6 +98,19 @@ const workflowSettingsSchema = z
       .strict()
       .optional(),
     transitions: z.array(workflowTransitionSchema).max(300).optional(),
+  })
+  .strict();
+
+const prioritySettingsSchema = z
+  .object({
+    priorities: z.array(priorityItemSchema).min(1).max(50).optional(),
+    defaultPriorityId: workflowIdSchema.optional(),
+  })
+  .strict();
+
+const channelSettingsSchema = z
+  .object({
+    channels: z.array(channelItemSchema).max(50).optional(),
   })
   .strict();
 
@@ -533,6 +541,8 @@ export const schemas = {
     })
     .strict(),
   updateProjectWorkflow: workflowSettingsSchema,
+  updateProjectPriorities: prioritySettingsSchema,
+  updateProjectChannels: channelSettingsSchema,
   reporterActivitySeen: z
     .object({ lastReporterActivityAt: z.string().datetime({ offset: true }) })
     .strict(),
@@ -608,12 +618,19 @@ export const schemas = {
   // Create project request
   createProject: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-    // A custom workflow goes through the workflow endpoints, which validate it.
+    // Custom workflow, priorities, and channels go through their dedicated endpoints.
     settings: z
       .record(z.string(), z.unknown())
-      .refine((settings) => !('workflow' in settings) && !('workflowLayout' in settings), {
-        message: 'Set a custom workflow after creating the project',
-      })
+      .refine(
+        (settings) =>
+          !('workflow' in settings) &&
+          !('workflowLayout' in settings) &&
+          !('priorities' in settings) &&
+          !('channels' in settings),
+        {
+          message: 'Set custom workflow, priorities, or channels after creating the project',
+        }
+      )
       .optional(),
   }),
 
@@ -851,6 +868,8 @@ export const schemas = {
         .strict()
         .optional(),
       workflow: workflowSettingsSchema.optional(),
+      priorities: prioritySettingsSchema.optional(),
+      channels: channelSettingsSchema.optional(),
       widgetLauncherButton: widgetLauncherButtonGlobalSchema.optional(),
       smtpEnabled: z.boolean().optional(),
       smtpConfig: z

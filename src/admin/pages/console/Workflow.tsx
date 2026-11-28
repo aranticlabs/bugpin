@@ -1,13 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { LoadError } from '../../components/dashboard/LoadError';
+import { SettingsLoadingCard } from '../../components/settings/ItemEditorControls';
 import { Alert, AlertDescription } from '../../components/ui/alert';
-import { Card, CardContent } from '../../components/ui/card';
-import { Spinner } from '../../components/ui/spinner';
+import { Card } from '../../components/ui/card';
 import { WorkflowEditor, useSaveWorkflowLayout } from '../../components/workflow/WorkflowEditor';
 import { useUpdateSettings } from '../../hooks/useSettings';
 import { useWorkflowBundle, workflowKeys, type WorkflowBundle } from '../../hooks/useWorkflow';
 
-/** Settings > Workflow: the instance-wide workflow that projects inherit */
+/** Settings > Workspace > Workflow: the instance-wide statuses and transitions that projects inherit */
 export function Workflow() {
   const queryClient = useQueryClient();
   const { bundle, isLoading, loadFailed, refetch } = useWorkflowBundle();
@@ -15,15 +15,7 @@ export function Workflow() {
   const layoutMutation = useSaveWorkflowLayout();
   const customCount = Object.keys(bundle.projectWorkflows).length;
 
-  if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="py-12">
-          <Spinner className="mx-auto text-primary" />
-        </CardContent>
-      </Card>
-    );
-  }
+  if (isLoading) return <SettingsLoadingCard />;
 
   // Editing the defaults shown after a failed load would replace the saved workflow.
   if (loadFailed) {

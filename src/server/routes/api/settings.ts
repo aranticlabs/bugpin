@@ -8,6 +8,8 @@ import { settingsService } from '../../services/settings.service.js';
 import { reporterPortalSettingsService } from '../../services/reporter-portal-settings.service.js';
 import { settingsCacheService } from '../../services/settings-cache.service.js';
 import { workflowService } from '../../services/workflow.service.js';
+import { prioritiesService } from '../../services/priorities.service.js';
+import { channelsService } from '../../services/channels.service.js';
 import { emailService } from '../../services/email.service.js';
 import { templateService } from '../../services/template.service.js';
 import {
@@ -73,6 +75,40 @@ settings.put(
     return c.json({ success: true, layout: result.value });
   }
 );
+
+// Global priorities plus every project's custom override, readable by all staff
+settings.get('/priorities', async (c) => {
+  const { priorities, projectPriorities } = await prioritiesService.getAllForClient();
+  return c.json({ success: true, priorities, projectPriorities });
+});
+
+settings.get('/priorities/usage', authorize(['admin']), async (c) => {
+  const projectId = c.req.query('projectId') || undefined;
+  const result = await prioritiesService.getUsage(projectId);
+  if (!result.success)
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
+  return c.json({ success: true, usage: result.value });
+});
+
+// Global channels plus every project's custom override, readable by all staff
+settings.get('/channels', async (c) => {
+  const { channels, projectChannels } = await channelsService.getAllForClient();
+  return c.json({ success: true, channels, projectChannels });
+});
+
+settings.get('/channels/usage', authorize(['admin']), async (c) => {
+  const projectId = c.req.query('projectId') || undefined;
+  const result = await channelsService.getUsage(projectId);
+  if (!result.success)
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
+  return c.json({ success: true, usage: result.value });
+});
 
 // The configured Application URL and the address BugPin derives for this request, for
 // comparison with the address in the browser (Admin only)

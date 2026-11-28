@@ -30,12 +30,16 @@ import type {
   DiagnosticSettings,
   TwoFactorPolicy,
   WorkflowSettings,
+  PrioritySettings,
+  ChannelSettings,
 } from '@shared/types';
 import type { PasswordPolicy } from '@shared/password-policy';
 import { portalOperatorsRepo } from '../database/repositories/portal-operators.repo.js';
 import { reporterPortalSettingsService } from './reporter-portal-settings.service.js';
 import { realtimeService } from './realtime.service.js';
 import { dropInheritedStartEdge, workflowService } from './workflow.service.js';
+import { prioritiesService } from './priorities.service.js';
+import { channelsService } from './channels.service.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 
 // Types
@@ -93,6 +97,10 @@ export interface UpdateSettingsInput {
   adminButton?: Partial<AdminButtonColors>;
   // Workflow settings
   workflow?: Partial<WorkflowSettings>;
+  // Priority settings
+  priorities?: Partial<PrioritySettings>;
+  // Channel settings
+  channels?: Partial<ChannelSettings>;
 }
 
 export interface TestEmailInput {
@@ -460,6 +468,21 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
     if (!workflowValid.success) return workflowValid;
     updates.workflow = workflowValid.value;
   }
+  if (input.priorities !== undefined) {
+    const valid = prioritiesService.validateUpdate(current.priorities, input.priorities, {
+      excludeProjectIds: await prioritiesService.getCustomProjectIds(),
+    });
+    if (!valid.success) return valid;
+    updates.priorities = valid.value;
+  }
+  if (input.channels !== undefined) {
+    const mergedChannels = mergeDefined(current.channels, input.channels);
+    const valid = channelsService.validateUpdate(current.channels, mergedChannels, {
+      excludeProjectIds: await channelsService.getCustomProjectIds(),
+    });
+    if (!valid.success) return valid;
+    updates.channels = valid.value;
+  }
 
   // SMTP and S3 settings
   if (input.smtpEnabled !== undefined) updates.smtpEnabled = input.smtpEnabled;
@@ -481,6 +504,8 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
     realtimeService.invalidatePortalAccess({ all: true });
 
   if (updates.workflow) realtimeService.publish('workflow.updated', {});
+  if (updates.priorities) realtimeService.publish('priorities.updated', {});
+  if (updates.channels) realtimeService.publish('channels.updated', {});
 
   logger.info('Settings updated', { updates: Object.keys(updates) });
   return Result.ok(toClientSettings(settings));

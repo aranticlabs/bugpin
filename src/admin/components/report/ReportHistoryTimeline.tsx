@@ -3,6 +3,7 @@ import { getAvatarColor, getAvatarInitials } from '@shared-ui/lib/avatar';
 import { cn } from '../../lib/utils';
 import { Spinner } from '../ui/spinner';
 import { formatDateTime } from '../../lib/format';
+import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
 import type { ReportHistoryEntry } from '@shared/types';
 import { hasOwnKey } from '@shared-ui/lib/status';
@@ -60,7 +61,8 @@ export function ReportHistoryTimeline({
   isLoading,
   projectId,
 }: ReportHistoryTimelineProps) {
-  const { statusById, priorityById } = useWorkflow(projectId);
+  const { statusById } = useWorkflow(projectId);
+  const { priorityById } = usePriorities(projectId);
   const statusLabel = (id: string | null | undefined) =>
     (id &&
       (statusById.get(id)?.label ??

@@ -1,7 +1,8 @@
 import {
-  DEFAULT_WORKFLOW_PRIORITIES,
+  DEFAULT_PRIORITIES,
   DEFAULT_WORKFLOW_STATUSES,
   type LocaleCode,
+  type PrioritySettings,
   type ReportStatus,
   type ReportPriority,
   type WorkflowSettings,
@@ -72,10 +73,10 @@ export function getStatusLabel(
 export function getPriorityLabel(
   priority: ReportPriority,
   locale: LocaleCode,
-  workflow?: WorkflowSettings
+  priorities?: Pick<PrioritySettings, 'priorities'>
 ): string {
   return (
-    workflowLabel(workflow?.priorities, DEFAULT_WORKFLOW_PRIORITIES, priority) ??
+    workflowLabel(priorities?.priorities, DEFAULT_PRIORITIES, priority) ??
     priorityLabels[locale]?.[priority] ??
     priorityLabels.en[priority] ??
     priority

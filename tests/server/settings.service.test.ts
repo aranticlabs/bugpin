@@ -7,7 +7,12 @@ import { cleanupService } from '../../src/server/services/cleanup.service';
 import { getEELicenseService } from '../../src/server/utils/ee';
 import { DEFAULT_PASSWORD_POLICY } from '../../src/shared/password-policy';
 import type { AppSettings } from '../../src/shared/types';
-import { DEFAULT_REPORTER_PORTAL_LIMITS, DEFAULT_WORKFLOW_SETTINGS } from '../../src/shared/types';
+import {
+  DEFAULT_CHANNEL_SETTINGS,
+  DEFAULT_PRIORITY_SETTINGS,
+  DEFAULT_REPORTER_PORTAL_LIMITS,
+  DEFAULT_WORKFLOW_SETTINGS,
+} from '../../src/shared/types';
 
 function createBaseSettings(): AppSettings {
   const baseColors = {
@@ -29,6 +34,8 @@ function createBaseSettings(): AppSettings {
     reporterPortal: { enabled: false, allowNewReports: false },
     reporterPortalLimits: DEFAULT_REPORTER_PORTAL_LIMITS,
     workflow: DEFAULT_WORKFLOW_SETTINGS,
+    priorities: DEFAULT_PRIORITY_SETTINGS,
+    channels: DEFAULT_CHANNEL_SETTINGS,
     retentionDays: 90,
     rateLimitPerMinute: 10,
     sessionMaxAgeDays: 7,

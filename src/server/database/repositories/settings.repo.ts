@@ -21,6 +21,8 @@ import type {
 import {
   DEFAULT_DIAGNOSTIC_SETTINGS,
   DEFAULT_REPORTER_PORTAL_LIMITS,
+  normalizeChannelSettings,
+  normalizePrioritySettings,
   normalizeWorkflowSettings,
 } from '@shared/types';
 import { DEFAULT_REPORTER_PORTAL } from '@shared/reporter-portal';
@@ -211,6 +213,8 @@ const KEY_MAP: Record<string, string> = {
   emailTemplates: 'email_templates',
   language: 'language',
   workflow: 'workflow',
+  priorities: 'priorities',
+  channels: 'channels',
 };
 
 // Repository
@@ -446,6 +450,9 @@ function readAll(): AppSettings {
     },
     // Workflow settings
     workflow: normalizeWorkflowSettings(settings.workflow),
+    // Priorities and channels
+    priorities: normalizePrioritySettings(settings.priorities),
+    channels: normalizeChannelSettings(settings.channels),
   };
 }
 

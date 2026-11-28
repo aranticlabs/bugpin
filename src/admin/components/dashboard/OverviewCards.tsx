@@ -3,7 +3,7 @@ import { ArrowDownRight, ArrowUpRight, Bug, Info, UserX } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Avatar, AvatarFallback } from '../ui/avatar';
 import { getAvatarColor, getAvatarInitials } from '@shared-ui/lib/avatar';
-import { useWorkflow } from '../../hooks/useWorkflow';
+import { usePriorities } from '../../hooks/usePriorities';
 import { ScrollArea } from '../ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import {
@@ -264,7 +264,7 @@ export function BacklogPriorityCard({
   projectId?: string;
   className?: string;
 }) {
-  const { priorityById } = useWorkflow(projectId);
+  const { priorityById } = usePriorities(projectId);
   const priorities = Object.keys(backlog);
   const total = priorities.reduce((sum, priority) => sum + (backlog[priority] ?? 0), 0);
   return (

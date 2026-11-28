@@ -11,6 +11,7 @@ import { checkProjectLicense } from '../../utils/project-license.js';
 import { generateSecureToken } from '../../utils/secure-token.js';
 import { Result } from '../../utils/result.js';
 import { logger } from '../../utils/logger.js';
+import { runSettingsWrite } from '../../utils/settings-write-queue.js';
 import {
   canTransitionStatus,
   getDefaultStatusId,
@@ -496,39 +497,42 @@ export const githubSyncService = {
       return Result.ok(undefined);
     }
 
-    const workflow = await workflowService.getForProject(integration.projectId);
     let newStatus: ReportStatus | undefined;
     try {
-      newStatus = reportsRepo.transaction((): ReportStatus | undefined => {
-        const current = reportsRepo.findByIdSync(report.id);
-        if (
-          !current ||
-          current.projectId !== integration.projectId ||
-          current.githubIssueNumber !== issue.number
-        )
-          return;
-        const done = isDoneStatus(workflow, current.status);
-        let status: ReportStatus | null;
-        if (action === 'closed' && issue.state === 'closed' && !done) {
-          status = closedIssueTargetStatus(workflow, current.status);
-        } else if (action === 'reopened' && issue.state === 'open' && done) {
-          status = getDefaultStatusId(workflow);
-        } else return;
-        if (!status || status === current.status) return;
-        reportsRepo.applyUpdate(
-          current.id,
-          { status },
-          false,
-          getStatusCategory(workflow, status),
-          getStatusCategory(workflow, current.status)
-        );
-        reportHistoryRepo.insert({
-          reportId: current.id,
-          action: 'status_changed',
-          oldValue: current.status,
-          newValue: status,
+      // Queued with the settings writes, so the target status cannot be deleted before the write.
+      newStatus = await runSettingsWrite(async () => {
+        const workflow = await workflowService.getForProject(integration.projectId);
+        return reportsRepo.transaction((): ReportStatus | undefined => {
+          const current = reportsRepo.findByIdSync(report.id);
+          if (
+            !current ||
+            current.projectId !== integration.projectId ||
+            current.githubIssueNumber !== issue.number
+          )
+            return;
+          const done = isDoneStatus(workflow, current.status);
+          let status: ReportStatus | null;
+          if (action === 'closed' && issue.state === 'closed' && !done) {
+            status = closedIssueTargetStatus(workflow, current.status);
+          } else if (action === 'reopened' && issue.state === 'open' && done) {
+            status = getDefaultStatusId(workflow);
+          } else return;
+          if (!status || status === current.status) return;
+          reportsRepo.applyUpdate(
+            current.id,
+            { status },
+            false,
+            getStatusCategory(workflow, status),
+            getStatusCategory(workflow, current.status)
+          );
+          reportHistoryRepo.insert({
+            reportId: current.id,
+            action: 'status_changed',
+            oldValue: current.status,
+            newValue: status,
+          });
+          return status;
         });
-        return status;
       });
     } catch (error) {
       logger.error('Failed to apply GitHub issue status', error, { reportId: report.id });

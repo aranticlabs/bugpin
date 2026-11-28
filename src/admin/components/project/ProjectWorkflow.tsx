@@ -122,10 +122,12 @@ export function ProjectWorkflow({ projectId }: { projectId: string }) {
         <Alert role="note" className="border-primary/20 bg-primary/10">
           <Info className="h-4 w-4" />
           <AlertDescription>
-            Inherits the global workflow. Turn on Custom to change it for this project.{' '}
+            Inherits the global workflow. Turn on Custom to change it for this project. Edit the
+            global{' '}
             <Link to="/settings/workflow" className="underline">
-              Edit global workflow
+              workflow
             </Link>
+            .
           </AlertDescription>
         </Alert>
       )}
@@ -155,9 +157,8 @@ export function ProjectWorkflow({ projectId }: { projectId: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Use the global workflow again?</AlertDialogTitle>
             <AlertDialogDescription>
-              This project's custom statuses, priorities, channels and transitions are removed.
-              Reverting fails while reports still use a status, priority or channel the global
-              workflow does not have.
+              This project's custom statuses and transitions are removed. Reverting fails while
+              reports still use a status the global workflow does not have.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

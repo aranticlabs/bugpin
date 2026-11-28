@@ -21,8 +21,14 @@ import { checkProjectLicense } from '../utils/project-license.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
+import { runSettingsWrite } from '../utils/settings-write-queue.js';
 import { normalizeMimeType } from '@shared/mime';
-import { getDefaultPriorityId, getDefaultStatusId, normalizeWorkflowSettings } from '@shared/types';
+import {
+  getDefaultPriorityId,
+  getDefaultStatusId,
+  normalizePrioritySettings,
+  normalizeWorkflowSettings,
+} from '@shared/types';
 import type { PortalReportDetail } from '@shared/portal-types';
 
 export const portalSubmissionsService = {
@@ -139,70 +145,77 @@ export const portalSubmissionsService = {
         });
         staged.push({ ...saved, reportId: id, type, uploadedByReporterId: reporterId });
       }
-      settings = await settingsCacheService.getAll();
-      const result = portalReportsRepo.transaction((): Result<void> => {
-        const currentAuthor = reportersRepo.findById(reporterId);
-        if (!currentAuthor || currentAuthor.suspendedAt)
-          return Result.fail('Authentication required', 'UNAUTHORIZED');
-        const current = portalReportsRepo.submissionContext(projectId, reporterId);
-        if (!current) return Result.fail('Project not found', 'NOT_FOUND');
-        const allowed = checkProjectLicense(projectId);
-        if (!allowed.success) return allowed;
-        for (const file of staged) {
-          const limit =
-            file.type === 'video'
-              ? (current.settings.screenshot?.maxVideoUploadSizeMb ??
-                settings.screenshot.maxVideoUploadSizeMb)
-              : (current.settings.screenshot?.maxImageUploadSizeMb ??
-                settings.screenshot.maxImageUploadSizeMb);
-          if (file.sizeBytes > limit * 1024 * 1024)
-            return Result.fail('File exceeds the project size limit', 'INVALID_FILE');
-        }
-        const currentQuota = uploadQuotaService.check(
-          reporterId,
-          staged.reduce((n, file) => n + file.sizeBytes, 0),
-          settings.reporterPortalLimits.uploadMbPerReporterPerDay
-        );
-        if (!currentQuota.success) return currentQuota;
-        releaseVideo?.();
-        releaseVideo = undefined;
-        const currentReservation = videoQuotaService.reserve(
-          projectId,
-          staged.reduce((n, file) => n + (file.type === 'video' ? file.sizeBytes : 0), 0),
-          (current.settings.screenshot?.maxVideoUploadMbPerDay ??
-            settings.screenshot.maxVideoUploadMbPerDay) *
-            1024 *
-            1024
-        );
-        if (!currentReservation.success) return currentReservation;
-        releaseVideo = currentReservation.value;
-        const workflow = current.settings.workflow
-          ? normalizeWorkflowSettings(current.settings.workflow)
-          : settings.workflow;
-        portalReportsRepo.insertSubmission({
-          id,
-          projectId,
-          reporterId,
-          title,
-          description,
-          email: current.email,
-          displayName: current.displayName,
-          locale: current.locale,
-          assignedTo: current.assignedTo,
-          status: getDefaultStatusId(workflow),
-          priority: getDefaultPriorityId(workflow),
-          now: new Date().toISOString(),
-        });
-        for (const file of staged) filesRepo.insert(file);
-        reportHistoryRepo.insert({ reportId: id, action: 'created' });
-        if (current.assignedTo)
-          reportHistoryRepo.insert({
-            reportId: id,
-            action: 'assignee_changed',
-            oldValue: null,
-            newValue: current.assignedTo,
+      // Queued with the settings writes, so the default status and priority cannot be deleted
+      // between reading them and inserting the report.
+      const result = await runSettingsWrite(async () => {
+        settings = await settingsCacheService.getAll();
+        return portalReportsRepo.transaction((): Result<void> => {
+          const currentAuthor = reportersRepo.findById(reporterId);
+          if (!currentAuthor || currentAuthor.suspendedAt)
+            return Result.fail('Authentication required', 'UNAUTHORIZED');
+          const current = portalReportsRepo.submissionContext(projectId, reporterId);
+          if (!current) return Result.fail('Project not found', 'NOT_FOUND');
+          const allowed = checkProjectLicense(projectId);
+          if (!allowed.success) return allowed;
+          for (const file of staged) {
+            const limit =
+              file.type === 'video'
+                ? (current.settings.screenshot?.maxVideoUploadSizeMb ??
+                  settings.screenshot.maxVideoUploadSizeMb)
+                : (current.settings.screenshot?.maxImageUploadSizeMb ??
+                  settings.screenshot.maxImageUploadSizeMb);
+            if (file.sizeBytes > limit * 1024 * 1024)
+              return Result.fail('File exceeds the project size limit', 'INVALID_FILE');
+          }
+          const currentQuota = uploadQuotaService.check(
+            reporterId,
+            staged.reduce((n, file) => n + file.sizeBytes, 0),
+            settings.reporterPortalLimits.uploadMbPerReporterPerDay
+          );
+          if (!currentQuota.success) return currentQuota;
+          releaseVideo?.();
+          releaseVideo = undefined;
+          const currentReservation = videoQuotaService.reserve(
+            projectId,
+            staged.reduce((n, file) => n + (file.type === 'video' ? file.sizeBytes : 0), 0),
+            (current.settings.screenshot?.maxVideoUploadMbPerDay ??
+              settings.screenshot.maxVideoUploadMbPerDay) *
+              1024 *
+              1024
+          );
+          if (!currentReservation.success) return currentReservation;
+          releaseVideo = currentReservation.value;
+          const workflow = current.settings.workflow
+            ? normalizeWorkflowSettings(current.settings.workflow)
+            : settings.workflow;
+          const priorities = current.settings.priorities
+            ? normalizePrioritySettings(current.settings.priorities)
+            : settings.priorities;
+          portalReportsRepo.insertSubmission({
+            id,
+            projectId,
+            reporterId,
+            title,
+            description,
+            email: current.email,
+            displayName: current.displayName,
+            locale: current.locale,
+            assignedTo: current.assignedTo,
+            status: getDefaultStatusId(workflow),
+            priority: getDefaultPriorityId(priorities),
+            now: new Date().toISOString(),
           });
-        return Result.ok(undefined);
+          for (const file of staged) filesRepo.insert(file);
+          reportHistoryRepo.insert({ reportId: id, action: 'created' });
+          if (current.assignedTo)
+            reportHistoryRepo.insert({
+              reportId: id,
+              action: 'assignee_changed',
+              oldValue: null,
+              newValue: current.assignedTo,
+            });
+          return Result.ok(undefined);
+        });
       });
       if (!result.success) return result;
       committed = true;

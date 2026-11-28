@@ -66,6 +66,8 @@ export const realtimeService = {
       !portalSessions.size ||
       type === 'reporter_activity.changed' ||
       type === 'workflow.updated' ||
+      type === 'priorities.updated' ||
+      type === 'channels.updated' ||
       !data.reportId
     )
       return;

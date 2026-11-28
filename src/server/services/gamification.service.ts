@@ -7,11 +7,13 @@ import {
   type UserResolutionRow,
 } from '../database/repositories/gamification.repo.js';
 import {
-  DEFAULT_WORKFLOW_SCOPE,
-  workflowForProject,
+  DEFAULT_PRIORITY_SCOPE,
+  forProject,
+  type PriorityScope,
   type WorkflowScope,
 } from '../database/workflow-sql.js';
 import { userPreferencesService } from './user-preferences.service.js';
+import { prioritiesService } from './priorities.service.js';
 import { workflowService } from './workflow.service.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
@@ -31,10 +33,10 @@ import {
   type GamificationSettings,
   type GamificationTeam,
   type GamificationUser,
+  type PrioritySettings,
   type TeamMember,
   type TeamPeriod,
   type User,
-  type WorkflowSettings,
   getUrgentPriorityIds,
 } from '@shared/types';
 
@@ -197,11 +199,11 @@ export function resolvedEarly(
 }
 
 /**
- * XP for a priority by its position in the workflow, spread over the default tiers from most to
- * least urgent, so the default priorities keep their fixed values and custom ones get a share.
+ * XP for a priority by its position in the priority order, spread over the default tiers from most
+ * to least urgent, so the default priorities keep their fixed values and custom ones get a share.
  */
-export function xpForPriority(workflow: WorkflowSettings, priority: string): number {
-  const ids = workflow.priorities.map((item) => item.id);
+export function xpForPriority(config: PrioritySettings, priority: string): number {
+  const ids = config.priorities.map((item) => item.id);
   const index = ids.indexOf(priority);
   if (index === -1) return XP_BY_PRIORITY[priority] ?? XP_BY_PRIORITY.medium;
   if (ids.length === 1) return XP_BY_PRIORITY.medium;
@@ -212,12 +214,12 @@ export function xpForPriority(workflow: WorkflowSettings, priority: string): num
 export function xpFor(
   resolutions: UserResolutionRow[],
   reporterMessages: number,
-  workflows: WorkflowScope = DEFAULT_WORKFLOW_SCOPE
+  priorities: PriorityScope = DEFAULT_PRIORITY_SCOPE
 ): number {
   const fromResolutions = resolutions.reduce(
     (sum, row) =>
       sum +
-      xpForPriority(workflowForProject(workflows, row.projectId), row.priority) *
+      xpForPriority(forProject(priorities, row.projectId), row.priority) *
         (resolvedEarly(row) ? 2 : 1),
     0
   );
@@ -227,12 +229,12 @@ export function xpFor(
 export function buildProgress(
   resolutions: UserResolutionRow[],
   reporterMessages: readonly ReporterMessageRow[] = [],
-  workflows: WorkflowScope = DEFAULT_WORKFLOW_SCOPE
+  priorities: PriorityScope = DEFAULT_PRIORITY_SCOPE
 ): GamificationProgress {
   const urgentOf = (row: UserResolutionRow) =>
-    getUrgentPriorityIds(workflowForProject(workflows, row.projectId));
+    getUrgentPriorityIds(forProject(priorities, row.projectId));
   const mostUrgentOf = (row: UserResolutionRow) => urgentOf(row).slice(0, 1);
-  const xp = xpFor(resolutions, reporterMessages.length, workflows);
+  const xp = xpFor(resolutions, reporterMessages.length, priorities);
   const resolvedTimes = resolutions.map((row) => row.resolvedAt);
   const earlyResolvedTimes = resolutions.filter(resolvedEarly).map((row) => row.resolvedAt);
   const achievements: AchievementProgress[] = [
@@ -253,6 +255,11 @@ export function buildProgress(
 
 async function loadWorkflowScope(): Promise<WorkflowScope> {
   const { global, byProject } = await workflowService.getEffectiveForProjects();
+  return { fallback: global, byProject };
+}
+
+async function loadPriorityScope(): Promise<PriorityScope> {
+  const { global, byProject } = await prioritiesService.getEffectiveForProjects();
   return { fallback: global, byProject };
 }
 
@@ -303,7 +310,8 @@ function toGamificationUser(user: User, optedOut: boolean): GamificationUser {
 function resolveXpFor(
   userId: string,
   now: number,
-  workflows: WorkflowScope
+  workflows: WorkflowScope,
+  priorities: PriorityScope
 ): Record<string, number> {
   const resolvedAt = new Date(now).toISOString();
   return Object.fromEntries(
@@ -313,7 +321,7 @@ function resolveXpFor(
         row.reportId,
         row.resolvedBefore
           ? 0
-          : xpForPriority(workflowForProject(workflows, row.projectId), row.priority) *
+          : xpForPriority(forProject(priorities, row.projectId), row.priority) *
             (resolvedEarly({ ...row, resolvedAt }) ? 2 : 1),
       ])
   );
@@ -382,16 +390,18 @@ export const gamificationService = {
     user: User,
     resolutions: UserResolutionRow[],
     now = Date.now(),
-    workflows?: WorkflowScope
+    workflows?: WorkflowScope,
+    priorities?: PriorityScope
   ): Promise<Result<PersonalGamification | null>> {
     const active = await this.isActiveFor(user);
     if (!active.success) return active;
     if (!active.value) return Result.ok(null);
-    const scope = workflows ?? (await loadWorkflowScope());
+    const workflowScope = workflows ?? (await loadWorkflowScope());
+    const priorityScope = priorities ?? (await loadPriorityScope());
     const messages = gamificationRepo.listReporterMessageTimes([user.id]);
     return Result.ok({
-      progress: buildProgress(resolutions, messages, scope),
-      resolveXp: resolveXpFor(user.id, now, scope),
+      progress: buildProgress(resolutions, messages, priorityScope),
+      resolveXp: resolveXpFor(user.id, now, workflowScope, priorityScope),
     });
   },
 
@@ -412,7 +422,7 @@ export const gamificationService = {
     }
     const people = (await usersRepo.findAll()).filter((user) => user.isActive && takesPart(user));
     const ids = people.map((user) => user.id);
-    const workflows = await loadWorkflowScope();
+    const [workflows, priorities] = await Promise.all([loadWorkflowScope(), loadPriorityScope()]);
     const resolutionsBy = groupByUser(gamificationRepo.listUserResolutions(ids, workflows));
     const messagesBy = groupByUser(gamificationRepo.listReporterMessageTimes(ids));
     const since = period === 'all' ? null : now - TEAM_PERIOD_DAYS[period] * DAY_MS;
@@ -421,7 +431,7 @@ export const gamificationService = {
     const members: TeamMember[] = people.map((user) => {
       const resolutions = resolutionsBy.get(user.id) ?? [];
       const messages = messagesBy.get(user.id) ?? [];
-      const progress = buildProgress(resolutions, messages, workflows);
+      const progress = buildProgress(resolutions, messages, priorities);
       return {
         id: user.id,
         name: user.name,
@@ -434,7 +444,7 @@ export const gamificationService = {
             : xpFor(
                 resolutions.filter((row) => inPeriod(row.resolvedAt)),
                 messages.filter((row) => inPeriod(row.at)).length,
-                workflows
+                priorities
               ),
         achievements: progress.achievements,
       };

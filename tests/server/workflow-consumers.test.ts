@@ -18,12 +18,15 @@ import { gamificationRepo } from '../../src/server/database/repositories/gamific
 import { dashboardService } from '../../src/server/services/dashboard.service';
 import { buildProgress, xpForPriority } from '../../src/server/services/gamification.service';
 import { emailService } from '../../src/server/services/email.service';
+import { prioritiesService } from '../../src/server/services/priorities.service';
 import { reportsService } from '../../src/server/services/reports.service';
 import { workspaceViewsService } from '../../src/server/services/workspace-views.service';
 import { workflowService } from '../../src/server/services/workflow.service';
 import { getPriorityLabel, getStatusLabel } from '../../src/server/i18n/labels';
 import {
+  DEFAULT_PRIORITY_SETTINGS,
   DEFAULT_WORKFLOW_SETTINGS,
+  type PrioritySettings,
   type Report,
   type ReportMetadata,
   type User,
@@ -47,18 +50,21 @@ const metadata: ReportMetadata = {
   timestamp: new Date(NOW).toISOString(),
 };
 
+const customPriorities: PrioritySettings = {
+  priorities: [
+    { id: 'p0', label: 'P0', color: 'red', icon: 'flame' },
+    { id: 'p1', label: 'P1', color: 'orange', icon: 'arrow-up' },
+    { id: 'p2', label: 'P2', color: 'amber', icon: 'minus' },
+    { id: 'p3', label: 'P3', color: 'slate', icon: 'arrow-down' },
+  ],
+  defaultPriorityId: 'p2',
+};
+
 function customWorkflow(statuses: WorkflowStatus[]): WorkflowSettings {
   return {
     ...DEFAULT_WORKFLOW_SETTINGS,
     statuses,
-    priorities: [
-      { id: 'p0', label: 'P0', color: 'red', icon: 'flame' },
-      { id: 'p1', label: 'P1', color: 'orange', icon: 'arrow-up' },
-      { id: 'p2', label: 'P2', color: 'amber', icon: 'minus' },
-      { id: 'p3', label: 'P3', color: 'slate', icon: 'arrow-down' },
-    ],
     initialStatusId: statuses[0]!.id,
-    defaultPriorityId: 'p2',
     transitions: statuses.map((status) => ({
       id: `any_to_${status.id}`,
       from: 'any',
@@ -161,10 +167,16 @@ beforeEach(async () => {
   db.exec('DELETE FROM users');
   db.exec('DELETE FROM projects');
   shippingProjectId = (
-    await projectsRepo.create({ name: 'Shipping', settings: { workflow: shippingWorkflow } })
+    await projectsRepo.create({
+      name: 'Shipping',
+      settings: { workflow: shippingWorkflow, priorities: customPriorities },
+    })
   ).id;
   reviewProjectId = (
-    await projectsRepo.create({ name: 'Review', settings: { workflow: reviewWorkflow } })
+    await projectsRepo.create({
+      name: 'Review',
+      settings: { workflow: reviewWorkflow, priorities: customPriorities },
+    })
   ).id;
   user = await usersRepo.create({
     email: 'dev@example.com',
@@ -312,25 +324,29 @@ describe('gamification with custom workflows', () => {
     });
     addStatusChange(reviewed, user.id, 'todo', 'review', ago(HOUR));
 
-    const { global, byProject } = await workflowService.getEffectiveForProjects();
-    const scope = { fallback: global, byProject };
-    const resolutions = gamificationRepo.listUserResolutions([user.id], scope);
+    const [wf, prio] = await Promise.all([
+      workflowService.getEffectiveForProjects(),
+      prioritiesService.getEffectiveForProjects(),
+    ]);
+    const wfScope = { fallback: wf.global, byProject: wf.byProject };
+    const prioScope = { fallback: prio.global, byProject: prio.byProject };
+    const resolutions = gamificationRepo.listUserResolutions([user.id], wfScope);
 
     expect(resolutions.map((row) => row.reportId)).toEqual([shipped]);
-    const progress = buildProgress(resolutions, [], scope);
+    const progress = buildProgress(resolutions, [], prioScope);
     expect(progress.xp).toBe(50);
     expect(progress.achievements.find((item) => item.id === 'firefly')?.current).toBe(1);
     expect(progress.achievements.find((item) => item.id === 'stag_beetle')?.current).toBe(1);
 
-    const open = gamificationRepo.listOpenAssigned(user.id, new Date(NOW).toISOString(), scope);
+    const open = gamificationRepo.listOpenAssigned(user.id, new Date(NOW).toISOString(), wfScope);
     expect(open.map((row) => row.reportId)).toEqual([reviewed]);
   });
 
   it('spreads custom priorities over the default XP tiers', () => {
-    expect(xpForPriority(shippingWorkflow, 'p0')).toBe(50);
-    expect(xpForPriority(shippingWorkflow, 'p3')).toBe(5);
-    expect(xpForPriority(DEFAULT_WORKFLOW_SETTINGS, 'high')).toBe(30);
-    expect(xpForPriority(DEFAULT_WORKFLOW_SETTINGS, 'unknown')).toBe(20);
+    expect(xpForPriority(customPriorities, 'p0')).toBe(50);
+    expect(xpForPriority(customPriorities, 'p3')).toBe(5);
+    expect(xpForPriority(DEFAULT_PRIORITY_SETTINGS, 'high')).toBe(30);
+    expect(xpForPriority(DEFAULT_PRIORITY_SETTINGS, 'unknown')).toBe(20);
   });
 });
 
@@ -385,7 +401,7 @@ describe('email labels with custom workflows', () => {
     expect(getStatusLabel('closed', 'de', renamed)).toBe('Archived');
     expect(getStatusLabel('shipped', 'de', shippingWorkflow)).toBe('Shipped');
     expect(getStatusLabel('gone', 'de', shippingWorkflow)).toBe('gone');
-    expect(getPriorityLabel('high', 'fr', DEFAULT_WORKFLOW_SETTINGS)).toBe('Haute');
-    expect(getPriorityLabel('p0', 'fr', shippingWorkflow)).toBe('P0');
+    expect(getPriorityLabel('high', 'fr', DEFAULT_PRIORITY_SETTINGS)).toBe('Haute');
+    expect(getPriorityLabel('p0', 'fr', customPriorities)).toBe('P0');
   });
 });

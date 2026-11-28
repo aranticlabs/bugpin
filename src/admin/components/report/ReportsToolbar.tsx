@@ -22,6 +22,7 @@ import {
 } from '../ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { ReportViewSwitcher } from '@shared-ui/components/report-board/ReportViewSwitcher';
+import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
 import { OPEN_STATUSES_OPTION } from '../../lib/openStatusFilter';
 import { AssigneeDisplay } from './ReportFields';
@@ -76,7 +77,8 @@ export function ReportsToolbar({
   onCreate,
 }: ReportsToolbarProps) {
   const { status, priority, projectId, assignedTo } = filters;
-  const { visibleStatuses, visiblePriorities, openStatusIds } = useWorkflow(projectId || null);
+  const { visibleStatuses, openStatusIds } = useWorkflow(projectId || null);
+  const { visiblePriorities } = usePriorities(projectId || null);
   const openStatusLabel =
     openStatusIds.join(',') === ACTIVE_REPORT_STATUSES.join(',')
       ? 'Open + In Progress'

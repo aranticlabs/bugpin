@@ -7,27 +7,23 @@ import {
   STATUS_CATEGORY_LABELS,
   WORKFLOW_ID_PATTERN,
   cloneDefaultWorkflowSettings,
-  getVisiblePriorities,
   slugifyWorkflowId,
   type StatusCategory,
-  type WorkflowChannel,
   type WorkflowLayout,
-  type WorkflowPriority,
   type WorkflowSettings,
   type WorkflowStatus,
   type WorkflowUsageCounts,
 } from '@shared/workflow';
-import { STATUS_ICON_MAP, WORKFLOW_COLOR_BG, WORKFLOW_COLOR_TEXT } from '@shared-ui/lib/status';
-import { PRIORITY_ICON_MAP } from '../report/ReportStatusPriority';
+import { STATUS_ICON_MAP, WORKFLOW_COLOR_TEXT } from '@shared-ui/lib/status';
 import { WorkflowDiagram, type WorkflowLayoutUpdate } from './WorkflowDiagram';
 import { canBeInitialStatus, dropOrphanedPositions, keepDraftPositions } from './workflowGraph';
 import {
   ColorPicker,
-  PriorityIconPicker,
   RowActions,
-  SortableWorkflowList,
-  StatusIconPicker,
-} from './WorkflowEditorControls';
+  SortableItemList,
+  canonical,
+} from '../settings/ItemEditorControls';
+import { StatusIconPicker } from './WorkflowEditorControls';
 import { api } from '../../api/client';
 import {
   AlertDialog,
@@ -74,42 +70,18 @@ function withValidInitialStatus(workflow: WorkflowSettings): WorkflowSettings {
   return replacement ? { ...workflow, initialStatusId: replacement.id } : workflow;
 }
 
-/** Moves the default priority to the first usable one when it was archived */
-function withValidDefaultPriority(workflow: WorkflowSettings): WorkflowSettings {
-  const current = workflow.priorities.find(
-    (priority) => priority.id === workflow.defaultPriorityId
-  );
-  if (current && !current.archived) return workflow;
-  const replacement = getVisiblePriorities(workflow)[0];
-  return replacement ? { ...workflow, defaultPriorityId: replacement.id } : workflow;
-}
-
 const CATEGORY_DESCRIPTIONS: Record<StatusCategory, string> = {
   open: 'Still needs work. New reports start here.',
   resolved: 'Fixed. Records when and by whom, and counts as resolved.',
   closed: 'Done without a fix. Reporters can no longer reply.',
 };
 
-type EditorModalState =
-  | { kind: 'status'; index: number | null; draft: WorkflowStatus }
-  | { kind: 'priority'; index: number | null; draft: WorkflowPriority }
-  | { kind: 'channel'; index: number | null; draft: WorkflowChannel }
-  | null;
-
-type WorkflowItemKind = 'status' | 'priority' | 'channel';
-
-const ITEM_KIND_LABELS: Record<WorkflowItemKind, string> = {
-  status: 'Status',
-  priority: 'Priority',
-  channel: 'Channel',
-};
-
-function kindCollection(kind: WorkflowItemKind) {
-  return kind === 'status' ? 'statuses' : kind === 'priority' ? 'priorities' : 'channels';
+interface StatusModalState {
+  index: number | null;
+  draft: WorkflowStatus;
 }
 
 interface PendingDelete {
-  kind: WorkflowItemKind;
   index: number;
   label: string;
   details: string[];
@@ -125,20 +97,6 @@ function stripLayoutPositions(workflow: WorkflowSettings) {
     ...rest,
     statuses: workflow.statuses.map(({ position: _position, ...status }) => status),
   };
-}
-
-/** Sorts object keys, so workflows that differ only in key order compare equal */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, item]) => item !== undefined)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([key, item]) => [key, canonical(item)])
-    );
-  }
-  return value;
 }
 
 function sameWorkflow(a: WorkflowSettings, b: WorkflowSettings): boolean {
@@ -231,7 +189,7 @@ export function WorkflowEditor({
     if (readOnly || sameWorkflow(draft, baseline)) setDraft(saved);
   }
   const [layout, setLayout] = useState<WorkflowLayout>(savedLayout);
-  const [editor, setEditor] = useState<EditorModalState>(null);
+  const [editor, setEditor] = useState<StatusModalState | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [idTouched, setIdTouched] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -274,88 +232,50 @@ export function WorkflowEditor({
     setConfirmReset(false);
   };
 
-  const usageFor = (kind: WorkflowItemKind, id: string): number => {
+  const usageFor = (id: string): number => {
     if (!usage) return 0;
-    const counts =
-      kind === 'status' ? usage.statuses : kind === 'priority' ? usage.priorities : usage.channels;
-    return Object.prototype.hasOwnProperty.call(counts, id) ? (counts[id] ?? 0) : 0;
+    return Object.prototype.hasOwnProperty.call(usage.statuses, id) ? (usage.statuses[id] ?? 0) : 0;
   };
 
-  const requestDelete = (kind: WorkflowItemKind, index: number) => {
+  const requestDelete = (index: number) => {
+    const status = draft.statuses[index];
+    if (!status) return;
+    const { label, id } = status;
     const details: string[] = [];
-    let label = '';
-    let id = '';
-    if (kind === 'status') {
-      const status = draft.statuses[index];
-      if (!status) return;
-      ({ label, id } = status);
-      const transitions = draft.transitions.filter((t) => t.from === id || t.to === id).length;
-      if (transitions > 0)
-        details.push(`${transitions} transition${transitions === 1 ? '' : 's'} will be removed.`);
-      if (draft.initialStatusId === id) {
-        details.push('It is the initial status, so another Open status becomes the initial one.');
-      }
-    } else if (kind === 'priority') {
-      const priority = draft.priorities[index];
-      if (!priority) return;
-      ({ label, id } = priority);
-      if (draft.defaultPriorityId === id) {
-        details.push('It is the default priority, so another priority becomes the default.');
-      }
-    } else {
-      const channel = draft.channels[index];
-      if (!channel) return;
-      ({ label, id } = channel);
+    const transitions = draft.transitions.filter((t) => t.from === id || t.to === id).length;
+    if (transitions > 0)
+      details.push(`${transitions} transition${transitions === 1 ? '' : 's'} will be removed.`);
+    if (draft.initialStatusId === id) {
+      details.push('It is the initial status, so another Open status becomes the initial one.');
     }
-    // Usage counts reflect saved reports, so an item added in this draft is never in use.
-    const usageCount = saved[kindCollection(kind)].some((item) => item.id === id)
-      ? usageFor(kind, id)
-      : 0;
-    setPendingDelete({ kind, index, label, details, usageCount });
+    // Usage counts reflect saved reports, so a status added in this draft is never in use.
+    const usageCount = saved.statuses.some((item) => item.id === id) ? usageFor(id) : 0;
+    setPendingDelete({ index, label, details, usageCount });
   };
 
-  const applyDelete = (kind: WorkflowItemKind, index: number) => {
-    if (kind === 'status') {
-      setDraft((c) => {
-        const status = c.statuses[index];
-        if (!status) return c;
-        const nextStatuses = c.statuses.filter((_, idx) => idx !== index);
-        const nextInitial =
-          c.initialStatusId === status.id
-            ? (nextStatuses.find((s) => !s.archived && s.category === 'open')?.id ??
-              c.initialStatusId)
-            : c.initialStatusId;
-        return {
-          ...c,
-          statuses: nextStatuses,
-          initialStatusId: nextInitial,
-          transitions: c.transitions.filter((t) => t.from !== status.id && t.to !== status.id),
-        };
-      });
-    } else if (kind === 'priority') {
-      setDraft((c) => {
-        const priority = c.priorities[index];
-        const nextPriorities = c.priorities.filter((_, idx) => idx !== index);
-        return {
-          ...c,
-          priorities: nextPriorities,
-          defaultPriorityId:
-            priority && c.defaultPriorityId === priority.id
-              ? (getVisiblePriorities({ ...c, priorities: nextPriorities })[0]?.id ??
-                c.defaultPriorityId)
-              : c.defaultPriorityId,
-        };
-      });
-    } else {
-      setDraft((c) => ({ ...c, channels: c.channels.filter((_, idx) => idx !== index) }));
-    }
+  const applyDelete = (index: number) => {
+    setDraft((c) => {
+      const status = c.statuses[index];
+      if (!status) return c;
+      const nextStatuses = c.statuses.filter((_, idx) => idx !== index);
+      const nextInitial =
+        c.initialStatusId === status.id
+          ? (nextStatuses.find((s) => !s.archived && s.category === 'open')?.id ??
+            c.initialStatusId)
+          : c.initialStatusId;
+      return {
+        ...c,
+        statuses: nextStatuses,
+        initialStatusId: nextInitial,
+        transitions: c.transitions.filter((t) => t.from !== status.id && t.to !== status.id),
+      };
+    });
   };
 
   const openNewStatus = () => {
     setIdTouched(false);
     setEditorError(null);
     setEditor({
-      kind: 'status',
       index: null,
       draft: {
         id: '',
@@ -363,35 +283,6 @@ export function WorkflowEditor({
         category: 'open',
         color: 'blue',
         icon: 'circle-dot',
-      },
-    });
-  };
-
-  const openNewPriority = () => {
-    setIdTouched(false);
-    setEditorError(null);
-    setEditor({
-      kind: 'priority',
-      index: null,
-      draft: {
-        id: '',
-        label: '',
-        color: 'amber',
-        icon: 'signal-medium',
-      },
-    });
-  };
-
-  const openNewChannel = () => {
-    setIdTouched(false);
-    setEditorError(null);
-    setEditor({
-      kind: 'channel',
-      index: null,
-      draft: {
-        id: '',
-        label: '',
-        color: 'sky',
       },
     });
   };
@@ -405,98 +296,41 @@ export function WorkflowEditor({
       return;
     }
 
-    if (editor.kind === 'status') {
-      const existingIds = draft.statuses.filter((_, idx) => idx !== editor.index).map((s) => s.id);
-      const id =
-        editor.index === null
-          ? editor.draft.id.trim() || slugifyWorkflowId(label, existingIds)
-          : editor.draft.id;
-      if (!WORKFLOW_ID_PATTERN.test(id)) {
-        setEditorError('ID must use lowercase letters, numbers, hyphens, or underscores.');
-        return;
-      }
-      if (existingIds.includes(id)) {
-        setEditorError(`Status ID "${id}" already exists.`);
-        return;
-      }
-      const nextItem: WorkflowStatus = { ...editor.draft, id, label };
-      setDraft((current) => {
-        if (editor.index === null) {
-          const transitionId = slugifyWorkflowId(
-            `any_to_${id}`,
-            current.transitions.map((t) => t.id)
-          );
-          return {
-            ...current,
-            statuses: [...current.statuses, nextItem],
-            transitions: [
-              ...current.transitions,
-              { id: transitionId, from: ANY_TRANSITION_SOURCE, to: id, label: 'From any' },
-            ],
-          };
-        }
-        return withValidInitialStatus({
+    const existingIds = draft.statuses.filter((_, idx) => idx !== editor.index).map((s) => s.id);
+    const id =
+      editor.index === null
+        ? editor.draft.id.trim() || slugifyWorkflowId(label, existingIds)
+        : editor.draft.id;
+    if (!WORKFLOW_ID_PATTERN.test(id)) {
+      setEditorError('ID must use lowercase letters, numbers, hyphens, or underscores.');
+      return;
+    }
+    if (existingIds.includes(id)) {
+      setEditorError(`Status ID "${id}" already exists.`);
+      return;
+    }
+    const nextItem: WorkflowStatus = { ...editor.draft, id, label };
+    setDraft((current) => {
+      if (editor.index === null) {
+        const transitionId = slugifyWorkflowId(
+          `any_to_${id}`,
+          current.transitions.map((t) => t.id)
+        );
+        return {
           ...current,
-          statuses: current.statuses.map((item, idx) => (idx === editor.index ? nextItem : item)),
-        });
+          statuses: [...current.statuses, nextItem],
+          transitions: [
+            ...current.transitions,
+            { id: transitionId, from: ANY_TRANSITION_SOURCE, to: id, label: 'From any' },
+          ],
+        };
+      }
+      return withValidInitialStatus({
+        ...current,
+        statuses: current.statuses.map((item, idx) => (idx === editor.index ? nextItem : item)),
       });
-      setEditor(null);
-      return;
-    }
-
-    if (editor.kind === 'priority') {
-      const existingIds = draft.priorities
-        .filter((_, idx) => idx !== editor.index)
-        .map((p) => p.id);
-      const id =
-        editor.index === null
-          ? editor.draft.id.trim() || slugifyWorkflowId(label, existingIds)
-          : editor.draft.id;
-      if (!WORKFLOW_ID_PATTERN.test(id)) {
-        setEditorError('ID must use lowercase letters, numbers, hyphens, or underscores.');
-        return;
-      }
-      if (existingIds.includes(id)) {
-        setEditorError(`Priority ID "${id}" already exists.`);
-        return;
-      }
-      const nextItem: WorkflowPriority = { ...editor.draft, id, label };
-      setDraft((current) => ({
-        ...current,
-        priorities:
-          editor.index === null
-            ? [...current.priorities, nextItem]
-            : current.priorities.map((item, idx) => (idx === editor.index ? nextItem : item)),
-      }));
-      setEditor(null);
-      return;
-    }
-
-    if (editor.kind === 'channel') {
-      const existingIds = draft.channels.filter((_, idx) => idx !== editor.index).map((c) => c.id);
-      const id =
-        editor.index === null
-          ? editor.draft.id.trim() || slugifyWorkflowId(label, existingIds)
-          : editor.draft.id;
-      if (!WORKFLOW_ID_PATTERN.test(id)) {
-        setEditorError('ID must use lowercase letters, numbers, hyphens, or underscores.');
-        return;
-      }
-      if (existingIds.includes(id)) {
-        setEditorError(`Channel ID "${id}" already exists.`);
-        return;
-      }
-      const nextItem: WorkflowChannel = { ...editor.draft, id, label };
-      setDraft((current) => ({
-        ...current,
-        channels:
-          editor.index === null
-            ? [...current.channels, nextItem]
-            : current.channels.map((item, idx) => (idx === editor.index ? nextItem : item)),
-      }));
-      setEditor(null);
-      return;
-    }
+    });
+    setEditor(null);
   };
 
   return (
@@ -515,8 +349,6 @@ export function WorkflowEditor({
             <TabsList>
               <TabsTrigger value="diagram">Diagram</TabsTrigger>
               <TabsTrigger value="statuses">Statuses</TabsTrigger>
-              <TabsTrigger value="priorities">Priorities</TabsTrigger>
-              <TabsTrigger value="channels">Channels</TabsTrigger>
             </TabsList>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -542,14 +374,14 @@ export function WorkflowEditor({
               readOnly={readOnly}
               onChange={setDraft}
               onLayoutChange={handleLayoutChange}
-              onDeleteStatus={(index) => requestDelete('status', index)}
+              onDeleteStatus={requestDelete}
               onAddStatus={openNewStatus}
               onEditStatus={(index) => {
                 const status = draft.statuses[index];
                 if (!status) return;
                 setIdTouched(true);
                 setEditorError(null);
-                setEditor({ kind: 'status', index, draft: { ...status } });
+                setEditor({ index, draft: { ...status } });
               }}
             />
           </TabsContent>
@@ -601,7 +433,7 @@ export function WorkflowEditor({
                 </div>
                 <span className="w-[6.5rem] shrink-0" />
               </div>
-              <SortableWorkflowList
+              <SortableItemList
                 items={draft.statuses}
                 readOnly={readOnly}
                 onReorder={(statuses) => setDraft((current) => ({ ...current, statuses }))}
@@ -671,7 +503,7 @@ export function WorkflowEditor({
                         onEdit={() => {
                           setIdTouched(true);
                           setEditorError(null);
-                          setEditor({ kind: 'status', index, draft: { ...status } });
+                          setEditor({ index, draft: { ...status } });
                         }}
                         onToggleArchive={() =>
                           setDraft((c) =>
@@ -685,174 +517,12 @@ export function WorkflowEditor({
                             })
                           )
                         }
-                        onDelete={() => requestDelete('status', index)}
+                        onDelete={() => requestDelete(index)}
                       />
                     </>
                   );
                 }}
-              </SortableWorkflowList>
-            </SettingsCard>
-          </TabsContent>
-
-          <TabsContent value="priorities" inert={readOnly} className="max-w-4xl inert:opacity-70">
-            <SettingsCard
-              title="Priorities"
-              description="Ordered from most urgent to least urgent. This order is used when sorting reports by priority."
-              action={
-                <Button type="button" size="sm" onClick={openNewPriority}>
-                  <Plus className="mr-1.5 size-4" />
-                  Add Priority
-                </Button>
-              }
-            >
-              <div className="mb-4 flex flex-wrap items-center gap-3">
-                <Label htmlFor="workflow-default-priority" className="text-sm">
-                  Default priority
-                </Label>
-                <Select
-                  value={draft.defaultPriorityId}
-                  onValueChange={(value) => setDraft((c) => ({ ...c, defaultPriorityId: value }))}
-                >
-                  <SelectTrigger id="workflow-default-priority" className="w-48">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {getVisiblePriorities(draft).map((priority) => (
-                      <SelectItem key={priority.id} value={priority.id}>
-                        {priority.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <span className="text-xs text-muted-foreground">
-                  Used when a report is submitted without a priority.
-                </span>
-              </div>
-              <SortableWorkflowList
-                items={draft.priorities}
-                readOnly={readOnly}
-                onReorder={(priorities) => setDraft((current) => ({ ...current, priorities }))}
-              >
-                {(priority, index) => {
-                  const Icon = PRIORITY_ICON_MAP[priority.icon];
-                  return (
-                    <>
-                      <div className="flex min-w-0 items-center gap-3">
-                        <Icon
-                          className={cn('size-4 shrink-0', WORKFLOW_COLOR_TEXT[priority.color])}
-                        />
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-sm">{priority.label}</span>
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {priority.id}
-                          </span>
-                          {draft.defaultPriorityId === priority.id && (
-                            <Badge variant="secondary" className="text-xs">
-                              Default
-                            </Badge>
-                          )}
-                          {priority.archived && (
-                            <Badge variant="outline" className="text-xs">
-                              Archived
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                      <RowActions
-                        label={priority.label}
-                        archived={priority.archived}
-                        onEdit={() => {
-                          setIdTouched(true);
-                          setEditorError(null);
-                          setEditor({ kind: 'priority', index, draft: { ...priority } });
-                        }}
-                        onToggleArchive={() =>
-                          setDraft((c) =>
-                            withValidDefaultPriority({
-                              ...c,
-                              priorities: c.priorities.map((item, idx) =>
-                                idx === index
-                                  ? { ...item, archived: !item.archived || undefined }
-                                  : item
-                              ),
-                            })
-                          )
-                        }
-                        onDelete={() => requestDelete('priority', index)}
-                      />
-                    </>
-                  );
-                }}
-              </SortableWorkflowList>
-            </SettingsCard>
-          </TabsContent>
-
-          <TabsContent value="channels" inert={readOnly} className="max-w-4xl inert:opacity-70">
-            <SettingsCard
-              title="Channels"
-              description="Source channels available when creating a manual report in the Admin Console."
-              action={
-                <Button type="button" size="sm" onClick={openNewChannel}>
-                  <Plus className="mr-1.5 size-4" />
-                  Add Channel
-                </Button>
-              }
-            >
-              {draft.channels.length === 0 ? (
-                <p className="rounded-md border border-dashed py-8 text-center text-sm text-muted-foreground">
-                  No channels configured. Add a channel to tag manual reports by source.
-                </p>
-              ) : (
-                <SortableWorkflowList
-                  items={draft.channels}
-                  readOnly={readOnly}
-                  onReorder={(channels) => setDraft((current) => ({ ...current, channels }))}
-                >
-                  {(channel, index) => (
-                    <>
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className={cn(
-                            'size-2.5 rounded-full shrink-0',
-                            WORKFLOW_COLOR_BG[channel.color]
-                          )}
-                        />
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-sm">{channel.label}</span>
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {channel.id}
-                          </span>
-                          {channel.archived && (
-                            <Badge variant="outline" className="text-xs">
-                              Archived
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                      <RowActions
-                        label={channel.label}
-                        archived={channel.archived}
-                        onEdit={() => {
-                          setIdTouched(true);
-                          setEditorError(null);
-                          setEditor({ kind: 'channel', index, draft: { ...channel } });
-                        }}
-                        onToggleArchive={() =>
-                          setDraft((c) => ({
-                            ...c,
-                            channels: c.channels.map((item, idx) =>
-                              idx === index
-                                ? { ...item, archived: !item.archived || undefined }
-                                : item
-                            ),
-                          }))
-                        }
-                        onDelete={() => requestDelete('channel', index)}
-                      />
-                    </>
-                  )}
-                </SortableWorkflowList>
-              )}
+              </SortableItemList>
             </SettingsCard>
           </TabsContent>
         </div>
@@ -863,14 +533,7 @@ export function WorkflowEditor({
           {editor && (
             <>
               <DialogHeader>
-                <DialogTitle>
-                  {editor.index === null ? 'Add' : 'Edit'}{' '}
-                  {editor.kind === 'status'
-                    ? 'Status'
-                    : editor.kind === 'priority'
-                      ? 'Priority'
-                      : 'Channel'}
-                </DialogTitle>
+                <DialogTitle>{editor.index === null ? 'Add' : 'Edit'} Status</DialogTitle>
                 <DialogDescription>
                   Changes take effect across the Admin Console after you save.
                 </DialogDescription>
@@ -889,15 +552,12 @@ export function WorkflowEditor({
                           if (!current) return null;
                           const nextDraft = { ...current.draft, label };
                           if (current.index === null && !idTouched) {
-                            const existing =
-                              current.kind === 'status'
-                                ? draft.statuses.map((s) => s.id)
-                                : current.kind === 'priority'
-                                  ? draft.priorities.map((p) => p.id)
-                                  : draft.channels.map((c) => c.id);
-                            nextDraft.id = slugifyWorkflowId(label, existing);
+                            nextDraft.id = slugifyWorkflowId(
+                              label,
+                              draft.statuses.map((s) => s.id)
+                            );
                           }
-                          return { ...current, draft: nextDraft } as EditorModalState;
+                          return { ...current, draft: nextDraft };
                         });
                       }}
                       placeholder="e.g. QA Review"
@@ -916,9 +576,7 @@ export function WorkflowEditor({
                         setIdTouched(true);
                         const id = e.target.value.toLowerCase();
                         setEditor((current) =>
-                          current
-                            ? ({ ...current, draft: { ...current.draft, id } } as EditorModalState)
-                            : null
+                          current ? { ...current, draft: { ...current.draft, id } } : null
                         );
                       }}
                       placeholder="qa_review"
@@ -927,40 +585,38 @@ export function WorkflowEditor({
                   </div>
                 </div>
 
-                {editor.kind === 'status' && (
-                  <div className="space-y-2">
-                    <Label htmlFor="workflow-status-category">Counts as</Label>
-                    <Select
-                      value={editor.draft.category}
-                      onValueChange={(value) =>
-                        setEditor((current) =>
-                          current && current.kind === 'status'
-                            ? {
-                                ...current,
-                                draft: { ...current.draft, category: value as StatusCategory },
-                              }
-                            : current
-                        )
-                      }
-                    >
-                      <SelectTrigger id="workflow-status-category">
-                        <SelectValue>{STATUS_CATEGORY_LABELS[editor.draft.category]}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {STATUS_CATEGORIES.map((category) => (
-                          <SelectItem key={category} value={category}>
-                            <span className="flex flex-col">
-                              <span>{STATUS_CATEGORY_LABELS[category]}</span>
-                              <span className="text-xs text-muted-foreground">
-                                {CATEGORY_DESCRIPTIONS[category]}
-                              </span>
+                <div className="space-y-2">
+                  <Label htmlFor="workflow-status-category">Counts as</Label>
+                  <Select
+                    value={editor.draft.category}
+                    onValueChange={(value) =>
+                      setEditor((current) =>
+                        current
+                          ? {
+                              ...current,
+                              draft: { ...current.draft, category: value as StatusCategory },
+                            }
+                          : null
+                      )
+                    }
+                  >
+                    <SelectTrigger id="workflow-status-category">
+                      <SelectValue>{STATUS_CATEGORY_LABELS[editor.draft.category]}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STATUS_CATEGORIES.map((category) => (
+                        <SelectItem key={category} value={category}>
+                          <span className="flex flex-col">
+                            <span>{STATUS_CATEGORY_LABELS[category]}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {CATEGORY_DESCRIPTIONS[category]}
                             </span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
                 <div className="space-y-2">
                   <Label>Color</Label>
@@ -968,102 +624,75 @@ export function WorkflowEditor({
                     value={editor.draft.color}
                     onChange={(color) =>
                       setEditor((current) =>
+                        current ? { ...current, draft: { ...current.draft, color } } : null
+                      )
+                    }
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Icon</Label>
+                  <StatusIconPicker
+                    value={editor.draft.icon}
+                    color={editor.draft.color}
+                    onChange={(icon) =>
+                      setEditor((current) =>
+                        current ? { ...current, draft: { ...current.draft, icon } } : null
+                      )
+                    }
+                  />
+                </div>
+
+                <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="workflow-status-on-board">Show on board</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Gives this status its own column on the Kanban board.
+                    </p>
+                  </div>
+                  <Switch
+                    id="workflow-status-on-board"
+                    checked={!editor.draft.archived && !editor.draft.hiddenFromBoard}
+                    disabled={editor.draft.archived}
+                    onCheckedChange={(checked) =>
+                      setEditor((current) =>
                         current
-                          ? ({ ...current, draft: { ...current.draft, color } } as EditorModalState)
+                          ? {
+                              ...current,
+                              draft: { ...current.draft, hiddenFromBoard: !checked || undefined },
+                            }
                           : null
                       )
                     }
                   />
                 </div>
 
-                {editor.kind === 'status' && (
-                  <div className="space-y-2">
-                    <Label>Icon</Label>
-                    <StatusIconPicker
-                      value={editor.draft.icon}
-                      color={editor.draft.color}
-                      onChange={(icon) =>
-                        setEditor((current) =>
-                          current && current.kind === 'status'
-                            ? { ...current, draft: { ...current.draft, icon } }
-                            : current
-                        )
-                      }
-                    />
+                <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="workflow-status-in-portal">Show in Reporter Portal</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Gives this status its own column and tab in the Reporter Portal.
+                    </p>
                   </div>
-                )}
-
-                {editor.kind === 'status' && (
-                  <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-                    <div className="space-y-0.5">
-                      <Label htmlFor="workflow-status-on-board">Show on board</Label>
-                      <p className="text-xs text-muted-foreground">
-                        Gives this status its own column on the Kanban board.
-                      </p>
-                    </div>
-                    <Switch
-                      id="workflow-status-on-board"
-                      checked={!editor.draft.archived && !editor.draft.hiddenFromBoard}
-                      disabled={editor.draft.archived}
-                      onCheckedChange={(checked) =>
-                        setEditor((current) =>
-                          current && current.kind === 'status'
-                            ? {
-                                ...current,
-                                draft: { ...current.draft, hiddenFromBoard: !checked || undefined },
-                              }
-                            : current
-                        )
-                      }
-                    />
-                  </div>
-                )}
-
-                {editor.kind === 'status' && (
-                  <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-                    <div className="space-y-0.5">
-                      <Label htmlFor="workflow-status-in-portal">Show in Reporter Portal</Label>
-                      <p className="text-xs text-muted-foreground">
-                        Gives this status its own column and tab in the Reporter Portal.
-                      </p>
-                    </div>
-                    <Switch
-                      id="workflow-status-in-portal"
-                      checked={!editor.draft.archived && !editor.draft.hiddenFromPortal}
-                      disabled={editor.draft.archived}
-                      onCheckedChange={(checked) =>
-                        setEditor((current) =>
-                          current && current.kind === 'status'
-                            ? {
-                                ...current,
-                                draft: {
-                                  ...current.draft,
-                                  hiddenFromPortal: !checked || undefined,
-                                },
-                              }
-                            : current
-                        )
-                      }
-                    />
-                  </div>
-                )}
-
-                {editor.kind === 'priority' && (
-                  <div className="space-y-2">
-                    <Label>Icon</Label>
-                    <PriorityIconPicker
-                      value={editor.draft.icon}
-                      color={editor.draft.color}
-                      onChange={(icon) =>
-                        setEditor((current) =>
-                          current && current.kind === 'priority'
-                            ? { ...current, draft: { ...current.draft, icon } }
-                            : current
-                        )
-                      }
-                    />
-                  </div>
-                )}
+                  <Switch
+                    id="workflow-status-in-portal"
+                    checked={!editor.draft.archived && !editor.draft.hiddenFromPortal}
+                    disabled={editor.draft.archived}
+                    onCheckedChange={(checked) =>
+                      setEditor((current) =>
+                        current
+                          ? {
+                              ...current,
+                              draft: {
+                                ...current.draft,
+                                hiddenFromPortal: !checked || undefined,
+                              },
+                            }
+                          : null
+                      )
+                    }
+                  />
+                </div>
 
                 {editorError && (
                   <p role="alert" className="text-sm text-destructive">
@@ -1093,10 +722,7 @@ export function WorkflowEditor({
           {pendingDelete && (
             <>
               <AlertDialogHeader>
-                <AlertDialogTitle>
-                  Delete {ITEM_KIND_LABELS[pendingDelete.kind].toLowerCase()} "{pendingDelete.label}
-                  "?
-                </AlertDialogTitle>
+                <AlertDialogTitle>Delete status "{pendingDelete.label}"?</AlertDialogTitle>
                 <AlertDialogDescription asChild>
                   <div className="space-y-2">
                     {pendingDelete.usageCount > 0 ? (
@@ -1123,17 +749,14 @@ export function WorkflowEditor({
                 {pendingDelete.usageCount > 0 ? (
                   <AlertDialogAction
                     onClick={() => {
-                      const { kind, index } = pendingDelete;
-                      const collection = kindCollection(kind);
+                      const { index } = pendingDelete;
                       setDraft((c) =>
-                        withValidDefaultPriority(
-                          withValidInitialStatus({
-                            ...c,
-                            [collection]: c[collection].map((item, idx) =>
-                              idx === index ? { ...item, archived: true } : item
-                            ),
-                          })
-                        )
+                        withValidInitialStatus({
+                          ...c,
+                          statuses: c.statuses.map((item, idx) =>
+                            idx === index ? { ...item, archived: true } : item
+                          ),
+                        })
                       );
                     }}
                   >
@@ -1142,7 +765,7 @@ export function WorkflowEditor({
                 ) : (
                   <AlertDialogAction
                     className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    onClick={() => applyDelete(pendingDelete.kind, pendingDelete.index)}
+                    onClick={() => applyDelete(pendingDelete.index)}
                   >
                     Delete
                   </AlertDialogAction>
@@ -1156,11 +779,10 @@ export function WorkflowEditor({
       <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Reset the workflow to the defaults?</AlertDialogTitle>
+            <AlertDialogTitle>Reset statuses and transitions to the defaults?</AlertDialogTitle>
             <AlertDialogDescription>
-              Custom statuses, priorities, channels and transitions are replaced by the built-in
-              ones. Nothing changes until you save, and saving fails if reports still use a removed
-              status, priority or channel.
+              Custom statuses and transitions are replaced by the built-in ones. Nothing changes
+              until you save, and saving fails if reports still use a removed status.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

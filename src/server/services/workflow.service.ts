@@ -1,10 +1,8 @@
 import {
   ANY_TRANSITION_SOURCE,
   WORKFLOW_ID_PATTERN,
-  extractLegacyWorkflowLayout,
   getOpenStatusIds,
   getBoardStatuses,
-  getVisiblePriorities,
   getVisibleStatuses,
   mergeWorkflows,
   normalizeWorkflowLayout,
@@ -14,6 +12,7 @@ import {
   type WorkflowSettings,
   type WorkflowUsageCounts,
 } from '@shared/workflow';
+import { findDuplicateIds } from '@shared/item-primitives';
 import type { ProjectSettings } from '@shared/types';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
@@ -27,24 +26,6 @@ import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 
 const WORKFLOW_LAYOUT_KEY = 'workflow_layout';
-
-function findDuplicates(ids: string[]): string[] {
-  const seen = new Set<string>();
-  const duplicates = new Set<string>();
-  for (const id of ids) {
-    if (seen.has(id)) duplicates.add(id);
-    seen.add(id);
-  }
-  return [...duplicates];
-}
-
-function stripEmbeddedPositions(workflow: WorkflowSettings): WorkflowSettings {
-  const { startPosition: _start, ...rest } = workflow;
-  return {
-    ...rest,
-    statuses: workflow.statuses.map(({ position: _pos, ...status }) => status),
-  };
-}
 
 /**
  * The sides of the start edge are replaced as a whole. An update that does not carry them
@@ -109,10 +90,7 @@ export const workflowService = {
   },
 
   async getGlobalLayout(): Promise<WorkflowLayout> {
-    const stored = await settingsRepo.get<WorkflowLayout>(WORKFLOW_LAYOUT_KEY);
-    if (stored) return normalizeWorkflowLayout(stored);
-    const { workflow } = await settingsCacheService.getAll();
-    return extractLegacyWorkflowLayout(workflow);
+    return normalizeWorkflowLayout(await settingsRepo.get<WorkflowLayout>(WORKFLOW_LAYOUT_KEY));
   },
 
   async getForProject(projectId: string): Promise<WorkflowSettings> {
@@ -147,9 +125,7 @@ export const workflowService = {
       ? normalizeWorkflowSettings(project.settings.workflow)
       : globalWorkflow;
     const layout = isCustom
-      ? project.settings.workflowLayout
-        ? normalizeWorkflowLayout(project.settings.workflowLayout)
-        : extractLegacyWorkflowLayout(project.settings.workflow)
+      ? normalizeWorkflowLayout(project.settings.workflowLayout)
       : globalLayout;
 
     return Result.ok({
@@ -197,9 +173,7 @@ export const workflowService = {
     for (const project of allProjects) {
       if (project.settings.workflow) {
         projectWorkflows[project.id] = normalizeWorkflowSettings(project.settings.workflow);
-        projectLayouts[project.id] = project.settings.workflowLayout
-          ? normalizeWorkflowLayout(project.settings.workflowLayout)
-          : extractLegacyWorkflowLayout(project.settings.workflow);
+        projectLayouts[project.id] = normalizeWorkflowLayout(project.settings.workflowLayout);
       }
     }
 
@@ -268,10 +242,7 @@ export const workflowService = {
           inheritsGlobal = true;
           return current;
         }
-        const currentLayout = current.workflowLayout
-          ? normalizeWorkflowLayout(current.workflowLayout)
-          : extractLegacyWorkflowLayout(current.workflow);
-        saved = mergeLayoutPatch(currentLayout, patch);
+        saved = mergeLayoutPatch(normalizeWorkflowLayout(current.workflowLayout), patch);
         return { ...current, workflowLayout: saved };
       });
 
@@ -295,17 +266,15 @@ export const workflowService = {
 
   /**
    * Validates a workflow update before saving it globally or on a project.
-   * Ensures unique valid IDs, at least one usable status/priority, a non-empty board,
-   * an initial status that counts as Open, non-archived defaults, valid transitions,
-   * and blocks deleting statuses, priorities, or channels referenced by reports.
+   * Ensures unique valid IDs, at least one usable status, a non-empty board,
+   * an initial status that counts as Open, valid transitions,
+   * and blocks deleting statuses referenced by reports.
    */
   validateUpdate(
     current: WorkflowSettings,
-    nextRaw: WorkflowSettings,
+    next: WorkflowSettings,
     options?: { projectId?: string; excludeProjectIds?: readonly string[] }
   ): Result<WorkflowSettings> {
-    const next = stripEmbeddedPositions(nextRaw);
-
     if (next.statuses.length === 0) {
       return Result.fail('At least one status is required', 'INVALID_WORKFLOW');
     }
@@ -317,7 +286,7 @@ export const workflowService = {
         return Result.fail(`Status "${status.id}" must have a label`, 'INVALID_WORKFLOW');
       }
     }
-    const dupStatuses = findDuplicates(next.statuses.map((s) => s.id));
+    const dupStatuses = findDuplicateIds(next.statuses.map((s) => s.id));
     if (dupStatuses.length > 0) {
       return Result.fail(`Duplicate status IDs: ${dupStatuses.join(', ')}`, 'INVALID_WORKFLOW');
     }
@@ -335,38 +304,6 @@ export const workflowService = {
       );
     }
 
-    if (next.priorities.length === 0) {
-      return Result.fail('At least one priority is required', 'INVALID_WORKFLOW');
-    }
-    for (const priority of next.priorities) {
-      if (!WORKFLOW_ID_PATTERN.test(priority.id)) {
-        return Result.fail(`Invalid priority ID: "${priority.id}"`, 'INVALID_WORKFLOW');
-      }
-      if (!priority.label.trim()) {
-        return Result.fail(`Priority "${priority.id}" must have a label`, 'INVALID_WORKFLOW');
-      }
-    }
-    const dupPriorities = findDuplicates(next.priorities.map((p) => p.id));
-    if (dupPriorities.length > 0) {
-      return Result.fail(`Duplicate priority IDs: ${dupPriorities.join(', ')}`, 'INVALID_WORKFLOW');
-    }
-    if (getVisiblePriorities(next).length === 0) {
-      return Result.fail('At least one non-archived priority is required', 'INVALID_WORKFLOW');
-    }
-
-    for (const channel of next.channels) {
-      if (!WORKFLOW_ID_PATTERN.test(channel.id)) {
-        return Result.fail(`Invalid channel ID: "${channel.id}"`, 'INVALID_WORKFLOW');
-      }
-      if (!channel.label.trim()) {
-        return Result.fail(`Channel "${channel.id}" must have a label`, 'INVALID_WORKFLOW');
-      }
-    }
-    const dupChannels = findDuplicates(next.channels.map((c) => c.id));
-    if (dupChannels.length > 0) {
-      return Result.fail(`Duplicate channel IDs: ${dupChannels.join(', ')}`, 'INVALID_WORKFLOW');
-    }
-
     const statusById = new Map(next.statuses.map((s) => [s.id, s]));
     if (getBoardStatuses(next).length === 0) {
       return Result.fail('At least one status must be shown on the board', 'INVALID_WORKFLOW');
@@ -380,27 +317,14 @@ export const workflowService = {
       );
     }
 
-    const defaultPriorityId =
-      next.defaultPriorityId &&
-      next.priorities.some((p) => p.id === next.defaultPriorityId && !p.archived)
-        ? next.defaultPriorityId
-        : (next.priorities.find((p) => !p.archived && p.id === 'medium')?.id ??
-          getVisiblePriorities(next)[0]!.id);
-    if (
-      next.defaultPriorityId &&
-      !next.priorities.some((p) => p.id === next.defaultPriorityId && !p.archived)
-    ) {
-      return Result.fail('Default priority must be a non-archived priority', 'INVALID_WORKFLOW');
-    }
     // Start edge sides only apply to the status they were chosen for.
     const { startEdge, ...withoutStartEdge } = next;
     const normalizedNext: WorkflowSettings = {
       ...withoutStartEdge,
-      defaultPriorityId,
       ...(startEdge && startEdge.statusId === next.initialStatusId ? { startEdge } : {}),
     };
 
-    const dupTransitions = findDuplicates(normalizedNext.transitions.map((t) => t.id));
+    const dupTransitions = findDuplicateIds(normalizedNext.transitions.map((t) => t.id));
     if (dupTransitions.length > 0) {
       return Result.fail(
         `Duplicate transition IDs: ${dupTransitions.join(', ')}`,
@@ -444,35 +368,13 @@ export const workflowService = {
     const removedStatuses = current.statuses
       .map((s) => s.id)
       .filter((id) => !nextStatusIds.has(id));
-    const nextPriorityIds = new Set(normalizedNext.priorities.map((p) => p.id));
-    const removedPriorities = current.priorities
-      .map((p) => p.id)
-      .filter((id) => !nextPriorityIds.has(id));
-    const nextChannelIds = new Set(normalizedNext.channels.map((c) => c.id));
-    const removedChannels = current.channels
-      .map((c) => c.id)
-      .filter((id) => !nextChannelIds.has(id));
 
-    if (removedStatuses.length > 0 || removedPriorities.length > 0 || removedChannels.length > 0) {
+    if (removedStatuses.length > 0) {
       const usage = reportsRepo.getWorkflowUsageCounts(options);
       const blockedStatuses = removedStatuses.filter((id) => (usage.statuses[id] ?? 0) > 0);
       if (blockedStatuses.length > 0) {
         return Result.fail(
           `Cannot delete status in use by existing reports (${blockedStatuses.join(', ')}). Archive it instead or reassign those reports first.`,
-          'WORKFLOW_ITEM_IN_USE'
-        );
-      }
-      const blockedPriorities = removedPriorities.filter((id) => (usage.priorities[id] ?? 0) > 0);
-      if (blockedPriorities.length > 0) {
-        return Result.fail(
-          `Cannot delete priority in use by existing reports (${blockedPriorities.join(', ')}). Archive it instead or reassign those reports first.`,
-          'WORKFLOW_ITEM_IN_USE'
-        );
-      }
-      const blockedChannels = removedChannels.filter((id) => (usage.channels[id] ?? 0) > 0);
-      if (blockedChannels.length > 0) {
-        return Result.fail(
-          `Cannot delete channel in use by existing reports (${blockedChannels.join(', ')}). Archive it instead or reassign those reports first.`,
           'WORKFLOW_ITEM_IN_USE'
         );
       }
@@ -505,17 +407,7 @@ export const workflowService = {
     const validated = this.validateUpdate(current, merged, { projectId });
     if (!validated.success) return validated;
 
-    const legacyLayout = extractLegacyWorkflowLayout(nextRaw);
-    const hasLegacyLayout =
-      Boolean(legacyLayout.startPosition) || Object.keys(legacyLayout.statusPositions).length > 0;
-    const nextLayout = hasLegacyLayout
-      ? mergeLayoutPatch(
-          project.settings.workflowLayout
-            ? normalizeWorkflowLayout(project.settings.workflowLayout)
-            : await this.getGlobalLayout(),
-          legacyLayout
-        )
-      : (project.settings.workflowLayout ?? (await this.getGlobalLayout()));
+    const nextLayout = project.settings.workflowLayout ?? (await this.getGlobalLayout());
 
     const stored = projectsRepo.mutateSettings(projectId, (settings) => ({
       ...settings,

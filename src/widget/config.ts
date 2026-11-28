@@ -1,6 +1,6 @@
 import { DEFAULT_RECORDING_QUALITY, type RecordingQuality } from '@shared/recording-quality.js';
 import type { LauncherTextBundle, LocaleCode, UserActivityCapturePolicy } from '@shared/types';
-import { DEFAULT_WORKFLOW_PRIORITIES } from '@shared/workflow.js';
+import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 
 export type { LauncherTextBundle };
 
@@ -175,7 +175,7 @@ export const defaultConfig: WidgetConfig = {
   dialogDescriptionPlaceholder: { project: undefined, global: null, builtin: null },
   dialogSubmitButtonText: { project: undefined, global: null, builtin: null },
   dialogShowPriority: true,
-  dialogPriorities: DEFAULT_WORKFLOW_PRIORITIES.map(({ id, label }) => ({ id, label })),
+  dialogPriorities: DEFAULT_PRIORITIES.map(({ id, label }) => ({ id, label })),
   dialogDefaultPriority: 'medium',
   enableScreenshot: true,
   enableAnnotation: true,

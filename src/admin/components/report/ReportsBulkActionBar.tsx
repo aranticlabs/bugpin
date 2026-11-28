@@ -1,12 +1,7 @@
 import { ChevronDown, Share2, Trash2, X } from 'lucide-react';
 import type { Report, User } from '@shared/types';
-import {
-  canTransitionStatus,
-  getVisiblePriorities,
-  getVisibleStatuses,
-  type WorkflowPriority,
-  type WorkflowStatus,
-} from '@shared/workflow';
+import { canTransitionStatus, getVisibleStatuses, type WorkflowStatus } from '@shared/workflow';
+import { getVisiblePriorities, type PriorityItem } from '@shared/priorities';
 import type { ReportShareFormat } from '../../lib/reportsShareExport';
 import { Button } from '../ui/button';
 import { FloatingBar } from '../FloatingBar';
@@ -17,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
+import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
 import { AssigneeDisplay } from './ReportFields';
 
@@ -39,6 +35,7 @@ interface ReportsBulkActionBarProps {
 }
 
 type WorkflowLookup = ReturnType<typeof useWorkflow>['workflowForProject'];
+type PrioritiesLookup = ReturnType<typeof usePriorities>['prioritiesForProject'];
 
 // Statuses any selected report's workflow knows, with how many selected reports cannot move there.
 function bulkStatusTargets(
@@ -62,15 +59,15 @@ function bulkStatusTargets(
   }));
 }
 
-// Only priorities every selected report's workflow offers.
+// Only priorities every selected report's project offers.
 function bulkPriorityTargets(
   reports: Report[],
-  workflowForProject: WorkflowLookup,
-  fallback: WorkflowPriority[]
-): WorkflowPriority[] {
+  prioritiesForProject: PrioritiesLookup,
+  fallback: PriorityItem[]
+): PriorityItem[] {
   if (reports.length === 0) return fallback;
   const [first, ...rest] = reports.map((report) =>
-    getVisiblePriorities(workflowForProject(report.projectId))
+    getVisiblePriorities(prioritiesForProject(report.projectId))
   );
   return (first ?? []).filter((priority) =>
     rest.every((priorities) => priorities.some((item) => item.id === priority.id))
@@ -93,11 +90,12 @@ export function ReportsBulkActionBar({
   onShare,
   onDelete,
 }: ReportsBulkActionBarProps) {
-  const { visibleStatuses, visiblePriorities, workflowForProject } = useWorkflow();
+  const { visibleStatuses, workflowForProject } = useWorkflow();
+  const { visiblePriorities, prioritiesForProject } = usePriorities();
   const statusTargets = bulkStatusTargets(selectedReports, workflowForProject, visibleStatuses);
   const priorityTargets = bulkPriorityTargets(
     selectedReports,
-    workflowForProject,
+    prioritiesForProject,
     visiblePriorities
   );
   return (

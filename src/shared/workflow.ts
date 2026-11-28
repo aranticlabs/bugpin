@@ -1,19 +1,12 @@
-export const WORKFLOW_COLORS = [
-  'slate',
-  'sky',
-  'blue',
-  'indigo',
-  'violet',
-  'emerald',
-  'green',
-  'amber',
-  'orange',
-  'red',
-  'rose',
-  'pink',
-] as const;
+import {
+  WORKFLOW_COLORS,
+  WORKFLOW_ID_PATTERN,
+  isWorkflowColor,
+  slugifyItemId,
+  type WorkflowColor,
+} from './item-primitives';
 
-export type WorkflowColor = (typeof WORKFLOW_COLORS)[number];
+export { WORKFLOW_COLORS, WORKFLOW_ID_PATTERN, type WorkflowColor };
 
 export const STATUS_CATEGORIES = ['open', 'resolved', 'closed'] as const;
 export type StatusCategory = (typeof STATUS_CATEGORIES)[number];
@@ -38,20 +31,6 @@ export const WORKFLOW_STATUS_ICONS = [
 ] as const;
 
 export type WorkflowStatusIcon = (typeof WORKFLOW_STATUS_ICONS)[number];
-
-export const WORKFLOW_PRIORITY_ICONS = [
-  'triangle-alert',
-  'signal-full',
-  'signal-high',
-  'signal-medium',
-  'signal-low',
-  'flame',
-  'arrow-up',
-  'minus',
-  'arrow-down',
-] as const;
-
-export type WorkflowPriorityIcon = (typeof WORKFLOW_PRIORITY_ICONS)[number];
 
 export const ANY_TRANSITION_SOURCE = 'any';
 
@@ -100,32 +79,14 @@ export interface WorkflowStatus {
   hiddenFromBoard?: boolean;
   /** Leaves the status out of the Reporter Portal's board columns and list tabs */
   hiddenFromPortal?: boolean;
-  /** Legacy embedded layout coordinate; new writes store coordinates in WorkflowLayout */
+  /** Set only on the copy the diagram draws; saved coordinates live in WorkflowLayout */
   position?: WorkflowPosition;
-}
-
-export interface WorkflowPriority {
-  id: string;
-  label: string;
-  color: WorkflowColor;
-  icon: WorkflowPriorityIcon;
-  archived?: boolean;
-}
-
-export interface WorkflowChannel {
-  id: string;
-  label: string;
-  color: WorkflowColor;
-  archived?: boolean;
 }
 
 export interface WorkflowSettings {
   statuses: WorkflowStatus[];
-  priorities: WorkflowPriority[];
-  channels: WorkflowChannel[];
   initialStatusId: string;
-  defaultPriorityId: string;
-  /** Legacy embedded layout coordinate; new writes store coordinates in WorkflowLayout */
+  /** Set only on the copy the diagram draws; saved coordinates live in WorkflowLayout */
   startPosition?: WorkflowPosition;
   /** The diagram picks the sides of the start edge when unset */
   startEdge?: WorkflowStartEdge;
@@ -134,16 +95,12 @@ export interface WorkflowSettings {
 
 export interface WorkflowUsageCounts {
   statuses: Record<string, number>;
-  priorities: Record<string, number>;
-  channels: Record<string, number>;
 }
 
 export interface WorkflowHealthReport {
   unreachableStatusIds: string[];
   deadEndStatusIds: string[];
 }
-
-export const WORKFLOW_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
 export const DEFAULT_WORKFLOW_STATUSES: WorkflowStatus[] = [
   { id: 'open', label: 'Open', category: 'open', color: 'sky', icon: 'circle-dot' },
@@ -164,22 +121,6 @@ export const DEFAULT_WORKFLOW_STATUSES: WorkflowStatus[] = [
   { id: 'closed', label: 'Closed', category: 'closed', color: 'slate', icon: 'circle-slash' },
 ];
 
-export const DEFAULT_WORKFLOW_PRIORITIES: WorkflowPriority[] = [
-  { id: 'highest', label: 'Highest', color: 'red', icon: 'triangle-alert' },
-  { id: 'high', label: 'High', color: 'orange', icon: 'signal-full' },
-  { id: 'medium', label: 'Medium', color: 'amber', icon: 'signal-high' },
-  { id: 'low', label: 'Low', color: 'slate', icon: 'signal-medium' },
-  { id: 'lowest', label: 'Lowest', color: 'slate', icon: 'signal-low' },
-];
-
-const DEFAULT_WORKFLOW_CHANNELS: WorkflowChannel[] = [
-  { id: 'email', label: 'Email', color: 'sky' },
-  { id: 'chat', label: 'Chat', color: 'indigo' },
-  { id: 'phone', label: 'Phone', color: 'emerald' },
-  { id: 'qa', label: 'QA', color: 'amber' },
-  { id: 'other', label: 'Other', color: 'slate' },
-];
-
 const DEFAULT_WORKFLOW_TRANSITIONS: WorkflowTransition[] = DEFAULT_WORKFLOW_STATUSES.map(
   (status) => ({
     id: `any_to_${status.id}`,
@@ -191,10 +132,7 @@ const DEFAULT_WORKFLOW_TRANSITIONS: WorkflowTransition[] = DEFAULT_WORKFLOW_STAT
 
 export const DEFAULT_WORKFLOW_SETTINGS: WorkflowSettings = {
   statuses: DEFAULT_WORKFLOW_STATUSES,
-  priorities: DEFAULT_WORKFLOW_PRIORITIES,
-  channels: DEFAULT_WORKFLOW_CHANNELS,
   initialStatusId: 'open',
-  defaultPriorityId: 'medium',
   transitions: DEFAULT_WORKFLOW_TRANSITIONS,
 };
 
@@ -202,22 +140,12 @@ export const EMPTY_WORKFLOW_LAYOUT: WorkflowLayout = {
   statusPositions: {},
 };
 
-function isWorkflowColor(value: unknown): value is WorkflowColor {
-  return typeof value === 'string' && (WORKFLOW_COLORS as readonly string[]).includes(value);
-}
-
 function isStatusCategory(value: unknown): value is StatusCategory {
   return typeof value === 'string' && (STATUS_CATEGORIES as readonly string[]).includes(value);
 }
 
 function isStatusIcon(value: unknown): value is WorkflowStatusIcon {
   return typeof value === 'string' && (WORKFLOW_STATUS_ICONS as readonly string[]).includes(value);
-}
-
-function isPriorityIcon(value: unknown): value is WorkflowPriorityIcon {
-  return (
-    typeof value === 'string' && (WORKFLOW_PRIORITY_ICONS as readonly string[]).includes(value)
-  );
 }
 
 export function isWorkflowSide(value: unknown): value is WorkflowSide {
@@ -266,33 +194,10 @@ export function normalizeWorkflowLayout(raw: unknown): WorkflowLayout {
   };
 }
 
-/** Extracts legacy embedded positions from a WorkflowSettings payload if present */
-export function extractLegacyWorkflowLayout(raw: unknown): WorkflowLayout {
-  if (!raw || typeof raw !== 'object') return { statusPositions: {} };
-  const input = raw as Partial<WorkflowSettings>;
-  const startPosition = normalizeWorkflowPosition(input.startPosition);
-  const statusPositions: Record<string, WorkflowPosition> = {};
-  if (Array.isArray(input.statuses)) {
-    for (const status of input.statuses) {
-      if (status && typeof status.id === 'string') {
-        const pos = normalizeWorkflowPosition(status.position);
-        if (pos) statusPositions[status.id] = pos;
-      }
-    }
-  }
-  return {
-    ...(startPosition ? { startPosition } : {}),
-    statusPositions,
-  };
-}
-
 export function cloneDefaultWorkflowSettings(): WorkflowSettings {
   return {
     statuses: DEFAULT_WORKFLOW_STATUSES.map((item) => ({ ...item })),
-    priorities: DEFAULT_WORKFLOW_PRIORITIES.map((item) => ({ ...item })),
-    channels: DEFAULT_WORKFLOW_CHANNELS.map((item) => ({ ...item })),
     initialStatusId: 'open',
-    defaultPriorityId: 'medium',
     transitions: DEFAULT_WORKFLOW_TRANSITIONS.map((item) => ({ ...item })),
   };
 }
@@ -306,47 +211,18 @@ export function normalizeWorkflowSettings(raw: unknown): WorkflowSettings {
     Array.isArray(input.statuses) && input.statuses.length > 0
       ? input.statuses
           .filter((item): item is WorkflowStatus => Boolean(item && typeof item.id === 'string'))
-          .map((item) => {
-            const position = normalizeWorkflowPosition(item.position);
-            return {
-              id: item.id,
-              label:
-                typeof item.label === 'string' && item.label.trim() ? item.label.trim() : item.id,
-              category: isStatusCategory(item.category) ? item.category : 'open',
-              color: isWorkflowColor(item.color) ? item.color : 'slate',
-              icon: isStatusIcon(item.icon) ? item.icon : 'circle-dot',
-              ...(item.archived ? { archived: true } : {}),
-              ...(item.hiddenFromBoard ? { hiddenFromBoard: true } : {}),
-              ...(item.hiddenFromPortal ? { hiddenFromPortal: true } : {}),
-              ...(position ? { position } : {}),
-            };
-          })
-      : defaults.statuses;
-
-  const priorities: WorkflowPriority[] =
-    Array.isArray(input.priorities) && input.priorities.length > 0
-      ? input.priorities
-          .filter((item): item is WorkflowPriority => Boolean(item && typeof item.id === 'string'))
           .map((item) => ({
             id: item.id,
             label:
               typeof item.label === 'string' && item.label.trim() ? item.label.trim() : item.id,
+            category: isStatusCategory(item.category) ? item.category : 'open',
             color: isWorkflowColor(item.color) ? item.color : 'slate',
-            icon: isPriorityIcon(item.icon) ? item.icon : 'signal-medium',
+            icon: isStatusIcon(item.icon) ? item.icon : 'circle-dot',
             ...(item.archived ? { archived: true } : {}),
+            ...(item.hiddenFromBoard ? { hiddenFromBoard: true } : {}),
+            ...(item.hiddenFromPortal ? { hiddenFromPortal: true } : {}),
           }))
-      : defaults.priorities;
-
-  const channels: WorkflowChannel[] = Array.isArray(input.channels)
-    ? input.channels
-        .filter((item): item is WorkflowChannel => Boolean(item && typeof item.id === 'string'))
-        .map((item) => ({
-          id: item.id,
-          label: typeof item.label === 'string' && item.label.trim() ? item.label.trim() : item.id,
-          color: isWorkflowColor(item.color) ? item.color : 'slate',
-          ...(item.archived ? { archived: true } : {}),
-        }))
-    : defaults.channels;
+      : defaults.statuses;
 
   const validStatusIds = new Set(statuses.map((s) => s.id));
   const initialStatusId =
@@ -356,20 +232,6 @@ export function normalizeWorkflowSettings(raw: unknown): WorkflowSettings {
       : (statuses.find((s) => !s.archived && s.category === 'open')?.id ??
         statuses.find((s) => !s.archived)?.id ??
         'open');
-
-  const visiblePriorities = priorities.filter((p) => !p.archived);
-  const fallbackPriorityId =
-    visiblePriorities.find((p) => p.id === 'medium')?.id ??
-    visiblePriorities[Math.floor(visiblePriorities.length / 2)]?.id ??
-    priorities[0]?.id ??
-    'medium';
-  const defaultPriorityId =
-    typeof input.defaultPriorityId === 'string' &&
-    priorities.some((p) => p.id === input.defaultPriorityId && !p.archived)
-      ? input.defaultPriorityId
-      : fallbackPriorityId;
-
-  const startPosition = normalizeWorkflowPosition(input.startPosition);
 
   const transitions: WorkflowTransition[] = Array.isArray(input.transitions)
     ? input.transitions
@@ -407,46 +269,19 @@ export function normalizeWorkflowSettings(raw: unknown): WorkflowSettings {
 
   return {
     statuses,
-    priorities,
-    channels,
     initialStatusId,
-    defaultPriorityId,
-    ...(startPosition ? { startPosition } : {}),
     ...(startEdgeSides ? { startEdge: { statusId: initialStatusId, ...startEdgeSides } } : {}),
     transitions,
   };
 }
 
 export function slugifyWorkflowId(label: string, existingIds: Iterable<string>): string {
-  const used = new Set(existingIds);
-  // Transitions use this ID for "from any status", so no item may take it.
-  used.add(ANY_TRANSITION_SOURCE);
-  const base =
-    label
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 40) || 'item';
-
-  if (!used.has(base)) return base;
-  let suffix = 2;
-  while (used.has(`${base}_${suffix}`)) {
-    suffix += 1;
-  }
-  return `${base}_${suffix}`;
+  // Transitions use ANY_TRANSITION_SOURCE for "from any status", so no status may take it.
+  return slugifyItemId(label, existingIds, [ANY_TRANSITION_SOURCE]);
 }
 
 export function getVisibleStatuses(workflow: WorkflowSettings): WorkflowStatus[] {
   return workflow.statuses.filter((item) => !item.archived);
-}
-
-export function getVisiblePriorities(workflow: WorkflowSettings): WorkflowPriority[] {
-  return workflow.priorities.filter((item) => !item.archived);
-}
-
-export function getVisibleChannels(workflow: WorkflowSettings): WorkflowChannel[] {
-  return workflow.channels.filter((item) => !item.archived);
 }
 
 /** Statuses that get a column on the Kanban board, in board order */
@@ -492,13 +327,6 @@ export function isDoneStatus(workflow: WorkflowSettings, statusId: string): bool
   return category === 'resolved' || category === 'closed';
 }
 
-/** Top 2 visible priorities by order (used for urgent/high-priority dashboard lists) */
-export function getUrgentPriorityIds(workflow: WorkflowSettings): string[] {
-  const visible = getVisiblePriorities(workflow);
-  if (visible.length === 0) return ['highest', 'high'];
-  return visible.slice(0, Math.min(2, visible.length)).map((p) => p.id);
-}
-
 export function getStatusLabelFromWorkflow(workflow: WorkflowSettings, statusId: string): string {
   return workflow.statuses.find((s) => s.id === statusId)?.label ?? statusId;
 }
@@ -514,20 +342,6 @@ export function getDefaultStatusId(workflow: WorkflowSettings): string {
   if (firstOpen) return firstOpen.id;
   const firstVisible = workflow.statuses.find((s) => !s.archived);
   return firstVisible?.id ?? 'open';
-}
-
-export function getDefaultPriorityId(workflow: WorkflowSettings): string {
-  if (
-    workflow.defaultPriorityId &&
-    workflow.priorities.some((p) => p.id === workflow.defaultPriorityId && !p.archived)
-  ) {
-    return workflow.defaultPriorityId;
-  }
-  const medium = workflow.priorities.find((p) => !p.archived && p.id === 'medium');
-  if (medium) return medium.id;
-  const visible = getVisiblePriorities(workflow);
-  if (visible.length > 0) return visible[Math.floor(visible.length / 2)]!.id;
-  return 'medium';
 }
 
 export function hasGlobalTransition(workflow: WorkflowSettings, statusId: string): boolean {
@@ -564,10 +378,6 @@ export function mergeWorkflows(
   if (overrides.length === 0) return base;
 
   const statuses = new Map<string, WorkflowStatus>(base.statuses.map((s) => [s.id, { ...s }]));
-  const priorities = new Map<string, WorkflowPriority>(
-    base.priorities.map((p) => [p.id, { ...p }])
-  );
-  const channels = new Map<string, WorkflowChannel>(base.channels.map((c) => [c.id, { ...c }]));
   const transitions = new Map<string, WorkflowTransition>(
     base.transitions.map((t) => [`${t.from}->${t.to}`, { ...t }])
   );
@@ -599,20 +409,6 @@ export function mergeWorkflows(
         }
       }
     }
-    for (const priority of override.priorities) {
-      const existing = priorities.get(priority.id);
-      if (!existing) priorities.set(priority.id, { ...priority });
-      else if (existing.archived && !priority.archived) {
-        priorities.set(priority.id, { ...existing, archived: undefined });
-      }
-    }
-    for (const channel of override.channels) {
-      const existing = channels.get(channel.id);
-      if (!existing) channels.set(channel.id, { ...channel });
-      else if (existing.archived && !channel.archived) {
-        channels.set(channel.id, { ...existing, archived: undefined });
-      }
-    }
     for (const transition of override.transitions) {
       const key = `${transition.from}->${transition.to}`;
       if (!transitions.has(key)) transitions.set(key, { ...transition });
@@ -621,10 +417,7 @@ export function mergeWorkflows(
 
   return {
     statuses: [...statuses.values()],
-    priorities: [...priorities.values()],
-    channels: [...channels.values()],
     initialStatusId: base.initialStatusId,
-    defaultPriorityId: base.defaultPriorityId,
     transitions: [...transitions.values()],
   };
 }

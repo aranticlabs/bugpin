@@ -2,7 +2,8 @@ import { getDb } from '../database.js';
 import {
   priorityRank,
   statusInCategories,
-  valueInWorkflowIds,
+  valueInProjectIds,
+  type PriorityScope,
   type SqlFragment,
   type WorkflowScope,
 } from '../workflow-sql.js';
@@ -84,8 +85,8 @@ function openStatus(workflows: WorkflowScope): SqlFragment {
   return statusInCategories(workflows, 'r.status', 'r.project_id', ['open']);
 }
 
-function urgent(workflows: WorkflowScope): SqlFragment {
-  return valueInWorkflowIds(workflows, 'r.priority', 'r.project_id', getUrgentPriorityIds);
+function urgent(priorities: PriorityScope): SqlFragment {
+  return valueInProjectIds(priorities, 'r.priority', 'r.project_id', getUrgentPriorityIds);
 }
 
 /** A status change from a done status back to an open one, judged by the report's workflow */
@@ -98,8 +99,8 @@ function reopened(workflows: WorkflowScope): SqlFragment {
   };
 }
 
-function attentionColumns(workflows: WorkflowScope): SqlFragment {
-  const rank = priorityRank(workflows, 'r.priority', 'r.project_id');
+function attentionColumns(priorities: PriorityScope): SqlFragment {
+  const rank = priorityRank(priorities, 'r.priority', 'r.project_id');
   return {
     sql: `r.id, r.title, p.name AS project_name, r.status, r.priority,
   ${rank.sql} AS priority_rank,
@@ -208,10 +209,11 @@ export const dashboardRepo = {
     projectId: string | undefined,
     since: string,
     limit: number,
-    workflows: WorkflowScope
+    workflows: WorkflowScope,
+    priorities: PriorityScope
   ): AttentionRow[] {
     const project = scope(projectId);
-    const columns = attentionColumns(workflows);
+    const columns = attentionColumns(priorities);
     const wasReopened = reopened(workflows);
     const isOpen = openStatus(workflows);
     const rows = getDb()
@@ -240,12 +242,13 @@ export const dashboardRepo = {
   listUnassignedUrgent(
     projectId: string | undefined,
     limit: number,
-    workflows: WorkflowScope
+    workflows: WorkflowScope,
+    priorities: PriorityScope
   ): AttentionRow[] {
     const project = scope(projectId);
-    const columns = attentionColumns(workflows);
+    const columns = attentionColumns(priorities);
     const isOpen = openStatus(workflows);
-    const isUrgent = urgent(workflows);
+    const isUrgent = urgent(priorities);
     const rows = getDb()
       .query(
         `SELECT ${columns.sql}, r.created_at AS since
@@ -270,10 +273,11 @@ export const dashboardRepo = {
     projectId: string | undefined,
     updatedBefore: string,
     limit: number,
-    workflows: WorkflowScope
+    workflows: WorkflowScope,
+    priorities: PriorityScope
   ): AttentionRow[] {
     const project = scope(projectId);
-    const columns = attentionColumns(workflows);
+    const columns = attentionColumns(priorities);
     const isOpen = openStatus(workflows);
     const rows = getDb()
       .query(
@@ -299,11 +303,12 @@ export const dashboardRepo = {
     projectId: string | undefined,
     reopenedSince: string,
     updatedBefore: string,
-    workflows: WorkflowScope
+    workflows: WorkflowScope,
+    priorities: PriorityScope
   ): number {
     const project = scope(projectId);
     const isOpen = openStatus(workflows);
-    const isUrgent = urgent(workflows);
+    const isUrgent = urgent(priorities);
     const wasReopened = reopened(workflows);
     const row = getDb()
       .query(

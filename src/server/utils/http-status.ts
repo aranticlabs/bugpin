@@ -10,6 +10,8 @@ export function errorStatus(
       'PORTAL_PREREQUISITES_MISSING',
       'WORKFLOW_ITEM_IN_USE',
       'WORKFLOW_NOT_CUSTOM',
+      'PRIORITY_ITEM_IN_USE',
+      'CHANNEL_ITEM_IN_USE',
     ].includes(code)
   )
     return 409;

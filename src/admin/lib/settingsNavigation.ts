@@ -16,6 +16,7 @@ import {
   Shield,
   ShieldCheck,
   SlidersHorizontal,
+  Tags,
   Trophy,
   User,
   UsersRound,
@@ -76,10 +77,19 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
     items: [
       {
         title: 'Workflow',
-        description: 'Customize report statuses, transitions, priorities and channels',
+        description:
+          'Report statuses and the transitions between them. Projects can use their own workflow.',
         path: '/settings/workflow',
         icon: ListTree,
         keywords: ['statuses', 'transitions', 'diagram', 'board'],
+      },
+      {
+        title: 'Priorities & Channels',
+        description:
+          'Report priorities and the sources of manual reports. Projects can use their own.',
+        path: '/settings/priorities-channels',
+        icon: Tags,
+        keywords: ['priority', 'channel', 'source'],
       },
       {
         title: 'Reporter Portal',

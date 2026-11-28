@@ -6,7 +6,7 @@ import { Button, buttonVariants, Input, Textarea, Select, Label, Tabs } from './
 import { ScreenCaptureConsentDialog, type ConsentMode } from './ScreenCaptureConsentDialog.js';
 import { ScreenRecordingPanel } from './ScreenRecordingPanel.js';
 import type { LauncherTextBundle } from '@shared/types';
-import { DEFAULT_WORKFLOW_PRIORITIES } from '@shared/workflow.js';
+import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import type { WidgetPriorityOption } from '../config.js';
 import { useLocale } from '../hooks/use-locale.js';
 import { t } from '../i18n/index.js';
@@ -29,7 +29,7 @@ const BUILT_IN_PRIORITY_KEYS = {
 } as const;
 
 const BUILT_IN_PRIORITY_LABELS: Record<string, string> = Object.fromEntries(
-  DEFAULT_WORKFLOW_PRIORITIES.map(({ id, label }) => [id, label])
+  DEFAULT_PRIORITIES.map(({ id, label }) => [id, label])
 );
 
 /** Built-in priorities keep their translation until an admin renames them */
@@ -141,9 +141,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
     (bundle ? resolveLauncherText(bundle.project, bundle.global, locale, null) : null) ?? fallback;
   const showPriority = content?.showPriority ?? true;
   const priorityOptions =
-    content?.priorities && content.priorities.length > 0
-      ? content.priorities
-      : DEFAULT_WORKFLOW_PRIORITIES;
+    content?.priorities && content.priorities.length > 0 ? content.priorities : DEFAULT_PRIORITIES;
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
 
   const images = media.filter((item) => item.mimeType.startsWith('image/'));

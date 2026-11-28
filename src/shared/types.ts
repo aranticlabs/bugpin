@@ -2,8 +2,12 @@ import type { RecordingQuality } from './recording-quality';
 import type { MediaMetadata } from './media-metadata';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { ChannelSettings } from './channels';
+import type { PrioritySettings } from './priorities';
 import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
 
+export * from './channels';
+export * from './priorities';
 export * from './workflow';
 
 // Locale Types
@@ -465,6 +469,9 @@ export interface ProjectSettings {
   // Missing: inherit the instance-wide workflow. Set and cleared through the workflow endpoints.
   workflow?: WorkflowSettings | null;
   workflowLayout?: WorkflowLayout | null;
+  // Missing: inherit the instance-wide priorities or channels. Set and cleared through their endpoints.
+  priorities?: PrioritySettings | null;
+  channels?: ChannelSettings | null;
   defaultAssigneeUserId?: string | null;
   widgetLauncherButton?: WidgetLauncherButtonSettings;
   widgetDialog?: WidgetDialogSettings;
@@ -915,8 +922,12 @@ export interface AppSettings {
   emailTemplates?: EmailTemplates;
   // Language settings (instance-wide default)
   language: ProjectLanguageSettings;
-  // Workflow settings (statuses, priorities, channels, transitions)
+  // Workflow settings (statuses and transitions)
   workflow: WorkflowSettings;
+  // Report priority levels and default priority
+  priorities: PrioritySettings;
+  // Manual report source channels
+  channels: ChannelSettings;
   // White-label settings (EE feature)
   whiteLabel?: WhiteLabelSettings;
 }

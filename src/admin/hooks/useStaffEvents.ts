@@ -18,6 +18,20 @@ export function useStaffEvents(enabled: boolean) {
       } catch {
         return;
       }
+      if (event.type === 'priorities.updated') {
+        void queryClient.invalidateQueries({ queryKey: ['settings', 'priorities'] });
+        void queryClient.invalidateQueries({ queryKey: ['project-priorities'] });
+        for (const queryKey of [['reports'], ['dashboard'], ['dashboard-stats']]) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
+        return;
+      }
+      if (event.type === 'channels.updated') {
+        void queryClient.invalidateQueries({ queryKey: ['settings', 'channels'] });
+        void queryClient.invalidateQueries({ queryKey: ['project-channels'] });
+        void queryClient.invalidateQueries({ queryKey: ['reports'] });
+        return;
+      }
       if (event.type === 'workflow.updated') {
         void queryClient.invalidateQueries({ queryKey: ['settings', 'workflow'] });
         void queryClient.invalidateQueries({ queryKey: ['project-workflow'] });
@@ -33,6 +47,7 @@ export function useStaffEvents(enabled: boolean) {
             ['report-view-counts'],
             ['pinned-projects'],
             ['project-summaries'],
+            ['dashboard'],
             ['dashboard-stats'],
           ]) {
             void queryClient.invalidateQueries({ queryKey });

@@ -19,6 +19,8 @@ import {
   ReportPriorityLabel,
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
+import { useChannels } from '../../hooks/useChannels';
+import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
 import { getAllowedNextStatusIds, getStatusCategory } from '@shared/workflow';
 import { Label } from '../../components/ui/label';
@@ -174,8 +176,9 @@ export function ReportDetail() {
 
   const canEdit = mayEdit && !data?.report?.licenseLocked;
   const reportProjectId: string | null = data?.report?.projectId ?? null;
-  const { workflow, visibleStatuses, visiblePriorities, channelById } =
-    useWorkflow(reportProjectId);
+  const { workflow, visibleStatuses } = useWorkflow(reportProjectId);
+  const { visiblePriorities } = usePriorities(reportProjectId);
+  const { channelById } = useChannels(reportProjectId);
 
   const loadedReportId: string | undefined = data?.report?.id;
   useEffect(() => {

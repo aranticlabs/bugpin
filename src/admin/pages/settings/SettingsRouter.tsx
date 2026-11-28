@@ -29,6 +29,9 @@ const General = lazyWithRetry(() =>
 const Workflow = lazyWithRetry(() =>
   import('../console/Workflow').then((m) => ({ default: m.Workflow }))
 );
+const PrioritiesChannels = lazyWithRetry(() =>
+  import('../console/PrioritiesChannels').then((m) => ({ default: m.PrioritiesChannels }))
+);
 const DataPrivacy = lazyWithRetry(() =>
   import('../console/DataPrivacy').then((m) => ({ default: m.DataPrivacy }))
 );
@@ -181,6 +184,14 @@ export function SettingsRouter() {
         element={
           <SettingsPage adminOnly wide>
             <Workflow />
+          </SettingsPage>
+        }
+      />
+      <Route
+        path="priorities-channels"
+        element={
+          <SettingsPage adminOnly>
+            <PrioritiesChannels />
           </SettingsPage>
         }
       />

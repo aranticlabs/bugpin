@@ -69,9 +69,12 @@ import {
   ReportPriorityLabel,
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
+import { useChannels } from '../../hooks/useChannels';
+import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
 import { isOpenStatusesFilter, OPEN_STATUSES_OPTION } from '../../lib/openStatusFilter';
-import { getDefaultPriorityId, getVisibleChannels, getVisiblePriorities } from '@shared/workflow';
+import { getDefaultPriorityId, getVisiblePriorities } from '@shared/priorities';
+import { getVisibleChannels } from '@shared/channels';
 import { ReporterActivityIndicator } from '../../components/report/ReporterActivityIndicator';
 import { ReportsToolbar, type ReportsFilterKey } from '../../components/report/ReportsToolbar';
 import { ReportsBulkActionBar } from '../../components/report/ReportsBulkActionBar';
@@ -224,9 +227,9 @@ export function Reports({
     buildCreateReportForm(fixedProjectId ?? (searchParams.get('projectId') || undefined))
   );
   const [createFormErrors, setCreateFormErrors] = useState<CreateReportFormErrors>({});
-  const { visiblePriorities, visibleChannels } = useWorkflow(
-    createForm.projectId || fixedProjectId || null
-  );
+  const createScopeProjectId = createForm.projectId || fixedProjectId || null;
+  const { visiblePriorities } = usePriorities(createScopeProjectId);
+  const { visibleChannels } = useChannels(createScopeProjectId);
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -251,8 +254,8 @@ export function Reports({
   const status = searchParams.get('status') || '';
   const priority = searchParams.get('priority') || '';
   const projectId = fixedProjectId ?? (searchParams.get('projectId') || '');
-  // A single project in scope gets its own workflow; All Projects gets every workflow combined.
-  const { workflow, workflowForProject, openStatusIds } = useWorkflow(projectId || null);
+  // A single project in scope gets its own settings; All Projects gets every config combined.
+  const { workflow, openStatusIds } = useWorkflow(projectId || null);
   // "All open" is judged per project by the server, since a status can be open in only some.
   const openOnly = isOpenStatusesFilter(searchParams, openStatusIds);
   const statusParams: { status?: string; statusCategory?: 'open' } = openOnly
@@ -260,6 +263,8 @@ export function Reports({
     : status
       ? { status }
       : {};
+  const { priorities: prioritySettings, prioritiesForProject } = usePriorities(projectId || null);
+  const { channelsForProject } = useChannels(projectId || null);
   const assignedTo = searchParams.get('assignedTo') || '';
   const reporterId = searchParams.get('reporterId') || '';
   const reporterActivity = searchParams.get('reporterActivity') === 'new' ? 'new' : '';
@@ -404,7 +409,7 @@ export function Reports({
         toast.success(`Updated status to "${statusLabel}" for ${count} ${reportText}`);
       } else if (updates.priority) {
         const priorityLabel =
-          workflow.priorities.find((item) => item.id === updates.priority)?.label ??
+          prioritySettings.priorities.find((item) => item.id === updates.priority)?.label ??
           updates.priority;
         toast.success(`Updated priority to "${priorityLabel}" for ${count} ${reportText}`);
       } else if (updates.assignedTo !== undefined) {
@@ -477,7 +482,7 @@ export function Reports({
     setCreateForm(
       buildCreateReportForm(
         createProjectId,
-        getDefaultPriorityId(workflowForProject(createProjectId))
+        getDefaultPriorityId(prioritiesForProject(createProjectId))
       )
     );
     setCreateFormErrors({});
@@ -491,12 +496,13 @@ export function Reports({
     setCreateForm((current) => {
       const next = { ...current, [key]: value };
       if (key === 'projectId') {
-        const projectWorkflow = workflowForProject(next.projectId);
-        const priorityValid = getVisiblePriorities(projectWorkflow).some(
+        const projectPriorities = prioritiesForProject(next.projectId);
+        const priorityValid = getVisiblePriorities(projectPriorities).some(
           (item) => item.id === next.priority
         );
-        if (!priorityValid) next.priority = getDefaultPriorityId(projectWorkflow);
-        const channelValid = getVisibleChannels(projectWorkflow).some(
+        if (!priorityValid) next.priority = getDefaultPriorityId(projectPriorities);
+        const projectChannels = channelsForProject(next.projectId);
+        const channelValid = getVisibleChannels(projectChannels).some(
           (item) => item.id === next.channel
         );
         if (!channelValid) next.channel = NO_CHANNEL;
