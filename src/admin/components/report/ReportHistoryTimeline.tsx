@@ -1,4 +1,6 @@
 import { Avatar, AvatarFallback } from '../ui/avatar';
+import { getAvatarColor, getAvatarInitials } from '@shared-ui/lib/avatar';
+import { cn } from '../../lib/utils';
 import { Spinner } from '../ui/spinner';
 import { formatDateTime } from '../../lib/format';
 import type { ReportHistoryEntry } from '@shared/types';
@@ -43,15 +45,6 @@ function formatHistoryMessage(entry: ReportHistoryEntry): string {
   }
 }
 
-function actorInitials(name: string): string {
-  return name
-    .split(' ')
-    .map((part) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-
 interface ReportHistoryTimelineProps {
   entries: ReportHistoryEntry[];
   isLoading: boolean;
@@ -79,7 +72,11 @@ export function ReportHistoryTimeline({ entries, isLoading }: ReportHistoryTimel
         return (
           <div key={entry.id} className="flex gap-3">
             <Avatar className="h-8 w-8 shrink-0">
-              <AvatarFallback className="text-xs">{actorInitials(actor)}</AvatarFallback>
+              <AvatarFallback
+                className={cn('text-xs', entry.userId ? getAvatarColor(entry.userId) : undefined)}
+              >
+                {getAvatarInitials(actor)}
+              </AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1 space-y-1">
               <p className="text-sm">{formatHistoryMessage(entry)}</p>

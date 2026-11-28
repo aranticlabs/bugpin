@@ -63,7 +63,7 @@ import {
   CollapsibleTrigger,
   CollapsibleContent,
 } from '../../components/ui/collapsible';
-import { Avatar, AvatarFallback, AvatarImage } from '../../components/ui/avatar';
+import { UserAvatar } from '../../components/ui/user-avatar';
 import { Spinner } from '../../components/ui/spinner';
 import { formatDateTime } from '../../lib/format';
 import { cn } from '../../lib/utils';
@@ -1437,7 +1437,7 @@ function AssigneeDisplay({
   showEmail = false,
   size = 'md',
 }: {
-  user?: Pick<User, 'name' | 'email' | 'avatarUrl'>;
+  user?: Pick<User, 'name' | 'email' | 'avatarUrl'> & { id?: string };
   showEmail?: boolean;
   size?: 'sm' | 'md';
 }) {
@@ -1445,25 +1445,17 @@ function AssigneeDisplay({
     return <p className="text-sm text-muted-foreground">Unassigned</p>;
   }
 
-  const fallback =
-    user.name
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join('') || '?';
-
-  const avatarSizeClass = size === 'sm' ? 'h-6 w-6' : 'h-8 w-8';
   const gapClass = size === 'sm' ? 'gap-2' : 'gap-3';
 
   return (
     <div className={cn('flex items-center', gapClass)}>
-      <Avatar className={avatarSizeClass}>
-        {user.avatarUrl ? <AvatarImage src={user.avatarUrl} alt={user.name} /> : null}
-        <AvatarFallback className="bg-brand-subtle text-brand-subtle-foreground text-xs">
-          {fallback}
-        </AvatarFallback>
-      </Avatar>
+      <UserAvatar
+        id={user.id}
+        name={user.name}
+        email={user.email}
+        avatarUrl={user.avatarUrl}
+        size={size === 'sm' ? 'xs' : 'md'}
+      />
       <div className="min-w-0">
         <p className="text-sm">{user.name}</p>
         {showEmail && user.email ? (

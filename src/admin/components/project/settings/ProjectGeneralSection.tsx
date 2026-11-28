@@ -1,4 +1,4 @@
-import { Avatar, AvatarFallback, AvatarImage } from '../../ui/avatar';
+import { UserAvatar } from '../../ui/user-avatar';
 import { Label } from '../../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { SettingsCard } from '../../ui/settings-card';
@@ -37,12 +37,13 @@ export function ProjectGeneralSection({
           <div className="rounded-lg border bg-muted/30 p-4">
             {selectedAssignee ? (
               <div className="flex items-center gap-3">
-                <Avatar className="h-10 w-10">
-                  {selectedAssignee.avatarUrl ? (
-                    <AvatarImage src={selectedAssignee.avatarUrl} alt={selectedAssignee.name} />
-                  ) : null}
-                  <AvatarFallback>{selectedAssignee.name.charAt(0).toUpperCase()}</AvatarFallback>
-                </Avatar>
+                <UserAvatar
+                  id={selectedAssignee.id}
+                  name={selectedAssignee.name}
+                  email={selectedAssignee.email}
+                  avatarUrl={selectedAssignee.avatarUrl}
+                  size="lg"
+                />
                 <div className="min-w-0">
                   <p className="font-medium">{selectedAssignee.name}</p>
                   <p className="truncate text-sm text-muted-foreground">{selectedAssignee.email}</p>

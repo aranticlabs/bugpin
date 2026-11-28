@@ -3,7 +3,6 @@ import {
   dayPartFor,
   formatHours,
   formatTimeAgo,
-  initials,
   levelProgressPercent,
   unlockedCount,
 } from '../../lib/dashboard';
@@ -41,13 +40,6 @@ describe('formatTimeAgo', () => {
   it('treats times in the future as just now', () => {
     const now = Date.parse('2026-11-06T12:00:00Z');
     expect(formatTimeAgo('2026-11-06T12:05:00Z', now)).toBe('just now');
-  });
-});
-
-describe('initials', () => {
-  it('takes up to two initials', () => {
-    expect(initials('Priya Shah')).toBe('PS');
-    expect(initials('alex  morgan lee')).toBe('AM');
   });
 });
 

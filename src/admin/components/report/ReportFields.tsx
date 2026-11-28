@@ -1,6 +1,6 @@
 import { AlertCircle, CheckCircle } from 'lucide-react';
 import type { Report, User } from '@shared/types';
-import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
+import { UserAvatar } from '../ui/user-avatar';
 import { Spinner } from '../ui/spinner';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { formatDate as formatAbsoluteDate } from '../../lib/format';
@@ -91,29 +91,22 @@ export function AssigneeDisplay({
   user,
   compact = false,
 }: {
-  user?: Pick<User, 'name' | 'email' | 'avatarUrl'>;
+  user?: Pick<User, 'name' | 'email' | 'avatarUrl'> & { id?: string };
   compact?: boolean;
 }) {
   if (!user) {
     return <span className="text-sm text-muted-foreground">Unassigned</span>;
   }
 
-  const fallback =
-    user.name
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join('') || '?';
-
   return (
     <div className="flex items-center gap-2 min-w-0">
-      <Avatar className={compact ? 'h-6 w-6' : 'h-8 w-8'}>
-        {user.avatarUrl ? <AvatarImage src={user.avatarUrl} alt={user.name} /> : null}
-        <AvatarFallback className="bg-brand-subtle text-2xs text-brand-subtle-foreground">
-          {fallback}
-        </AvatarFallback>
-      </Avatar>
+      <UserAvatar
+        id={user.id}
+        name={user.name}
+        email={user.email}
+        avatarUrl={user.avatarUrl}
+        size={compact ? 'xs' : 'md'}
+      />
       <span className="text-sm text-muted-foreground truncate">{user.name}</span>
     </div>
   );

@@ -146,7 +146,12 @@ function NeedsAttentionList({
           detail={`${item.projectName} · ${attentionDetail(item)}`}
           trailing={
             item.assignee ? (
-              <UserAvatar name={item.assignee.name} avatarUrl={item.assignee.avatarUrl} showName />
+              <UserAvatar
+                id={item.assignee.id}
+                name={item.assignee.name}
+                avatarUrl={item.assignee.avatarUrl}
+                showName
+              />
             ) : canEdit ? (
               <AssignMenu reportId={item.id} currentUserId={currentUserId} />
             ) : (
@@ -261,6 +266,7 @@ function RecentReportsTable({ query }: { query: ReportListQuery }) {
               {report.assignee ? (
                 <div className="flex items-center gap-2">
                   <UserAvatar
+                    id={report.assignee.id}
                     name={report.assignee.name}
                     avatarUrl={report.assignee.avatarUrl}
                     showName

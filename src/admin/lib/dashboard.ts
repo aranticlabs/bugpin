@@ -54,16 +54,6 @@ export function formatDay(value: string): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((part) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-
 /** Progress from the start of the current level to the next one, 0 to 100 */
 export function levelProgressPercent(game: GamificationProgress): number {
   if (game.nextLevelXp === null) return 100;

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, Bug, Info, UserX } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Avatar, AvatarFallback } from '../ui/avatar';
+import { getAvatarColor, getAvatarInitials } from '@shared-ui/lib/avatar';
 import { ScrollArea } from '../ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import {
@@ -14,13 +15,7 @@ import { MiniChart, SeriesLegend, TrendChart, type ChartSeries } from './Dashboa
 import { TrendBadge } from './TrendBadge';
 import { cn } from '../../lib/utils';
 import { reportOriginState } from '../../lib/reportOrigin';
-import {
-  DASHBOARD_ORIGIN,
-  formatDay,
-  formatHours,
-  formatTimeAgo,
-  initials,
-} from '../../lib/dashboard';
+import { DASHBOARD_ORIGIN, formatDay, formatHours, formatTimeAgo } from '../../lib/dashboard';
 import {
   REPORT_PRIORITIES,
   type DashboardActivityItem,
@@ -322,9 +317,15 @@ function actorName(item: DashboardActivityItem): string {
 }
 
 function ActorAvatar({ item }: { item: DashboardActivityItem }) {
+  const isUser = item.actor === 'user' && Boolean(item.userName);
   return (
     <Avatar className="size-7">
-      <AvatarFallback className="text-2xs">
+      <AvatarFallback
+        className={cn(
+          'text-2xs',
+          isUser ? getAvatarColor(item.userId ?? item.userName) : undefined
+        )}
+      >
         {item.actor === 'widget' ? (
           <Bug className="size-3.5" aria-hidden />
         ) : item.actor === 'system' ? (
@@ -332,7 +333,7 @@ function ActorAvatar({ item }: { item: DashboardActivityItem }) {
         ) : item.actor === 'deleted_user' || !item.userName ? (
           <UserX className="size-3.5" aria-hidden />
         ) : (
-          initials(item.userName)
+          getAvatarInitials(item.userName)
         )}
       </AvatarFallback>
     </Avatar>

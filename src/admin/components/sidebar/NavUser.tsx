@@ -13,7 +13,7 @@ import {
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
+import { UserAvatar } from '../ui/user-avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -74,15 +74,13 @@ export function NavUser() {
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <Avatar className="h-8 w-8 rounded-lg">
-                {user.avatarUrl && user.avatarUrl.trim() !== '' ? (
-                  <AvatarImage src={user.avatarUrl} alt={user.name} />
-                ) : (
-                  <AvatarFallback className="rounded-lg bg-brand-subtle text-brand-subtle-foreground">
-                    {user.name.charAt(0).toUpperCase()}
-                  </AvatarFallback>
-                )}
-              </Avatar>
+              <UserAvatar
+                id={user.id}
+                name={user.name}
+                email={user.email}
+                avatarUrl={user.avatarUrl}
+                size="md"
+              />
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-semibold">{user.name}</span>
                 <span className="truncate text-xs text-muted-foreground">{user.email}</span>
