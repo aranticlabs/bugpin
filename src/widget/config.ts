@@ -1,7 +1,13 @@
 import { DEFAULT_RECORDING_QUALITY, type RecordingQuality } from '@shared/recording-quality.js';
 import type { LauncherTextBundle, LocaleCode, UserActivityCapturePolicy } from '@shared/types';
+import { DEFAULT_WORKFLOW_PRIORITIES } from '@shared/workflow.js';
 
 export type { LauncherTextBundle };
+
+export interface WidgetPriorityOption {
+  id: string;
+  label: string;
+}
 
 export interface WidgetLanguageConfig {
   mode: 'auto' | 'manual';
@@ -80,6 +86,9 @@ export interface WidgetConfig {
   dialogDescriptionPlaceholder: LauncherTextBundle;
   dialogSubmitButtonText: LauncherTextBundle;
   dialogShowPriority: boolean;
+  /** The project's visible priorities, most urgent first */
+  dialogPriorities: WidgetPriorityOption[];
+  dialogDefaultPriority: string;
   enableScreenshot: boolean;
   enableAnnotation: boolean;
   enableConsoleCapture: boolean;
@@ -166,6 +175,8 @@ export const defaultConfig: WidgetConfig = {
   dialogDescriptionPlaceholder: { project: undefined, global: null, builtin: null },
   dialogSubmitButtonText: { project: undefined, global: null, builtin: null },
   dialogShowPriority: true,
+  dialogPriorities: DEFAULT_WORKFLOW_PRIORITIES.map(({ id, label }) => ({ id, label })),
+  dialogDefaultPriority: 'medium',
   enableScreenshot: true,
   enableAnnotation: true,
   enableConsoleCapture: true,

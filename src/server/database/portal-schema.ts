@@ -6,8 +6,12 @@ export const REPORTERS_SCHEMA = fs.readFileSync(
   path.join(config.migrationsDir, '014_add_reporters.sql'),
   'utf8'
 );
-export const REPORTS_SCHEMA = fs.readFileSync(
+export const REPORTS_PORTAL_SCHEMA = fs.readFileSync(
   path.join(config.migrationsDir, '015_rebuild_reports_for_portal.sql'),
+  'utf8'
+);
+export const REPORTS_SCHEMA = fs.readFileSync(
+  path.join(config.migrationsDir, '022_custom_workflow_fields.sql'),
   'utf8'
 );
 export const REPORT_HISTORY_SCHEMA = fs.readFileSync(

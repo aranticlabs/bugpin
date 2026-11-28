@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePreference } from '../../hooks/useUserPreferences';
+import { useWorkflow } from '../../hooks/useWorkflow';
 import { Badge } from '../ui/badge';
 import { api } from '../../api/client';
 import { SortableListProvider } from '../SortableList';
@@ -36,7 +37,6 @@ import {
   useSidebar,
 } from '../ui/sidebar';
 import {
-  ACTIVE_REPORT_STATUSES,
   ASSIGNED_TO_ME_FILTER,
   UNASSIGNED_FILTER,
   type PinnedProject,
@@ -57,31 +57,31 @@ interface ReportView {
   params: Record<string, string>;
 }
 
-const ACTIVE_STATUS_PARAM = ACTIVE_REPORT_STATUSES.join(',');
-
-const REPORT_VIEWS: ReportView[] = [
-  {
-    key: 'assignedToMe',
-    title: 'Assigned to me',
-    icon: UserCheck,
-    iconClassName: 'text-violet-600 dark:text-violet-400',
-    params: { assignedTo: ASSIGNED_TO_ME_FILTER, status: ACTIVE_STATUS_PARAM },
-  },
-  {
-    key: 'unassigned',
-    title: 'Unassigned',
-    icon: Inbox,
-    iconClassName: 'text-amber-500 dark:text-amber-400',
-    params: { assignedTo: UNASSIGNED_FILTER, status: ACTIVE_STATUS_PARAM },
-  },
-  {
-    key: 'active',
-    title: 'Open',
-    icon: CircleDot,
-    iconClassName: 'text-sky-500',
-    params: { status: ACTIVE_STATUS_PARAM },
-  },
-];
+function reportViews(openStatusParam: string): ReportView[] {
+  return [
+    {
+      key: 'assignedToMe',
+      title: 'Assigned to me',
+      icon: UserCheck,
+      iconClassName: 'text-violet-600 dark:text-violet-400',
+      params: { assignedTo: ASSIGNED_TO_ME_FILTER, status: openStatusParam },
+    },
+    {
+      key: 'unassigned',
+      title: 'Unassigned',
+      icon: Inbox,
+      iconClassName: 'text-amber-500 dark:text-amber-400',
+      params: { assignedTo: UNASSIGNED_FILTER, status: openStatusParam },
+    },
+    {
+      key: 'open',
+      title: 'Open',
+      icon: CircleDot,
+      iconClassName: 'text-sky-500',
+      params: { status: openStatusParam },
+    },
+  ];
+}
 
 // The server keeps the last 20 opened reports per user.
 const RECENT_LIMIT = 20;
@@ -143,11 +143,11 @@ function SortablePinnedProject({
           to={`/projects/${project.id}`}
           draggable={false}
           onClick={onNavigate}
-          title={labelWithCount(project.name, project.activeReportsCount)}
+          title={labelWithCount(project.name, project.openReportsCount)}
         >
           <span className="truncate">{project.name}</span>
           <span className="ml-auto pl-2 text-xs text-muted-foreground">
-            {project.activeReportsCount}
+            {project.openReportsCount}
           </span>
         </Link>
       </SidebarMenuSubButton>
@@ -163,6 +163,8 @@ export function NavMain() {
   const onReports = location.pathname === '/reports';
   const [pinnedOpen, setPinnedOpen] = usePinnedProjectsOpen();
   const [recentShown, setRecentShown] = useState(RECENT_PAGE_SIZE);
+  const { openStatusIds } = useWorkflow();
+  const views = reportViews(openStatusIds.join(','));
 
   const { data: activityCount } = useQuery({
     queryKey: ['reporter-activity-count'],
@@ -233,7 +235,7 @@ export function NavMain() {
   };
 
   const activeViewKey = onReports
-    ? REPORT_VIEWS.find((view) => sameParams(location.search, view.params))?.key
+    ? views.find((view) => sameParams(location.search, view.params))?.key
     : undefined;
   const activePinnedId = pinnedProjects.find(
     (project) =>
@@ -337,7 +339,7 @@ export function NavMain() {
       <SidebarGroup>
         <SidebarGroupLabel>Views</SidebarGroupLabel>
         <SidebarMenu>
-          {REPORT_VIEWS.map((view) => (
+          {views.map((view) => (
             <SidebarMenuItem key={view.key}>
               <SidebarMenuButton
                 asChild

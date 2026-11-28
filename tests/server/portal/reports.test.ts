@@ -12,12 +12,18 @@ import { settingsRepo } from '../../../src/server/database/repositories/settings
 import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
 import { config } from '../../../src/server/config';
 import { Result } from '../../../src/server/utils/result';
-import { REPORT_STATUSES, type ReportStatus } from '../../../src/shared/types';
+import {
+  type ReportStatus,
+  type WorkflowSettings,
+  type WorkflowStatus,
+} from '../../../src/shared/types';
+import { cloneDefaultWorkflowSettings } from '../../../src/shared/workflow';
 import type {
   PortalProject,
   PortalReportBoard,
   PortalReportDetail,
   PortalReportList,
+  PortalStatusInfo,
 } from '../../../src/shared/portal-types';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
 
@@ -136,6 +142,182 @@ function staffMessage(reportId: string, body = 'Visible staff message') {
   return message;
 }
 
+function workflowWith(...statuses: WorkflowStatus[]): WorkflowSettings {
+  const workflow = cloneDefaultWorkflowSettings();
+  workflow.statuses.push(...statuses);
+  return workflow;
+}
+async function useWorkflow(id: string, workflow: WorkflowSettings) {
+  const current = await projectsRepo.findById(id);
+  await projectsRepo.update(id, { settings: { ...current!.settings, workflow } });
+}
+async function board(query = ''): Promise<PortalReportBoard> {
+  const response = await request(`/reports?groupByStatus=true${query}`);
+  expect(response.status).toBe(200);
+  return (await response.json()) as PortalReportBoard;
+}
+const waitingStatus: WorkflowStatus = {
+  id: 'waiting_on_customer',
+  label: 'Waiting on customer',
+  category: 'open',
+  color: 'amber',
+  icon: 'clock',
+};
+const wontFixStatus: WorkflowStatus = {
+  id: 'wont_fix',
+  label: "Won't fix",
+  category: 'closed',
+  color: 'rose',
+  icon: 'archive',
+};
+
+it('shows reports in a custom open status with the label and category of their project workflow', async () => {
+  await useWorkflow(projectId, workflowWith(waitingStatus));
+  const waiting = await report(owner.id, {
+    status: waitingStatus.id,
+    updatedAt: '2026-02-01T00:00:00.000Z',
+  });
+  const open = await report();
+  const expected: PortalStatusInfo = {
+    id: 'waiting_on_customer',
+    label: 'Waiting on customer',
+    category: 'open',
+    color: 'amber',
+    icon: 'clock',
+  };
+  const all = await list();
+  expect(all.reports.map((r) => r.id)).toEqual([waiting.id, open.id]);
+  expect(all.reports[0].statusInfo).toEqual(expected);
+  expect(all.reports[1].statusInfo).toMatchObject({ id: 'open', label: 'Open' });
+  expect(all.statusCounts).toEqual({ waiting_on_customer: 1, open: 1 });
+  expect(all.statuses.map((status) => status.id)).toEqual([
+    'open',
+    'in_progress',
+    'resolved',
+    'closed',
+    'waiting_on_customer',
+  ]);
+  expect(all.statuses.at(-1)).toEqual(expected);
+  const waitingOnly = await list('?status=waiting_on_customer');
+  expect(waitingOnly.total).toBe(1);
+  expect(waitingOnly.reports.map((r) => r.id)).toEqual([waiting.id]);
+  expect((await list('?status=resolved')).total).toBe(0);
+  const columns = (await board()).columns;
+  expect(columns.waiting_on_customer.reports.map((r) => r.id)).toEqual([waiting.id]);
+  expect(columns.open.reports.map((r) => r.id)).toEqual([open.id]);
+  expect(columns.resolved.total).toBe(0);
+  const result = await detail(waiting.id);
+  expect(result.status).toBe('waiting_on_customer');
+  expect(result.statusInfo).toEqual(expected);
+  expect(result.canReply).toBe(true);
+});
+
+it('blocks replies for a report in a custom closed-category status', async () => {
+  await useWorkflow(projectId, workflowWith(wontFixStatus));
+  const item = await report(owner.id, { status: wontFixStatus.id });
+  const result = await detail(item.id);
+  expect(result.statusInfo).toMatchObject({ label: "Won't fix", category: 'closed' });
+  expect(result.canReply).toBe(false);
+  expect((await list('?status=wont_fix')).reports.map((r) => r.id)).toEqual([item.id]);
+  expect((await list()).statusCounts).toEqual({ wont_fix: 1 });
+});
+
+it('shares one status tab and column across projects and paginates it', async () => {
+  const review = (category: WorkflowStatus['category']): WorkflowStatus => ({
+    id: 'review',
+    label: category === 'open' ? 'In review' : 'Reviewed',
+    category,
+    color: 'violet',
+    icon: 'eye',
+  });
+  await useWorkflow(projectId, workflowWith(review('open')));
+  const secondProject = await projectsRepo.create({
+    name: 'Second',
+    settings: {
+      reporterPortal: { enabled: true, allowNewReports: false },
+      workflow: workflowWith(review('closed')),
+    },
+  });
+  const activeReview = await report(owner.id, {
+    status: 'review',
+    updatedAt: '2026-01-05T00:00:00.000Z',
+  });
+  await report(owner.id, { updatedAt: '2026-01-02T00:00:00.000Z' });
+  const closedReview = await report(owner.id, {
+    projectId: secondProject.id,
+    status: 'review',
+    updatedAt: '2026-01-04T00:00:00.000Z',
+  });
+  const all = await list();
+  expect(all.statusCounts).toEqual({ review: 2, open: 1 });
+  expect(all.statuses.filter((status) => status.id === 'review')).toHaveLength(1);
+  expect(all.reports.find((r) => r.id === closedReview.id)?.statusInfo).toMatchObject({
+    label: 'Reviewed',
+    category: 'closed',
+  });
+  const ids: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: PortalReportList = await list(
+      `?status=review&limit=1${cursor ? `&cursor=${cursor}` : ''}`
+    );
+    ids.push(...page.reports.map((r) => r.id));
+    expect(page.total).toBe(2);
+    cursor = page.nextCursor;
+  } while (cursor);
+  expect(ids).toEqual([activeReview.id, closedReview.id]);
+  const columns = (await board()).columns;
+  expect(columns.review.reports.map((r) => r.id)).toEqual([activeReview.id, closedReview.id]);
+  const scoped = await list(`?projectId=${secondProject.id}&status=review`);
+  expect(scoped.reports.map((r) => r.id)).toEqual([closedReview.id]);
+});
+
+it('follows the workflow order and leaves statuses hidden from the portal out of tabs and columns', async () => {
+  const workflow = cloneDefaultWorkflowSettings();
+  workflow.statuses = [
+    workflow.statuses[2]!,
+    workflow.statuses[0]!,
+    { ...workflow.statuses[3]!, hiddenFromPortal: true },
+    workflow.statuses[1]!,
+  ];
+  await useWorkflow(projectId, workflow);
+  const closed = await report(owner.id, { status: 'closed' });
+  const open = await report();
+  const all = await list();
+  expect(all.statuses.map((status) => status.id)).toEqual(['resolved', 'open', 'in_progress']);
+  expect(all.reports.map((r) => r.id).sort()).toEqual([closed.id, open.id].sort());
+  expect(all.statusCounts).toEqual({ closed: 1, open: 1 });
+  const result = await board();
+  expect(result.statuses.map((status) => status.id)).toEqual(['resolved', 'open', 'in_progress']);
+  expect(Object.keys(result.columns)).toEqual(['resolved', 'open', 'in_progress']);
+  expect(result.columns.open.reports.map((r) => r.id)).toEqual([open.id]);
+});
+
+it('labels status changes with the project workflow', async () => {
+  await useWorkflow(projectId, workflowWith(waitingStatus));
+  const item = await report(owner.id, { status: waitingStatus.id });
+  getDb().run(
+    `INSERT INTO report_history (id, report_id, user_id, action, old_value, new_value, created_at)
+     VALUES ('custom', ?, 'staff', 'status_changed', 'open', 'waiting_on_customer', ?)`,
+    [item.id, past]
+  );
+  expect((await detail(item.id)).statusEvents).toEqual([
+    {
+      id: 'custom',
+      from: { id: 'open', label: 'Open', category: 'open', color: 'sky', icon: 'circle-dot' },
+      to: {
+        id: 'waiting_on_customer',
+        label: 'Waiting on customer',
+        category: 'open',
+        color: 'amber',
+        icon: 'clock',
+      },
+      actorName: 'Staff display',
+      createdAt: past,
+    },
+  ]);
+});
+
 it('lists only enabled owned projects with upload limits and submission availability', async () => {
   await report();
   await report(other.id);
@@ -199,6 +381,7 @@ it('paginates chronologically with ID ties and reports full filtered totals and 
       'id',
       'title',
       'status',
+      'statusInfo',
       'project',
       'createdAt',
       'updatedAt',
@@ -210,31 +393,31 @@ it('paginates chronologically with ID ties and reports full filtered totals and 
   expect((await list('?projectId=unknown')).total).toBe(0);
 });
 
-it('returns four independent board pages with complete counts and status cursors', async () => {
-  for (const status of ['open', 'in_progress', 'resolved', 'closed'] as const) {
-    for (let index = 0; index < 3; index++) staffMessage((await report(owner.id, { status })).id);
+it('returns independent status board pages with complete counts and cursors', async () => {
+  const totals = { open: 3, in_progress: 2, resolved: 3, closed: 3 };
+  for (const [status, count] of Object.entries(totals)) {
+    for (let index = 0; index < count; index++)
+      staffMessage((await report(owner.id, { status })).id);
   }
   const response = await request('/reports?groupByStatus=true&limit=1');
   const board = (await response.json()) as PortalReportBoard;
-  expect(board.unreadCount).toBe(12);
-  expect(Object.keys(board.columns).sort()).toEqual(
-    ['open', 'in_progress', 'resolved', 'closed'].sort()
-  );
-  for (const status of REPORT_STATUSES) {
-    const column = board.columns[status];
-    expect(column.total).toBe(3);
+  expect(board.unreadCount).toBe(11);
+  expect(Object.keys(board.columns)).toEqual(['open', 'in_progress', 'resolved', 'closed']);
+  for (const [status, total] of Object.entries(totals)) {
+    const column = board.columns[status]!;
+    expect(column.total).toBe(total);
     expect(column.reports).toHaveLength(1);
     expect(column.reports[0].status).toBe(status);
     const next = await list(`?status=${status}&limit=1&cursor=${column.nextCursor}`);
     expect(next.reports[0].id).not.toBe(column.reports[0].id);
-    expect(next.total).toBe(3);
+    expect(next.total).toBe(total);
   }
   const response2 = await request(
-    `/reports?groupByStatus=true&status=open&limit=1&cursor=${board.columns.open.nextCursor}`
+    `/reports?groupByStatus=true&status=open&limit=1&cursor=${board.columns.open!.nextCursor}`
   );
   const filtered = (await response2.json()) as PortalReportBoard;
-  expect(filtered.columns.open.total).toBe(3);
-  expect(filtered.columns.closed.total).toBe(0);
+  expect(filtered.columns.open!.total).toBe(3);
+  expect(filtered.columns.closed!.total).toBe(0);
   expect(filtered.unreadCount).toBe(3);
 });
 
@@ -271,6 +454,7 @@ it('keeps detail DTOs allowlisted and separates original files from visible mess
       'title',
       'description',
       'status',
+      'statusInfo',
       'project',
       'assigneeName',
       'createdAt',
@@ -463,7 +647,8 @@ it('rejects invalid limits, statuses, board cursors, and malformed cursor payloa
     '?limit=51',
     '?limit=1.5',
     '?limit=bad',
-    '?status=private',
+    '?status=Not%20an%20id',
+    '?category=active',
     '?groupByStatus=yes',
     '?cursor=bad',
     '?groupByStatus=true&cursor=abc',
@@ -515,8 +700,8 @@ it('applies project and status filters to complete counts while preserving chron
   expect(filtered.reports[0].id).toBe(open.id);
   const response = await request(`/reports?groupByStatus=true&projectId=${projectId}&limit=1`);
   const board = (await response.json()) as PortalReportBoard;
-  expect(board.columns.open.total).toBe(1);
-  expect(board.columns.resolved.total).toBe(1);
+  expect(board.columns.open!.total).toBe(1);
+  expect(board.columns.resolved!.total).toBe(1);
   expect(board.unreadCount).toBe(2);
 });
 
@@ -686,7 +871,7 @@ it('searches titles and original descriptions literally and sorts with matching 
   const board = (await (
     await request('/reports?groupByStatus=true&q=payment')
   ).json()) as PortalReportBoard;
-  expect(board.columns.open.reports.map((r) => r.id)).toEqual([described.id]);
+  expect(board.columns.open!.reports.map((r) => r.id)).toEqual([described.id]);
 });
 
 it('counts reports per status for the project and search filters but not the status filter', async () => {
@@ -699,15 +884,10 @@ it('counts reports per status for the project and search filters but not the sta
   });
   await report(owner.id, { projectId: secondProject.id, title: 'Alpha elsewhere' });
   await report(other.id, { title: 'Alpha foreign' });
-  expect((await list()).statusCounts).toEqual({
-    open: 2,
-    in_progress: 0,
-    resolved: 2,
-    closed: 0,
-  });
+  expect((await list()).statusCounts).toEqual({ open: 2, resolved: 2 });
   const filtered = await list(`?status=open&q=alpha&projectId=${projectId}`);
   expect(filtered.total).toBe(1);
-  expect(filtered.statusCounts).toEqual({ open: 1, in_progress: 0, resolved: 1, closed: 0 });
+  expect(filtered.statusCounts).toEqual({ open: 1, resolved: 1 });
 });
 
 it('summarizes visible replies with the latest one masked like the conversation', async () => {
@@ -793,15 +973,33 @@ it('returns status changes with staff names and hides captured details of portal
   expect((await detail(item.id)).statusEvents).toEqual([
     {
       id: 'h1',
-      from: 'open',
-      to: 'in_progress',
+      from: { id: 'open', label: 'Open', category: 'open', color: 'sky', icon: 'circle-dot' },
+      to: {
+        id: 'in_progress',
+        label: 'In Progress',
+        category: 'open',
+        color: 'indigo',
+        icon: 'circle-dashed',
+      },
       actorName: 'Staff display',
       createdAt: '2026-01-02T00:00:00.000Z',
     },
     {
       id: 'h2',
-      from: 'in_progress',
-      to: 'resolved',
+      from: {
+        id: 'in_progress',
+        label: 'In Progress',
+        category: 'open',
+        color: 'indigo',
+        icon: 'circle-dashed',
+      },
+      to: {
+        id: 'resolved',
+        label: 'Resolved',
+        category: 'resolved',
+        color: 'emerald',
+        icon: 'circle-check',
+      },
       actorName: null,
       createdAt: '2026-01-03T00:00:00.000Z',
     },

@@ -135,6 +135,13 @@ it('sends only owned allowlisted hints, taking the project from storage and excl
   );
 });
 
+it('tells every reporter about workflow changes but not about diagram layout moves', async () => {
+  const reader = await open();
+  realtimeService.publish('workflow.updated', { layoutOnly: true });
+  realtimeService.publish('workflow.updated', {});
+  expect(decode(await reader.read())).toBe('event: workflow.updated\ndata: {}\n\n');
+});
+
 it('delivers invalidations from committed portal writes so the client can refetch safe content', async () => {
   const reader = await open();
   const reply = await portalPost(

@@ -18,7 +18,11 @@ import type {
   PrivacySettings,
   DiagnosticSettings,
 } from '@shared/types';
-import { DEFAULT_DIAGNOSTIC_SETTINGS, DEFAULT_REPORTER_PORTAL_LIMITS } from '@shared/types';
+import {
+  DEFAULT_DIAGNOSTIC_SETTINGS,
+  DEFAULT_REPORTER_PORTAL_LIMITS,
+  normalizeWorkflowSettings,
+} from '@shared/types';
 import { DEFAULT_REPORTER_PORTAL } from '@shared/reporter-portal';
 import {
   wrapLegacyLocalizedString,
@@ -206,6 +210,7 @@ const KEY_MAP: Record<string, string> = {
   adminButton: 'admin_button',
   emailTemplates: 'email_templates',
   language: 'language',
+  workflow: 'workflow',
 };
 
 // Repository
@@ -439,6 +444,8 @@ function readAll(): AppSettings {
       ...DEFAULT_LANGUAGE,
       ...(settings.language as Partial<ProjectLanguageSettings>),
     },
+    // Workflow settings
+    workflow: normalizeWorkflowSettings(settings.workflow),
   };
 }
 

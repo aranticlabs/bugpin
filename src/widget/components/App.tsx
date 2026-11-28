@@ -64,9 +64,17 @@ const INITIAL_FORM_DATA: FormData = {
   reporterName: '',
 };
 
+/** A draft saved before the project's priorities changed falls back to the default priority */
+function withOfferedPriority(formData: FormData, config: WidgetConfig): FormData {
+  return config.dialogPriorities.some((priority) => priority.id === formData.priority)
+    ? formData
+    : { ...formData, priority: config.dialogDefaultPriority };
+}
+
 function getInitialFormData(config: WidgetConfig): FormData {
   return {
     ...INITIAL_FORM_DATA,
+    priority: config.dialogDefaultPriority,
     reporterEmail: config.reporterEmail ?? '',
     reporterName: config.reporterName ?? '',
   };
@@ -306,7 +314,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         const existingMedia = mergeDraftMedia(draft?.media ?? [], mediaRef.current);
         const alreadyPresent = existingMedia.some((item) => item.id === recoveredId);
         const nextMedia = alreadyPresent ? existingMedia : [...existingMedia, recoveredItem];
-        const nextFormData = draft?.formData ?? getInitialFormData(config);
+        const nextFormData = draft?.formData
+          ? withOfferedPriority(draft.formData, config)
+          : getInitialFormData(config);
         formDataRef.current = nextFormData;
         mediaRef.current = nextMedia;
         draftLoadedRef.current = true;
@@ -374,9 +384,10 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         if (draft) {
           // Keep media captured while the dialog was closed (BugPin.capture()).
           const nextMedia = mergeDraftMedia(draft.media, mediaRef.current);
-          formDataRef.current = draft.formData;
+          const restoredFormData = withOfferedPriority(draft.formData, config);
+          formDataRef.current = restoredFormData;
           mediaRef.current = nextMedia;
-          setFormData(draft.formData);
+          setFormData(restoredFormData);
           setActiveTab(nextMedia.length > draft.media.length ? 'media' : draft.activeTab);
           setMedia(nextMedia);
         }
@@ -924,6 +935,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
             descriptionPlaceholder: config.dialogDescriptionPlaceholder,
             submitButtonText: config.dialogSubmitButtonText,
             showPriority: config.dialogShowPriority,
+            priorities: config.dialogPriorities,
           }}
           onClose={step === 'success' ? () => handleCloseWidget() : handleRequestClose}
           onSubmit={handleSubmit}

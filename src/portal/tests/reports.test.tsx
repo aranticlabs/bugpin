@@ -9,8 +9,9 @@ import type {
   PortalProject,
   PortalReportDetail,
   PortalReportSummary,
+  PortalStatusInfo,
 } from '@shared/portal-types';
-import { REPORT_STATUSES } from '@shared/types';
+import { DEFAULT_WORKFLOW_STATUSES } from '@shared/types';
 import { PortalApiError, portalFetch } from '../src/api/client';
 import { App } from '../src/App';
 import { AuthProvider } from '../src/auth/AuthProvider';
@@ -27,10 +28,22 @@ const project: PortalProject = {
   maxImageMb: 1,
   maxVideoMb: 2,
 };
+function statusInfo(id: string): PortalStatusInfo {
+  const status = DEFAULT_WORKFLOW_STATUSES.find((item) => item.id === id)!;
+  return {
+    id: status.id,
+    label: status.label,
+    category: status.category,
+    color: status.color,
+    icon: status.icon,
+  };
+}
+
 const summary: PortalReportSummary = {
   id: 'report',
   title: 'Checkout button broken',
   status: 'resolved',
+  statusInfo: statusInfo('resolved'),
   project: { id: project.id, name: project.name },
   unread: true,
   createdAt: '2026-11-01T10:00:00Z',
@@ -89,7 +102,8 @@ const detail: PortalReportDetail = {
   canSubmitNewReport: true,
 };
 
-const statusCounts = { open: 3, in_progress: 0, resolved: 2, closed: 1 };
+const statuses = ['open', 'in_progress', 'resolved', 'closed'].map(statusInfo);
+const statusCounts = { open: 2, in_progress: 1, resolved: 2, closed: 1 };
 
 function unreadResponse(unreadCount: number) {
   return HttpResponse.json({
@@ -98,6 +112,7 @@ function unreadResponse(unreadCount: number) {
     nextCursor: null,
     total: 0,
     unreadCount,
+    statuses,
     statusCounts,
   });
 }
@@ -190,6 +205,7 @@ it('uses filtered server totals, pagination, rich rows, status tabs, and title c
         nextCursor: query.has('cursor') ? null : 'next',
         total: 2,
         unreadCount: 1,
+        statuses,
         statusCounts,
       });
     })
@@ -213,7 +229,7 @@ it('uses filtered server totals, pagination, rich rows, status tabs, and title c
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 });
 
-it('keeps status, search, and sort in the URL and the list request', async () => {
+it('keeps the status, search, and sort in the URL and the list request', async () => {
   const requests: URLSearchParams[] = [];
   const last = () => requests[requests.length - 1];
   server.use(
@@ -227,6 +243,7 @@ it('keeps status, search, and sort in the URL and the list request', async () =>
         nextCursor: null,
         total: 1,
         unreadCount: 1,
+        statuses,
         statusCounts,
       });
     })
@@ -234,7 +251,7 @@ it('keeps status, search, and sort in the URL and the list request', async () =>
   mount('/reports');
   const user = userEvent.setup({ delay: null });
   await screen.findByRole('link', { name: /Checkout button/ });
-  await user.click(screen.getByRole('tab', { name: 'Open 3' }));
+  await user.click(screen.getByRole('tab', { name: 'Open 2' }));
   await waitFor(() => expect(last()?.get('status')).toBe('open'));
   await user.type(screen.getByRole('searchbox', { name: 'Search reports' }), 'checkout');
   await waitFor(() => expect(last()?.get('q')).toBe('checkout'));
@@ -261,6 +278,7 @@ it('keeps a filter picked while a search is pending and searches for any word', 
         nextCursor: null,
         total: 1,
         unreadCount: 0,
+        statuses,
         statusCounts,
       });
     })
@@ -269,7 +287,7 @@ it('keeps a filter picked while a search is pending and searches for any word', 
   const user = userEvent.setup({ delay: null });
   await screen.findByRole('link', { name: /Checkout button/ });
   await user.type(screen.getByRole('searchbox', { name: 'Search reports' }), 'all');
-  await user.click(screen.getByRole('tab', { name: 'Open 3' }));
+  await user.click(screen.getByRole('tab', { name: 'Open 2' }));
   await waitFor(() => expect(requests[requests.length - 1]?.get('q')).toBe('all'));
   expect(requests[requests.length - 1]?.get('status')).toBe('open');
   expect(screen.getByRole('searchbox', { name: 'Search reports' })).toHaveValue('all');
@@ -286,6 +304,7 @@ it('previews a reply that only has attachments with its file count', async () =>
         nextCursor: null,
         total: 1,
         unreadCount: 0,
+        statuses,
         statusCounts,
       });
     })
@@ -304,12 +323,13 @@ it('keeps the status tabs on the board and empties the excluded columns', async 
       expect(query.get('status')).toBe('resolved');
       return HttpResponse.json({
         success: true,
+        statuses,
         columns: Object.fromEntries(
-          REPORT_STATUSES.map((status) => [
-            status,
+          statuses.map(({ id }) => [
+            id,
             {
-              reports: status === 'resolved' ? [summary] : [],
-              total: status === 'resolved' ? 17 : 0,
+              reports: id === 'resolved' ? [summary] : [],
+              total: id === 'resolved' ? 17 : 0,
               nextCursor: null,
             },
           ])
@@ -330,6 +350,94 @@ it('keeps the status tabs on the board and empties the excluded columns', async 
   await waitFor(() => expect(document.title).toBe('(3) My reports | BugPin'));
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(document.querySelector('[draggable="true"]')).toBeNull();
+});
+
+it('shows workflow labels for custom statuses and translates unchanged built-in labels', async () => {
+  reporter.locale = 'de';
+  const custom = (id: string, title: string, info: PortalStatusInfo): PortalReportSummary => ({
+    ...summary,
+    id,
+    title,
+    status: info.id,
+    statusInfo: info,
+    latestReply: null,
+  });
+  server.use(
+    http.get('/api/portal/reports', () => {
+      return HttpResponse.json({
+        success: true,
+        reports: [
+          custom('waiting', 'Waiting report', {
+            id: 'waiting_on_customer',
+            label: 'Waiting on customer',
+            category: 'open',
+            color: 'amber',
+            icon: 'clock',
+          }),
+          custom('prototype', 'Prototype report', {
+            id: 'constructor',
+            label: 'Needs review',
+            category: 'open',
+            color: 'violet',
+            icon: 'eye',
+          }),
+          custom('renamed', 'Renamed report', { ...statusInfo('resolved'), label: 'Shipped' }),
+          custom('builtin', 'Built-in report', statusInfo('resolved')),
+        ],
+        nextCursor: null,
+        total: 4,
+        unreadCount: 0,
+        statuses: [
+          statusInfo('open'),
+          {
+            id: 'waiting_on_customer',
+            label: 'Waiting on customer',
+            category: 'open',
+            color: 'amber',
+            icon: 'clock',
+          },
+          statusInfo('resolved'),
+        ],
+        statusCounts: { waiting_on_customer: 1, constructor: 1, resolved: 2 },
+      });
+    })
+  );
+  mount('/reports');
+  const row = async (name: RegExp) => screen.findByRole('link', { name });
+  expect(within(await row(/Waiting report/)).getByText(/Waiting on customer/)).toBeVisible();
+  expect(
+    within(await row(/Waiting report/)).getByText('Wartet auf eine Antwort des Teams')
+  ).toBeVisible();
+  expect(within(await row(/Prototype report/)).getByText(/Needs review/)).toBeVisible();
+  expect(within(await row(/Renamed report/)).getByText(/Shipped/)).toBeVisible();
+  expect(within(await row(/Built-in report/)).getByText(/Gelöst/)).toBeVisible();
+  const tabs = screen.getByRole('tablist', { name: 'Nach Status filtern' });
+  expect(within(tabs).getByRole('tab', { name: 'Offen 0' })).toBeInTheDocument();
+  expect(within(tabs).getByRole('tab', { name: 'Waiting on customer 1' })).toBeInTheDocument();
+  expect(within(tabs).getByRole('tab', { name: 'Gelöst 2' })).toBeInTheDocument();
+  expect(within(tabs).getByRole('tab', { name: 'Alle 4' })).toBeInTheDocument();
+});
+
+it('treats a custom closed-category status as closed and shows its workflow label', async () => {
+  const info: PortalStatusInfo = {
+    id: 'wont_fix',
+    label: "Won't fix",
+    category: 'closed',
+    color: 'rose',
+    icon: 'archive',
+  };
+  server.use(
+    http.get('/api/portal/reports/report', () =>
+      HttpResponse.json({
+        success: true,
+        report: { ...detail, status: info.id, statusInfo: info, canReply: false },
+      })
+    )
+  );
+  mount('/reports/report');
+  expect(await screen.findByText('This report is closed')).toBeVisible();
+  expect(screen.getAllByText("Won't fix").length).toBeGreaterThan(0);
+  expect(screen.queryByLabelText('Message')).not.toBeInTheDocument();
 });
 
 it('renders the localized previous reporter label, snapshots, escaped original text and private video', async () => {
@@ -405,7 +513,12 @@ it.each([
     http.get('/api/portal/reports/report', () =>
       HttpResponse.json({
         success: true,
-        report: { ...detail, canReply: false, status: state === 'closed' ? 'closed' : 'resolved' },
+        report: {
+          ...detail,
+          canReply: false,
+          status: state === 'closed' ? 'closed' : 'resolved',
+          statusInfo: statusInfo(state === 'closed' ? 'closed' : 'resolved'),
+        },
       })
     )
   );
@@ -442,6 +555,7 @@ it.each([
               report: {
                 ...detail,
                 status: status === 409 ? 'closed' : 'resolved',
+                statusInfo: statusInfo(status === 409 ? 'closed' : 'resolved'),
                 canReply: false,
               },
             });
@@ -495,6 +609,7 @@ it.each([
               report: {
                 ...detail,
                 status: status === 409 ? 'closed' : 'resolved',
+                statusInfo: statusInfo(status === 409 ? 'closed' : 'resolved'),
                 canReply: false,
               },
             });
@@ -736,6 +851,8 @@ it('invalidates live reports, reconnects, and expires a revoked session', async 
         nextCursor: null,
         total: 1,
         unreadCount: 1,
+        statuses,
+        statusCounts,
       });
     })
   );
@@ -819,6 +936,31 @@ it('shows no new report action when no owned project permits submissions', async
   expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
 });
 
+it('offers a retry on the board when its statuses fail to load', async () => {
+  let fail = true;
+  server.use(
+    http.get('/api/portal/reports', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      if (query.get('limit') === '1' && fail)
+        return HttpResponse.json({ success: false, error: 'SERVER_ERROR' }, { status: 500 });
+      if (query.get('limit') === '1') return unreadResponse(0);
+      return HttpResponse.json({
+        success: true,
+        statuses,
+        columns: Object.fromEntries(
+          statuses.map(({ id }) => [id, { reports: [], total: 0, nextCursor: null }])
+        ),
+        unreadCount: 0,
+      });
+    })
+  );
+  mount('/reports?view=board');
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  fail = false;
+  await userEvent.click(retry);
+  expect(await screen.findByLabelText('Open: 0')).toBeInTheDocument();
+});
+
 it('paginates an individual board column without changing its full count or unread total', async () => {
   const cursors: (string | null)[] = [];
   server.use(
@@ -830,23 +972,25 @@ it('paginates an individual board column without changing its full count or unre
       const next = query.has('cursor');
       return HttpResponse.json({
         success: true,
+        statuses,
         columns: Object.fromEntries(
-          REPORT_STATUSES.map((status) => [
-            status,
+          statuses.map(({ id }) => [
+            id,
             {
               reports:
-                status === 'open' && requested === 'open'
+                id === 'open' && requested === 'open'
                   ? [
                       {
                         ...summary,
                         id: next ? 'next' : 'first',
                         title: next ? 'Next column item' : 'First column item',
                         status: 'open',
+                        statusInfo: statusInfo('open'),
                       },
                     ]
                   : [],
-              total: status === 'open' && requested === 'open' ? 50 : 0,
-              nextCursor: status === 'open' && requested === 'open' && !next ? 'column-next' : null,
+              total: id === 'open' && requested === 'open' ? 50 : 0,
+              nextCursor: id === 'open' && requested === 'open' && !next ? 'column-next' : null,
             },
           ])
         ),
@@ -895,6 +1039,8 @@ it.each(['sign-out', 'session-expiry'])(
           nextCursor: null,
           total: 1,
           unreadCount: 7,
+          statuses,
+          statusCounts,
         })
       ),
       http.post('/api/portal/auth/logout', () => HttpResponse.json({ success: true }))
@@ -991,8 +1137,8 @@ it('shows status changes inline and the allowlisted captured details', async () 
           statusEvents: [
             {
               id: 'event',
-              from: 'open',
-              to: 'resolved',
+              from: statusInfo('open'),
+              to: statusInfo('resolved'),
               actorName: null,
               createdAt: '2026-11-01T12:00:00Z',
             },
@@ -1428,6 +1574,7 @@ it('ignores and removes a stale projectId query parameter once accessible projec
         nextCursor: null,
         total: pid ? 0 : 1,
         unreadCount: 0,
+        statuses,
         statusCounts,
       });
     })

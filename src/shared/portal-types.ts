@@ -1,8 +1,25 @@
-import type { FileType, MessageAuthorKind, ReportStatus } from './types';
+import type {
+  FileType,
+  MessageAuthorKind,
+  ReportStatus,
+  StatusCategory,
+  WorkflowColor,
+  WorkflowStatusIcon,
+} from './types';
+
+/** A status as the report's own project workflow defines it */
+export interface PortalStatusInfo {
+  id: ReportStatus;
+  label: string;
+  category: StatusCategory;
+  color: WorkflowColor;
+  icon: WorkflowStatusIcon;
+}
 
 export type PortalEvent =
   | { type: 'report.updated' | 'message.created'; data: { reportId: string; projectId: string } }
-  | { type: 'access.changed'; data: { revoked?: boolean } };
+  | { type: 'access.changed'; data: { revoked?: boolean } }
+  | { type: 'workflow.updated'; data: Record<string, never> };
 
 export interface PortalProject {
   id: string;
@@ -30,6 +47,7 @@ export interface PortalReportSummary {
   id: string;
   title: string;
   status: ReportStatus;
+  statusInfo: PortalStatusInfo;
   project: { id: string; name: string };
   createdAt: string;
   updatedAt: string;
@@ -46,11 +64,15 @@ export interface PortalReportPage {
 
 export type PortalReportList = PortalReportPage & {
   unreadCount: number;
+  /** The statuses the portal shows as list tabs and board columns, in workflow order */
+  statuses: PortalStatusInfo[];
   /** Reports per status for the current project and search filters, ignoring the status filter */
   statusCounts: Record<ReportStatus, number>;
 };
 
 export interface PortalReportBoard {
+  /** The board's columns, in workflow order */
+  statuses: PortalStatusInfo[];
   columns: Record<ReportStatus, PortalReportPage>;
   unreadCount: number;
 }
@@ -88,8 +110,8 @@ export interface PortalReportEnvironment {
 
 export interface PortalStatusEvent {
   id: string;
-  from: ReportStatus;
-  to: ReportStatus;
+  from: PortalStatusInfo;
+  to: PortalStatusInfo;
   /** Null when the staff member no longer exists */
   actorName: string | null;
   createdAt: string;
@@ -100,6 +122,7 @@ export interface PortalReportDetail {
   title: string;
   description: string | null;
   status: ReportStatus;
+  statusInfo: PortalStatusInfo;
   project: { id: string; name: string };
   assigneeName: string | null;
   createdAt: string;

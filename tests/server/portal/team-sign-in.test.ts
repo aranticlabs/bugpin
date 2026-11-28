@@ -1141,7 +1141,7 @@ describe('read scope', () => {
     expect(body.reports.every((report) => report.project.id === enabledId)).toBe(true);
   });
 
-  it('lists the same reports on the status board', async () => {
+  it('lists the same reports on the category board', async () => {
     const response = await portalRequest('/reports?groupByStatus=true', cookie);
     const board = (await response.json()) as {
       columns: Record<string, { reports: { id: string }[]; total: number }>;

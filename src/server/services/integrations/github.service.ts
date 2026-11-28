@@ -2,7 +2,7 @@ import { githubFileMarkdown } from './github-markdown.js';
 import { logger } from '../../utils/logger.js';
 import { settingsRepo } from '../../database/repositories/settings.repo.js';
 import { readStoredFile } from '../../storage/files.js';
-import type { Report, FileRecord } from '@shared/types';
+import { isDoneStatus, type Report, type FileRecord, type WorkflowSettings } from '@shared/types';
 
 const MAX_GITHUB_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -695,7 +695,8 @@ export async function fetchGitHubAssignees(
 export async function updateGitHubIssue(
   issueNumber: number,
   report: ReportWithFiles,
-  githubConfig: GitHubConfig
+  githubConfig: GitHubConfig,
+  workflow: WorkflowSettings
 ): Promise<GitHubIssueResult> {
   const { owner, repo, accessToken } = githubConfig;
 
@@ -717,7 +718,7 @@ export async function updateGitHubIssue(
     const body = await buildIssueBody(report, githubConfig, uploadResult);
 
     // Map report status to GitHub issue state
-    const state = report.status === 'resolved' || report.status === 'closed' ? 'closed' : 'open';
+    const state = isDoneStatus(workflow, report.status) ? 'closed' : 'open';
 
     // Update issue via GitHub API
     const response = await fetch(

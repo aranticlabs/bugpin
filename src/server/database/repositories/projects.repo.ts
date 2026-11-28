@@ -212,6 +212,30 @@ export const projectsRepo = {
   },
 
   /**
+   * Replaces the stored settings of a project with `update(current)` in one transaction, so the
+   * change is based on the latest stored settings. Returns null when the project does not exist.
+   */
+  mutateSettings(
+    id: string,
+    update: (current: ProjectSettings) => ProjectSettings
+  ): ProjectSettings | null {
+    const db = getDb();
+    return db.transaction(() => {
+      const row = db
+        .query('SELECT settings FROM projects WHERE id = ? AND deleted_at IS NULL')
+        .get(id) as { settings: string } | null;
+      if (!row) return null;
+      const next = update(JSON.parse(row.settings) as ProjectSettings);
+      db.run('UPDATE projects SET settings = ?, updated_at = ? WHERE id = ?', [
+        JSON.stringify(next),
+        new Date().toISOString(),
+        id,
+      ]);
+      return next;
+    })();
+  },
+
+  /**
    * Soft delete a project
    */
   async delete(id: string): Promise<boolean> {

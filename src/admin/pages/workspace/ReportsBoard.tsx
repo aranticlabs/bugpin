@@ -6,24 +6,33 @@ import {
   type InfiniteData,
   type QueryKey,
 } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  REPORT_PRIORITIES,
-  REPORT_STATUSES,
-  type PaginatedResponse,
-  type Report,
-  type ReportBoardMove,
-  type ReportBoardScope,
-  type ReportPriority,
-  type ReportStatus,
-  type ReportSortKey,
+  canTransitionStatus,
+  getAllowedNextStatusIds,
+  type WorkflowColor,
+  type WorkflowStatusIcon,
+} from '@shared/workflow';
+import type {
+  PaginatedResponse,
+  Report,
+  ReportBoardMove,
+  ReportBoardScope,
+  ReportStatus,
+  ReportSortKey,
 } from '@shared/types';
 import { ReporterActivityIndicator } from '../../components/report/ReporterActivityIndicator';
 import { api, getApiErrorMessage } from '../../api/client';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { useFillScrollParentHeight } from '../../hooks/useFillScrollParentHeight';
+import {
+  orderStatuses,
+  useSaveStatusOrder,
+  useWorkflow,
+  useWorkflowBundle,
+} from '../../hooks/useWorkflow';
 import { Button } from '../../components/ui/button';
 import {
   DropdownMenu,
@@ -47,12 +56,13 @@ import {
   GitHubSyncIcon,
   formatRelativeDate,
 } from '../../components/report/ReportFields';
-import {
-  REPORT_STATUS_LABELS,
-  ReportPriorityIcon,
-} from '../../components/report/ReportStatusPriority';
+import { ReportPriorityIcon } from '../../components/report/ReportStatusPriority';
+import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 
 const BOARD_MIN_HEIGHT = 320;
+// A dragged column order belongs to the board, project and columns on screen.
+// `tab` covers the project page, where leaving the Reports tab unmounts the board.
+const BOARD_SCOPE_PARAMS = ['projectId', 'view', 'status', 'tab'] as const;
 const BOARD_PAGE_SIZE = 20;
 const NO_COLLAPSED_COLUMNS: ReportStatus[] = [];
 
@@ -75,20 +85,19 @@ interface Neighbors {
   nextId: string | null;
 }
 
-function columnQueryKey(status: ReportStatus, filters: ReportsBoardFilters): QueryKey {
+function columnQueryKey(status: string, filters: ReportsBoardFilters): QueryKey {
   return ['reports', 'board', status, filters];
-}
-
-function isReportPriority(value: string): value is ReportPriority {
-  return (REPORT_PRIORITIES as readonly string[]).includes(value);
 }
 
 /** The reports the board shows, so a drop on a sorted board only reorders those */
 function boardScope(
   filters: ReportsBoardFilters,
-  statuses: readonly ReportStatus[]
+  statuses: readonly ReportStatus[],
+  validPriorities: ReadonlySet<string>
 ): ReportBoardScope {
-  const priority = filters.priority.split(',').filter(isReportPriority);
+  const priority = filters.priority
+    .split(',')
+    .filter((value) => Boolean(value) && validPriorities.has(value));
   return {
     projectId: filters.projectId || undefined,
     reporterId: filters.reporterId || undefined,
@@ -110,11 +119,14 @@ function uniqueReports(reports: Report[]): Report[] {
   });
 }
 
-function useBoardColumn(
-  status: ReportStatus,
-  filters: ReportsBoardFilters,
-  enabled: boolean
-): ReportBoardColumnData<Report> {
+interface BoardColumnSourceProps {
+  status: string;
+  filters: ReportsBoardFilters;
+  onColumn: (status: string, column: ReportBoardColumnData<Report>) => void;
+}
+
+/** Loads one status column's reports and hands the column to the board */
+function BoardColumnSource({ status, filters, onColumn }: BoardColumnSourceProps) {
   const query = useInfiniteQuery({
     queryKey: columnQueryKey(status, filters),
     queryFn: async ({ pageParam }) => {
@@ -137,19 +149,55 @@ function useBoardColumn(
     initialPageParam: null as string | null,
     placeholderData: keepPreviousData,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    enabled,
   });
 
+  const { data, isPending, isFetchingNextPage, hasNextPage, isError, isFetchNextPageError } = query;
+  const { fetchNextPage, refetch } = query;
+  const column = useMemo<ReportBoardColumnData<Report>>(
+    () => ({
+      status,
+      items: uniqueReports(data?.pages.flatMap((page) => page.data) ?? []),
+      total: data?.pages[0]?.total ?? 0,
+      loading: isPending,
+      loadingMore: isFetchingNextPage,
+      hasMore: hasNextPage,
+      onLoadMore: () => void fetchNextPage(),
+      error: isError,
+      onRetry: () => void (isFetchNextPageError ? fetchNextPage() : refetch()),
+    }),
+    [
+      status,
+      data,
+      isPending,
+      isFetchingNextPage,
+      hasNextPage,
+      isError,
+      isFetchNextPageError,
+      fetchNextPage,
+      refetch,
+    ]
+  );
+
+  // A layout effect, so an optimistic move shows on the board in the same frame as the drop.
+  useLayoutEffect(() => onColumn(status, column), [status, column, onColumn]);
+  return null;
+}
+
+function loadingColumn(
+  status: string,
+  icon?: WorkflowStatusIcon,
+  color?: WorkflowColor
+): ReportBoardColumnData<Report> {
   return {
     status,
-    items: uniqueReports(query.data?.pages.flatMap((page) => page.data) ?? []),
-    total: query.data?.pages[0]?.total ?? 0,
-    loading: query.isPending && enabled,
-    loadingMore: query.isFetchingNextPage,
-    hasMore: query.hasNextPage,
-    onLoadMore: () => void query.fetchNextPage(),
-    error: query.isError,
-    onRetry: () => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch()),
+    icon,
+    color,
+    items: [],
+    total: 0,
+    loading: true,
+    loadingMore: false,
+    hasMore: false,
+    onLoadMore: () => undefined,
   };
 }
 
@@ -216,7 +264,7 @@ function BoardCardContent({ report, showProject }: { report: Report; showProject
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex min-w-0 items-center gap-2 pr-7">
-        <ReportPriorityIcon priority={report.priority} />
+        <ReportPriorityIcon priority={report.priority} projectId={report.projectId} />
         {showProject && (
           <span className="truncate text-xs text-muted-foreground">
             {report.projectName || 'Unknown'}
@@ -253,13 +301,18 @@ function BoardCardContent({ report, showProject }: { report: Report; showProject
 
 function MoveToMenu({
   report,
+  targets,
+  statusLabel,
   onMove,
   onOpen,
   selected,
   onToggleSelected,
 }: {
   report: Report;
-  onMove: (status: ReportStatus) => void;
+  /** Statuses the report's workflow allows it to move to, including ones off the board */
+  targets: ReportStatus[];
+  statusLabel: (statusId: string) => string;
+  onMove: (targetStatus: ReportStatus) => void;
   onOpen: () => void;
   selected: boolean;
   onToggleSelected: () => void;
@@ -280,11 +333,15 @@ function MoveToMenu({
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           Move to
         </DropdownMenuLabel>
-        {REPORT_STATUSES.filter((status) => status !== report.status).map((status) => (
-          <DropdownMenuItem key={status} onClick={() => onMove(status)}>
-            {REPORT_STATUS_LABELS[status]}
-          </DropdownMenuItem>
-        ))}
+        {targets.length === 0 ? (
+          <DropdownMenuItem disabled>No allowed transitions</DropdownMenuItem>
+        ) : (
+          targets.map((statusId) => (
+            <DropdownMenuItem key={statusId} onClick={() => onMove(statusId)}>
+              {statusLabel(statusId)}
+            </DropdownMenuItem>
+          ))
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onToggleSelected}>
           {selected ? 'Deselect' : 'Select'}
@@ -345,8 +402,14 @@ function useBoardSelection(
   };
 }
 
+interface GroupMove {
+  report: Report;
+  status: ReportStatus;
+}
+
 interface GroupMoveVariables {
-  reports: Report[];
+  moves: GroupMove[];
+  targetStatus: ReportStatus;
   placement: BoardPlacement;
   adoptSort?: ReportBoardMove['adoptSort'];
 }
@@ -360,20 +423,18 @@ interface MoveVariables {
   undo?: { status: ReportStatus; neighbors?: Neighbors };
 }
 
-export function ReportsBoard({
-  filters,
-  visibleStatuses,
-  canManageReports,
-  showProject,
-  onOpenReport,
-  onManualOrder,
-  selectedIds,
-  onSelectionChange,
-  onReportsChange,
-}: {
+/** A dragged column order that is not saved yet, as the full status order of its workflow */
+interface PendingOrder {
+  projectId: string | null;
+  statusIds: string[];
+}
+
+interface ReportsBoardProps {
   filters: ReportsBoardFilters;
   visibleStatuses: readonly ReportStatus[];
   canManageReports: boolean;
+  /** Lets the user drag column headers to reorder the workflow's statuses */
+  canEditWorkflow?: boolean;
   showProject: boolean;
   onOpenReport: (reportId: string) => void;
   /** Switches the board's sort to Manual after a drop saved the sorted order as hand-made */
@@ -382,17 +443,132 @@ export function ReportsBoard({
   onSelectionChange: (next: Set<string>) => void;
   /** The reports currently on the board, for actions on the selected ones */
   onReportsChange: (reports: Report[]) => void;
-}) {
+}
+
+const MANUAL_NOTE = 'The board is now in Manual order, so cards stay where you drop them.';
+
+export function ReportsBoard({
+  filters,
+  visibleStatuses,
+  canManageReports,
+  canEditWorkflow = false,
+  showProject,
+  onOpenReport,
+  onManualOrder,
+  selectedIds,
+  onSelectionChange,
+  onReportsChange,
+}: ReportsBoardProps) {
   const queryClient = useQueryClient();
+  const scopeProjectId = filters.projectId || null;
+  const { workflow, statusById, boardStatuses, workflowForProject } = useWorkflow(scopeProjectId);
   const [collapsed, setCollapsed] = usePreference('reportsBoardCollapsed', NO_COLLAPSED_COLUMNS);
 
-  const columnsByStatus: Record<ReportStatus, ReportBoardColumnData<Report>> = {
-    open: useBoardColumn('open', filters, visibleStatuses.includes('open')),
-    in_progress: useBoardColumn('in_progress', filters, visibleStatuses.includes('in_progress')),
-    resolved: useBoardColumn('resolved', filters, visibleStatuses.includes('resolved')),
-    closed: useBoardColumn('closed', filters, visibleStatuses.includes('closed')),
+  // Column order is the order of one workflow's statuses, so dragging columns needs the board to
+  // show a single workflow: a project's, or the global one while no project has its own.
+  const { bundle } = useWorkflowBundle();
+  const saveStatusOrder = useSaveStatusOrder();
+  const orderTargetId: string | null | undefined = !canEditWorkflow
+    ? undefined
+    : scopeProjectId
+      ? bundle.projectWorkflows[scopeProjectId]
+        ? scopeProjectId
+        : null
+      : Object.keys(bundle.projectWorkflows).length === 0
+        ? null
+        : undefined;
+  const workflowOf = (projectId: string | null) =>
+    (projectId ? bundle.projectWorkflows[projectId] : undefined) ?? bundle.workflow;
+
+  // A dragged column order waits for the save bar. It remembers its workflow, so switching the
+  // project filter neither applies it to another workflow nor loses it.
+  const [pendingOrder, setPendingOrder] = useState<PendingOrder | null>(null);
+  const pendingStatuses = (pending: PendingOrder) =>
+    orderStatuses(workflowOf(pending.projectId).statuses, pending.statusIds);
+  const orderIsDirty =
+    pendingOrder !== null &&
+    pendingStatuses(pendingOrder)
+      .map((status) => status.id)
+      .join(',') !==
+      workflowOf(pendingOrder.projectId)
+        .statuses.map((status) => status.id)
+        .join(',');
+  // Read through pendingStatuses, so a status added since the drag sits at the end, as it will be saved.
+  const shownPending =
+    pendingOrder && orderTargetId !== undefined && pendingOrder.projectId === orderTargetId
+      ? pendingStatuses(pendingOrder).map((status) => status.id)
+      : null;
+
+  const columnStatuses = boardStatuses
+    .filter((status) => visibleStatuses.includes(status.id))
+    .sort((a, b) => (shownPending ? shownPending.indexOf(a.id) - shownPending.indexOf(b.id) : 0));
+
+  const reorderColumns = (fromIndex: number, toIndex: number) => {
+    if (orderTargetId === undefined) return;
+    const moved = columnStatuses.map((status) => status.id);
+    const [id] = moved.splice(fromIndex, 1);
+    if (id === undefined) return;
+    moved.splice(toIndex, 0, id);
+    // Statuses without a column keep their places; the shown ones fill their slots in the new order.
+    const shown = new Set(moved);
+    const queue = [...moved];
+    const current = shownPending ?? workflowOf(orderTargetId).statuses.map((status) => status.id);
+    setPendingOrder({
+      projectId: orderTargetId,
+      statusIds: current.map((statusId) =>
+        shown.has(statusId) ? (queue.shift() ?? statusId) : statusId
+      ),
+    });
   };
-  const columns = visibleStatuses.map((status) => columnsByStatus[status]);
+
+  const saveColumnOrder = async () => {
+    if (!pendingOrder) return true;
+    await saveStatusOrder.mutateAsync({
+      projectId: pendingOrder.projectId,
+      statusIds: pendingOrder.statusIds,
+    });
+    setPendingOrder(null);
+    toast.success(
+      pendingOrder.projectId
+        ? 'Column order saved for everyone on this project'
+        : 'Column order saved for every project that uses the global workflow'
+    );
+    return true;
+  };
+
+  const statusLabels: Record<string, string> = Object.fromEntries(
+    columnStatuses.map((status) => [status.id, status.label])
+  );
+  const keyForStatus = (status: string) => columnQueryKey(status, filters);
+
+  const statusLabelFor = (report: Report, statusId: string) =>
+    workflowForProject(report.projectId).statuses.find((item) => item.id === statusId)?.label ??
+    statusById.get(statusId)?.label ??
+    statusId;
+
+  /** Whether the report's own project workflow, which the server checks, allows the move */
+  const canMoveTo = (report: Report, status: string): boolean => {
+    const reportWorkflow = workflowForProject(report.projectId);
+    if (!reportWorkflow.statuses.some((item) => item.id === status && !item.archived)) {
+      return false;
+    }
+    return report.status === status || canTransitionStatus(reportWorkflow, report.status, status);
+  };
+
+  const [columnData, setColumnData] = useState<Record<string, ReportBoardColumnData<Report>>>({});
+  const handleColumn = useCallback((status: string, column: ReportBoardColumnData<Report>) => {
+    setColumnData((current) =>
+      current[status] === column ? current : { ...current, [status]: column }
+    );
+  }, []);
+
+  const columns: ReportBoardColumnData<Report>[] = columnStatuses.map((status) => {
+    const column = columnData[status.id];
+    return column
+      ? { ...column, icon: status.icon, color: status.color }
+      : loadingColumn(status.id, status.icon, status.color);
+  });
+
   const selection = useBoardSelection(columns, selectedIds, onSelectionChange);
 
   // Cards that leave the board, through filters or another column being hidden, leave the
@@ -421,8 +597,8 @@ export function ReportsBoard({
     },
     onMutate: async ({ report, status, neighbors }) => {
       await queryClient.cancelQueries({ queryKey: ['reports', 'board'] });
-      const sourceKey = columnQueryKey(report.status, filters);
-      const targetKey = columnQueryKey(status, filters);
+      const sourceKey = keyForStatus(report.status);
+      const targetKey = keyForStatus(status);
       const origin = neighborsIn(queryClient.getQueryData<ColumnData>(sourceKey), report.id);
       queryClient.setQueryData<ColumnData>(sourceKey, (data) => removeFromColumn(data, report.id));
       queryClient.setQueryData<ColumnData>(targetKey, (data) =>
@@ -446,25 +622,24 @@ export function ReportsBoard({
     },
     onSuccess: (_data, { report, status, adoptSort, undo }) => {
       if (adoptSort) onManualOrder();
-      const manualNote = adoptSort
-        ? 'The board is now in Manual order, so cards stay where you drop them.'
-        : undefined;
+      const manualNote = adoptSort ? MANUAL_NOTE : undefined;
       if (report.status === status) {
         if (manualNote) toast.success('Switched the board to Manual order');
         return;
       }
-      toast.success(`Moved "${report.title}" to ${REPORT_STATUS_LABELS[status]}`, {
+      toast.success(`Moved "${report.title}" to ${statusLabelFor(report, status)}`, {
         description: manualNote,
-        action: undo
-          ? {
-              label: 'Undo',
-              onClick: () =>
-                moveReport(
-                  { ...report, status },
-                  { status: undo.status, neighbors: undo.neighbors }
-                ),
-            }
-          : undefined,
+        action:
+          undo && canMoveTo({ ...report, status }, undo.status)
+            ? {
+                label: 'Undo',
+                onClick: () =>
+                  moveReport(
+                    { ...report, status },
+                    { status: undo.status, neighbors: undo.neighbors }
+                  ),
+              }
+            : undefined,
       });
     },
     onSettled: () => {
@@ -474,19 +649,19 @@ export function ReportsBoard({
   });
 
   const groupMutation = useMutation({
-    mutationFn: async ({ reports, placement, adoptSort }: GroupMoveVariables) => {
+    mutationFn: async ({ moves, targetStatus, placement, adoptSort }: GroupMoveVariables) => {
       await api.post('/reports/bulk-board-position', {
-        ids: reports.map((report) => report.id),
-        status: placement.status,
+        ids: moves.map(({ report }) => report.id),
+        status: targetStatus,
         previousId: placement.previousId,
         nextId: placement.nextId,
         adoptSort,
       });
     },
-    onMutate: async ({ reports, placement }) => {
+    onMutate: async ({ moves, targetStatus, placement }) => {
       await queryClient.cancelQueries({ queryKey: ['reports', 'board'] });
-      const origins = reports.map((report) => {
-        const key = columnQueryKey(report.status, filters);
+      const origins = moves.map(({ report }) => {
+        const key = keyForStatus(report.status);
         return {
           report,
           key,
@@ -498,21 +673,21 @@ export function ReportsBoard({
           removeFromColumn(data, origin.report.id)
         );
       }
-      const targetKey = columnQueryKey(placement.status, filters);
-      reports.forEach((report, index) => {
+      const targetKey = keyForStatus(targetStatus);
+      moves.forEach(({ report, status }, index) => {
         const neighbors = {
-          previousId: index === 0 ? placement.previousId : reports[index - 1].id,
+          previousId: index === 0 ? placement.previousId : moves[index - 1]!.report.id,
           nextId: placement.nextId,
         };
         queryClient.setQueryData<ColumnData>(targetKey, (data) =>
-          addToColumn(data, { ...report, status: placement.status }, neighbors)
+          addToColumn(data, { ...report, status }, neighbors)
         );
       });
       return { origins, targetKey };
     },
-    onError: (error, { reports }, context) => {
+    onError: (error, { moves }, context) => {
       if (context) {
-        for (const report of reports) {
+        for (const { report } of moves) {
           queryClient.setQueryData<ColumnData>(context.targetKey, (data) =>
             removeFromColumn(data, report.id)
           );
@@ -527,21 +702,17 @@ export function ReportsBoard({
       }
       toast.error(getApiErrorMessage(error, 'Failed to move the reports'));
     },
-    onSuccess: (_data, { reports, placement, adoptSort }) => {
+    onSuccess: (_data, { moves, targetStatus, adoptSort }) => {
       if (adoptSort) onManualOrder();
-      const manualNote = adoptSort
-        ? 'The board is now in Manual order, so cards stay where you drop them.'
-        : undefined;
-      if (reports.every((report) => report.status === placement.status)) {
+      const manualNote = adoptSort ? MANUAL_NOTE : undefined;
+      if (moves.every(({ report, status }) => report.status === status)) {
         if (manualNote) toast.success('Switched the board to Manual order');
         return;
       }
-      toast.success(
-        `Moved ${reports.length} reports to ${REPORT_STATUS_LABELS[placement.status]}`,
-        {
-          description: manualNote,
-        }
-      );
+      const targetLabel = statusLabelFor(moves[0]!.report, targetStatus);
+      toast.success(`Moved ${moves.length} reports to ${targetLabel}`, {
+        description: manualNote,
+      });
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
@@ -554,25 +725,36 @@ export function ReportsBoard({
     statusMutation.mutate({ report, ...move });
   };
 
-  const changeStatus = (report: Report, status: ReportStatus) =>
+  /** Moves a card from its menu: to the top of the target column, with Undo back to its place */
+  const moveToStatus = (report: Report, status: ReportStatus) => {
+    if (!canMoveTo(report, status)) {
+      toast.error(
+        `Cannot move "${report.title}" to ${statusLabelFor(report, status)} under the current workflow`
+      );
+      return;
+    }
+    const origin = neighborsIn(
+      queryClient.getQueryData<ColumnData>(keyForStatus(report.status)),
+      report.id
+    );
     moveReport(report, {
       status,
-      undo: {
-        status: report.status,
-        neighbors: neighborsIn(
-          queryClient.getQueryData<ColumnData>(columnQueryKey(report.status, filters)),
-          report.id
-        ),
-      },
+      undo: { status: report.status, neighbors: origin },
     });
+  };
 
   const manualOrder = filters.sortBy === 'position';
+  const validPriorities = new Set(workflow.priorities.map((p) => p.id));
   const adoptSort = manualOrder
     ? undefined
     : {
         sortBy: filters.sortBy,
         sortOrder: filters.sortOrder,
-        scope: boardScope(filters, visibleStatuses),
+        scope: boardScope(
+          filters,
+          columnStatuses.map((status) => status.id),
+          validPriorities
+        ),
       };
   const canMove = (report: Report) => canManageReports && !report.licenseLocked;
   const [boardRef, boardHeight] = useFillScrollParentHeight<HTMLDivElement>(BOARD_MIN_HEIGHT);
@@ -581,7 +763,7 @@ export function ReportsBoard({
     columns,
     height: boardHeight,
     containerRef: boardRef,
-    statusLabels: REPORT_STATUS_LABELS,
+    statusLabels,
     collapsed,
     onToggleCollapsed: (status: ReportStatus) =>
       setCollapsed(
@@ -593,38 +775,92 @@ export function ReportsBoard({
     renderCard: (report: Report) => <BoardCardContent report={report} showProject={showProject} />,
     onOpen: (report: Report) => onOpenReport(report.id),
     canMove,
-    renderCardActions: (report: Report) =>
-      canMove(report) ? (
+    renderCardActions: (report: Report) => {
+      if (!canMove(report)) return undefined;
+      return (
         <MoveToMenu
           report={report}
-          onMove={(status) => changeStatus(report, status)}
+          targets={getAllowedNextStatusIds(workflowForProject(report.projectId), report.status)}
+          statusLabel={(statusId) => statusLabelFor(report, statusId)}
+          onMove={(targetStatus) => moveToStatus(report, targetStatus)}
           onOpen={() => onOpenReport(report.id)}
           selected={selectedIds.has(report.id)}
           onToggleSelected={() => selection.onSelect(report.id, 'toggle')}
         />
-      ) : undefined,
+      );
+    },
   };
 
-  return canManageReports ? (
-    <DraggableReportBoard
-      {...boardProps}
-      selection={selection}
-      onReorderGroup={(reports, placement) =>
-        groupMutation.mutate({ reports, placement, adoptSort })
-      }
-      onReorder={(report, placement, origin) =>
-        moveReport(report, {
-          status: placement.status,
-          neighbors: { previousId: placement.previousId, nextId: placement.nextId },
-          adoptSort,
-          undo: {
-            status: origin.status,
-            neighbors: { previousId: origin.previousId, nextId: origin.nextId },
-          },
-        })
-      }
+  const sources = columnStatuses.map((status) => (
+    <BoardColumnSource
+      key={status.id}
+      status={status.id}
+      filters={filters}
+      onColumn={handleColumn}
     />
-  ) : (
-    <ReportBoard {...boardProps} />
+  ));
+
+  return (
+    <>
+      {canEditWorkflow && (
+        <UnsavedChangesGuard
+          isDirty={orderIsDirty}
+          onSave={() => saveColumnOrder().catch(() => false)}
+          onDiscard={() => setPendingOrder(null)}
+          guardedSearchParams={BOARD_SCOPE_PARAMS}
+        />
+      )}
+      {sources}
+      {canManageReports ? (
+        <DraggableReportBoard
+          {...boardProps}
+          selection={selection}
+          onReorderColumns={orderTargetId !== undefined ? reorderColumns : undefined}
+          onReorderGroup={(reports, placement) => {
+            const targetStatus = placement.status;
+            const moves: GroupMove[] = [];
+            const blocked: Report[] = [];
+            for (const report of reports) {
+              if (canMoveTo(report, targetStatus)) moves.push({ report, status: targetStatus });
+              else blocked.push(report);
+            }
+            if (blocked.length > 0) {
+              const targetLabel = statusLabels[targetStatus] ?? targetStatus;
+              toast.error(
+                blocked.length === 1
+                  ? `Transition to ${targetLabel} is not allowed for "${blocked[0]!.title}"`
+                  : `Transition to ${targetLabel} is not allowed for ${blocked.length} of the selected reports`,
+                moves.length > 0
+                  ? { description: `Moved the other ${moves.length} reports.` }
+                  : undefined
+              );
+            }
+            if (moves.length === 0) return false;
+            groupMutation.mutate({ moves, targetStatus, placement, adoptSort });
+            return true;
+          }}
+          onReorder={(report, placement, origin) => {
+            if (!canMoveTo(report, placement.status)) {
+              toast.error(
+                `Transition from "${statusLabelFor(report, report.status)}" to "${statusLabelFor(report, placement.status)}" is not allowed by the workflow`
+              );
+              return false;
+            }
+            moveReport(report, {
+              status: placement.status,
+              neighbors: { previousId: placement.previousId, nextId: placement.nextId },
+              adoptSort,
+              undo: {
+                status: report.status,
+                neighbors: { previousId: origin.previousId, nextId: origin.nextId },
+              },
+            });
+            return true;
+          }}
+        />
+      ) : (
+        <ReportBoard {...boardProps} />
+      )}
+    </>
   );
 }

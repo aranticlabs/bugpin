@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '../api/client';
-import { browserTimeZone, OPEN_STATUS_FILTER } from '../lib/dashboard';
+import { browserTimeZone } from '../lib/dashboard';
+import { useWorkflow } from './useWorkflow';
 import { ASSIGNED_TO_ME_FILTER } from '@shared/types';
 import type {
   DashboardOverview,
@@ -86,13 +87,17 @@ export function useDashboardReports({
   assignedToMe,
   enabled = true,
 }: ReportListOptions) {
+  const openStatusFilter = useWorkflow(projectId).openStatusIds.join(',');
   return useQuery({
-    queryKey: dashboardKeys.reports(projectId, assignedToMe ? 'mine' : 'recent'),
+    queryKey: [
+      ...dashboardKeys.reports(projectId, assignedToMe ? 'mine' : 'recent'),
+      assignedToMe ? openStatusFilter : null,
+    ],
     queryFn: async () => {
       const params: Record<string, string> = assignedToMe
         ? {
             assignedTo: ASSIGNED_TO_ME_FILTER,
-            status: OPEN_STATUS_FILTER,
+            status: openStatusFilter,
             sortBy: 'priority',
             sortOrder: 'desc',
             limit: '10',

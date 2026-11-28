@@ -6,12 +6,11 @@ import type {
   PortalReportList,
   PortalReportSort,
 } from '@shared/portal-types';
-import type { ReportStatus } from '@shared/types';
 import { portalFetch } from './client';
 
 function reportQuery(filters: {
   projectId?: string;
-  status?: ReportStatus;
+  status?: string;
   q?: string;
   sort?: PortalReportSort;
   cursor?: string;

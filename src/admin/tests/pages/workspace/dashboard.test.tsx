@@ -6,6 +6,7 @@ import { renderWithProviders } from '../../utils';
 import { Dashboard } from '../../../pages/workspace/Dashboard';
 import { server } from '../../mocks/server';
 import { mockDashboardOverview, mockDashboardPersonal, mockUsers } from '../../mocks/handlers';
+import { cloneDefaultWorkflowSettings } from '@shared/workflow';
 import type { DashboardActivityItem, DashboardPersonal, UserPreferences } from '@shared/types';
 
 const withGamification: DashboardPersonal = {
@@ -48,6 +49,50 @@ describe('Dashboard Page', () => {
       'href',
       '/reports/report-1'
     );
+  });
+
+  it('lists the workflow priorities present in the backlog, including custom ones', async () => {
+    const workflow = cloneDefaultWorkflowSettings();
+    workflow.priorities.push({
+      id: 'urgent',
+      label: 'Urgent',
+      color: 'red',
+      icon: 'triangle-alert',
+    });
+    server.use(
+      http.get('/api/settings/workflow', () => HttpResponse.json({ success: true, workflow })),
+      http.get('/api/dashboard/overview', () =>
+        HttpResponse.json({
+          success: true,
+          overview: { ...mockDashboardOverview, backlogByPriority: { high: 2, urgent: 3 } },
+        })
+      )
+    );
+    renderWithProviders(<Dashboard />);
+
+    expect(await screen.findByText('5 open')).toBeInTheDocument();
+    const card = screen.getByText('Active reports by priority').closest('.rounded-xl');
+    expect(card).not.toBeNull();
+    expect(within(card as HTMLElement).getByText('Urgent').nextElementSibling).toHaveTextContent(
+      '3'
+    );
+    expect(within(card as HTMLElement).getByText('High').nextElementSibling).toHaveTextContent('2');
+    expect(within(card as HTMLElement).queryByText('Lowest')).not.toBeInTheDocument();
+  });
+
+  it('never shows NaN when the backlog lacks a default priority', async () => {
+    server.use(
+      http.get('/api/dashboard/overview', () =>
+        HttpResponse.json({
+          success: true,
+          overview: { ...mockDashboardOverview, backlogByPriority: { high: 2 } },
+        })
+      )
+    );
+    renderWithProviders(<Dashboard />);
+
+    expect(await screen.findByText('2 open')).toBeInTheDocument();
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
   });
 
   it('shows personal time to resolve to admins and editors', async () => {

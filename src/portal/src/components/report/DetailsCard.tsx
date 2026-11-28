@@ -6,7 +6,7 @@ import { absoluteTime } from '../../lib/time';
 import { PersonAvatar } from '../PersonAvatar';
 
 export function DetailsCard({ report }: { report: PortalReportDetail }) {
-  const { t, locale } = useI18n();
+  const { t, tStatus, locale } = useI18n();
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -18,7 +18,12 @@ export function DetailsCard({ report }: { report: PortalReportDetail }) {
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
           <dt className="text-muted-foreground">{t('status')}</dt>
           <dd>
-            <ReportStatusLabel status={report.status} label={t(report.status)} />
+            <ReportStatusLabel
+              status={report.status}
+              label={tStatus(report.statusInfo)}
+              icon={report.statusInfo.icon}
+              color={report.statusInfo.color}
+            />
           </dd>
           <dt className="text-muted-foreground">{t('project')}</dt>
           <dd className="break-words">{report.project.name}</dd>

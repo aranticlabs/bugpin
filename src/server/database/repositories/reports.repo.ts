@@ -12,9 +12,41 @@ import type {
   ReportMetadata,
   GitHubSyncStatus,
   LocaleCode,
+  StatusCategory,
 } from '@shared/types';
 import { normalizeLocale } from '../../utils/locale.js';
-import { UNASSIGNED_FILTER, type ReportSortKey } from '@shared/types';
+import {
+  UNASSIGNED_FILTER,
+  WORKFLOW_ID_PATTERN,
+  type ReportSortKey,
+  type WorkflowUsageCounts,
+} from '@shared/types';
+
+export interface WorkflowSortOrder {
+  statuses?: readonly string[];
+  priorities?: readonly string[];
+}
+
+function buildStatusRankCase(statuses?: readonly string[]): string {
+  const safe = (statuses ?? ['open', 'in_progress', 'resolved', 'closed']).filter((id) =>
+    WORKFLOW_ID_PATTERN.test(id)
+  );
+  if (safe.length === 0) return '0';
+  const cases = safe.map((id, index) => `WHEN '${id}' THEN ${index}`).join(' ');
+  return `CASE reports.status ${cases} ELSE ${safe.length} END`;
+}
+
+function buildPriorityRankCase(priorities?: readonly string[]): string {
+  // Priorities are ordered highest-urgency (index 0) to lowest-urgency (last).
+  // Assign higher numeric rank to more urgent priorities so DESC puts most urgent first.
+  const safe = (priorities ?? ['highest', 'high', 'medium', 'low', 'lowest']).filter((id) =>
+    WORKFLOW_ID_PATTERN.test(id)
+  );
+  if (safe.length === 0) return '0';
+  const lastIndex = safe.length - 1;
+  const cases = safe.map((id, index) => `WHEN '${id}' THEN ${lastIndex - index}`).join(' ');
+  return `CASE reports.priority ${cases} ELSE -1 END`;
+}
 
 interface SortTerm {
   expression: string;
@@ -30,7 +62,11 @@ function sortExpression(term: SortTerm): string {
 // Status follows the workflow, and priority ranks lowest to highest, so descending puts
 // the most urgent first. Missing projects and unassigned reports always sort last. Every sort
 // ends with the same tie-breakers, so the order is total and cursors can resume it.
-function reportSortTerms(key: ReportSortKey, direction: 'ASC' | 'DESC'): SortTerm[] {
+function reportSortTerms(
+  key: ReportSortKey,
+  direction: 'ASC' | 'DESC',
+  workflowOrder?: WorkflowSortOrder
+): SortTerm[] {
   const primary: SortTerm[] = (() => {
     switch (key) {
       case 'createdAt':
@@ -47,14 +83,14 @@ function reportSortTerms(key: ReportSortKey, direction: 'ASC' | 'DESC'): SortTer
       case 'status':
         return [
           {
-            expression: `CASE reports.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'resolved' THEN 2 ELSE 3 END`,
+            expression: buildStatusRankCase(workflowOrder?.statuses),
             direction,
           },
         ];
       case 'priority':
         return [
           {
-            expression: `CASE reports.priority WHEN 'lowest' THEN 0 WHEN 'low' THEN 1 WHEN 'medium' THEN 2 WHEN 'high' THEN 3 ELSE 4 END`,
+            expression: buildPriorityRankCase(workflowOrder?.priorities),
             direction,
           },
         ];
@@ -341,7 +377,7 @@ export const reportsRepo = {
     const db = getDb();
     const id = generateReportId();
     const now = new Date().toISOString();
-    const status: ReportStatus = 'open';
+    const status: ReportStatus = data.status ?? 'open';
 
     db.run(
       `INSERT INTO reports (
@@ -419,7 +455,8 @@ export const reportsRepo = {
    * of an earlier page, so pages stay consistent while reports move between requests.
    */
   async find(
-    filter: ReportFilter
+    filter: ReportFilter,
+    workflowOrder?: WorkflowSortOrder
   ): Promise<{ data: Report[]; total: number; nextCursor: string | null }> {
     const db = getDb();
     const { join, conditions, params } = reportConditions(filter);
@@ -430,7 +467,7 @@ export const reportsRepo = {
 
     const sortBy = filter.sortBy ?? 'createdAt';
     const sortOrder = filter.sortOrder === 'asc' ? 'asc' : 'desc';
-    const terms = reportSortTerms(sortBy, sortOrder === 'asc' ? 'ASC' : 'DESC');
+    const terms = reportSortTerms(sortBy, sortOrder === 'asc' ? 'ASC' : 'DESC', workflowOrder);
 
     const pageConditions = [...conditions];
     const pageParams = [...params];
@@ -502,7 +539,13 @@ export const reportsRepo = {
   },
 
   /** Writes report changes without reading the report back, so it can run inside a transaction */
-  applyUpdate(id: string, updates: Partial<Report>, acknowledgeActivity = false): void {
+  applyUpdate(
+    id: string,
+    updates: Partial<Report>,
+    acknowledgeActivity = false,
+    statusCategory?: StatusCategory,
+    previousCategory?: StatusCategory
+  ): void {
     const db = getDb();
     const now = new Date().toISOString();
     const sets: string[] = ['updated_at = ?'];
@@ -533,19 +576,41 @@ export const reportsRepo = {
       sets.push('status = ?');
       params.push(updates.status);
 
-      // Status timestamps and the resolver change only on an actual transition, so saving an
-      // already resolved or closed report again keeps who resolved it and when.
-      if (updates.status === 'resolved') {
-        sets.push(`resolved_at = CASE WHEN status = 'resolved' THEN resolved_at ELSE ? END`);
-        params.push(now);
-        if (updates.resolvedBy) {
-          sets.push(`resolved_by = CASE WHEN status = 'resolved' THEN resolved_by ELSE ? END`);
-          params.push(updates.resolvedBy);
+      const category =
+        statusCategory ??
+        (updates.status === 'resolved'
+          ? 'resolved'
+          : updates.status === 'closed'
+            ? 'closed'
+            : 'open');
+
+      // Status timestamps and the resolver change only when entering a category, so moving
+      // between two resolved-category (or closed-category) statuses preserves them.
+      if (category === 'resolved') {
+        if (previousCategory === 'resolved') {
+          sets.push('resolved_at = COALESCE(resolved_at, ?)');
+          params.push(now);
+          if (updates.resolvedBy) {
+            sets.push('resolved_by = COALESCE(resolved_by, ?)');
+            params.push(updates.resolvedBy);
+          }
+        } else {
+          sets.push('resolved_at = CASE WHEN status = ? THEN resolved_at ELSE ? END');
+          params.push(updates.status, now);
+          if (updates.resolvedBy) {
+            sets.push('resolved_by = CASE WHEN status = ? THEN resolved_by ELSE ? END');
+            params.push(updates.status, updates.resolvedBy);
+          }
         }
-      } else if (updates.status === 'closed') {
-        sets.push(`closed_at = CASE WHEN status = 'closed' THEN closed_at ELSE ? END`);
-        params.push(now);
-      } else if (updates.status === 'open' || updates.status === 'in_progress') {
+      } else if (category === 'closed') {
+        if (previousCategory === 'closed') {
+          sets.push('closed_at = COALESCE(closed_at, ?)');
+          params.push(now);
+        } else {
+          sets.push('closed_at = CASE WHEN status = ? THEN closed_at ELSE ? END');
+          params.push(updates.status, now);
+        }
+      } else {
         // Reopen - clear resolved/closed timestamps
         sets.push('resolved_at = NULL, resolved_by = NULL, closed_at = NULL');
       }
@@ -590,8 +655,8 @@ export const reportsRepo = {
   },
 
   /**
-   * Position of the nearest other report in a column after or before a position, or of the
-   * column's first or last report
+   * Position of the nearest other report in a status column after or before a position, or of
+   * the column's first or last report.
    */
   adjacentBoardPosition(
     status: ReportStatus,
@@ -639,9 +704,16 @@ export const reportsRepo = {
    * each column trade places among the positions they already hold, so reports outside the
    * scope keep their positions and their order relative to each other.
    */
-  adoptBoardOrder(sortBy: ReportSortKey, sortOrder: 'asc' | 'desc', scope: ReportBoardScope): void {
+  adoptBoardOrder(
+    sortBy: ReportSortKey,
+    sortOrder: 'asc' | 'desc',
+    scope: ReportBoardScope,
+    workflowOrder?: WorkflowSortOrder
+  ): void {
     const { join, conditions, params } = reportConditions(scope);
-    const orderBy = orderByClause(reportSortTerms(sortBy, sortOrder === 'asc' ? 'ASC' : 'DESC'));
+    const orderBy = orderByClause(
+      reportSortTerms(sortBy, sortOrder === 'asc' ? 'ASC' : 'DESC', workflowOrder)
+    );
     getDb().run(
       `WITH scoped AS (
          SELECT reports.id AS id,
@@ -730,14 +802,12 @@ export const reportsRepo = {
     return result.count;
   },
 
-  async countPerProject(statuses: ReportStatus[]): Promise<Record<string, number>> {
-    const placeholders = statuses.map(() => '?').join(', ');
-    const rows = getDb()
+  countByProjectAndStatus(): { projectId: string; status: ReportStatus; count: number }[] {
+    return getDb()
       .query(
-        `SELECT project_id, COUNT(*) as count FROM reports WHERE status IN (${placeholders}) GROUP BY project_id`
+        'SELECT project_id AS projectId, status, COUNT(*) AS count FROM reports GROUP BY project_id, status'
       )
-      .all(...statuses) as { project_id: string; count: number }[];
-    return Object.fromEntries(rows.map((row) => [row.project_id, row.count]));
+      .all() as { projectId: string; status: ReportStatus; count: number }[];
   },
 
   async latestCreatedAtPerProject(): Promise<Record<string, string>> {
@@ -812,6 +882,54 @@ export const reportsRepo = {
     const db = getDb();
     const rows = db.query('SELECT id FROM reports').all() as { id: string }[];
     return rows.map((row) => row.id);
+  },
+
+  /** Report counts grouped by status, priority, and manual channel, optionally scoped by project */
+  getWorkflowUsageCounts(scope?: {
+    projectId?: string;
+    excludeProjectIds?: readonly string[];
+  }): WorkflowUsageCounts {
+    const db = getDb();
+    const conditions: string[] = [];
+    const params: string[] = [];
+    if (scope?.projectId) {
+      conditions.push('project_id = ?');
+      params.push(scope.projectId);
+    } else if (scope?.excludeProjectIds && scope.excludeProjectIds.length > 0) {
+      const placeholders = scope.excludeProjectIds.map(() => '?').join(', ');
+      conditions.push(`project_id NOT IN (${placeholders})`);
+      params.push(...scope.excludeProjectIds);
+    }
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const channelWhere =
+      conditions.length > 0
+        ? `WHERE ${conditions.join(' AND ')} AND source = 'manual'`
+        : `WHERE source = 'manual'`;
+
+    const statusRows = db
+      .query(`SELECT status AS id, COUNT(*) AS count FROM reports ${where} GROUP BY status`)
+      .all(...params) as { id: string; count: number }[];
+    const priorityRows = db
+      .query(`SELECT priority AS id, COUNT(*) AS count FROM reports ${where} GROUP BY priority`)
+      .all(...params) as { id: string; count: number }[];
+    const channelRows = db
+      .query(
+        `SELECT json_extract(metadata, '$.manualContext.channel') AS id, COUNT(*) AS count
+         FROM reports ${channelWhere}
+         AND json_extract(metadata, '$.manualContext.channel') IS NOT NULL
+         GROUP BY id`
+      )
+      .all(...params) as { id: string; count: number }[];
+
+    const statuses: Record<string, number> = {};
+    for (const row of statusRows) statuses[row.id] = row.count;
+    const priorities: Record<string, number> = {};
+    for (const row of priorityRows) priorities[row.id] = row.count;
+    const channels: Record<string, number> = {};
+    for (const row of channelRows) {
+      if (row.id) channels[row.id] = row.count;
+    }
+    return { statuses, priorities, channels };
   },
 
   /**

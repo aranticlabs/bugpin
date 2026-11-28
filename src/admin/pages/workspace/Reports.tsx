@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { cn } from '../../lib/utils';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -52,7 +52,6 @@ import { Spinner } from '../../components/ui/spinner';
 import { downloadReportsShare, type ReportShareFormat } from '../../lib/reportsShareExport';
 import {
   REPORT_SORT_KEYS,
-  REPORT_STATUSES,
   REPORT_VIEWS,
   type ReportSortKey,
   type TablePageSize,
@@ -70,6 +69,8 @@ import {
   ReportPriorityLabel,
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
+import { useWorkflow } from '../../hooks/useWorkflow';
+import { getDefaultPriorityId, getVisibleChannels, getVisiblePriorities } from '@shared/workflow';
 import { ReporterActivityIndicator } from '../../components/report/ReporterActivityIndicator';
 import { ReportsToolbar, type ReportsFilterKey } from '../../components/report/ReportsToolbar';
 import { ReportsBulkActionBar } from '../../components/report/ReportsBulkActionBar';
@@ -100,12 +101,15 @@ interface CreateReportFormState {
   files: File[];
 }
 
-function buildCreateReportForm(defaultProjectId?: string): CreateReportFormState {
+function buildCreateReportForm(
+  defaultProjectId?: string,
+  defaultPriority = 'medium'
+): CreateReportFormState {
   return {
     projectId: defaultProjectId ?? '',
     title: '',
     description: '',
-    priority: 'medium',
+    priority: defaultPriority,
     assignedTo: PROJECT_DEFAULT_ASSIGNEE,
     reporterName: '',
     reporterEmail: '',
@@ -174,9 +178,9 @@ const MANUAL_SORT: { key: ReportSortKey; direction: SortDirection } = {
   direction: 'asc',
 };
 
-function parseStatusFilter(value: string): ReportStatus[] {
-  const statuses = REPORT_STATUSES.filter((status) => value.split(',').includes(status));
-  return statuses.length > 0 ? statuses : [...REPORT_STATUSES];
+function parseStatusFilter(value: string, allStatuses: readonly ReportStatus[]): ReportStatus[] {
+  const statuses = allStatuses.filter((status) => value.split(',').includes(status));
+  return statuses.length > 0 ? statuses : [...allStatuses];
 }
 
 // Rows also open on click for pointer users; the title link is the keyboard and screen reader path.
@@ -219,6 +223,9 @@ export function Reports({
     buildCreateReportForm(fixedProjectId ?? (searchParams.get('projectId') || undefined))
   );
   const [createFormErrors, setCreateFormErrors] = useState<CreateReportFormErrors>({});
+  const { visiblePriorities, visibleChannels } = useWorkflow(
+    createForm.projectId || fixedProjectId || null
+  );
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -229,11 +236,22 @@ export function Reports({
     cache: true,
   });
   // A view in the URL wins, so shared links open the view they were copied from.
-  const view =
-    REPORT_VIEWS.find((candidate) => candidate === searchParams.get('view')) ?? preferredView;
+  const viewParam = REPORT_VIEWS.find((candidate) => candidate === searchParams.get('view'));
+  const view = viewParam ?? preferredView;
+  // The preference follows a view switch only once the URL changed, since unsaved changes on the
+  // board can stop the switch.
+  const requestedView = useRef<ReportView | null>(null);
+  useEffect(() => {
+    if (requestedView.current && viewParam === requestedView.current) {
+      setPreferredView(requestedView.current);
+      requestedView.current = null;
+    }
+  }, [viewParam, setPreferredView]);
   const status = searchParams.get('status') || '';
   const priority = searchParams.get('priority') || '';
   const projectId = fixedProjectId ?? (searchParams.get('projectId') || '');
+  // A single project in scope gets its own workflow; All Projects gets every workflow combined.
+  const { workflow, workflowForProject } = useWorkflow(projectId || null);
   const assignedTo = searchParams.get('assignedTo') || '';
   const reporterId = searchParams.get('reporterId') || '';
   const reporterActivity = searchParams.get('reporterActivity') === 'new' ? 'new' : '';
@@ -373,10 +391,14 @@ export function Reports({
       // Show appropriate toast message
       const reportText = count === 1 ? 'report' : 'reports';
       if (updates.status) {
-        const statusLabel = updates.status.replace('_', ' ');
+        const statusLabel =
+          workflow.statuses.find((item) => item.id === updates.status)?.label ?? updates.status;
         toast.success(`Updated status to "${statusLabel}" for ${count} ${reportText}`);
       } else if (updates.priority) {
-        toast.success(`Updated priority to "${updates.priority}" for ${count} ${reportText}`);
+        const priorityLabel =
+          workflow.priorities.find((item) => item.id === updates.priority)?.label ??
+          updates.priority;
+        toast.success(`Updated priority to "${priorityLabel}" for ${count} ${reportText}`);
       } else if (updates.assignedTo !== undefined) {
         const assigneeName =
           updates.assignedTo === null
@@ -442,9 +464,12 @@ export function Reports({
     const available = projectsData?.filter(
       (project) => !project.licenseLocked && project.isActive !== false
     );
+    const createProjectId =
+      available?.find((project) => project.id === projectId)?.id || available?.[0]?.id;
     setCreateForm(
       buildCreateReportForm(
-        available?.find((project) => project.id === projectId)?.id || available?.[0]?.id
+        createProjectId,
+        getDefaultPriorityId(workflowForProject(createProjectId))
       )
     );
     setCreateFormErrors({});
@@ -455,7 +480,21 @@ export function Reports({
     key: K,
     value: CreateReportFormState[K]
   ) => {
-    setCreateForm((current) => ({ ...current, [key]: value }));
+    setCreateForm((current) => {
+      const next = { ...current, [key]: value };
+      if (key === 'projectId') {
+        const projectWorkflow = workflowForProject(next.projectId);
+        const priorityValid = getVisiblePriorities(projectWorkflow).some(
+          (item) => item.id === next.priority
+        );
+        if (!priorityValid) next.priority = getDefaultPriorityId(projectWorkflow);
+        const channelValid = getVisibleChannels(projectWorkflow).some(
+          (item) => item.id === next.channel
+        );
+        if (!channelValid) next.channel = NO_CHANNEL;
+      }
+      return next;
+    });
     if (key === 'reporterEmail' && createFormErrors.reporterEmail) {
       setCreateFormErrors((current) => ({
         ...current,
@@ -585,7 +624,7 @@ export function Reports({
 
   const handleViewChange = (nextView: ReportView) => {
     setSelectedIds(new Set());
-    setPreferredView(nextView);
+    requestedView.current = nextView;
     setSearchParams((current) => {
       const params = new URLSearchParams(current);
       params.set('view', nextView);
@@ -681,6 +720,7 @@ export function Reports({
       {selectedIds.size > 0 && (
         <ReportsBulkActionBar
           selectedCount={selectedIds.size}
+          selectedReports={shownReports.filter((report) => selectedIds.has(report.id))}
           onClear={clearSelection}
           updating={bulkUpdateMutation.isPending}
           deleting={bulkDeleteMutation.isPending}
@@ -745,11 +785,11 @@ export function Reports({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="lowest">Lowest</SelectItem>
-                      <SelectItem value="low">Low</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="highest">Highest</SelectItem>
+                      {visiblePriorities.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -819,11 +859,11 @@ export function Reports({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NO_CHANNEL}>No channel</SelectItem>
-                      <SelectItem value="email">Email</SelectItem>
-                      <SelectItem value="chat">Chat</SelectItem>
-                      <SelectItem value="phone">Phone</SelectItem>
-                      <SelectItem value="qa">QA</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
+                      {visibleChannels.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -973,8 +1013,12 @@ export function Reports({
             sortBy: boardSort.key,
             sortOrder: boardSort.direction,
           }}
-          visibleStatuses={parseStatusFilter(status)}
+          visibleStatuses={parseStatusFilter(
+            status,
+            workflow.statuses.map((item) => item.id)
+          )}
           canManageReports={canManageReports}
+          canEditWorkflow={user?.role === 'admin'}
           showProject={!fixedProjectId}
           onOpenReport={openReport}
           onManualOrder={() => handleBoardSort(MANUAL_SORT.key)}
@@ -1039,8 +1083,11 @@ export function Reports({
                           <AssigneeDisplay user={report.assignee} compact />
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-2">
-                          <ReportStatusLabel status={report.status} />
-                          <ReportPriorityLabel priority={report.priority} />
+                          <ReportStatusLabel status={report.status} projectId={report.projectId} />
+                          <ReportPriorityLabel
+                            priority={report.priority}
+                            projectId={report.projectId}
+                          />
                           <span className="text-xs text-muted-foreground">
                             {report.projectName || 'Unknown'}
                           </span>
@@ -1186,10 +1233,13 @@ export function Reports({
                         </span>
                       </TableCell>
                       <TableCell className="@6xl:whitespace-nowrap">
-                        <ReportStatusLabel status={report.status} />
+                        <ReportStatusLabel status={report.status} projectId={report.projectId} />
                       </TableCell>
                       <TableCell className="@6xl:whitespace-nowrap">
-                        <ReportPriorityLabel priority={report.priority} />
+                        <ReportPriorityLabel
+                          priority={report.priority}
+                          projectId={report.projectId}
+                        />
                       </TableCell>
                       <TableCell className="@6xl:whitespace-nowrap">
                         <AssigneeDisplay user={report.assignee} compact />

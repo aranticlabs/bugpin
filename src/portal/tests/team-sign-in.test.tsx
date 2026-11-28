@@ -92,6 +92,13 @@ const reportSummary = {
   id: 'report-1',
   title: 'Checkout button is broken',
   status: 'open',
+  statusInfo: {
+    id: 'open',
+    label: 'Open',
+    category: 'open',
+    color: 'sky',
+    icon: 'circle-dot',
+  },
   project: { id: 'project', name: 'Shop' },
   createdAt: '2026-11-01T10:00:00Z',
   updatedAt: '2026-11-01T10:00:00Z',
@@ -117,7 +124,8 @@ function teamViewHandlers() {
         nextCursor: null,
         total: 1,
         unreadCount: 0,
-        statusCounts: { open: 1, in_progress: 0, resolved: 0, closed: 0 },
+        statuses: [],
+        statusCounts: { open: 1 },
       })
     ),
     http.get('/api/portal/reports/:id', ({ params }) =>

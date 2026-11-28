@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw';
+import { DEFAULT_WORKFLOW_SETTINGS } from '@shared/workflow';
 import { UNASSIGNED_FILTER } from '@shared/types';
 import type { DashboardOverview, DashboardPersonal, GamificationSettings } from '@shared/types';
 import { mockStaffConversationPortal } from './reporter-messages';
@@ -409,7 +410,7 @@ export const handlers = [
   http.get('/api/reports/views/counts', () => {
     return HttpResponse.json({
       success: true,
-      counts: { assignedToMe: 2, unassigned: 3, active: 7 },
+      counts: { assignedToMe: 2, unassigned: 3, open: 7 },
     });
   }),
 
@@ -706,6 +707,13 @@ export const handlers = [
   }),
 
   // Settings endpoints
+  http.get('/api/settings/workflow', () => {
+    return HttpResponse.json({
+      success: true,
+      workflow: DEFAULT_WORKFLOW_SETTINGS,
+    });
+  }),
+
   http.get('/api/settings/address-check', ({ request }) => {
     return HttpResponse.json({
       success: true,
@@ -835,6 +843,7 @@ export const handlers = [
           darkButtonHoverColor: '#03789E',
           darkTextHoverColor: '#FFFFFF',
         },
+        workflow: DEFAULT_WORKFLOW_SETTINGS,
       },
     });
   }),

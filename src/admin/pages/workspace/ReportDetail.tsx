@@ -15,9 +15,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import {
+  ReportChannelLabel,
   ReportPriorityLabel,
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
+import { useWorkflow } from '../../hooks/useWorkflow';
+import { getAllowedNextStatusIds, getStatusCategory } from '@shared/workflow';
 import { Label } from '../../components/ui/label';
 import { Separator } from '../../components/ui/separator';
 import { Textarea } from '../../components/ui/textarea';
@@ -85,12 +88,10 @@ import { ActivityDialog } from '../../components/report/ActivityDialog';
 import { useReportHistory } from '../../hooks/useReportHistory';
 import { OwnerField } from '../../components/report/OwnerField';
 import {
-  REPORT_STATUSES,
   type AppSettings,
   type FileRecord,
   type Project,
   type Report,
-  type ReportPriority,
   type ReportSource,
   type User,
 } from '@shared/types';
@@ -99,7 +100,6 @@ import { RECORDING_QUALITY_LABELS } from '@shared/recording-quality';
 import { effectiveReporterPortal } from '@shared/reporter-portal';
 
 const UNASSIGNED_VALUE = '__unassigned__';
-const PRIORITY_ORDER: ReportPriority[] = ['lowest', 'low', 'medium', 'high', 'highest'];
 
 function SectionTrigger({
   title,
@@ -173,6 +173,9 @@ export function ReportDetail() {
   });
 
   const canEdit = mayEdit && !data?.report?.licenseLocked;
+  const reportProjectId: string | null = data?.report?.projectId ?? null;
+  const { workflow, visibleStatuses, visiblePriorities, channelById } =
+    useWorkflow(reportProjectId);
 
   const loadedReportId: string | undefined = data?.report?.id;
   useEffect(() => {
@@ -337,6 +340,7 @@ export function ReportDetail() {
   const userActivity = report.metadata.userActivity ?? [];
   const appName = settingsData?.appName || 'BugPin';
   const manualChannel = report.metadata.manualContext?.channel;
+  const allowedNextStatusIds = getAllowedNextStatusIds(workflow, report.status);
   const hasPageInfo = Boolean(
     report.metadata?.url ||
     report.metadata?.title ||
@@ -397,7 +401,10 @@ export function ReportDetail() {
     if (value === report.status) return;
     const previous = localStatus;
     setLocalStatus(value);
-    if (value === 'resolved' && previous !== 'resolved' && hasRecipient && messagingEnabled) {
+    const resolves =
+      getStatusCategory(workflow, value) === 'resolved' &&
+      getStatusCategory(workflow, previous) !== 'resolved';
+    if (resolves && hasRecipient && messagingEnabled) {
       setJustResolved(true);
     } else {
       setJustResolved(false);
@@ -508,7 +515,11 @@ export function ReportDetail() {
           <h1 className="text-2xl font-bold">{report.title}</h1>
         </div>
         <div className="flex gap-2">
-          <ActivityDialog entries={reportHistory} isLoading={historyLoading} />
+          <ActivityDialog
+            entries={reportHistory}
+            isLoading={historyLoading}
+            projectId={reportProjectId}
+          />
           <ExportDiagnosticsMenu report={report} />
           {canEdit && isAdmin && activeIntegrations.length > 0 && (
             <DropdownMenu>
@@ -999,15 +1010,31 @@ export function ReportDetail() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {REPORT_STATUSES.map((status) => (
-                              <SelectItem key={status} value={status}>
-                                <ReportStatusLabel status={status} />
-                              </SelectItem>
-                            ))}
+                            {visibleStatuses
+                              .filter(
+                                (item) =>
+                                  item.id === localStatus ||
+                                  item.id === report.status ||
+                                  allowedNextStatusIds.includes(item.id)
+                              )
+                              .map((item) => (
+                                <SelectItem key={item.id} value={item.id}>
+                                  <ReportStatusLabel status={item.id} projectId={reportProjectId} />
+                                </SelectItem>
+                              ))}
+                            {localStatus &&
+                              !visibleStatuses.some((item) => item.id === localStatus) && (
+                                <SelectItem value={localStatus}>
+                                  <ReportStatusLabel
+                                    status={localStatus}
+                                    projectId={reportProjectId}
+                                  />
+                                </SelectItem>
+                              )}
                           </SelectContent>
                         </Select>
                         {justResolved &&
-                          localStatus === 'resolved' &&
+                          getStatusCategory(workflow, localStatus) === 'resolved' &&
                           hasRecipient &&
                           messagingEnabled && (
                             <div className="mt-2 space-y-2">
@@ -1083,7 +1110,7 @@ export function ReportDetail() {
                       </>
                     ) : (
                       <div>
-                        <ReportStatusLabel status={report.status} />
+                        <ReportStatusLabel status={report.status} projectId={reportProjectId} />
                       </div>
                     )}
                   </div>
@@ -1095,16 +1122,28 @@ export function ReportDetail() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {PRIORITY_ORDER.map((priority) => (
-                            <SelectItem key={priority} value={priority}>
-                              <ReportPriorityLabel priority={priority} />
+                          {visiblePriorities.map((item) => (
+                            <SelectItem key={item.id} value={item.id}>
+                              <ReportPriorityLabel priority={item.id} projectId={reportProjectId} />
                             </SelectItem>
                           ))}
+                          {localPriority &&
+                            !visiblePriorities.some((item) => item.id === localPriority) && (
+                              <SelectItem value={localPriority}>
+                                <ReportPriorityLabel
+                                  priority={localPriority}
+                                  projectId={reportProjectId}
+                                />
+                              </SelectItem>
+                            )}
                         </SelectContent>
                       </Select>
                     ) : (
                       <div>
-                        <ReportPriorityLabel priority={report.priority} />
+                        <ReportPriorityLabel
+                          priority={report.priority}
+                          projectId={reportProjectId}
+                        />
                       </div>
                     )}
                   </div>
@@ -1158,7 +1197,7 @@ export function ReportDetail() {
                     {manualChannel && (
                       <div className="flex items-center justify-between gap-4">
                         <span className="text-muted-foreground flex-shrink-0">Channel</span>
-                        <span className="capitalize">{manualChannel}</span>
+                        <ReportChannelLabel channel={manualChannel} projectId={reportProjectId} />
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-4">
@@ -1257,7 +1296,12 @@ export function ReportDetail() {
                   This report was created manually in {appName} and does not include widget capture
                   data.
                 </p>
-                {manualChannel && <InfoRow label="Channel" value={manualChannel} />}
+                {manualChannel && (
+                  <InfoRow
+                    label="Channel"
+                    value={channelById.get(manualChannel)?.label ?? manualChannel}
+                  />
+                )}
               </CardContent>
             </Card>
           )}

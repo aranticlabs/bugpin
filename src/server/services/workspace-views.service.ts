@@ -2,9 +2,10 @@ import { pinnedProjectsRepo } from '../database/repositories/pinned-projects.rep
 import { recentReportsRepo } from '../database/repositories/recent-reports.repo.js';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
+import { workflowService } from './workflow.service.js';
 import { Result } from '../utils/result.js';
 import {
-  ACTIVE_REPORT_STATUSES,
+  getOpenStatusIds,
   UNASSIGNED_FILTER,
   type PinnedProject,
   type RecentReport,
@@ -22,11 +23,11 @@ async function countReports(filter: ReportFilter): Promise<number> {
 export const workspaceViewsService = {
   async listPinnedProjects(userId: string): Promise<Result<PinnedProject[]>> {
     const projects = await pinnedProjectsRepo.listForUser(userId);
-    const activeCounts = await reportsRepo.countPerProject(ACTIVE_REPORT_STATUSES);
+    const openCounts = await workflowService.countOpenPerProject();
     return Result.ok(
       projects.map((project) => ({
         ...project,
-        activeReportsCount: activeCounts[project.id] ?? 0,
+        openReportsCount: openCounts[project.id] ?? 0,
       }))
     );
   },
@@ -71,11 +72,14 @@ export const workspaceViewsService = {
   },
 
   async getViewCounts(userId: string): Promise<Result<ReportViewCounts>> {
-    const [assignedToMe, unassigned, active] = await Promise.all([
-      countReports({ assignedTo: userId, status: ACTIVE_REPORT_STATUSES }),
-      countReports({ assignedTo: UNASSIGNED_FILTER, status: ACTIVE_REPORT_STATUSES }),
-      countReports({ status: ACTIVE_REPORT_STATUSES }),
+    // Matches the cross-project report views, which filter by the merged workflow's statuses
+    const { merged } = await workflowService.getEffectiveForProjects();
+    const openStatuses = getOpenStatusIds(merged);
+    const [assignedToMe, unassigned, open] = await Promise.all([
+      countReports({ assignedTo: userId, status: openStatuses }),
+      countReports({ assignedTo: UNASSIGNED_FILTER, status: openStatuses }),
+      countReports({ status: openStatuses }),
     ]);
-    return Result.ok({ assignedToMe, unassigned, active });
+    return Result.ok({ assignedToMe, unassigned, open });
   },
 };

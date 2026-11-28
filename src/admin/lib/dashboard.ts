@@ -3,9 +3,6 @@ import type { GamificationProgress } from '@shared/types';
 /** Where the report page's back link leads when a report is opened from the dashboard */
 export const DASHBOARD_ORIGIN = { path: '/', label: 'Dashboard' };
 
-/** Reports filter for Open and In Progress, the reports that still need work */
-export const OPEN_STATUS_FILTER = 'open,in_progress';
-
 export type DayPart = 'morning' | 'day' | 'evening' | 'night';
 
 export const GREETINGS: Record<DayPart, string> = {

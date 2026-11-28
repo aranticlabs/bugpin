@@ -143,6 +143,8 @@ beforeEach(() => {
   };
 
   projectsRepo.findByApiKey = async () => projectByApiKey;
+  projectsRepo.findById = async () => baseProject;
+  projectsRepo.findAll = async () => [baseProject];
   reportsRepo.create = async (input) => {
     createdReportInput = input;
     return { ...baseReport, ...input, id: 'rpt_new' };

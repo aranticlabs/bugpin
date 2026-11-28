@@ -17,7 +17,14 @@ import { resolveSubmitLocale } from '../../utils/locale.js';
 import { tooltipLauncherDefaults } from '../../i18n/tooltip-defaults.js';
 import { widgetPackageCompatibilityService } from '../../services/widget-package-compatibility.service.js';
 import { parseVersion } from '../../utils/version-compare.js';
-import type { LauncherTextBundle, ReportMetadata } from '@shared/types';
+import {
+  WORKFLOW_ID_PATTERN,
+  getDefaultPriorityId,
+  getVisiblePriorities,
+  type LauncherTextBundle,
+  type ReportMetadata,
+} from '@shared/types';
+import { workflowService } from '../../services/workflow.service.js';
 import { normalizeMimeType } from '@shared/mime';
 
 const widget = new Hono();
@@ -79,7 +86,7 @@ const submitReportSchema = z.object({
     .optional(),
   title: z.string().min(4, 'Title must be at least 4 characters').max(200),
   description: z.string().optional(),
-  priority: z.enum(['lowest', 'low', 'medium', 'high', 'highest']).default('medium'),
+  priority: z.string().regex(WORKFLOW_ID_PATTERN).optional(),
   reporterName: z.string().optional(),
   reporterEmail: z.string().email().optional().or(z.literal('')),
   locale: z.string().optional(),
@@ -623,6 +630,9 @@ widget.get('/config/:apiKey', async (c) => {
     builtin: null,
   });
   const dialogShowPriority = projDialogContent?.showPriority ?? globalDialogContent.showPriority;
+  const workflow = await workflowService.getForProjectSettings(project.settings);
+  const dialogPriorities = getVisiblePriorities(workflow).map(({ id, label }) => ({ id, label }));
+  const dialogDefaultPriority = getDefaultPriorityId(workflow);
 
   // Widget Button light mode colors
   const lightButtonColor = projButton?.lightButtonColor ?? globalButton.lightButtonColor;
@@ -784,6 +794,8 @@ widget.get('/config/:apiKey', async (c) => {
       dialogDescriptionPlaceholder: dialogTextBundle('descriptionPlaceholder'),
       dialogSubmitButtonText: dialogTextBundle('submitButtonText'),
       dialogShowPriority,
+      dialogPriorities,
+      dialogDefaultPriority,
       captureMethod: 'visible', // Default capture method
       useScreenCaptureAPI,
       maxScreenshotSizeMb,

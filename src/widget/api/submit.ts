@@ -22,7 +22,7 @@ export interface SubmitReportInput {
   serverUrl: string;
   title: string;
   description?: string;
-  priority: 'lowest' | 'low' | 'medium' | 'high' | 'highest';
+  priority: string;
   reporterEmail?: string;
   reporterName?: string;
   locale?: string;

@@ -10,6 +10,7 @@ import {
   mockStaffConversationPortal,
 } from '../../mocks/reporter-messages';
 import { mockReports, mockUsers } from '../../mocks/handlers';
+import { ANY_TRANSITION_SOURCE, cloneDefaultWorkflowSettings } from '@shared/workflow';
 
 vi.mock('sonner', () => ({
   toast: {
@@ -255,6 +256,38 @@ describe('ReportDetail', () => {
       expect(sent).toEqual([{ message: 'Resolved with a workaround', ccSender: true }])
     );
     expect(await screen.findByText('Resolved with a workaround')).toBeInTheDocument();
+  });
+
+  it('offers the resolution message when a custom resolved status is chosen', async () => {
+    const workflow = cloneDefaultWorkflowSettings();
+    workflow.statuses.push({
+      id: 'fixed',
+      label: 'Fixed',
+      category: 'resolved',
+      color: 'emerald',
+      icon: 'circle-check',
+    });
+    workflow.transitions.push({
+      id: 'any_to_fixed',
+      from: ANY_TRANSITION_SOURCE,
+      to: 'fixed',
+    });
+    server.use(
+      http.get('/api/settings/workflow', () => HttpResponse.json({ success: true, workflow }))
+    );
+    const user = userEvent.setup();
+    renderReportDetail();
+    await screen.findByRole('region', { name: 'Conversation' });
+
+    expect(
+      screen.queryByRole('button', { name: 'Send a message to the reporter?' })
+    ).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole('combobox')[0]);
+    await user.click(await screen.findByRole('option', { name: 'Fixed' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Send a message to the reporter?' })
+    ).toBeInTheDocument();
   });
 
   it('isolates resolution failures from the composer and resets them on report navigation', async () => {

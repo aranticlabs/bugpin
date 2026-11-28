@@ -7,6 +7,7 @@ import { staffOriginCheck } from '../../middleware/origin-check.js';
 import { settingsService } from '../../services/settings.service.js';
 import { reporterPortalSettingsService } from '../../services/reporter-portal-settings.service.js';
 import { settingsCacheService } from '../../services/settings-cache.service.js';
+import { workflowService } from '../../services/workflow.service.js';
 import { emailService } from '../../services/email.service.js';
 import { templateService } from '../../services/template.service.js';
 import {
@@ -38,6 +39,40 @@ settings.use('/proxy-token/*', async (c, next) => {
 
 // All settings routes require authentication
 settings.use('*', authMiddleware);
+
+// Global workflow plus every project's custom workflow, readable by all staff so pickers and
+// boards can resolve each report against its own project's statuses
+settings.get('/workflow', async (c) => {
+  const { workflow, layout, projectWorkflows } = await workflowService.getAllForClient();
+  return c.json({ success: true, workflow, layout, projectWorkflows });
+});
+
+settings.get('/workflow/usage', authorize(['admin']), async (c) => {
+  const projectId = c.req.query('projectId') || undefined;
+  const result = await workflowService.getUsage(projectId);
+  if (!result.success)
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
+  return c.json({ success: true, usage: result.value });
+});
+
+settings.put(
+  '/workflow/layout',
+  authorize(['admin']),
+  validate({ body: schemas.updateWorkflowLayout }),
+  async (c) => {
+    const { projectId, ...patch } = validatedBody(c, schemas.updateWorkflowLayout);
+    const result = await workflowService.saveLayout(patch, projectId);
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, layout: result.value });
+  }
+);
 
 // The configured Application URL and the address BugPin derives for this request, for
 // comparison with the address in the browser (Admin only)

@@ -175,7 +175,7 @@ describe('AppSidebar', () => {
         HttpResponse.json({
           success: true,
           projects: [
-            { id: 'project-1', name: 'Test Project', isActive: true, activeReportsCount: 4 },
+            { id: 'project-1', name: 'Test Project', isActive: true, openReportsCount: 4 },
           ],
         })
       ),
@@ -262,7 +262,7 @@ describe('AppSidebar', () => {
         HttpResponse.json({
           success: true,
           projects: [
-            { id: 'project-1', name: 'Test Project', isActive: true, activeReportsCount: 4 },
+            { id: 'project-1', name: 'Test Project', isActive: true, openReportsCount: 4 },
           ],
         })
       )

@@ -89,16 +89,17 @@ import {
   type ProjectStatusKey,
 } from '../../components/project/ProjectStatusBadge';
 import {
-  ACTIVE_REPORT_STATUSES,
   type IntegrationType,
   type PinnedProject,
   type Project,
   type ProjectSummary,
 } from '@shared/types';
+import { getOpenStatusIds } from '@shared/workflow';
+import { useWorkflow } from '../../hooks/useWorkflow';
 
 type ApiError = Error & { response?: { data?: { message?: string } } };
 
-type SortKey = 'custom' | 'name' | 'status' | 'active' | 'total' | 'lastReport' | 'created';
+type SortKey = 'custom' | 'name' | 'status' | 'open' | 'total' | 'lastReport' | 'created';
 
 interface Sort {
   key: SortKey;
@@ -119,15 +120,7 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'read-only', label: 'Read-only' },
 ];
 
-const SORT_KEYS: SortKey[] = [
-  'custom',
-  'name',
-  'status',
-  'active',
-  'total',
-  'lastReport',
-  'created',
-];
+const SORT_KEYS: SortKey[] = ['custom', 'name', 'status', 'open', 'total', 'lastReport', 'created'];
 
 const INTEGRATION_NAMES: Record<IntegrationType, string> = {
   github: 'GitHub',
@@ -153,8 +146,8 @@ function compareProjects(
       return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
     case 'status':
       return projectStatus(a).rank - projectStatus(b).rank;
-    case 'active':
-      return (a.activeReportsCount ?? 0) - (b.activeReportsCount ?? 0);
+    case 'open':
+      return (a.openReportsCount ?? 0) - (b.openReportsCount ?? 0);
     case 'total':
       return (a.reportsCount ?? 0) - (b.reportsCount ?? 0);
     case 'lastReport':
@@ -285,6 +278,9 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const { workflowForProject } = useWorkflow();
+  const openStatusParam = (projectId: string) =>
+    getOpenStatusIds(workflowForProject(projectId)).join(',');
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get('q') ?? '';
   const statusFilter = parseStatusFilter(searchParams.get('status'));
@@ -458,7 +454,6 @@ export function ProjectsPage() {
   const visible = matching.slice(pageOffset, pageOffset + pageSize);
   const showDragHandles = isAdmin && sort.key === 'custom';
   const canReorder = showDragHandles && !filtersActive && !reorderProjects.isPending;
-  const activeStatus = ACTIVE_REPORT_STATUSES.join(',');
   const selected = projects.filter((project) => selectedIds.has(project.id));
   const selectedLocked = selected.some((project) => project.licenseLocked === true);
   const selectedToPin = selected.filter((project) => !pinnedIds.has(project.id));
@@ -719,7 +714,7 @@ export function ProjectsPage() {
                   />
                   <SortableTableHead
                     label="Open reports"
-                    sortKey="active"
+                    sortKey="open"
                     activeKey={sort.key}
                     direction={sort.direction}
                     onSort={onSort}
@@ -872,8 +867,10 @@ export function ProjectsPage() {
                             </TableCell>
                             <TableCell className="text-right">
                               <CountCell
-                                count={project.activeReportsCount ?? 0}
-                                to={projectUrl(project.id, { status: activeStatus })}
+                                count={project.openReportsCount ?? 0}
+                                to={projectUrl(project.id, {
+                                  status: openStatusParam(project.id),
+                                })}
                               />
                             </TableCell>
                             <TableCell className="text-right">

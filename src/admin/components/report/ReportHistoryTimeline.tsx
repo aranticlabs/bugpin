@@ -3,22 +3,25 @@ import { getAvatarColor, getAvatarInitials } from '@shared-ui/lib/avatar';
 import { cn } from '../../lib/utils';
 import { Spinner } from '../ui/spinner';
 import { formatDateTime } from '../../lib/format';
+import { useWorkflow } from '../../hooks/useWorkflow';
 import type { ReportHistoryEntry } from '@shared/types';
+import { hasOwnKey } from '@shared-ui/lib/status';
 import { REPORT_PRIORITY_LABELS, REPORT_STATUS_LABELS } from './ReportStatusPriority';
 
-const STATUS_LABELS: Record<string, string> = REPORT_STATUS_LABELS;
-const PRIORITY_LABELS: Record<string, string> = REPORT_PRIORITY_LABELS;
-
-function formatHistoryMessage(entry: ReportHistoryEntry): string {
+function formatHistoryMessage(
+  entry: ReportHistoryEntry,
+  statusLabel: (id: string | null | undefined) => string,
+  priorityLabel: (id: string | null | undefined) => string
+): string {
   const actor = entry.userName ?? 'System';
 
   switch (entry.action) {
     case 'created':
       return `${actor} created this report`;
     case 'status_changed':
-      return `${actor} changed status from ${STATUS_LABELS[entry.oldValue ?? ''] ?? entry.oldValue} to ${STATUS_LABELS[entry.newValue ?? ''] ?? entry.newValue}`;
+      return `${actor} changed status from ${statusLabel(entry.oldValue)} to ${statusLabel(entry.newValue)}`;
     case 'priority_changed':
-      return `${actor} changed priority from ${PRIORITY_LABELS[entry.oldValue ?? ''] ?? entry.oldValue} to ${PRIORITY_LABELS[entry.newValue ?? ''] ?? entry.newValue}`;
+      return `${actor} changed priority from ${priorityLabel(entry.oldValue)} to ${priorityLabel(entry.newValue)}`;
     case 'assignee_changed': {
       const from = entry.oldDisplay ?? 'Unassigned';
       const to = entry.newDisplay ?? 'Unassigned';
@@ -48,9 +51,29 @@ function formatHistoryMessage(entry: ReportHistoryEntry): string {
 interface ReportHistoryTimelineProps {
   entries: ReportHistoryEntry[];
   isLoading: boolean;
+  /** The report's project, whose workflow names the statuses and priorities in the history */
+  projectId?: string | null;
 }
 
-export function ReportHistoryTimeline({ entries, isLoading }: ReportHistoryTimelineProps) {
+export function ReportHistoryTimeline({
+  entries,
+  isLoading,
+  projectId,
+}: ReportHistoryTimelineProps) {
+  const { statusById, priorityById } = useWorkflow(projectId);
+  const statusLabel = (id: string | null | undefined) =>
+    (id &&
+      (statusById.get(id)?.label ??
+        (hasOwnKey(REPORT_STATUS_LABELS, id) ? REPORT_STATUS_LABELS[id] : undefined))) ||
+    id ||
+    '';
+  const priorityLabel = (id: string | null | undefined) =>
+    (id &&
+      (priorityById.get(id)?.label ??
+        (hasOwnKey(REPORT_PRIORITY_LABELS, id) ? REPORT_PRIORITY_LABELS[id] : undefined))) ||
+    id ||
+    '';
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-4">
@@ -79,7 +102,7 @@ export function ReportHistoryTimeline({ entries, isLoading }: ReportHistoryTimel
               </AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-sm">{formatHistoryMessage(entry)}</p>
+              <p className="text-sm">{formatHistoryMessage(entry, statusLabel, priorityLabel)}</p>
               <p className="text-xs text-muted-foreground" title={formatDateTime(entry.createdAt)}>
                 {formatDateTime(entry.createdAt)}
               </p>

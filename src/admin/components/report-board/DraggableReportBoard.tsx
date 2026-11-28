@@ -16,7 +16,7 @@ import {
 } from '@dnd-kit/react';
 import { Accessibility } from '@dnd-kit/dom';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
-import { REPORT_STATUSES, type ReportStatus } from '@shared/types';
+import type { ReportStatus } from '@shared/types';
 import { boardSensors } from '../../lib/sortable-sensors';
 import {
   ReportBoard,
@@ -30,6 +30,8 @@ import {
 } from '@shared-ui/components/report-board/ReportBoard';
 
 const CARD_TYPE = 'report-card';
+const COLUMN_TYPE = 'report-board-column';
+const COLUMN_SORT_PREFIX = 'board-column-';
 // Cards win over the column underneath them, so the column only catches drops on its empty area.
 const LOW_COLLISION_PRIORITY = 1;
 
@@ -46,18 +48,14 @@ export interface BoardPlacement {
   nextId: string | null;
 }
 
-function isReportStatus(value: unknown): value is ReportStatus {
-  return typeof value === 'string' && (REPORT_STATUSES as readonly string[]).includes(value);
-}
-
 function orderOf<T extends ReportBoardItem>(columns: ReportBoardColumnData<T>[]): BoardOrder {
-  const order: BoardOrder = { open: [], in_progress: [], resolved: [], closed: [] };
+  const order: BoardOrder = {};
   for (const column of columns) order[column.status] = column.items.map((item) => item.id);
   return order;
 }
 
 function statusOf(order: BoardOrder, id: string): ReportStatus | undefined {
-  return REPORT_STATUSES.find((status) => order[status].includes(id));
+  return Object.keys(order).find((status) => order[status]?.includes(id));
 }
 
 /** Moves a card to an index of a column; returns the same object when nothing changes */
@@ -68,7 +66,7 @@ export function moveInOrder(
   toIndex: number
 ): BoardOrder {
   const fromStatus = statusOf(order, id);
-  if (!fromStatus) return order;
+  if (!fromStatus || !(toStatus in order)) return order;
   if (fromStatus === toStatus && order[fromStatus].indexOf(id) === toIndex) return order;
   const next: BoardOrder = { ...order, [fromStatus]: order[fromStatus].filter((x) => x !== id) };
   const target = [...next[toStatus]];
@@ -99,11 +97,11 @@ export function moveGroupInOrder(
   placement: BoardPlacement
 ): BoardOrder {
   const moving = new Set(ids);
-  const next = { ...order };
-  for (const status of REPORT_STATUSES) {
+  const next: BoardOrder = {};
+  for (const status of Object.keys(order)) {
     next[status] = order[status].filter((id) => !moving.has(id));
   }
-  const target = [...next[placement.status]];
+  const target = [...(next[placement.status] ?? [])];
   const previousIndex = placement.previousId ? target.indexOf(placement.previousId) : -1;
   const nextIndex = placement.nextId ? target.indexOf(placement.nextId) : -1;
   const index =
@@ -120,7 +118,11 @@ export function moveGroupInOrder(
 }
 
 function sameOrder(a: BoardOrder, b: BoardOrder): boolean {
-  return REPORT_STATUSES.every((status) => a[status].join(',') === b[status].join(','));
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((status) => (a[status] ?? []).join(',') === (b[status] ?? []).join(','))
+  );
 }
 
 function samePlacement(a: BoardPlacement, b: BoardPlacement): boolean {
@@ -148,19 +150,42 @@ function describePlacement(
 // even while the pointer is over other cards rather than the column's empty area.
 const DropColumnContext = createContext<ReportStatus | null>(null);
 
+// Whether columns can be dragged by their header, and where each column sits among them.
+const ColumnSortContext = createContext<{
+  enabled: boolean;
+  indexOf: (status: ReportStatus) => number;
+}>({ enabled: false, indexOf: () => 0 });
+
 function DroppableColumn(props: ReportBoardColumnProps) {
   const dropColumn = useContext(DropColumnContext);
-  const { ref, isDropTarget } = useDroppable({
+  const columnSort = useContext(ColumnSortContext);
+  const { ref: dropRef, isDropTarget } = useDroppable({
     id: `report-column-${props.status}`,
     type: 'column',
     accept: CARD_TYPE,
     collisionPriority: LOW_COLLISION_PRIORITY,
     data: { status: props.status },
   });
+  const {
+    ref: sortRef,
+    handleRef,
+    isDragging,
+  } = useSortable({
+    id: `${COLUMN_SORT_PREFIX}${props.status}`,
+    index: columnSort.indexOf(props.status),
+    type: COLUMN_TYPE,
+    accept: COLUMN_TYPE,
+    disabled: !columnSort.enabled,
+  });
   return (
     <ReportBoardColumn
       {...props}
-      ref={ref}
+      ref={(element: HTMLElement | null) => {
+        dropRef(element);
+        sortRef(element);
+      }}
+      headerHandleRef={columnSort.enabled ? handleRef : undefined}
+      isDragging={isDragging}
       isDropTarget={isDropTarget || dropColumn === props.status}
     />
   );
@@ -198,18 +223,24 @@ type DraggableReportBoardProps<T extends ReportBoardItem> = Omit<
   ReportBoardProps<T>,
   'ColumnComponent' | 'CardComponent'
 > & {
-  /** Called when a card is dropped at another column or position */
-  onReorder: (item: T, placement: BoardPlacement, origin: BoardPlacement) => void;
+  /**
+   * Called when a card is dropped at another column or position. Returning false rejects the
+   * drop, and the card goes back to where it was.
+   */
+  onReorder: (item: T, placement: BoardPlacement, origin: BoardPlacement) => boolean | void;
   /**
    * Called when a selected card is dropped while other cards are selected too; the cards are in
-   * board order and the placement is where the block goes
+   * board order and the placement is where the block goes. Returning false rejects the drop.
    */
-  onReorderGroup?: (items: T[], placement: BoardPlacement) => void;
+  onReorderGroup?: (items: T[], placement: BoardPlacement) => boolean | void;
+  /** Makes column headers drag handles; called with the column's old and new index on drop */
+  onReorderColumns?: (fromIndex: number, toIndex: number) => void;
 };
 
 export function DraggableReportBoard<T extends ReportBoardItem>({
   onReorder,
   onReorderGroup,
+  onReorderColumns,
   ...props
 }: DraggableReportBoardProps<T>) {
   const { columns, statusLabels, getItemLabel, selection, canMove } = props;
@@ -261,20 +292,34 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
     };
     const where = (id: string | number) =>
       describePlacement(orderRef.current, String(id), announcementState.current.statusLabels);
+    const columnLabelOf = (id: string | number) => {
+      const status = String(id).slice(COLUMN_SORT_PREFIX.length);
+      return announcementState.current.statusLabels[status] ?? status;
+    };
     const accessibility = Accessibility.configure({
       screenReaderInstructions: { draggable: SCREEN_READER_INSTRUCTIONS },
       announcements: {
         dragstart: ({ operation: { source } }: DragStartEvent) => {
           if (!source) return undefined;
+          if (source.type === COLUMN_TYPE)
+            return `Picked up the ${columnLabelOf(source.id)} column.`;
           const others = groupRef.current.length - 1;
           const carried =
             others > 0 ? ` and ${others} other selected ${others === 1 ? 'card' : 'cards'}` : '';
           return `Picked up ${labelOf(source.id)}${carried}. ${where(source.id)}.`;
         },
         dragover: ({ operation: { source } }: DragOverEvent) =>
-          source ? `${labelOf(source.id)}: ${where(source.id)}.` : undefined,
+          source && source.type !== COLUMN_TYPE
+            ? `${labelOf(source.id)}: ${where(source.id)}.`
+            : undefined,
         dragend: ({ operation: { source }, canceled }: DragEndEvent) => {
           if (!source) return undefined;
+          if (source.type === COLUMN_TYPE) {
+            const label = columnLabelOf(source.id);
+            return canceled
+              ? `Movement canceled. The ${label} column returned to where it was.`
+              : `Dropped the ${label} column.`;
+          }
           return canceled
             ? `Movement canceled. ${labelOf(source.id)} returned to where it was.`
             : groupRef.current.length > 1
@@ -288,6 +333,8 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
   }, []);
 
   const handleDragStart = (event: DragStartEvent) => {
+    // Columns move through the library's own sorting; only card drags track a board order.
+    if (event.operation.source?.type === COLUMN_TYPE) return;
     const initial = orderOf(columns);
     originRef.current = initial;
     awaitingDataRef.current = null;
@@ -301,15 +348,16 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
     };
     const group =
       id && onReorderGroup && selected?.has(id)
-        ? REPORT_STATUSES.flatMap((status) => initial[status]).filter(
-            (cardId) => selected.has(cardId) && movable(cardId)
-          )
+        ? Object.keys(initial)
+            .flatMap((status) => initial[status] ?? [])
+            .filter((cardId) => selected.has(cardId) && movable(cardId))
         : [];
     groupRef.current = group.length > 1 ? group : [];
     setDragged(id && from ? { id, from, group: groupRef.current } : null);
   };
 
   const handleDragOver = (event: DragOverEvent) => {
+    if (event.operation.source?.type === COLUMN_TYPE) return;
     // The board moves cards through React state; dnd-kit must not reorder the DOM itself.
     event.preventDefault();
     const current = orderRef.current;
@@ -331,7 +379,7 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
       next = moveInOrder(current, sourceId, toStatus, toIndex);
     } else {
       const toStatus = target.data?.status;
-      if (isReportStatus(toStatus) && toStatus !== fromStatus) {
+      if (typeof toStatus === 'string' && toStatus in current && toStatus !== fromStatus) {
         next = moveInOrder(current, sourceId, toStatus, current[toStatus].length);
       }
     }
@@ -339,6 +387,17 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
+    const { source: dragSource } = event.operation;
+    if (dragSource?.type === COLUMN_TYPE) {
+      if (
+        !event.canceled &&
+        isSortable(dragSource) &&
+        dragSource.initialIndex !== dragSource.index
+      ) {
+        onReorderColumns?.(dragSource.initialIndex, dragSource.index);
+      }
+      return;
+    }
     const group = dragged?.group ?? [];
     setDragged(null);
     const final = orderRef.current;
@@ -351,9 +410,9 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
     if (group.length > 1 && sourceId && final && origin && onReorderGroup && !event.canceled) {
       // The dragged card's neighbors among the cards that stay put decide where the block goes.
       const others = new Set(group.filter((cardId) => cardId !== sourceId));
-      const staying = { ...final };
-      for (const status of REPORT_STATUSES) {
-        staying[status] = final[status].filter((cardId) => !others.has(cardId));
+      const staying: BoardOrder = {};
+      for (const status of Object.keys(final)) {
+        staying[status] = (final[status] ?? []).filter((cardId) => !others.has(cardId));
       }
       const blockPlacement = placementOf(staying, sourceId);
       const next = blockPlacement ? moveGroupInOrder(origin, group, blockPlacement) : origin;
@@ -366,7 +425,10 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
       }
       updateOrder(next);
       awaitingDataRef.current = signature;
-      onReorderGroup(items, blockPlacement);
+      if (onReorderGroup(items, blockPlacement) === false) {
+        awaitingDataRef.current = null;
+        updateOrder(null);
+      }
       return;
     }
 
@@ -375,13 +437,16 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
       return;
     }
     awaitingDataRef.current = signature;
-    onReorder(item, placement, from);
+    if (onReorder(item, placement, from) === false) {
+      awaitingDataRef.current = null;
+      updateOrder(null);
+    }
   };
 
   const displayed = order
     ? columns.map((column) => ({
         ...column,
-        items: order[column.status]
+        items: (order[column.status] ?? column.items.map((item) => item.id))
           .map((id) => itemsById.get(id))
           .filter((item): item is T => item !== undefined),
       }))
@@ -389,6 +454,13 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
 
   const draggedTo = dragged && order ? statusOf(order, dragged.id) : undefined;
   const dropColumn = dragged && draggedTo !== dragged.from ? (draggedTo ?? null) : null;
+  const columnSort = useMemo(
+    () => ({
+      enabled: onReorderColumns !== undefined,
+      indexOf: (status: ReportStatus) => columns.findIndex((column) => column.status === status),
+    }),
+    [onReorderColumns, columns]
+  );
   const groupDrag = useMemo(
     () =>
       dragged && dragged.group.length > 1
@@ -405,16 +477,18 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      <DropColumnContext.Provider value={dropColumn}>
-        <GroupDragContext.Provider value={groupDrag}>
-          <ReportBoard
-            {...props}
-            columns={displayed}
-            ColumnComponent={DroppableColumn}
-            CardComponent={SortableCard}
-          />
-        </GroupDragContext.Provider>
-      </DropColumnContext.Provider>
+      <ColumnSortContext.Provider value={columnSort}>
+        <DropColumnContext.Provider value={dropColumn}>
+          <GroupDragContext.Provider value={groupDrag}>
+            <ReportBoard
+              {...props}
+              columns={displayed}
+              ColumnComponent={DroppableColumn}
+              CardComponent={SortableCard}
+            />
+          </GroupDragContext.Provider>
+        </DropColumnContext.Provider>
+      </ColumnSortContext.Provider>
     </DragDropProvider>
   );
 }

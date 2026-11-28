@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:te
 import { render, type ComponentProps } from 'preact';
 import type { WidgetDialog } from '../../components/WidgetDialog';
 import type { AnnotationCanvas } from '../../annotate/AnnotationCanvas';
-import type { WidgetConfig } from '../../config';
+import { defaultConfig, type WidgetConfig } from '../../config';
 import type { FormData as WidgetFormData } from '../../components/WidgetDialog';
 import { installDom } from '../helpers/dom';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
@@ -112,6 +112,8 @@ const baseConfig: WidgetConfig = {
   dialogDescriptionPlaceholder: { project: undefined, global: null, builtin: null },
   dialogSubmitButtonText: { project: undefined, global: null, builtin: null },
   dialogShowPriority: true,
+  dialogPriorities: defaultConfig.dialogPriorities,
+  dialogDefaultPriority: 'medium',
   enableScreenshot: true,
   enableAnnotation: true,
   enableConsoleCapture: true,
@@ -1157,6 +1159,31 @@ describe('Screenshot bar and capture API', () => {
 
     cleanup(container);
   });
+
+  it.each([
+    { stored: 'critical', expected: 'low' },
+    { stored: 'high', expected: 'high' },
+  ])(
+    'restores a draft with priority $stored as $expected when the offered priorities differ',
+    async ({ stored, expected }) => {
+      await draftStorage.save(
+        baseConfig.apiKey,
+        { title: 'Saved', description: '', priority: stored, reporterEmail: '', reporterName: '' },
+        'details',
+        []
+      );
+      const container = await renderApp({ dialogDefaultPriority: 'low' });
+
+      document.dispatchEvent(new window.CustomEvent('bugpin:capture'));
+      await settle();
+
+      const formData = lastDialogProps?.formData as WidgetFormData;
+      expect(formData.title).toBe('Saved');
+      expect(formData.priority).toBe(expected);
+
+      cleanup(container);
+    }
+  );
 
   it('runs the configured shortcut outside editable fields only', async () => {
     const container = await renderApp({ captureShortcut: 'Alt+Shift+S' });

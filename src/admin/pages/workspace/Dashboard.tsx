@@ -191,7 +191,10 @@ export function Dashboard() {
                 range={range}
                 className="xl:col-span-2"
               />
-              <BacklogPriorityCard backlog={overview.data.backlogByPriority} />
+              <BacklogPriorityCard
+                backlog={overview.data.backlogByPriority}
+                projectId={selectedProject}
+              />
             </div>
             {canEdit && personal.data ? (
               <div className="grid gap-4 xl:grid-cols-3">

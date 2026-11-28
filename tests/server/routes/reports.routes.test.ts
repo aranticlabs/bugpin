@@ -364,7 +364,7 @@ describe('reports routes', () => {
         body: JSON.stringify(body),
       });
 
-    expect((await request({ status: 'done' })).status).toBe(400);
+    expect((await request({ status: 'Not A Status' })).status).toBe(400);
     expect((await request({ status: 'open', position: 3 })).status).toBe(400);
     expect(
       (await request({ status: 'open', adoptSort: { sortBy: 'random', sortOrder: 'asc' } })).status
@@ -428,8 +428,8 @@ describe('reports routes', () => {
       });
 
     expect((await request({ createdAfter: '2024-01-01' })).status).toBe(400);
-    expect((await request({ status: ['done'] })).status).toBe(400);
-    expect((await request({ priority: ['urgent'] })).status).toBe(400);
+    expect((await request({ status: ['Not A Status'] })).status).toBe(400);
+    expect((await request({ priority: ['Not A Priority'] })).status).toBe(400);
     expect(boardMove).toBeUndefined();
   });
 

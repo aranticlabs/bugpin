@@ -6,6 +6,7 @@ import { reportsRepo } from '../../src/server/database/repositories/reports.repo
 import { webhooksRepo } from '../../src/server/database/repositories/webhooks.repo';
 import { integrationsRepo } from '../../src/server/database/repositories/integrations.repo';
 import { usersService } from '../../src/server/services/users.service';
+import { workflowService } from '../../src/server/services/workflow.service';
 import { Result } from '../../src/server/utils/result';
 import type { Project } from '../../src/shared/types';
 
@@ -27,6 +28,7 @@ const baseProject: Project = {
 
 const originalProjectsRepo = { ...projectsRepo };
 const originalReportsRepo = { ...reportsRepo };
+const originalWorkflowService = { ...workflowService };
 const originalWebhooksRepo = { ...webhooksRepo };
 const originalIntegrationsRepo = { ...integrationsRepo };
 const originalUsersService = { ...usersService };
@@ -55,7 +57,7 @@ beforeEach(() => {
   projectsRepo.findById = async () => projectById;
   projectsRepo.findByApiKey = async () => projectByApiKey;
   projectsRepo.findAll = async () => [baseProject];
-  reportsRepo.countPerProject = async () => ({ [baseProject.id]: 3 });
+  workflowService.countOpenPerProject = async () => ({ [baseProject.id]: 3 });
   reportsRepo.latestCreatedAtPerProject = async () => ({
     [baseProject.id]: '2026-11-01T10:00:00.000Z',
   });
@@ -89,6 +91,7 @@ afterEach(() => {
   reporterPortalSettingsService.checkPrerequisites = originalPortalPrerequisites;
   Object.assign(projectsRepo, originalProjectsRepo);
   Object.assign(reportsRepo, originalReportsRepo);
+  Object.assign(workflowService, originalWorkflowService);
   Object.assign(webhooksRepo, originalWebhooksRepo);
   Object.assign(integrationsRepo, originalIntegrationsRepo);
   Object.assign(usersService, originalUsersService);
@@ -137,7 +140,6 @@ describe('projectsService.getById/getByApiKey/list', () => {
     if (!result.success) return;
     for (const summary of result.value) {
       expect(Object.keys(summary).sort()).toEqual([
-        'activeReportsCount',
         'createdAt',
         'id',
         'integrationTypes',
@@ -145,9 +147,10 @@ describe('projectsService.getById/getByApiKey/list', () => {
         'lastReportAt',
         'licenseLocked',
         'name',
+        'openReportsCount',
         'reportsCount',
       ]);
-      expect(summary.activeReportsCount).toBe(3);
+      expect(summary.openReportsCount).toBe(3);
       expect(summary.lastReportAt).toBe('2026-11-01T10:00:00.000Z');
       expect(summary.integrationTypes).toEqual(['github']);
     }

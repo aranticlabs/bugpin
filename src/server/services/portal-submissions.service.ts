@@ -22,6 +22,7 @@ import { getEEHooks } from '../utils/ee-hooks.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { normalizeMimeType } from '@shared/mime';
+import { getDefaultPriorityId, getDefaultStatusId, normalizeWorkflowSettings } from '@shared/types';
 import type { PortalReportDetail } from '@shared/portal-types';
 
 export const portalSubmissionsService = {
@@ -175,6 +176,9 @@ export const portalSubmissionsService = {
         );
         if (!currentReservation.success) return currentReservation;
         releaseVideo = currentReservation.value;
+        const workflow = current.settings.workflow
+          ? normalizeWorkflowSettings(current.settings.workflow)
+          : settings.workflow;
         portalReportsRepo.insertSubmission({
           id,
           projectId,
@@ -185,6 +189,8 @@ export const portalSubmissionsService = {
           displayName: current.displayName,
           locale: current.locale,
           assignedTo: current.assignedTo,
+          status: getDefaultStatusId(workflow),
+          priority: getDefaultPriorityId(workflow),
           now: new Date().toISOString(),
         });
         for (const file of staged) filesRepo.insert(file);

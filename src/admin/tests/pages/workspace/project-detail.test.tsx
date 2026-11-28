@@ -152,7 +152,7 @@ describe('ProjectDetail', () => {
         HttpResponse.json({
           success: true,
           projects: [
-            { id: 'project-1', name: 'Test Project', isActive: true, activeReportsCount: 0 },
+            { id: 'project-1', name: 'Test Project', isActive: true, openReportsCount: 0 },
           ],
         })
       )

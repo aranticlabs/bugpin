@@ -3,6 +3,7 @@ import { projectsService } from '../../services/projects.service.js';
 import { workspaceViewsService } from '../../services/workspace-views.service.js';
 import { errorStatus } from '../../utils/http-status.js';
 import { reporterPortalSettingsService } from '../../services/reporter-portal-settings.service.js';
+import { workflowService } from '../../services/workflow.service.js';
 import { authMiddleware, authorize } from '../../middleware/auth.js';
 import { validate, validatedBody, schemas } from '../../middleware/validate.js';
 
@@ -223,6 +224,51 @@ projects.post(
       success: true,
       project: result.value,
     });
+  }
+);
+
+// Project workflow: a custom copy of the instance workflow, or null to inherit it (Admin only)
+
+projects.get('/:id/workflow', authorize(['admin']), validate({ params: schemas.id }), async (c) => {
+  const result = await workflowService.getProjectBundle(c.req.param('id'));
+  if (!result.success)
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
+  return c.json({ success: true, ...result.value });
+});
+
+projects.put(
+  '/:id/workflow',
+  authorize(['admin']),
+  validate({ params: schemas.id, body: schemas.updateProjectWorkflow }),
+  async (c) => {
+    const result = await workflowService.saveProjectWorkflow(
+      c.req.param('id'),
+      validatedBody(c, schemas.updateProjectWorkflow)
+    );
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
+  }
+);
+
+projects.delete(
+  '/:id/workflow',
+  authorize(['admin']),
+  validate({ params: schemas.id }),
+  async (c) => {
+    const result = await workflowService.resetProjectWorkflow(c.req.param('id'));
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
   }
 );
 

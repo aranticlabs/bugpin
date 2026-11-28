@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight, Bug, Info, UserX } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Avatar, AvatarFallback } from '../ui/avatar';
 import { getAvatarColor, getAvatarInitials } from '@shared-ui/lib/avatar';
+import { useWorkflow } from '../../hooks/useWorkflow';
 import { ScrollArea } from '../ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import {
@@ -17,7 +18,6 @@ import { cn } from '../../lib/utils';
 import { reportOriginState } from '../../lib/reportOrigin';
 import { DASHBOARD_ORIGIN, formatDay, formatHours, formatTimeAgo } from '../../lib/dashboard';
 import {
-  REPORT_PRIORITIES,
   type DashboardActivityItem,
   type DashboardDayCount,
   type DashboardKpi,
@@ -256,39 +256,46 @@ export function IntakeChartCard({
 
 export function BacklogPriorityCard({
   backlog,
+  projectId,
   className,
 }: {
+  /** Open reports per priority, keyed in the workflow's priority order */
   backlog: Record<ReportPriority, number>;
+  projectId?: string;
   className?: string;
 }) {
-  const total = REPORT_PRIORITIES.reduce((sum, priority) => sum + backlog[priority], 0);
+  const { priorityById } = useWorkflow(projectId);
+  const priorities = Object.keys(backlog);
+  const total = priorities.reduce((sum, priority) => sum + (backlog[priority] ?? 0), 0);
   return (
     <Card className={className}>
       <CardHeader>
         <CardTitle>Active reports by priority</CardTitle>
-        <CardDescription>{total} open or in progress</CardDescription>
+        <CardDescription>{total} open</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         {/* The list below carries the same counts, so the bar is hidden from assistive tech */}
         <div className="flex h-3 gap-px overflow-hidden rounded-full bg-muted" aria-hidden>
-          {REPORT_PRIORITIES.filter((priority) => backlog[priority] > 0).map((priority) => (
-            <Tooltip key={priority}>
-              <TooltipTrigger asChild>
-                <div
-                  className={reportPriorityBarClass(priority)}
-                  style={{ width: `${(backlog[priority] / total) * 100}%` }}
-                />
-              </TooltipTrigger>
-              <TooltipContent>
-                {backlog[priority]} {REPORT_PRIORITY_LABELS[priority]}
-              </TooltipContent>
-            </Tooltip>
-          ))}
+          {priorities
+            .filter((priority) => (backlog[priority] ?? 0) > 0)
+            .map((priority) => (
+              <Tooltip key={priority}>
+                <TooltipTrigger asChild>
+                  <div
+                    className={reportPriorityBarClass(priority, priorityById.get(priority)?.color)}
+                    style={{ width: `${((backlog[priority] ?? 0) / total) * 100}%` }}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>
+                  {backlog[priority]} {priorityById.get(priority)?.label ?? priority}
+                </TooltipContent>
+              </Tooltip>
+            ))}
         </div>
         <div className="space-y-3.5">
-          {REPORT_PRIORITIES.map((priority) => (
+          {priorities.map((priority) => (
             <div key={priority} className="flex items-center gap-2 text-sm">
-              <ReportPriorityLabel priority={priority} />
+              <ReportPriorityLabel priority={priority} projectId={projectId} />
               <span className="ml-auto text-muted-foreground">{backlog[priority]}</span>
             </div>
           ))}

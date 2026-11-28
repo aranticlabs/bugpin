@@ -5,11 +5,12 @@ import { webhooksRepo } from '../database/repositories/webhooks.repo.js';
 import { usersService } from './users.service.js';
 import { reporterPortalSettingsService } from './reporter-portal-settings.service.js';
 import { realtimeService } from './realtime.service.js';
+import { workflowService } from './workflow.service.js';
 import { Result } from '../utils/result.js';
 import { checkProjectLicense, ProjectLicenseError } from '../utils/project-license.js';
 import { logger } from '../utils/logger.js';
+import { runSettingsWrite } from '../utils/settings-write-queue.js';
 import {
-  ACTIVE_REPORT_STATUSES,
   type Project,
   type ProjectSettings,
   type ProjectSettingsUpdate,
@@ -133,7 +134,7 @@ export const projectsService = {
     options: { includeApiKeyPrefix?: boolean } = {}
   ): Promise<Result<ProjectSummary[]>> {
     const projects = await projectsRepo.findAll();
-    const activeCounts = await reportsRepo.countPerProject(ACTIVE_REPORT_STATUSES);
+    const openCounts = await workflowService.countOpenPerProject();
     const latestReports = await reportsRepo.latestCreatedAtPerProject();
     const integrationTypes = await integrationsRepo.activeTypesPerProject();
     return Result.ok(
@@ -142,7 +143,7 @@ export const projectsService = {
         name: project.name,
         isActive: project.isActive,
         licenseLocked: !checkProjectLicense(project.id).success,
-        activeReportsCount: activeCounts[project.id] ?? 0,
+        openReportsCount: openCounts[project.id] ?? 0,
         reportsCount: project.reportsCount,
         createdAt: project.createdAt,
         lastReportAt: latestReports[project.id] ?? null,
@@ -157,7 +158,12 @@ export const projectsService = {
   /**
    * Update a project
    */
-  async update(id: string, input: UpdateProjectInput): Promise<Result<Project>> {
+  update(id: string, input: UpdateProjectInput): Promise<Result<Project>> {
+    // Settings are rewritten as a whole, so this waits for workflow writes to the same project.
+    return runSettingsWrite(() => projectsService.applyUpdate(id, input));
+  },
+
+  async applyUpdate(id: string, input: UpdateProjectInput): Promise<Result<Project>> {
     const existing = await projectsRepo.findById(id);
 
     if (!existing) {

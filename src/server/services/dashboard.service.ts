@@ -6,11 +6,12 @@ import {
   type ResolutionRow,
 } from '../database/repositories/dashboard.repo.js';
 import { gamificationRepo } from '../database/repositories/gamification.repo.js';
+import type { WorkflowScope } from '../database/workflow-sql.js';
 import { enrichHistoryEntry } from './report-history.service.js';
 import { gamificationService } from './gamification.service.js';
+import { workflowService } from './workflow.service.js';
 import { Result } from '../utils/result.js';
 import {
-  REPORT_PRIORITIES,
   RESOLVE_HISTORY_DAYS,
   RESOLVE_TREND_WEEKS,
   RESOLVE_WINDOW_DAYS,
@@ -26,6 +27,8 @@ import {
   type ReportPriority,
   type ResolveTimeSummary,
   type User,
+  type WorkflowSettings,
+  getVisiblePriorities,
 } from '@shared/types';
 
 const DAY_MS = 86_400_000;
@@ -42,14 +45,31 @@ const MIN_TEAM_RESOLVERS = 3;
 const CREATION_GRACE_MS = 60_000;
 
 const ATTENTION_ORDER: AttentionReason[] = ['reopened', 'unassigned', 'stale'];
-const PRIORITY_RANK = Object.fromEntries(
-  REPORT_PRIORITIES.map((priority, index) => [priority, index])
-) as Record<ReportPriority, number>;
 
 export interface OverviewQuery {
   projectId?: string;
   range: DashboardRange;
   timeZone?: string;
+}
+
+interface DashboardWorkflows {
+  scope: WorkflowScope;
+  /** The workflow whose priorities the breakdowns list, in order */
+  display: WorkflowSettings;
+}
+
+/** A project dashboard follows that project's workflow; the workspace one follows each project's */
+async function dashboardWorkflows(projectId?: string): Promise<DashboardWorkflows> {
+  if (projectId) {
+    const workflow = await workflowService.getForProject(projectId);
+    return { scope: { fallback: workflow, byProject: new Map() }, display: workflow };
+  }
+  const { global, byProject, merged } = await workflowService.getEffectiveForProjects();
+  return { scope: { fallback: global, byProject }, display: merged };
+}
+
+function visiblePriorityIds(workflow: WorkflowSettings): ReportPriority[] {
+  return getVisiblePriorities(workflow).map((priority) => priority.id);
 }
 
 function safeTimeZone(timeZone: string | undefined): string {
@@ -125,16 +145,16 @@ function windowKpi(counts: Map<string, number>, today: string): DashboardKpi {
   };
 }
 
-function backlogKpi(active: number, timeline: DatedTimeline[], today: string): DashboardKpi {
+function backlogKpi(open: number, timeline: DatedTimeline[], today: string): DashboardKpi {
   // Walks back from today's count: undo what was created after the day, add back what was finished after it
   const backlogAt = (day: string) =>
     timeline.reduce((count, row) => {
       if (row.created > day) return row.done === null ? count - 1 : count;
       if (row.done !== null && row.done > day) return count + 1;
       return count;
-    }, active);
+    }, open);
   return {
-    value: active,
+    value: open,
     previous: backlogAt(shiftDay(today, -KPI_WINDOW_DAYS)),
     series: lastDays(today, SERIES_DAYS).map(backlogAt),
   };
@@ -158,7 +178,7 @@ function resolveHoursKpi(timeline: DatedTimeline[], today: string): DashboardKpi
 
 function attentionItems(groups: Record<AttentionReason, AttentionRow[]>): DashboardAttentionItem[] {
   const seen = new Set<string>();
-  const items: DashboardAttentionItem[] = [];
+  const items: (DashboardAttentionItem & { priorityRank: number })[] = [];
   for (const reason of ATTENTION_ORDER) {
     for (const row of groups[reason]) {
       if (seen.has(row.id)) continue;
@@ -169,11 +189,12 @@ function attentionItems(groups: Record<AttentionReason, AttentionRow[]>): Dashbo
   return items
     .sort(
       (a, b) =>
-        PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
+        a.priorityRank - b.priorityRank ||
         ATTENTION_ORDER.indexOf(a.reason) - ATTENTION_ORDER.indexOf(b.reason) ||
         a.since.localeCompare(b.since)
     )
-    .slice(0, ATTENTION_LIMIT);
+    .slice(0, ATTENTION_LIMIT)
+    .map(({ priorityRank: _rank, ...item }) => item);
 }
 
 interface TimedResolution {
@@ -203,6 +224,7 @@ function summarizeResolveTime(
   rows: ResolutionRow[],
   userId: string,
   excludedFromTeam: Set<string>,
+  priorities: readonly ReportPriority[],
   now: number
 ): ResolveTimeSummary {
   const all = timedResolutions(rows);
@@ -230,7 +252,7 @@ function summarizeResolveTime(
         team: teamMedian(between(team, fromDaysAgo, fromDaysAgo - 7)),
       };
     }),
-    byPriority: REPORT_PRIORITIES.map((priority) => ({
+    byPriority: priorities.map((priority) => ({
       priority,
       mine: median(hours(mine.filter((row) => row.priority === priority))),
       team: teamMedian(team.filter((row) => row.priority === priority)),
@@ -269,7 +291,11 @@ export const dashboardService = {
     const today = key(new Date(now));
     const lookbackDays = Math.max(query.range, RESOLVE_WINDOW_DAYS * 2 + SERIES_DAYS) + 2;
     const since = new Date(now - lookbackDays * DAY_MS).toISOString();
-    const timeline = dateTimeline(dashboardRepo.listTimeline(query.projectId, since), key);
+    const workflows = await dashboardWorkflows(query.projectId);
+    const timeline = dateTimeline(
+      dashboardRepo.listTimeline(query.projectId, since, workflows.scope),
+      key
+    );
 
     const created = countByDay(timeline.map((row) => row.created));
     const resolved = countByDay(timeline.flatMap((row) => (row.done === null ? [] : [row.done])));
@@ -279,10 +305,10 @@ export const dashboardService = {
       resolved: resolved.get(date) ?? 0,
     }));
 
-    const backlogByPriority = Object.fromEntries(
-      REPORT_PRIORITIES.map((priority) => [priority, 0])
-    ) as Record<ReportPriority, number>;
-    for (const row of dashboardRepo.countActiveByPriority(query.projectId)) {
+    const backlogByPriority: Record<ReportPriority, number> = Object.fromEntries(
+      visiblePriorityIds(workflows.display).map((priority) => [priority, 0])
+    );
+    for (const row of dashboardRepo.countOpenByPriority(query.projectId, workflows.scope)) {
       backlogByPriority[row.priority] = row.count;
     }
 
@@ -292,14 +318,20 @@ export const dashboardService = {
     // enough rows that the merged top items are complete.
     const perList = ATTENTION_LIMIT * ATTENTION_ORDER.length;
     const needsAttention = attentionItems({
-      reopened: dashboardRepo.listReopened(query.projectId, reopenedSince, perList),
-      unassigned: dashboardRepo.listUnassignedUrgent(query.projectId, perList),
-      stale: dashboardRepo.listStale(query.projectId, staleBefore, perList),
+      reopened: dashboardRepo.listReopened(
+        query.projectId,
+        reopenedSince,
+        perList,
+        workflows.scope
+      ),
+      unassigned: dashboardRepo.listUnassignedUrgent(query.projectId, perList, workflows.scope),
+      stale: dashboardRepo.listStale(query.projectId, staleBefore, perList, workflows.scope),
     });
     const needsAttentionTotal = dashboardRepo.countNeedsAttention(
       query.projectId,
       reopenedSince,
-      staleBefore
+      staleBefore,
+      workflows.scope
     );
 
     const activity = await Promise.all(
@@ -308,7 +340,11 @@ export const dashboardService = {
 
     return Result.ok({
       kpis: {
-        backlog: backlogKpi(dashboardRepo.countActive(query.projectId), timeline, today),
+        backlog: backlogKpi(
+          dashboardRepo.countOpen(query.projectId, workflows.scope),
+          timeline,
+          today
+        ),
         created: windowKpi(created, today),
         resolved: windowKpi(resolved, today),
         resolveHours: resolveHoursKpi(timeline, today),
@@ -329,14 +365,20 @@ export const dashboardService = {
     const key = dayKeyer(safeTimeZone(timeZone));
     const thisMonth = key(new Date(now)).slice(0, 7);
     const lastMonth = shiftDay(`${thisMonth}-01`, -1).slice(0, 7);
-    const resolutions = gamificationRepo.listUserResolutions([user.id]);
+    const workflows = await dashboardWorkflows();
+    const resolutions = gamificationRepo.listUserResolutions([user.id], workflows.scope);
     const monthOf = (iso: string) => key(iso).slice(0, 7);
-    const assigned = dashboardRepo.summarizeAssigned(user.id);
+    const assigned = dashboardRepo.summarizeAssigned(user.id, workflows.scope);
     const since = new Date(now - RESOLVE_HISTORY_DAYS * DAY_MS).toISOString();
 
     const excluded = await gamificationService.excludedFromTeamStats();
     if (!excluded.success) return excluded;
-    const gamification = await gamificationService.getPersonal(user, resolutions, now);
+    const gamification = await gamificationService.getPersonal(
+      user,
+      resolutions,
+      now,
+      workflows.scope
+    );
     if (!gamification.success) return gamification;
 
     return Result.ok({
@@ -348,6 +390,7 @@ export const dashboardService = {
         dashboardRepo.listResolutions(since),
         user.id,
         excluded.value,
+        visiblePriorityIds(workflows.display),
         now
       ),
       gamification: gamification.value?.progress ?? null,

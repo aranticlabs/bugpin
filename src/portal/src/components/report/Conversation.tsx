@@ -107,7 +107,7 @@ function MessageBubble({ message, files }: { message: PortalMessage; files: Medi
 }
 
 function StatusChange({ event }: { event: PortalStatusEvent }) {
-  const { t } = useI18n();
+  const { t, tStatus } = useI18n();
   return (
     <li className="text-center text-xs text-muted-foreground">
       <RichText
@@ -116,11 +116,16 @@ function StatusChange({ event }: { event: PortalStatusEvent }) {
           name: (
             <span className="font-medium text-foreground">{event.actorName ?? t('theTeam')}</span>
           ),
-          from: <span className="font-medium text-foreground">{t(event.from)}</span>,
+          from: <span className="font-medium text-foreground">{tStatus(event.from)}</span>,
           to: (
             <span className="inline-flex items-center gap-1 font-medium text-foreground">
-              <ReportStatusIcon status={event.to} className="size-3.5" />
-              {t(event.to)}
+              <ReportStatusIcon
+                status={event.to.id}
+                icon={event.to.icon}
+                color={event.to.color}
+                className="size-3.5"
+              />
+              {tStatus(event.to)}
             </span>
           ),
         }}
@@ -176,9 +181,18 @@ export function Conversation({
         {t('teamReadOnlyReply')}
       </Notice>
     );
-  } else if (!report.canReply && report.status === 'closed') {
+  } else if (!report.canReply && report.statusInfo.category === 'closed') {
     footer = (
-      <Notice icon={<ReportStatusIcon status="closed" />} title={t('reportClosed')}>
+      <Notice
+        icon={
+          <ReportStatusIcon
+            status={report.status}
+            icon={report.statusInfo.icon}
+            color={report.statusInfo.color}
+          />
+        }
+        title={t('reportClosed')}
+      >
         <p>{t('reportClosedHint')}</p>
         {report.canSubmitNewReport && (
           <Button asChild size="sm">

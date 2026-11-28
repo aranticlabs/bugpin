@@ -270,8 +270,8 @@ reports.patch(
     const body = c.get('validatedBody' as never) as {
       title?: string;
       description?: string;
-      status?: 'open' | 'in_progress' | 'resolved' | 'closed';
-      priority?: 'lowest' | 'low' | 'medium' | 'high' | 'highest';
+      status?: ReportStatus;
+      priority?: ReportPriority;
       assignedTo?: string | null;
     };
 

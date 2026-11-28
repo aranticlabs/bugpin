@@ -10,7 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { ChevronsLeftRight, ListChecks } from 'lucide-react';
-import type { ReportStatus } from '@shared/types';
+import type { ReportStatus, WorkflowColor, WorkflowStatusIcon } from '@shared/types';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Spinner } from '../ui/spinner';
@@ -24,6 +24,7 @@ export interface ReportBoardLabels {
   deselectAll: (label: string) => string;
   collapseColumn: (label: string) => string;
   expandColumn: (label: string) => string;
+  reorderColumn: (label: string) => string;
   openCard: (label: string, selected: boolean) => string;
   loadMore: (remaining: number) => string;
   loadError: string;
@@ -37,6 +38,7 @@ const DEFAULT_LABELS: ReportBoardLabels = {
   deselectAll: (label) => `Deselect all in ${label}`,
   collapseColumn: (label) => `Collapse ${label}`,
   expandColumn: (label) => `Expand ${label}`,
+  reorderColumn: (label) => `Reorder the ${label} column`,
   openCard: (label, selected) => `Open ${label}${selected ? ', selected' : ''}`,
   loadMore: (remaining) => `Show more (${remaining} remaining)`,
   loadError: "Couldn't load reports",
@@ -50,6 +52,8 @@ export interface ReportBoardItem {
 
 export interface ReportBoardColumnData<T extends ReportBoardItem> {
   status: ReportStatus;
+  icon?: WorkflowStatusIcon;
+  color?: WorkflowColor;
   items: T[];
   total: number;
   loading: boolean;
@@ -64,6 +68,8 @@ export interface ReportBoardColumnData<T extends ReportBoardItem> {
 export interface ReportBoardColumnProps {
   labels?: Partial<ReportBoardLabels>;
   status: ReportStatus;
+  icon?: WorkflowStatusIcon;
+  color?: WorkflowColor;
   label: string;
   total: number;
   collapsed: boolean;
@@ -203,7 +209,9 @@ export function ReportBoard<T extends ReportBoardItem>({
             key={column.status}
             labels={text}
             status={column.status}
-            label={statusLabels[column.status]}
+            icon={column.icon}
+            color={column.color}
+            label={statusLabels[column.status] ?? column.status}
             total={column.total}
             collapsed={collapsed.includes(column.status)}
             onToggleCollapsed={() => onToggleCollapsed(column.status)}
@@ -295,6 +303,8 @@ function prefersReducedMotion(): boolean {
 
 export function ReportBoardColumn({
   status,
+  icon,
+  color,
   label,
   total,
   collapsed,
@@ -304,8 +314,16 @@ export function ReportBoardColumn({
   children,
   ref,
   isDropTarget = false,
+  headerHandleRef,
+  isDragging = false,
   labels,
-}: ReportBoardColumnProps & { ref?: Ref<HTMLElement>; isDropTarget?: boolean }) {
+}: ReportBoardColumnProps & {
+  ref?: Ref<HTMLElement>;
+  isDropTarget?: boolean;
+  /** Makes the column header the handle that drags the whole column to another position */
+  headerHandleRef?: (element: HTMLElement | null) => void;
+  isDragging?: boolean;
+}) {
   const text = { ...DEFAULT_LABELS, ...labels };
   // While the column shrinks, the expanded content keeps its old width and fades out as the
   // collapsed layout fades in on top of it; the expanded content unmounts once resizing is done.
@@ -342,7 +360,8 @@ export function ReportBoardColumn({
       className={cn(
         'group/column relative flex min-w-0 flex-col overflow-hidden rounded-lg border bg-muted/50 transition-colors',
         shownExpanded ? 'min-h-48 p-2' : 'py-3',
-        isDropTarget && 'border-primary/60 bg-primary-tint'
+        isDropTarget && 'border-primary/60 bg-primary-tint',
+        isDragging && 'opacity-60'
       )}
     >
       {shownExpanded && (
@@ -357,8 +376,17 @@ export function ReportBoardColumn({
           style={frozenWidth === null ? undefined : { width: frozenWidth }}
         >
           <div className="flex items-center justify-between gap-2 px-1 py-1">
-            <div className="flex items-center gap-2">
-              <ReportStatusLabel status={status} label={label} />
+            {/* The column's name is the drag handle, so the header buttons stay outside of it. */}
+            <div
+              ref={headerHandleRef}
+              data-board-column-handle={headerHandleRef ? '' : undefined}
+              aria-label={headerHandleRef ? text.reorderColumn(label) : undefined}
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm',
+                headerHandleRef && 'cursor-grab focus-visible:focus-ring active:cursor-grabbing'
+              )}
+            >
+              <ReportStatusLabel status={status} label={label} icon={icon} color={color} />
               <span className="text-xs font-medium text-muted-foreground">{total}</span>
             </div>
             <div className="flex items-center">
@@ -422,9 +450,19 @@ export function ReportBoardColumn({
           >
             <ChevronsLeftRight />
           </Button>
-          <ReportStatusIcon status={status} className="mt-2" />
-          <span className="mt-2 text-xs font-medium text-muted-foreground">{total}</span>
-          <span className="mt-3 text-sm font-medium [writing-mode:vertical-rl]">{label}</span>
+          <div
+            ref={shownExpanded ? undefined : headerHandleRef}
+            data-board-column-handle={headerHandleRef ? '' : undefined}
+            aria-label={headerHandleRef ? text.reorderColumn(label) : undefined}
+            className={cn(
+              'flex flex-col items-center rounded-sm',
+              headerHandleRef && 'cursor-grab focus-visible:focus-ring active:cursor-grabbing'
+            )}
+          >
+            <ReportStatusIcon status={status} icon={icon} color={color} className="mt-2" />
+            <span className="mt-2 text-xs font-medium text-muted-foreground">{total}</span>
+            <span className="mt-3 text-sm font-medium [writing-mode:vertical-rl]">{label}</span>
+          </div>
         </div>
       )}
     </section>

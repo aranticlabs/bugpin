@@ -2,6 +2,9 @@ import type { RecordingQuality } from './recording-quality';
 import type { MediaMetadata } from './media-metadata';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { WorkflowLayout, WorkflowSettings } from './workflow';
+
+export * from './workflow';
 
 // Locale Types
 
@@ -26,10 +29,12 @@ export interface LauncherTextBundle {
   builtin: Partial<Record<LocaleCode, string>> | null;
 }
 
-// Status and Priority Enums
+// Status and Priority Types
 
-export type ReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
-export type ReportPriority = 'lowest' | 'low' | 'medium' | 'high' | 'highest';
+export type DefaultReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export type DefaultReportPriority = 'lowest' | 'low' | 'medium' | 'high' | 'highest';
+export type ReportStatus = string;
+export type ReportPriority = string;
 export type ReportSource = 'widget' | 'manual' | 'portal';
 
 /** URL/query value for filtering reports with no assignee */
@@ -37,14 +42,6 @@ export const UNASSIGNED_FILTER = '__unassigned__';
 
 /** URL/query value for filtering reports assigned to the signed-in user */
 export const ASSIGNED_TO_ME_FILTER = '__me__';
-
-/** Report statuses in workflow order */
-export const REPORT_STATUSES = [
-  'open',
-  'in_progress',
-  'resolved',
-  'closed',
-] as const satisfies readonly ReportStatus[];
 
 /** Statuses of reports that still need work */
 export const ACTIVE_REPORT_STATUSES: ReportStatus[] = ['open', 'in_progress'];
@@ -171,7 +168,7 @@ export const DEFAULT_REPORTER_PORTAL_LIMITS: ReporterPortalLimits = {
   sseStreamsPerSession: 3,
   uploadMbPerReporterPerDay: 200,
 };
-export type ManualReportChannel = 'email' | 'chat' | 'phone' | 'qa' | 'other';
+export type ManualReportChannel = string;
 export type UserRole = 'admin' | 'editor' | 'viewer';
 export type FileType = 'screenshot' | 'video' | 'attachment';
 export type GitHubSyncStatus = 'pending' | 'synced' | 'error';
@@ -465,6 +462,9 @@ export interface ProjectLanguageSettings {
 export interface ProjectSettings {
   // Missing or null: inherit the instance-wide Reporter Portal defaults. null clears an override on PATCH.
   reporterPortal?: ReporterPortalProjectSettings | null;
+  // Missing: inherit the instance-wide workflow. Set and cleared through the workflow endpoints.
+  workflow?: WorkflowSettings | null;
+  workflowLayout?: WorkflowLayout | null;
   defaultAssigneeUserId?: string | null;
   widgetLauncherButton?: WidgetLauncherButtonSettings;
   widgetDialog?: WidgetDialogSettings;
@@ -537,7 +537,7 @@ export interface Project {
 }
 
 export type ProjectSummary = Pick<Project, 'id' | 'name' | 'isActive' | 'licenseLocked'> & {
-  activeReportsCount?: number;
+  openReportsCount?: number;
   reportsCount?: number;
   createdAt?: string;
   lastReportAt?: string | null;
@@ -545,7 +545,7 @@ export type ProjectSummary = Pick<Project, 'id' | 'name' | 'isActive' | 'license
   apiKeyPrefix?: string;
 };
 
-export type PinnedProject = ProjectSummary & { activeReportsCount: number };
+export type PinnedProject = ProjectSummary & { openReportsCount: number };
 
 export interface RecentReport {
   id: string;
@@ -558,7 +558,7 @@ export interface RecentReport {
 export interface ReportViewCounts {
   assignedToMe: number;
   unassigned: number;
-  active: number;
+  open: number;
 }
 
 export interface DefaultProjectReference {
@@ -906,6 +906,8 @@ export interface AppSettings {
   emailTemplates?: EmailTemplates;
   // Language settings (instance-wide default)
   language: ProjectLanguageSettings;
+  // Workflow settings (statuses, priorities, channels, transitions)
+  workflow: WorkflowSettings;
   // White-label settings (EE feature)
   whiteLabel?: WhiteLabelSettings;
 }

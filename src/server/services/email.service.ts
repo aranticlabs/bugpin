@@ -14,14 +14,16 @@ import { normalizeEmail } from '../utils/email-normalize.js';
 import { reporterCopy } from '../i18n/reporter-copy.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { getStatusLabel, getPriorityLabel, formatReportDate } from '../i18n/labels.js';
-import type {
-  Report,
-  EmailTemplate,
-  EmailTemplateType,
-  LocaleCode,
-  ReportStatus,
-  ReportPriority,
-  CustomEmailTemplates,
+import { workflowService } from './workflow.service.js';
+import {
+  DEFAULT_WORKFLOW_SETTINGS,
+  isClosedStatus,
+  type Report,
+  type EmailTemplate,
+  type EmailTemplateType,
+  type LocaleCode,
+  type CustomEmailTemplates,
+  type WorkflowSettings,
 } from '@shared/types';
 
 // Types
@@ -48,6 +50,19 @@ export interface ReporterEmailOptions {
   loginUrl: string;
   unsubscribeUrl: string;
   loginToken?: { email: string; secret: string };
+}
+
+/** Labels in an email follow the report's project workflow; a failed lookup keeps the defaults */
+async function reportWorkflow(report: Pick<Report, 'projectId'>): Promise<WorkflowSettings> {
+  try {
+    return await workflowService.getForProject(report.projectId);
+  } catch (error) {
+    logger.warn('Failed to load the project workflow for an email', {
+      projectId: report.projectId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return DEFAULT_WORKFLOW_SETTINGS;
+  }
 }
 
 function reporterTemplateData(
@@ -296,6 +311,7 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl } = data;
+    const workflow = await reportWorkflow(report);
 
     const template = await this.getTemplate('newReport', teamLocale);
     const templateData = {
@@ -310,9 +326,9 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, teamLocale),
+        statusFormatted: getStatusLabel(report.status, teamLocale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority as ReportPriority, teamLocale),
+        priorityFormatted: getPriorityLabel(report.priority, teamLocale, workflow),
         url: reportUrl,
         pageUrl: report.metadata?.url || '',
         createdAt: formatReportDate(report.createdAt, teamLocale),
@@ -344,6 +360,7 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl, oldStatus, newStatus } = data;
+    const workflow = await reportWorkflow(report);
 
     const template = await this.getTemplate('statusChange', teamLocale);
     const templateData = {
@@ -360,9 +377,9 @@ export const emailService = {
         url: reportUrl,
       },
       oldStatus,
-      oldStatusFormatted: getStatusLabel(oldStatus as ReportStatus, teamLocale),
+      oldStatusFormatted: getStatusLabel(oldStatus, teamLocale, workflow),
       newStatus,
-      newStatusFormatted: getStatusLabel(newStatus as ReportStatus, teamLocale),
+      newStatusFormatted: getStatusLabel(newStatus, teamLocale, workflow),
     };
 
     const subject = templateService.compileTemplate(template.subject, templateData);
@@ -390,6 +407,7 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl, oldPriority, newPriority } = data;
+    const workflow = await reportWorkflow(report);
 
     const template = await this.getTemplate('priorityChange', teamLocale);
     const templateData = {
@@ -406,9 +424,9 @@ export const emailService = {
         url: reportUrl,
       },
       oldPriority,
-      oldPriorityFormatted: getPriorityLabel(oldPriority as ReportPriority, teamLocale),
+      oldPriorityFormatted: getPriorityLabel(oldPriority, teamLocale, workflow),
       newPriority,
-      newPriorityFormatted: getPriorityLabel(newPriority as ReportPriority, teamLocale),
+      newPriorityFormatted: getPriorityLabel(newPriority, teamLocale, workflow),
     };
 
     const subject = templateService.compileTemplate(template.subject, templateData);
@@ -436,6 +454,7 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName } = data;
+    const workflow = await reportWorkflow(report);
 
     const template = await this.getTemplate('reportDeleted', teamLocale);
     const templateData = {
@@ -450,9 +469,9 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, teamLocale),
+        statusFormatted: getStatusLabel(report.status, teamLocale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority as ReportPriority, teamLocale),
+        priorityFormatted: getPriorityLabel(report.priority, teamLocale, workflow),
       },
     };
 
@@ -584,6 +603,7 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl } = data;
+    const workflow = await reportWorkflow(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
     const template = await this.getTemplate('reporterConfirmation', locale);
@@ -601,9 +621,9 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
+        statusFormatted: getStatusLabel(report.status, locale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority as ReportPriority, locale),
+        priorityFormatted: getPriorityLabel(report.priority, locale, workflow),
         createdAt: formatReportDate(report.createdAt, locale),
       },
     };
@@ -642,6 +662,7 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, oldStatus, newStatus, reporterMessage } = data;
+    const workflow = await reportWorkflow(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
     const template = await this.getTemplate('reporterStatusChange', locale);
@@ -659,12 +680,12 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
+        statusFormatted: getStatusLabel(report.status, locale, workflow),
       },
       oldStatus,
-      oldStatusFormatted: getStatusLabel(oldStatus as ReportStatus, locale),
+      oldStatusFormatted: getStatusLabel(oldStatus, locale, workflow),
       newStatus,
-      newStatusFormatted: getStatusLabel(newStatus as ReportStatus, locale),
+      newStatusFormatted: getStatusLabel(newStatus, locale, workflow),
       reporterMessage: reporterMessage || '',
       reporterMessageDisplay: reporterMessage ? 'block' : 'none',
     };
@@ -702,6 +723,7 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, oldPriority, newPriority } = data;
+    const workflow = await reportWorkflow(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
     const template = await this.getTemplate('reporterPriorityChange', locale);
@@ -719,12 +741,12 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority as ReportPriority, locale),
+        priorityFormatted: getPriorityLabel(report.priority, locale, workflow),
       },
       oldPriority,
-      oldPriorityFormatted: getPriorityLabel(oldPriority as ReportPriority, locale),
+      oldPriorityFormatted: getPriorityLabel(oldPriority, locale, workflow),
       newPriority,
-      newPriorityFormatted: getPriorityLabel(newPriority as ReportPriority, locale),
+      newPriorityFormatted: getPriorityLabel(newPriority, locale, workflow),
     };
 
     const subject = templateService.compileTemplate(template.subject, templateData);
@@ -760,6 +782,7 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, assigneeName, previousAssigneeName } = data;
+    const workflow = await reportWorkflow(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
     const template = await this.getTemplate('reporterAssignment', locale);
@@ -777,7 +800,7 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
+        statusFormatted: getStatusLabel(report.status, locale, workflow),
         url: data.correspondence?.reportPortalUrl ?? '',
       },
       assignee: {
@@ -822,6 +845,7 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, senderName, message } = data;
+    const workflow = await reportWorkflow(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
     const template = await this.getTemplate('reporterMessage', locale);
@@ -829,7 +853,9 @@ export const emailService = {
       ...reporterTemplateData(
         data.correspondence,
         locale,
-        report.status === 'closed' ? reporterCopy[locale].view : reporterCopy[locale].reply
+        isClosedStatus(workflow, report.status)
+          ? reporterCopy[locale].view
+          : reporterCopy[locale].reply
       ),
       app: {
         name: appName,
@@ -843,7 +869,7 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
+        statusFormatted: getStatusLabel(report.status, locale, workflow),
       },
       sender: {
         name: senderName,
@@ -907,6 +933,7 @@ export const emailService = {
     };
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, senderName, message } = data;
+    const workflow = await reportWorkflow(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
     const template = await this.getTemplate('reporterMessage', locale);
@@ -914,7 +941,9 @@ export const emailService = {
       ...reporterTemplateData(
         data.correspondence,
         locale,
-        report.status === 'closed' ? reporterCopy[locale].view : reporterCopy[locale].reply
+        isClosedStatus(workflow, report.status)
+          ? reporterCopy[locale].view
+          : reporterCopy[locale].reply
       ),
       app: {
         name: appName,
@@ -928,7 +957,7 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
+        statusFormatted: getStatusLabel(report.status, locale, workflow),
       },
       sender: {
         name: senderName,

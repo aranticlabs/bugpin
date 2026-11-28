@@ -141,6 +141,20 @@ describe('ReportBoard', () => {
     expect(props.onToggleCollapsed).toHaveBeenNthCalledWith(2, 'open');
   });
 
+  it("shows a collapsed column with its status's own icon and color", () => {
+    const props = boardProps([
+      column('wont_fix', [], { icon: 'archive', color: 'rose', total: 3 }),
+    ]);
+    render(
+      <ReportBoard {...props} statusLabels={{ wont_fix: "Won't Fix" }} collapsed={['wont_fix']} />
+    );
+
+    const region = screen.getByRole('region', { name: "Won't Fix, 3 reports, collapsed" });
+    const icon = region.querySelector('svg.lucide-archive');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveClass('text-rose-500');
+  });
+
   it('shows card actions only where the caller provides them', () => {
     render(
       <ReportBoard
@@ -184,6 +198,7 @@ describe('ReportBoard localization', () => {
       deselectAll: (label: string) => `Alle in ${label} abwählen`,
       collapseColumn: (label: string) => `${label} zuklappen`,
       expandColumn: (label: string) => `${label} aufklappen`,
+      reorderColumn: (label: string) => `${label} verschieben`,
       openCard: (label: string, selected: boolean) =>
         `${label} ansehen${selected ? ' (ausgewählt)' : ''}`,
       loadMore: (remaining: number) => `${remaining} weitere`,
@@ -298,6 +313,102 @@ describe('DraggableReportBoard keyboard', () => {
     fireEvent.keyUp(card, { key: ' ' });
     fireEvent.click(card);
     expect(props.onOpen).toHaveBeenCalledOnce();
+  });
+});
+
+describe('DraggableReportBoard keyboard drop', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, 'getAnimations');
+    Reflect.deleteProperty(document, 'getAnimations');
+  });
+
+  function rect(x: number, y: number, width: number, height: number): DOMRect {
+    return {
+      x,
+      y,
+      width,
+      height,
+      top: y,
+      left: x,
+      right: x + width,
+      bottom: y + height,
+    } as DOMRect;
+  }
+
+  // jsdom has no layout: the first column sits left of the second, and cards fill their column.
+  function layOutTwoColumns() {
+    Object.assign(Element.prototype, { getAnimations: () => [] });
+    Object.assign(document, { getAnimations: () => [] });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const cardId = this.getAttribute('data-board-card-id');
+      if (cardId) return rect(cardId === crash.id ? 10 : 410, 10, 280, 60);
+      const hasFirst = this.querySelector(`[data-board-card-id="${crash.id}"]`) !== null;
+      const hasSecond = this.querySelector(`[data-board-card-id="${typo.id}"]`) !== null;
+      if (hasFirst && !hasSecond) return rect(0, 0, 300, 400);
+      if (hasSecond && !hasFirst) return rect(400, 0, 300, 400);
+      return rect(0, 0, 0, 0);
+    });
+  }
+
+  async function dropFirstCardOnSecondColumn() {
+    const card = screen.getByRole('button', { name: 'Open Crash on save' });
+    card.focus();
+    fireEvent.keyDown(card, { key: ' ', code: 'Space' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    for (let step = 0; step < 30; step += 1) {
+      fireEvent.keyDown(document.activeElement ?? card, { key: 'ArrowRight', code: 'ArrowRight' });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+    }
+    fireEvent.keyDown(document.activeElement ?? card, { key: ' ', code: 'Space' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  }
+
+  function cardIdsPerColumn(container: HTMLElement): string[][] {
+    return Array.from(container.querySelectorAll('[data-column-content]')).map((content) =>
+      Array.from(content.querySelectorAll('[data-board-card-id]')).map(
+        (card) => card.getAttribute('data-board-card-id') ?? ''
+      )
+    );
+  }
+
+  function renderBoard(onReorder: () => boolean | void) {
+    layOutTwoColumns();
+    return render(
+      <DraggableReportBoard
+        {...boardProps([column('open', [crash]), column('in_progress', [typo])])}
+        canMove={() => true}
+        onReorder={onReorder}
+      />
+    );
+  }
+
+  it('keeps the dropped card in its new column while the move is pending', async () => {
+    const onReorder = vi.fn();
+    const { container } = renderBoard(onReorder);
+
+    await dropFirstCardOnSecondColumn();
+
+    expect(onReorder).toHaveBeenCalledOnce();
+    expect(cardIdsPerColumn(container)).toEqual([[], ['r2', 'r1']]);
+  });
+
+  it('puts the card back in its original column right away when the drop is rejected', async () => {
+    const onReorder = vi.fn(() => false);
+    const { container } = renderBoard(onReorder);
+
+    await dropFirstCardOnSecondColumn();
+
+    expect(onReorder).toHaveBeenCalledOnce();
+    expect(cardIdsPerColumn(container)).toEqual([['r1'], ['r2']]);
   });
 });
 

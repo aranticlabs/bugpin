@@ -1,0 +1,360 @@
+import { describe, it, expect, beforeAll, beforeEach, afterAll, mock } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { tmpdir } from 'os';
+import { randomUUID } from 'crypto';
+import { config } from '../../src/server/config';
+import {
+  initDatabase,
+  initSchema,
+  runMigrations,
+  closeDatabase,
+  getDb,
+} from '../../src/server/database/database';
+import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
+import { usersRepo } from '../../src/server/database/repositories/users.repo';
+import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
+import { gamificationRepo } from '../../src/server/database/repositories/gamification.repo';
+import { dashboardService } from '../../src/server/services/dashboard.service';
+import { buildProgress, xpForPriority } from '../../src/server/services/gamification.service';
+import { emailService } from '../../src/server/services/email.service';
+import { workflowService } from '../../src/server/services/workflow.service';
+import { getPriorityLabel, getStatusLabel } from '../../src/server/i18n/labels';
+import {
+  DEFAULT_WORKFLOW_SETTINGS,
+  type Report,
+  type ReportMetadata,
+  type User,
+  type WorkflowSettings,
+  type WorkflowStatus,
+} from '../../src/shared/types';
+
+const originalConfig = { ...config };
+let tempDir = '';
+
+const NOW = Date.now();
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const ago = (ms: number) => new Date(NOW - ms).toISOString();
+
+const metadata: ReportMetadata = {
+  url: 'https://example.com',
+  browser: { name: 'Chrome', version: '1', userAgent: 'UA' },
+  device: { type: 'desktop', os: 'macOS' },
+  viewport: { width: 100, height: 100, devicePixelRatio: 1 },
+  timestamp: new Date(NOW).toISOString(),
+};
+
+function customWorkflow(statuses: WorkflowStatus[]): WorkflowSettings {
+  return {
+    ...DEFAULT_WORKFLOW_SETTINGS,
+    statuses,
+    priorities: [
+      { id: 'p0', label: 'P0', color: 'red', icon: 'flame' },
+      { id: 'p1', label: 'P1', color: 'orange', icon: 'arrow-up' },
+      { id: 'p2', label: 'P2', color: 'amber', icon: 'minus' },
+      { id: 'p3', label: 'P3', color: 'slate', icon: 'arrow-down' },
+    ],
+    initialStatusId: statuses[0]!.id,
+    defaultPriorityId: 'p2',
+    transitions: statuses.map((status) => ({
+      id: `any_to_${status.id}`,
+      from: 'any',
+      to: status.id,
+    })),
+  };
+}
+
+// `review` is done in one project and still active in the other, so a union of IDs across
+// projects would count it wrong in one of them.
+const shippingWorkflow = customWorkflow([
+  { id: 'triage', label: 'Triage', category: 'open', color: 'sky', icon: 'circle-dot' },
+  { id: 'shipped', label: 'Shipped', category: 'resolved', color: 'green', icon: 'flag' },
+  { id: 'review', label: 'Reviewed', category: 'resolved', color: 'emerald', icon: 'eye' },
+  { id: 'dropped', label: 'Dropped', category: 'closed', color: 'slate', icon: 'archive' },
+]);
+const reviewWorkflow = customWorkflow([
+  { id: 'todo', label: 'To do', category: 'open', color: 'sky', icon: 'circle-dot' },
+  { id: 'review', label: 'In review', category: 'open', color: 'violet', icon: 'eye' },
+  { id: 'done', label: 'Done', category: 'resolved', color: 'green', icon: 'circle-check' },
+]);
+
+let shippingProjectId = '';
+let reviewProjectId = '';
+let user: User;
+
+interface ReportFixture {
+  projectId: string;
+  status: string;
+  priority?: string;
+  createdAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  assignedTo?: string;
+}
+
+async function createReport(fixture: ReportFixture): Promise<string> {
+  const report = await reportsRepo.create({
+    projectId: fixture.projectId,
+    title: 'Report',
+    priority: fixture.priority ?? 'p2',
+    metadata,
+  });
+  getDb().run(
+    `UPDATE reports SET status = ?, created_at = ?, updated_at = ?, resolved_at = ?,
+       resolved_by = ?, assigned_to = ? WHERE id = ?`,
+    [
+      fixture.status,
+      fixture.createdAt,
+      fixture.resolvedAt ?? fixture.createdAt,
+      fixture.resolvedAt ?? null,
+      fixture.resolvedBy ?? null,
+      fixture.assignedTo ?? null,
+      report.id,
+    ]
+  );
+  return report.id;
+}
+
+function addStatusChange(
+  reportId: string,
+  userId: string,
+  from: string,
+  to: string,
+  at: string
+): void {
+  getDb().run(
+    `INSERT INTO report_history (id, report_id, user_id, action, old_value, new_value, created_at)
+     VALUES (?, ?, ?, 'status_changed', ?, ?, ?)`,
+    [randomUUID(), reportId, userId, from, to, at]
+  );
+}
+
+beforeAll(async () => {
+  tempDir = fs.mkdtempSync(path.join(tmpdir(), 'bugpin-workflow-consumers-'));
+  Object.assign(config, {
+    dataDir: tempDir,
+    dbPath: path.join(tempDir, 'bugpin.db'),
+    uploadsDir: path.join(tempDir, 'uploads'),
+    screenshotsDir: path.join(tempDir, 'uploads', 'screenshots'),
+    attachmentsDir: path.join(tempDir, 'uploads', 'attachments'),
+    brandingDir: path.join(tempDir, 'uploads', 'branding'),
+    avatarsDir: path.join(tempDir, 'uploads', 'avatars'),
+  });
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+});
+
+afterAll(() => {
+  closeDatabase();
+  if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+  Object.assign(config, originalConfig);
+});
+
+beforeEach(async () => {
+  const db = getDb();
+  db.exec('DELETE FROM report_history');
+  db.exec('DELETE FROM reports');
+  db.exec('DELETE FROM users');
+  db.exec('DELETE FROM projects');
+  shippingProjectId = (
+    await projectsRepo.create({ name: 'Shipping', settings: { workflow: shippingWorkflow } })
+  ).id;
+  reviewProjectId = (
+    await projectsRepo.create({ name: 'Review', settings: { workflow: reviewWorkflow } })
+  ).id;
+  user = await usersRepo.create({
+    email: 'dev@example.com',
+    name: 'Dev',
+    passwordHash: 'hash',
+    role: 'editor',
+  });
+});
+
+describe('dashboard with custom workflows', () => {
+  it('counts custom resolved-category statuses as done, per project', async () => {
+    await createReport({ projectId: shippingProjectId, status: 'triage', createdAt: ago(3 * DAY) });
+    await createReport({
+      projectId: shippingProjectId,
+      status: 'shipped',
+      createdAt: ago(3 * DAY),
+      resolvedAt: ago(DAY),
+    });
+    await createReport({
+      projectId: shippingProjectId,
+      status: 'review',
+      createdAt: ago(3 * DAY),
+      resolvedAt: ago(DAY),
+    });
+    await createReport({ projectId: reviewProjectId, status: 'review', createdAt: ago(2 * DAY) });
+
+    const overview = await dashboardService.getOverview({ range: 7 }, NOW);
+    if (!overview.success) throw new Error(overview.error);
+
+    expect(overview.value.kpis.backlog.value).toBe(2);
+    expect(overview.value.kpis.resolved.value).toBe(2);
+    expect(overview.value.intake.reduce((sum, day) => sum + day.resolved, 0)).toBe(2);
+  });
+
+  it('follows the selected project workflow for a project dashboard', async () => {
+    await createReport({ projectId: reviewProjectId, status: 'review', createdAt: ago(DAY) });
+    await createReport({
+      projectId: reviewProjectId,
+      status: 'done',
+      createdAt: ago(2 * DAY),
+      resolvedAt: ago(HOUR),
+    });
+
+    const overview = await dashboardService.getOverview(
+      { projectId: reviewProjectId, range: 7 },
+      NOW
+    );
+    if (!overview.success) throw new Error(overview.error);
+
+    expect(overview.value.kpis.backlog.value).toBe(1);
+    expect(overview.value.kpis.resolved.value).toBe(1);
+    expect(Object.keys(overview.value.backlogByPriority)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(overview.value.backlogByPriority.p2).toBe(1);
+  });
+
+  it('flags unassigned reports with the top custom priorities and custom reopens', async () => {
+    const urgent = await createReport({
+      projectId: shippingProjectId,
+      status: 'triage',
+      priority: 'p1',
+      createdAt: ago(DAY),
+    });
+    await createReport({
+      projectId: shippingProjectId,
+      status: 'triage',
+      priority: 'p3',
+      createdAt: ago(DAY),
+    });
+    const reopened = await createReport({
+      projectId: reviewProjectId,
+      status: 'todo',
+      priority: 'p3',
+      createdAt: ago(5 * DAY),
+      assignedTo: user.id,
+    });
+    addStatusChange(reopened, user.id, 'done', 'todo', ago(DAY));
+    const notReopened = await createReport({
+      projectId: reviewProjectId,
+      status: 'todo',
+      priority: 'p3',
+      createdAt: ago(5 * DAY),
+      assignedTo: user.id,
+    });
+    addStatusChange(notReopened, user.id, 'review', 'todo', ago(DAY));
+
+    const overview = await dashboardService.getOverview({ range: 7 }, NOW);
+    if (!overview.success) throw new Error(overview.error);
+
+    expect(
+      overview.value.needsAttention.map((item) => ({ id: item.id, reason: item.reason }))
+    ).toEqual([
+      { id: urgent, reason: 'unassigned' },
+      { id: reopened, reason: 'reopened' },
+    ]);
+    expect(overview.value.needsAttentionTotal).toBe(2);
+    expect(overview.value.needsAttention[0]).not.toHaveProperty('priorityRank');
+  });
+});
+
+describe('gamification with custom workflows', () => {
+  it('credits entering a custom resolved-category status', async () => {
+    const shipped = await createReport({
+      projectId: shippingProjectId,
+      status: 'shipped',
+      priority: 'p0',
+      createdAt: ago(3 * HOUR),
+      resolvedAt: ago(HOUR),
+      resolvedBy: user.id,
+    });
+    addStatusChange(shipped, user.id, 'triage', 'shipped', ago(HOUR));
+    const reviewed = await createReport({
+      projectId: reviewProjectId,
+      status: 'review',
+      createdAt: ago(3 * HOUR),
+      assignedTo: user.id,
+    });
+    addStatusChange(reviewed, user.id, 'todo', 'review', ago(HOUR));
+
+    const { global, byProject } = await workflowService.getEffectiveForProjects();
+    const scope = { fallback: global, byProject };
+    const resolutions = gamificationRepo.listUserResolutions([user.id], scope);
+
+    expect(resolutions.map((row) => row.reportId)).toEqual([shipped]);
+    const progress = buildProgress(resolutions, [], scope);
+    expect(progress.xp).toBe(50);
+    expect(progress.achievements.find((item) => item.id === 'firefly')?.current).toBe(1);
+    expect(progress.achievements.find((item) => item.id === 'stag_beetle')?.current).toBe(1);
+
+    const open = gamificationRepo.listOpenAssigned(user.id, new Date(NOW).toISOString(), scope);
+    expect(open.map((row) => row.reportId)).toEqual([reviewed]);
+  });
+
+  it('spreads custom priorities over the default XP tiers', () => {
+    expect(xpForPriority(shippingWorkflow, 'p0')).toBe(50);
+    expect(xpForPriority(shippingWorkflow, 'p3')).toBe(5);
+    expect(xpForPriority(DEFAULT_WORKFLOW_SETTINGS, 'high')).toBe(30);
+    expect(xpForPriority(DEFAULT_WORKFLOW_SETTINGS, 'unknown')).toBe(20);
+  });
+});
+
+describe('email labels with custom workflows', () => {
+  it('uses the project workflow label for custom statuses and priorities', async () => {
+    const reportId = await createReport({
+      projectId: shippingProjectId,
+      status: 'shipped',
+      priority: 'p1',
+      createdAt: ago(HOUR),
+    });
+    const report = (await reportsRepo.findById(reportId)) as Report;
+    const sent: string[] = [];
+    const originalSendEmail = emailService.sendEmail;
+    emailService.sendEmail = mock(async (options: { html: string }) => {
+      sent.push(options.html);
+      return { success: true };
+    });
+    try {
+      await emailService.sendStatusChangeNotification([{ email: 'team@example.com' }], {
+        report,
+        projectName: 'Shipping',
+        reportUrl: 'https://example.com/report',
+        oldStatus: 'triage',
+        newStatus: 'shipped',
+      });
+      await emailService.sendPriorityChangeNotification([{ email: 'team@example.com' }], {
+        report,
+        projectName: 'Shipping',
+        reportUrl: 'https://example.com/report',
+        oldPriority: 'p2',
+        newPriority: 'p1',
+      });
+    } finally {
+      emailService.sendEmail = originalSendEmail;
+    }
+
+    expect(sent[0]).toContain('Shipped');
+    expect(sent[0]).toContain('Triage');
+    expect(sent[1]).toContain('P1');
+    expect(sent.join('')).not.toContain('undefined');
+  });
+
+  it('keeps translations for unchanged built-in labels', () => {
+    const renamed: WorkflowSettings = {
+      ...DEFAULT_WORKFLOW_SETTINGS,
+      statuses: DEFAULT_WORKFLOW_SETTINGS.statuses.map((status) =>
+        status.id === 'closed' ? { ...status, label: 'Archived' } : status
+      ),
+    };
+    expect(getStatusLabel('resolved', 'de', renamed)).toBe('Gelöst');
+    expect(getStatusLabel('closed', 'de', renamed)).toBe('Archived');
+    expect(getStatusLabel('shipped', 'de', shippingWorkflow)).toBe('Shipped');
+    expect(getStatusLabel('gone', 'de', shippingWorkflow)).toBe('gone');
+    expect(getPriorityLabel('high', 'fr', DEFAULT_WORKFLOW_SETTINGS)).toBe('Haute');
+    expect(getPriorityLabel('p0', 'fr', shippingWorkflow)).toBe('P0');
+  });
+});

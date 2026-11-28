@@ -55,7 +55,20 @@ export const realtimeService = {
   publish(type: StaffEventType, data: StaffEventData): void {
     for (const listeners of sessions.values())
       for (const listener of [...listeners]) listener(type, data);
-    if (!portalSessions.size || type === 'reporter_activity.changed') return;
+    // The portal's status tabs and columns come from the workflow, so every reporter refreshes.
+    if (type === 'workflow.updated' && !data.layoutOnly) {
+      for (const entry of portalSessions.values())
+        for (const listener of [...entry.listeners])
+          listener({ type: 'workflow.updated', data: {} });
+      return;
+    }
+    if (
+      !portalSessions.size ||
+      type === 'reporter_activity.changed' ||
+      type === 'workflow.updated' ||
+      !data.reportId
+    )
+      return;
     const owner = portalReportsRepo.eventOwner(data.reportId);
     if (!owner) return;
     for (const entry of portalSessions.values()) {

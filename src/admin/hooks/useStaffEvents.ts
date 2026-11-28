@@ -18,6 +18,28 @@ export function useStaffEvents(enabled: boolean) {
       } catch {
         return;
       }
+      if (event.type === 'workflow.updated') {
+        void queryClient.invalidateQueries({ queryKey: ['settings', 'workflow'] });
+        void queryClient.invalidateQueries({ queryKey: ['project-workflow'] });
+        const layoutOnly =
+          typeof hint === 'object' &&
+          hint !== null &&
+          'layoutOnly' in hint &&
+          hint.layoutOnly === true;
+        if (!layoutOnly) {
+          // Every count that depends on which statuses count as Open, Resolved or Closed.
+          for (const queryKey of [
+            ['reports'],
+            ['report-view-counts'],
+            ['pinned-projects'],
+            ['project-summaries'],
+            ['dashboard-stats'],
+          ]) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        }
+        return;
+      }
       if (
         !hint ||
         typeof hint !== 'object' ||

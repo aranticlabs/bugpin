@@ -92,6 +92,9 @@ export function usePortalEvents() {
       source.addEventListener('message.created', () => {
         if (source === events) invalidate();
       });
+      source.addEventListener('workflow.updated', () => {
+        if (source === events) invalidate();
+      });
       source.addEventListener('access.changed', (event) => {
         if (source !== events) return;
         if (isNonRevokingAccessChange(event)) invalidate();
