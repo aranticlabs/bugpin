@@ -195,8 +195,7 @@ describe('ScreenshotCaptureBar', () => {
     expect(alert?.textContent).toContain(t('screenshot.error.captureTooLargeHint'));
 
     const dismiss = alert?.querySelector(`button[aria-label="${t('aria.close')}"]`) as
-      | HTMLButtonElement
-      | undefined;
+      HTMLButtonElement | undefined;
     dismiss?.click();
     expect(onDismissOversizedCapture).toHaveBeenCalledTimes(1);
   });

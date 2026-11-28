@@ -465,12 +465,11 @@ export function Reports({
       const trimmed = String(value).trim();
       setCreateFormErrors((current) => ({
         ...current,
-        title:
-          !trimmed
-            ? 'Title is required'
-            : trimmed.length < 4
-              ? 'Title must be at least 4 characters'
-              : undefined,
+        title: !trimmed
+          ? 'Title is required'
+          : trimmed.length < 4
+            ? 'Title must be at least 4 characters'
+            : undefined,
       }));
     }
   };
@@ -765,7 +764,9 @@ export function Reports({
                   placeholder="What needs attention?"
                   required
                   aria-invalid={!!createFormErrors.title}
-                  aria-describedby={createFormErrors.title ? 'create-report-title-error' : undefined}
+                  aria-describedby={
+                    createFormErrors.title ? 'create-report-title-error' : undefined
+                  }
                 />
                 {createFormErrors.title && (
                   <p id="create-report-title-error" className="text-xs text-destructive">
@@ -861,10 +862,7 @@ export function Reports({
                     }
                   />
                   {createFormErrors.reporterEmail && (
-                    <p
-                      id="create-report-reporter-email-error"
-                      className="text-xs text-destructive"
-                    >
+                    <p id="create-report-reporter-email-error" className="text-xs text-destructive">
                       {createFormErrors.reporterEmail}
                     </p>
                   )}
