@@ -442,6 +442,34 @@ describe('reports board selection', () => {
     expect(columnNames()).toEqual(['In Progress', 'Resolved', 'Open', 'Closed']);
   });
 
+  it('keeps an order dragged while the previous one is saving', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.put('/api/settings', async () => {
+        await pending;
+        return HttpResponse.json({ success: true, settings: {} });
+      })
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('region', { name: 'Open, 2 reports' });
+    await waitFor(() => expect(board.props?.onReorderColumns).toBeDefined());
+
+    await act(async () => board.props?.onReorderColumns?.(0, 2));
+    const saveBar = await screen.findByRole('region', { name: 'Unsaved changes' });
+    await user.click(within(saveBar).getByRole('button', { name: 'Save changes' }));
+    await act(async () => board.props?.onReorderColumns?.(0, 1));
+    await act(async () => release());
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
+    expect(columnNames()).toEqual(['Resolved', 'In Progress', 'Open', 'Closed']);
+  });
+
   it('keeps the dragged order and the save bar while saving it fails', async () => {
     const user = userEvent.setup();
     boardServer();

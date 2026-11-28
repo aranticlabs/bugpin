@@ -26,6 +26,7 @@ export interface ReportBoardLabels {
   expandColumn: (label: string) => string;
   reorderColumn: (label: string) => string;
   openCard: (label: string, selected: boolean) => string;
+  cardCount: (count: number) => string;
   loadMore: (remaining: number) => string;
   loadError: string;
   retry: string;
@@ -40,6 +41,7 @@ const DEFAULT_LABELS: ReportBoardLabels = {
   expandColumn: (label) => `Expand ${label}`,
   reorderColumn: (label) => `Reorder the ${label} column`,
   openCard: (label, selected) => `Open ${label}${selected ? ', selected' : ''}`,
+  cardCount: (count) => `${count} cards`,
   loadMore: (remaining) => `Show more (${remaining} remaining)`,
   loadError: "Couldn't load reports",
   retry: 'Retry',
@@ -332,6 +334,21 @@ export function ReportBoardColumn({
   if (!collapsed && !shownExpanded) setShownExpanded(true);
   const closing = collapsed && shownExpanded;
 
+  // The fade-in class is only present right after a toggle. Browsers replay a starting style when
+  // an element is put back into the page, which reordering columns does.
+  const [toggle, setToggle] = useState({ collapsed, fading: false });
+  if (toggle.collapsed !== collapsed) setToggle({ collapsed, fading: true });
+  const fadeIn = toggle.fading && 'starting:opacity-0';
+
+  useEffect(() => {
+    if (!toggle.fading) return;
+    const timer = window.setTimeout(
+      () => setToggle((current) => ({ ...current, fading: false })),
+      COLUMN_RESIZE_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [toggle]);
+
   useEffect(() => {
     if (!closing) return;
     const timer = window.setTimeout(
@@ -370,7 +387,8 @@ export function ReportBoardColumn({
           data-column-content
           inert={closing}
           className={cn(
-            'flex min-h-0 min-w-52 flex-1 flex-col gap-2 transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none',
+            'flex min-h-0 min-w-52 flex-1 flex-col gap-2 transition-opacity duration-150 motion-reduce:transition-none',
+            fadeIn,
             closing && 'opacity-0'
           )}
           style={frozenWidth === null ? undefined : { width: frozenWidth }}
@@ -437,7 +455,8 @@ export function ReportBoardColumn({
         <div
           key="collapsed"
           className={cn(
-            'flex flex-col items-center transition-opacity duration-200 starting:opacity-0 motion-reduce:transition-none',
+            'flex flex-col items-center transition-opacity duration-200 motion-reduce:transition-none',
+            fadeIn,
             closing && 'absolute inset-x-0 top-0 pt-3'
           )}
         >
@@ -469,13 +488,56 @@ export function ReportBoardColumn({
   );
 }
 
-// A card carrying other selected cards shows their edges behind it, like a pile. Box shadows draw the
-// edges because the dragged card is lifted into its own layer, where elements placed behind it would
-// paint over its background.
-const STACK_OF_TWO =
-  'shadow-[6px_6px_0_-1px_var(--card),6px_6px_0_0_color-mix(in_oklab,var(--primary)_60%,transparent),0_12px_20px_-4px_rgb(0_0_0/0.35)]';
-const STACK_OF_MORE =
-  'shadow-[6px_6px_0_-1px_var(--card),6px_6px_0_0_color-mix(in_oklab,var(--primary)_60%,transparent),12px_12px_0_-1px_var(--card),12px_12px_0_0_color-mix(in_oklab,var(--primary)_60%,transparent),0_12px_20px_-4px_rgb(0_0_0/0.35)]';
+export interface ReportBoardCardOverlayProps {
+  /** Total cards carried in a group drag; values > 1 render the fanned stack and count pill */
+  groupCount?: number;
+  labels?: Partial<ReportBoardLabels>;
+  children: ReactNode;
+}
+
+/** Floating card preview rendered inside a drag overlay, with fanned layers for multi-card drags */
+export function ReportBoardCardOverlay({
+  groupCount = 1,
+  labels,
+  children,
+}: ReportBoardCardOverlayProps) {
+  const text = { ...DEFAULT_LABELS, ...labels };
+  const isGroup = groupCount > 1;
+  const hasThirdLayer = groupCount > 2;
+
+  return (
+    <div aria-hidden="true" inert data-testid="board-drag-overlay-card" className="relative w-full">
+      {hasThirdLayer && (
+        <div
+          data-stack-layer="2"
+          className="pointer-events-none absolute inset-0 origin-center -translate-x-[3px] translate-y-[7px] -rotate-[2.4deg] rounded-xl border border-foreground/15 bg-card opacity-75 shadow-[0_14px_26px_-8px_rgb(0_0_0/0.24)]"
+        />
+      )}
+      {isGroup && (
+        <div
+          data-stack-layer="1"
+          className="pointer-events-none absolute inset-0 origin-center translate-x-[3px] translate-y-[4px] rotate-[2.1deg] rounded-xl border border-foreground/15 bg-card opacity-90 shadow-[0_8px_18px_-6px_rgb(0_0_0/0.20)]"
+        />
+      )}
+      {isGroup && (
+        <span
+          data-testid="board-drag-group-count"
+          className="pointer-events-none absolute -top-2.5 right-2.5 z-20 inline-flex h-[21px] items-center rounded-full bg-primary px-2 text-[11px] font-semibold leading-none text-primary-foreground shadow-[0_0_0_2px_var(--card),0_4px_10px_-2px_rgb(0_0_0/0.25)]"
+        >
+          {text.cardCount(groupCount)}
+        </span>
+      )}
+      <Card
+        className={cn(
+          'relative z-10 border-primary/50 p-3 shadow-[0_4px_12px_-2px_rgb(0_0_0/0.12),0_14px_28px_-8px_rgb(0_0_0/0.16)]',
+          isGroup && '-rotate-[0.6deg]'
+        )}
+      >
+        {children}
+      </Card>
+    </div>
+  );
+}
 
 // The open button covers the whole card and doubles as the drag handle. Card content sits above
 // it without pointer events, so clicks anywhere on the card reach the button.
@@ -492,7 +554,6 @@ export function ReportBoardCard({
   handleRef,
   isDragging = false,
   dimmed = false,
-  groupCount,
   labels,
 }: ReportBoardCardProps & {
   ref?: Ref<HTMLDivElement>;
@@ -500,8 +561,6 @@ export function ReportBoardCard({
   isDragging?: boolean;
   /** Another selected card is being dragged and this one moves with it */
   dimmed?: boolean;
-  /** How many cards a group drag carries, shown on the dragged card */
-  groupCount?: number;
 }) {
   // Space picks a draggable card up and drops it; the click a button fires when Space is released
   // must not open the card as well.
@@ -517,21 +576,10 @@ export function ReportBoardCard({
         'group relative overflow-visible p-3 shadow-sm transition-[color,background-color,border-color,opacity] hover:border-primary/50',
         movable && handleRef && 'cursor-grab active:cursor-grabbing',
         selected && 'border-primary/60 bg-primary-tint hover:border-primary/60',
-        isDragging && 'ring-2 ring-primary/40',
-        isDragging && 'shadow-lg',
-        isDragging && groupCount === 2 && STACK_OF_TWO,
-        isDragging && groupCount !== undefined && groupCount > 2 && STACK_OF_MORE,
-        dimmed && 'opacity-40'
+        isDragging && 'border-dashed border-primary/50 opacity-30 shadow-none',
+        dimmed && 'opacity-45'
       )}
     >
-      {groupCount !== undefined && groupCount > 1 && (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -right-1.5 -top-1.5 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
-        >
-          {groupCount}
-        </span>
-      )}
       <button
         ref={handleRef}
         type="button"

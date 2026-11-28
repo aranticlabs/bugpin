@@ -527,7 +527,8 @@ export function ReportsBoard({
       projectId: pendingOrder.projectId,
       statusIds: pendingOrder.statusIds,
     });
-    setPendingOrder(null);
+    // An order dragged while this one was saving stays pending.
+    setPendingOrder((current) => (current === pendingOrder ? null : current));
     toast.success(
       pendingOrder.projectId
         ? 'Column order saved for everyone on this project'

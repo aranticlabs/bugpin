@@ -9,7 +9,9 @@ import {
 } from 'react';
 import {
   DragDropProvider,
+  DragOverlay,
   useDroppable,
+  type BeforeDragStartEvent,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -21,6 +23,7 @@ import { boardSensors } from '../../lib/sortable-sensors';
 import {
   ReportBoard,
   ReportBoardCard,
+  ReportBoardCardOverlay,
   ReportBoardColumn,
   type ReportBoardCardProps,
   type ReportBoardColumnData,
@@ -199,7 +202,8 @@ const GroupDragContext = createContext<{ draggedId: string; ids: ReadonlySet<str
 function SortableCard(props: ReportBoardCardProps) {
   const group = useContext(GroupDragContext);
   const inGroup = group?.ids.has(props.id) ?? false;
-  const { ref, handleRef, isDragging } = useSortable({
+  // isDragSource stays true through the overlay's drop animation and across column remounts.
+  const { ref, handleRef, isDragSource } = useSortable({
     id: props.id,
     index: props.index,
     group: props.status,
@@ -212,9 +216,8 @@ function SortableCard(props: ReportBoardCardProps) {
       {...props}
       ref={ref}
       handleRef={handleRef}
-      isDragging={isDragging}
+      isDragging={isDragSource}
       dimmed={inGroup && props.id !== group?.draggedId}
-      groupCount={inGroup && props.id === group?.draggedId ? group.ids.size : undefined}
     />
   );
 }
@@ -253,6 +256,13 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
     id: string;
     from: ReportStatus;
     group: string[];
+  } | null>(null);
+  // Kept past handleDragEnd so the overlay retains its fanned stack and dropAnimation setting
+  // while the drop animation runs.
+  const [overlay, setOverlay] = useState<{
+    id: string;
+    count: number;
+    disableDropAnimation: boolean;
   } | null>(null);
   const groupRef = useRef<string[]>([]);
 
@@ -332,6 +342,33 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
       defaults.map((plugin) => (plugin === Accessibility ? accessibility : plugin));
   }, []);
 
+  const groupForCard = (initial: BoardOrder, id: string | null): string[] => {
+    const selected = selection?.selectedIds;
+    if (!id || !onReorderGroup || !selected?.has(id)) return [];
+    const movable = (cardId: string) => {
+      const card = itemsById.get(cardId);
+      return card !== undefined && (canMove?.(card) ?? false);
+    };
+    const group = Object.keys(initial)
+      .flatMap((status) => initial[status] ?? [])
+      .filter((cardId) => selected.has(cardId) && movable(cardId));
+    return group.length > 1 ? group : [];
+  };
+
+  // DragDropProvider waits on beforedragstart for React to commit before activating the overlay,
+  // preventing a solo drag from briefly flashing the previous group's stack on frame 0.
+  const handleBeforeDragStart = (event: BeforeDragStartEvent) => {
+    if (event.operation.source?.type === COLUMN_TYPE) return;
+    const id = event.operation.source ? String(event.operation.source.id) : null;
+    if (!id) return;
+    const group = groupForCard(orderOf(columns), id);
+    setOverlay({
+      id,
+      count: group.length > 1 ? group.length : 1,
+      disableDropAnimation: false,
+    });
+  };
+
   const handleDragStart = (event: DragStartEvent) => {
     // Columns move through the library's own sorting; only card drags track a board order.
     if (event.operation.source?.type === COLUMN_TYPE) return;
@@ -341,19 +378,12 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
     updateOrder(initial);
     const id = event.operation.source ? String(event.operation.source.id) : null;
     const from = id ? statusOf(initial, id) : undefined;
-    const selected = selection?.selectedIds;
-    const movable = (cardId: string) => {
-      const card = itemsById.get(cardId);
-      return card !== undefined && (canMove?.(card) ?? false);
-    };
-    const group =
-      id && onReorderGroup && selected?.has(id)
-        ? Object.keys(initial)
-            .flatMap((status) => initial[status] ?? [])
-            .filter((cardId) => selected.has(cardId) && movable(cardId))
-        : [];
-    groupRef.current = group.length > 1 ? group : [];
-    setDragged(id && from ? { id, from, group: groupRef.current } : null);
+    const group = groupForCard(initial, id);
+    groupRef.current = group;
+    setOverlay(
+      id ? { id, count: group.length > 1 ? group.length : 1, disableDropAnimation: false } : null
+    );
+    setDragged(id && from ? { id, from, group } : null);
   };
 
   const handleDragOver = (event: DragOverEvent) => {
@@ -383,7 +413,18 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
         next = moveInOrder(current, sourceId, toStatus, current[toStatus].length);
       }
     }
-    if (next !== current) updateOrder(next);
+    if (next !== current) {
+      updateOrder(next);
+      // Collapsed columns render no cards, so the source element detaches; skip the drop animation
+      // instead of animating the overlay toward a detached (0, 0) rect.
+      const nextStatus = statusOf(next, sourceId);
+      const nextDisabled = nextStatus === undefined || props.collapsed.includes(nextStatus);
+      setOverlay((prev) =>
+        prev && prev.id === sourceId && prev.disableDropAnimation !== nextDisabled
+          ? { ...prev, disableDropAnimation: nextDisabled }
+          : prev
+      );
+    }
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -469,26 +510,50 @@ export function DraggableReportBoard<T extends ReportBoardItem>({
     [dragged]
   );
 
+  const disableDropAnimation =
+    (overlay?.disableDropAnimation ?? false) || (dragged !== null && !itemsById.has(dragged.id));
+
   return (
     <DragDropProvider
       sensors={boardSensors}
       plugins={plugins}
+      onBeforeDragStart={handleBeforeDragStart}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      <ColumnSortContext.Provider value={columnSort}>
-        <DropColumnContext.Provider value={dropColumn}>
-          <GroupDragContext.Provider value={groupDrag}>
-            <ReportBoard
-              {...props}
-              columns={displayed}
-              ColumnComponent={DroppableColumn}
-              CardComponent={SortableCard}
-            />
-          </GroupDragContext.Provider>
-        </DropColumnContext.Provider>
-      </ColumnSortContext.Provider>
+      {/* Single wrapper keeps DragOverlay out of a parent's space-y-* sibling margin calculation. */}
+      <div>
+        <ColumnSortContext.Provider value={columnSort}>
+          <DropColumnContext.Provider value={dropColumn}>
+            <GroupDragContext.Provider value={groupDrag}>
+              <ReportBoard
+                {...props}
+                columns={displayed}
+                ColumnComponent={DroppableColumn}
+                CardComponent={SortableCard}
+              />
+            </GroupDragContext.Provider>
+          </DropColumnContext.Provider>
+        </ColumnSortContext.Provider>
+        <DragOverlay
+          disabled={(source) => source?.type === COLUMN_TYPE}
+          dropAnimation={disableDropAnimation ? null : undefined}
+        >
+          {(source) => {
+            if (source.type !== CARD_TYPE) return null;
+            const id = String(source.id);
+            const item = itemsById.get(id);
+            if (!item) return null;
+            const groupCount = overlay?.id === id ? overlay.count : 1;
+            return (
+              <ReportBoardCardOverlay groupCount={groupCount} labels={props.labels}>
+                {props.renderCard(item)}
+              </ReportBoardCardOverlay>
+            );
+          }}
+        </DragOverlay>
+      </div>
     </DragDropProvider>
   );
 }

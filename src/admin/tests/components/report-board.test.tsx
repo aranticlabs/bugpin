@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReportStatus } from '@shared/types';
 import {
   ReportBoard,
+  ReportBoardCardOverlay,
   type BoardSelection,
   type ReportBoardLabels,
   type ReportBoardColumnData,
@@ -84,6 +85,33 @@ describe('ReportBoard', () => {
       vi.useRealTimers();
     }
   });
+
+  it('fades column content in only right after a toggle, so moving a column cannot replay it', () => {
+    vi.useFakeTimers();
+    try {
+      const props = boardProps([column('open', [crash])]);
+      const { container, rerender } = render(<ReportBoard {...props} />);
+      const fading = () => container.querySelector('[class*="starting:opacity-0"]');
+      expect(fading()).toBeNull();
+
+      rerender(<ReportBoard {...props} collapsed={['open']} />);
+      expect(fading()).not.toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(fading()).toBeNull();
+
+      rerender(<ReportBoard {...props} collapsed={[]} />);
+      expect(fading()).not.toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(fading()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders one column per status with its server total', () => {
     render(
       <ReportBoard
@@ -201,6 +229,7 @@ describe('ReportBoard localization', () => {
       reorderColumn: (label: string) => `${label} verschieben`,
       openCard: (label: string, selected: boolean) =>
         `${label} ansehen${selected ? ' (ausgewählt)' : ''}`,
+      cardCount: (count: number) => `${count} Karten`,
       loadMore: (remaining: number) => `${remaining} weitere`,
       loadError: 'Laden fehlgeschlagen',
       retry: 'Erneut versuchen',
@@ -319,6 +348,7 @@ describe('DraggableReportBoard keyboard', () => {
 describe('DraggableReportBoard keyboard drop', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, 'animate');
     Reflect.deleteProperty(Element.prototype, 'getAnimations');
     Reflect.deleteProperty(document, 'getAnimations');
   });
@@ -337,14 +367,21 @@ describe('DraggableReportBoard keyboard drop', () => {
   }
 
   // jsdom has no layout: the first column sits left of the second, and cards fill their column.
-  function layOutTwoColumns() {
-    Object.assign(Element.prototype, { getAnimations: () => [] });
+  function layOutTwoColumns(animate?: () => { finished: Promise<void> }) {
+    Object.assign(Element.prototype, {
+      animate: animate ?? (() => ({ finished: Promise.resolve() })),
+      getAnimations: () => [],
+    });
     Object.assign(document, { getAnimations: () => [] });
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement
     ) {
+      if (this.hasAttribute('data-dnd-overlay')) return rect(10, 10, 280, 60);
       const cardId = this.getAttribute('data-board-card-id');
       if (cardId) return rect(cardId === crash.id ? 10 : 410, 10, 280, 60);
+      const regionLabel = this.getAttribute('aria-label');
+      if (regionLabel?.startsWith('Open')) return rect(0, 0, 300, 400);
+      if (regionLabel?.startsWith('In Progress')) return rect(400, 0, 300, 400);
       const hasFirst = this.querySelector(`[data-board-card-id="${crash.id}"]`) !== null;
       const hasSecond = this.querySelector(`[data-board-card-id="${typo.id}"]`) !== null;
       if (hasFirst && !hasSecond) return rect(0, 0, 300, 400);
@@ -353,14 +390,14 @@ describe('DraggableReportBoard keyboard drop', () => {
     });
   }
 
-  async function dropFirstCardOnSecondColumn() {
+  async function dropFirstCardOnSecondColumn(steps = 30) {
     const card = screen.getByRole('button', { name: 'Open Crash on save' });
     card.focus();
     fireEvent.keyDown(card, { key: ' ', code: 'Space' });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    for (let step = 0; step < 30; step += 1) {
+    for (let step = 0; step < steps; step += 1) {
       fireEvent.keyDown(document.activeElement ?? card, { key: 'ArrowRight', code: 'ArrowRight' });
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
@@ -409,6 +446,199 @@ describe('DraggableReportBoard keyboard drop', () => {
 
     expect(onReorder).toHaveBeenCalledOnce();
     expect(cardIdsPerColumn(container)).toEqual([['r1'], ['r2']]);
+  });
+
+  it('renders a single root element so DragOverlay does not affect parent spacing', () => {
+    const { container } = render(
+      <DraggableReportBoard
+        {...boardProps([column('open', [crash]), column('in_progress', [typo])])}
+        canMove={() => true}
+        onReorder={vi.fn()}
+      />
+    );
+
+    expect(container.children).toHaveLength(1);
+  });
+
+  it('keeps the in-column source card faded until the overlay drop animation finishes', async () => {
+    let finishDrop!: () => void;
+    const animate = vi.fn(() => ({
+      finished: new Promise<void>((resolve) => {
+        finishDrop = resolve;
+      }),
+    }));
+    layOutTwoColumns(animate);
+    const { container } = render(
+      <DraggableReportBoard
+        {...boardProps([column('open', [crash]), column('in_progress', [typo])])}
+        canMove={() => true}
+        onReorder={vi.fn()}
+      />
+    );
+
+    await dropFirstCardOnSecondColumn();
+
+    expect(animate).toHaveBeenCalled();
+    const movedCard = container.querySelector(`[data-board-card-id="${crash.id}"]`)!;
+    expect(movedCard).toHaveClass('opacity-30', 'border-dashed');
+
+    await act(async () => {
+      finishDrop();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(movedCard).not.toHaveClass('opacity-30');
+    expect(screen.queryByTestId('board-drag-overlay-card')).not.toBeInTheDocument();
+  });
+
+  it('skips the overlay drop animation when dropping into a collapsed column', async () => {
+    const animate = vi.fn(() => ({ finished: Promise.resolve() }));
+    layOutTwoColumns(animate);
+    const onReorder = vi.fn();
+    render(
+      <DraggableReportBoard
+        {...boardProps([column('open', [crash]), column('in_progress', [typo])])}
+        collapsed={['in_progress']}
+        canMove={() => true}
+        onReorder={onReorder}
+      />
+    );
+
+    await dropFirstCardOnSecondColumn(45);
+
+    expect(onReorder).toHaveBeenCalledOnce();
+    expect(animate).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('board-drag-overlay-card')).not.toBeInTheDocument();
+  });
+
+  it('renders the fanned stack in DragOverlay for group drags and clears it for a subsequent solo drag', async () => {
+    layOutTwoColumns();
+    const third: Item = { id: 'r3', status: 'open', title: 'Blank export' };
+    const { container, rerender } = render(
+      <DraggableReportBoard
+        {...boardProps([column('open', [crash, third]), column('in_progress', [typo])])}
+        selection={selection(['r1', 'r2', 'r3'])}
+        canMove={() => true}
+        onReorder={vi.fn()}
+        onReorderGroup={vi.fn()}
+      />
+    );
+
+    const card = screen.getByRole('button', { name: 'Open Crash on save, selected' });
+    card.focus();
+    fireEvent.keyDown(card, { key: ' ', code: 'Space' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    const overlay = screen.getByTestId('board-drag-overlay-card');
+    expect(overlay).toHaveAttribute('aria-hidden', 'true');
+    expect(overlay).toHaveAttribute('inert');
+    expect(within(overlay).getByText('Crash on save')).toBeInTheDocument();
+    expect(within(overlay).getByTestId('board-drag-group-count')).toHaveTextContent('3 cards');
+    expect(overlay.querySelectorAll('[data-stack-layer]')).toHaveLength(2);
+    expect(container.querySelector(`[data-board-card-id="${crash.id}"]`)).toHaveClass(
+      'opacity-30',
+      'border-dashed'
+    );
+    expect(container.querySelector(`[data-board-card-id="${third.id}"]`)).toHaveClass('opacity-45');
+
+    fireEvent.keyDown(document.activeElement ?? card, { key: 'Escape', code: 'Escape' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByTestId('board-drag-overlay-card')).not.toBeInTheDocument();
+
+    // Clear selection and drag the same card solo: no stack layers should appear.
+    rerender(
+      <DraggableReportBoard
+        {...boardProps([column('open', [crash, third]), column('in_progress', [typo])])}
+        selection={selection([])}
+        canMove={() => true}
+        onReorder={vi.fn()}
+        onReorderGroup={vi.fn()}
+      />
+    );
+
+    const soloCard = screen.getByRole('button', { name: 'Open Crash on save' });
+    soloCard.focus();
+    fireEvent.keyDown(soloCard, { key: ' ', code: 'Space' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    const soloOverlay = screen.getByTestId('board-drag-overlay-card');
+    expect(soloOverlay.querySelectorAll('[data-stack-layer]')).toHaveLength(0);
+    expect(screen.queryByTestId('board-drag-group-count')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document.activeElement ?? soloCard, { key: 'Escape', code: 'Escape' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  });
+
+  it('does not render the card overlay when dragging a column', async () => {
+    layOutTwoColumns();
+    const { container } = render(
+      <DraggableReportBoard
+        {...boardProps([column('open', [crash]), column('in_progress', [typo])])}
+        canMove={() => true}
+        onReorder={vi.fn()}
+        onReorderColumns={vi.fn()}
+      />
+    );
+
+    const columnHandle = container.querySelector<HTMLElement>('[data-board-column-handle]')!;
+    columnHandle.focus();
+    fireEvent.keyDown(columnHandle, { key: ' ', code: 'Space' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(screen.queryByTestId('board-drag-overlay-card')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document.activeElement ?? columnHandle, { key: 'Escape', code: 'Escape' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  });
+});
+
+describe('ReportBoardCardOverlay', () => {
+  it('marks the overlay hidden and inert and renders no fanned layers for a single card', () => {
+    render(
+      <ReportBoardCardOverlay>
+        <p>Single card</p>
+      </ReportBoardCardOverlay>
+    );
+
+    const overlay = screen.getByTestId('board-drag-overlay-card');
+    expect(overlay).toHaveAttribute('aria-hidden', 'true');
+    expect(overlay).toHaveAttribute('inert');
+    expect(overlay.querySelectorAll('[data-stack-layer]')).toHaveLength(0);
+    expect(screen.queryByTestId('board-drag-group-count')).not.toBeInTheDocument();
+  });
+
+  it('renders one fanned layer for two cards, two for three or more, and supports localized counts', () => {
+    const { rerender } = render(
+      <ReportBoardCardOverlay groupCount={2}>
+        <p>Top card</p>
+      </ReportBoardCardOverlay>
+    );
+
+    let overlay = screen.getByTestId('board-drag-overlay-card');
+    expect(overlay.querySelectorAll('[data-stack-layer]')).toHaveLength(1);
+    expect(screen.getByTestId('board-drag-group-count')).toHaveTextContent('2 cards');
+
+    rerender(
+      <ReportBoardCardOverlay groupCount={10} labels={{ cardCount: (n) => `${n} Karten` }}>
+        <p>Top card</p>
+      </ReportBoardCardOverlay>
+    );
+
+    overlay = screen.getByTestId('board-drag-overlay-card');
+    expect(overlay.querySelectorAll('[data-stack-layer]')).toHaveLength(2);
+    expect(screen.getByTestId('board-drag-group-count')).toHaveTextContent('10 Karten');
   });
 });
 
