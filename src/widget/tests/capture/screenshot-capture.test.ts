@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
+import { resetScrollSupport } from '../../capture/scroll-support';
 
 let lastOptions: Record<string, unknown> | undefined;
 const toCanvasSpy = mock(async (_element: unknown, options?: Record<string, unknown>) => {
@@ -21,6 +22,7 @@ const originalNavigator = globalThis.navigator;
 const originalHTMLElement = globalThis.HTMLElement;
 const originalSetTimeout = globalThis.setTimeout;
 const originalClearTimeout = globalThis.clearTimeout;
+const originalImage = globalThis.Image;
 
 class FakeStyle {
   background = '';
@@ -68,6 +70,14 @@ class FakeElement {
   getBoundingClientRect() {
     return { width: 100, height: 100, top: 0, left: 0, right: 100, bottom: 100 };
   }
+}
+
+/** How often the capture reads the styles of one element that html-to-image clones. */
+function stylesReadByFilter(): number {
+  const getComputedStyle = mock(window.getComputedStyle);
+  window.getComputedStyle = getComputedStyle;
+  (lastOptions?.filter as (node: unknown) => boolean)(new FakeElement('div'));
+  return getComputedStyle.mock.calls.length;
 }
 
 function setupDom(options?: { selectorElement?: FakeElement | null }) {
@@ -135,6 +145,8 @@ afterEach(() => {
   globalThis.HTMLElement = originalHTMLElement;
   globalThis.setTimeout = originalSetTimeout;
   globalThis.clearTimeout = originalClearTimeout;
+  globalThis.Image = originalImage;
+  resetScrollSupport();
 });
 
 describe('captureScreenshot', () => {
@@ -421,6 +433,63 @@ describe('captureScreenshot', () => {
     expect(filter(scriptNode)).toBe(false);
     // Widget should be excluded via data-bugpin-exclude attribute
     expect(filter(widget)).toBe(false);
+  });
+
+  it('renders only the viewport when the browser can show scroll positions', async () => {
+    setupDom();
+    Object.assign(globalThis.window, { scrollX: 40, scrollY: 300 });
+    const fakeDocument = globalThis.document as unknown as Record<string, unknown>;
+    const createElement = fakeDocument.createElement as (tag: string) => object;
+    // The probe reads a black pixel when scrolling works.
+    fakeDocument.createElement = (tag: string) =>
+      Object.assign(createElement(tag), {
+        getContext: () => ({
+          drawImage: () => undefined,
+          getImageData: () => ({ data: [0, 0, 0, 255] }),
+        }),
+      });
+    globalThis.Image = class {
+      src = '';
+      decode = async () => {};
+    } as unknown as typeof Image;
+    resetScrollSupport();
+    const { captureScreenshot } = await import('../../capture/screenshot');
+
+    await captureScreenshot({ method: 'visible' });
+
+    expect([lastOptions?.width, lastOptions?.height]).toEqual([800, 600]);
+    // Both the scrollbars and the scroll positions measure the elements being cloned.
+    expect(stylesReadByFilter()).toBe(2);
+  });
+
+  it('renders from the page origin and crops without scroll support', async () => {
+    setupDom();
+    Object.assign(globalThis.window, { scrollX: 40, scrollY: 300 });
+    globalThis.Image = class {
+      decode = async () => {
+        throw new Error('unsupported');
+      };
+    } as unknown as typeof Image;
+    resetScrollSupport();
+    const { captureScreenshot } = await import('../../capture/screenshot');
+
+    await captureScreenshot({ method: 'visible' });
+
+    expect([lastOptions?.width, lastOptions?.height]).toEqual([840, 900]);
+    // Scroll positions are not measured, so the clone stays unscrolled.
+    expect(stylesReadByFilter()).toBe(1);
+  });
+
+  it('reads the viewport size from the body in quirks mode', async () => {
+    const { body } = setupDom();
+    Object.assign(globalThis.document, { compatMode: 'BackCompat' });
+    body.clientWidth = 640;
+    body.clientHeight = 480;
+    const { captureScreenshot } = await import('../../capture/screenshot');
+
+    await captureScreenshot({ method: 'visible' });
+
+    expect([lastOptions?.width, lastOptions?.height]).toEqual([640, 480]);
   });
 
   it('captures a specific element when selector matches', async () => {
