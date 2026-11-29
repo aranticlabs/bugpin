@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { render } from 'preact';
-import type { WidgetConfig } from '../../config';
+import type { WidgetConfig } from '../../src/config';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import { installDom } from '../helpers/dom';
 import { installFabricMock } from '../helpers/fabric-mock';
@@ -210,7 +210,7 @@ afterEach(() => {
 
 describe('App interactions', () => {
   it('opens the widget and submits a report', async () => {
-    const { App } = await import('../../components/App');
+    const { App } = await import('../../src/components/App');
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -261,7 +261,7 @@ describe('App interactions', () => {
   });
 
   it('annotates uploaded media', async () => {
-    const { App } = await import('../../components/App');
+    const { App } = await import('../../src/components/App');
 
     const container = document.createElement('div');
     document.body.appendChild(container);

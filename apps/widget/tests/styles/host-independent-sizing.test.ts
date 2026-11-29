@@ -23,7 +23,7 @@ describe('widget sizing', () => {
   });
 
   it('pins the Tailwind length tokens in px', async () => {
-    const css = await Bun.file(resolve(WIDGET_ROOT, 'styles/main.css')).text();
+    const css = await Bun.file(resolve(WIDGET_ROOT, 'src/styles/main.css')).text();
 
     expect(css).toMatch(/--spacing:\s*4px\s*;/);
     expect(css).toMatch(/--text-sm:\s*14px\s*;/);

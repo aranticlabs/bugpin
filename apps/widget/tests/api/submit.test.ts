@@ -44,7 +44,7 @@ describe('submit API', () => {
       request.respond(200, JSON.stringify({ success: true, reportId: 'rpt_1' }));
     });
 
-    const { submitReport } = await import('../../api/submit');
+    const { submitReport } = await import('../../src/api/submit');
     globalThis.navigator = { onLine: true } as Navigator;
 
     const result = await submitReport({
@@ -90,7 +90,7 @@ describe('submit API', () => {
       );
     globalThis.fetch = mockFetch as unknown as typeof fetch;
 
-    const { fetchWidgetConfig } = await import('../../api/submit');
+    const { fetchWidgetConfig } = await import('../../src/api/submit');
 
     const result = await fetchWidgetConfig('proj_key', 'https://example.com');
     expect(result.projectName).toBe('Project');

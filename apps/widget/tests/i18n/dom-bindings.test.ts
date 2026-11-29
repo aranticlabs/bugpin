@@ -6,7 +6,7 @@ import {
   getLocale,
   installLanguageObservers,
   publicSetLanguage,
-} from '../../i18n/index';
+} from '../../src/i18n/index';
 
 interface InfoCapture {
   calls: string[];

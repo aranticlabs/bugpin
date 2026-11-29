@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { installDom } from '../helpers/dom';
-import { copiedStyleProperties, recordCustomProperties } from '../../capture/clone-styles';
+import { copiedStyleProperties, recordCustomProperties } from '../../src/capture/clone-styles';
 
 let restoreDom: () => void;
 

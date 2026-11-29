@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { render } from 'preact';
-import type { WidgetConfig } from '../../config';
-import type { CapturedMedia } from '../../components/ScreenshotManager';
-import type { RecorderOptions, RecordingResult, RecordingSession } from '../../capture/recorder';
+import type { WidgetConfig } from '../../src/config';
+import type { CapturedMedia } from '../../src/components/ScreenshotManager';
+import type {
+  RecorderOptions,
+  RecordingResult,
+  RecordingSession,
+} from '../../src/capture/recorder';
 import { installDom } from '../helpers/dom';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
-import { draftStorage } from '../../storage/draft-storage';
-import type { RecordingDependencies } from '../../hooks/use-screen-recording';
-import { submitReport as submitReportApi } from '../../api/submit';
-import { t } from '../../i18n/index';
+import { draftStorage } from '../../src/storage/draft-storage';
+import type { RecordingDependencies } from '../../src/hooks/use-screen-recording';
+import { submitReport as submitReportApi } from '../../src/api/submit';
+import { t } from '../../src/i18n/index';
 
 const CONSENT_KEY = 'bugpin-skip-recording-consent';
 const originalSetTimeout = globalThis.setTimeout;
@@ -109,7 +113,7 @@ async function flush(): Promise<void> {
 
 async function renderOpenApp(overrides: Partial<WidgetConfig> = {}, supported = true) {
   // @ts-expect-error - Query params in import for test isolation
-  const { App } = await import('../../components/App?app-recording');
+  const { App } = await import('../../src/components/App?app-recording');
   render(
     <App
       config={{ ...config, ...overrides }}
@@ -133,7 +137,7 @@ async function renderOpenApp(overrides: Partial<WidgetConfig> = {}, supported = 
 
 async function renderClosedApp(overrides: Partial<WidgetConfig> = {}, supported = true) {
   // @ts-expect-error - Query params in import for test isolation
-  const { App } = await import('../../components/App?app-recording');
+  const { App } = await import('../../src/components/App?app-recording');
   render(
     <App
       config={{ ...config, ...overrides }}
@@ -181,7 +185,7 @@ const clips = () => dialogProps?.media as CapturedMedia[];
 
 beforeEach(async () => {
   restoreDom = installDom();
-  const { defaultConfig } = await import('../../config');
+  const { defaultConfig } = await import('../../src/config');
   config = {
     ...defaultConfig,
     apiKey: 'proj_key',

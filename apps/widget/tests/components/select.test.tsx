@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { installDom } from '../helpers/dom';
-import { Select } from '../../components/ui/select';
+import { Select } from '../../src/components/ui/select';
 
 const OPTIONS = [
   { value: 'high', label: 'High' },

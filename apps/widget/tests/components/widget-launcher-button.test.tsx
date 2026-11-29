@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { render } from 'preact';
-import { WidgetLauncherButton } from '../../components/WidgetLauncherButton';
+import { WidgetLauncherButton } from '../../src/components/WidgetLauncherButton';
 import { installDom } from '../helpers/dom';
 import { LAUNCHER_TOOLTIP_DELAY_MS } from '@shared/tooltip-position.js';
 

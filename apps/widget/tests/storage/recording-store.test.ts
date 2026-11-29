@@ -58,7 +58,7 @@ describe('recording store', () => {
   it('does not open IndexedDB when there is no pending flag', async () => {
     const open = spyOn(globalThis.indexedDB, 'open');
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?no-pending');
+    const { recordingStore } = await import('../../src/storage/recording-store?no-pending');
     expect(await recordingStore.recover('no-pending')).toBeNull();
     expect(open).toHaveBeenCalledTimes(0);
   });
@@ -66,7 +66,7 @@ describe('recording store', () => {
   it('does not open IndexedDB for expiry when storage was never used', async () => {
     const open = spyOn(globalThis.indexedDB, 'open');
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?unused-expiry');
+    const { recordingStore } = await import('../../src/storage/recording-store?unused-expiry');
     expect(await recordingStore.expire()).toBe(false);
     expect(open).toHaveBeenCalledTimes(0);
   });
@@ -79,7 +79,7 @@ describe('recording store', () => {
     globalThis.indexedDB = undefined as unknown as IDBFactory;
     try {
       // @ts-expect-error - Query params isolate the module-level database handle.
-      const { recordingStore } = await import('../../storage/recording-store?recovery-failure');
+      const { recordingStore } = await import('../../src/storage/recording-store?recovery-failure');
       expect(await recordingStore.recover(apiKey)).toBeNull();
       expect(localStorage.getItem(pendingKey)).toBe('1-session');
     } finally {
@@ -89,7 +89,7 @@ describe('recording store', () => {
 
   it('stores chunks and rebuilds them in index order', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?ordered-chunks');
+    const { recordingStore } = await import('../../src/storage/recording-store?ordered-chunks');
     const apiKey = 'recording-recovery';
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -117,7 +117,7 @@ describe('recording store', () => {
     localStorage.setItem(`${HEARTBEAT_KEY_PREFIX}${apiKey}`, '1');
 
     // @ts-expect-error - Query params simulate the page after a reload.
-    const reloaded = await import('../../storage/recording-store?ordered-chunks-reload');
+    const reloaded = await import('../../src/storage/recording-store?ordered-chunks-reload');
     const recovered = await reloaded.recordingStore.recover(apiKey, 'owner@example.COM');
     expect(recovered).toMatchObject({
       sessionId,
@@ -129,7 +129,7 @@ describe('recording store', () => {
       height: 1080,
     });
     expect([...new Uint8Array(await recovered!.blob.arrayBuffer())]).toEqual([1, 2, 3, 4]);
-    const { buildSubmitFormData } = await import('../../api/submit-form');
+    const { buildSubmitFormData } = await import('../../src/api/submit-form');
     const { formData } = buildSubmitFormData({
       title: 'Recovered recording',
       priority: 'medium',
@@ -144,7 +144,7 @@ describe('recording store', () => {
 
   it('deletes a pending recording owned by another reporter', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?owner-mismatch');
+    const { recordingStore } = await import('../../src/storage/recording-store?owner-mismatch');
     const apiKey = 'recording-owner-mismatch';
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -156,7 +156,7 @@ describe('recording store', () => {
     localStorage.setItem(`${HEARTBEAT_KEY_PREFIX}${apiKey}`, '1');
 
     // @ts-expect-error - Query params simulate the page after a reload.
-    const reloaded = await import('../../storage/recording-store?owner-mismatch-reload');
+    const reloaded = await import('../../src/storage/recording-store?owner-mismatch-reload');
     expect(await reloaded.recordingStore.recover(apiKey, 'new@example.com')).toBeNull();
     expect(localStorage.getItem(`${PENDING_KEY_PREFIX}${apiKey}`)).toBeNull();
     expect(await reloaded.recordingStore.recover(apiKey, 'old@example.com')).toBeNull();
@@ -164,7 +164,7 @@ describe('recording store', () => {
 
   it('clears completed sessions and blocks a second recent recording', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?cleanup');
+    const { recordingStore } = await import('../../src/storage/recording-store?cleanup');
     const apiKey = 'recording-cleanup';
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -184,7 +184,7 @@ describe('recording store', () => {
   it('lets a new recording start over an abandoned session and still recovers it', async () => {
     const apiKey = 'recording-abandoned';
     // @ts-expect-error - Query params simulate the tab that crashed.
-    const crashed = await import('../../storage/recording-store?abandoned-crashed');
+    const crashed = await import('../../src/storage/recording-store?abandoned-crashed');
     const abandonedId = await crashed.recordingStore.begin({
       apiKey,
       mimeType: 'video/webm',
@@ -194,7 +194,7 @@ describe('recording store', () => {
     localStorage.setItem(`${HEARTBEAT_KEY_PREFIX}${apiKey}`, String(Date.now() - 91 * 1000));
 
     // @ts-expect-error - Query params simulate a second tab that stayed open.
-    const { recordingStore } = await import('../../storage/recording-store?abandoned-second');
+    const { recordingStore } = await import('../../src/storage/recording-store?abandoned-second');
     expect(recordingStore.isStartBlocked(apiKey)).toBe(false);
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -210,7 +210,7 @@ describe('recording store', () => {
 
   it('blocks a second start only while the pending session keeps a heartbeat', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?liveness');
+    const { recordingStore } = await import('../../src/storage/recording-store?liveness');
     const apiKey = 'recording-liveness';
     await recordingStore.begin({ apiKey, mimeType: 'video/webm', hasAudio: false });
     expect(recordingStore.isStartBlocked(apiKey)).toBe(true);
@@ -223,7 +223,7 @@ describe('recording store', () => {
 
   it('released sessions stop blocking new recordings but stay recoverable', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?release');
+    const { recordingStore } = await import('../../src/storage/recording-store?release');
     const apiKey = 'recording-release';
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -242,7 +242,7 @@ describe('recording store', () => {
 
   it('clears the heartbeat on page hide so a reload recovers without waiting', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?pagehide');
+    const { recordingStore } = await import('../../src/storage/recording-store?pagehide');
     const apiKey = 'recording-pagehide';
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -259,7 +259,7 @@ describe('recording store', () => {
 
   it('does not let a duplicated tab take over a live recording', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?duplicate-original');
+    const { recordingStore } = await import('../../src/storage/recording-store?duplicate-original');
     const apiKey = 'recording-duplicate';
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -270,7 +270,7 @@ describe('recording store', () => {
     window.sessionStorage.setItem('bugpin-recording-tab-id', 'copied-from-original');
 
     // @ts-expect-error - Query params simulate the duplicated tab.
-    const duplicate = await import('../../storage/recording-store?duplicate-copy');
+    const duplicate = await import('../../src/storage/recording-store?duplicate-copy');
     let settled = false;
     const recovery = duplicate.recordingStore.recover(apiKey).then((result: unknown) => {
       settled = true;
@@ -286,7 +286,7 @@ describe('recording store', () => {
 
   it('waits for another tab heartbeat to expire and then recovers', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?active-owner');
+    const { recordingStore } = await import('../../src/storage/recording-store?active-owner');
     const apiKey = 'recording-active-tab';
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -305,7 +305,7 @@ describe('recording store', () => {
     }) as typeof setTimeout;
     try {
       // @ts-expect-error - Query params simulate a separate tab module instance.
-      const secondTabModule = await import('../../storage/recording-store?second-tab');
+      const secondTabModule = await import('../../src/storage/recording-store?second-tab');
       const secondTabStore = secondTabModule.recordingStore;
       expect((await secondTabStore.recover(apiKey))?.sessionId).toBe(sessionId);
     } finally {
@@ -316,7 +316,7 @@ describe('recording store', () => {
 
   it('does not accept chunk writes after cleanup starts', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?cleanup-race');
+    const { recordingStore } = await import('../../src/storage/recording-store?cleanup-race');
     const apiKey = 'recording-cleanup-race';
     const sessionId = await recordingStore.begin({
       apiKey,
@@ -351,7 +351,7 @@ describe('recording store', () => {
     localStorage.setItem(STORAGE_USED_KEY, 'true');
 
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { recordingStore } = await import('../../storage/recording-store?expiry');
+    const { recordingStore } = await import('../../src/storage/recording-store?expiry');
     expect(await recordingStore.expire()).toBe(true);
     expect(await countRecords('sessions')).toBe(0);
     expect(await countRecords('chunks')).toBe(0);

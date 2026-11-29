@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
-import { resetScrollSupport } from '../../capture/scroll-support';
+import { resetScrollSupport } from '../../src/capture/scroll-support';
 
 let lastOptions: Record<string, unknown> | undefined;
 const toCanvasSpy = mock(async (_element: unknown, options?: Record<string, unknown>) => {
@@ -182,7 +182,7 @@ describe('captureScreenshot', () => {
         ),
       });
       html.querySelectorAll = (selector: string) => (selector === 'img' ? [image] : []);
-      const { captureScreenshot } = await import('../../capture/screenshot');
+      const { captureScreenshot } = await import('../../src/capture/screenshot');
 
       expect(await captureScreenshot({ method: 'visible' })).toBe('data:image/png;base64,stub');
       expect(widget.style.visibility).toBe('visible');
@@ -235,7 +235,7 @@ describe('captureScreenshot', () => {
       return 0 as unknown as number;
     }) as typeof setTimeout;
 
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
     const result = await captureScreenshot({ method: 'visible', useScreenCaptureAPI: true });
 
     expect(result).toBe('data:image/png;base64,screen');
@@ -274,7 +274,7 @@ describe('captureScreenshot', () => {
       return 0 as unknown as number;
     }) as typeof setTimeout;
 
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
     const result = await captureScreenshot({
       method: 'visible',
       useScreenCaptureAPI: true,
@@ -299,7 +299,7 @@ describe('captureScreenshot', () => {
     } as unknown as Navigator;
     const session = { grabFrame: async () => 'data:image/png;base64,session', stop: mock() };
 
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
     const result = await captureScreenshot({
       useScreenCaptureAPI: true,
       screenCaptureSession: session,
@@ -333,7 +333,7 @@ describe('captureScreenshot', () => {
     }) as typeof setTimeout;
 
     const { captureScreenshot, openScreenCaptureSession } =
-      await import('../../capture/screenshot');
+      await import('../../src/capture/screenshot');
     const session = await openScreenCaptureSession();
     track.readyState = 'ended';
 
@@ -370,7 +370,7 @@ describe('captureScreenshot', () => {
     }) as typeof setTimeout;
 
     const { captureScreenshot, openScreenCaptureSession } =
-      await import('../../capture/screenshot');
+      await import('../../src/capture/screenshot');
     const session = await openScreenCaptureSession();
 
     await expect(session.grabFrame()).rejects.toThrow('Screen sharing has no frame yet');
@@ -400,7 +400,7 @@ describe('captureScreenshot', () => {
         return 0 as unknown as number;
       }) as typeof setTimeout;
 
-      const { openScreenCaptureSession } = await import('../../capture/screenshot');
+      const { openScreenCaptureSession } = await import('../../src/capture/screenshot');
       const opening = openScreenCaptureSession();
       await Promise.resolve();
       await Promise.resolve();
@@ -415,7 +415,7 @@ describe('captureScreenshot', () => {
 
   it('captures visible viewport and restores visibility', async () => {
     const { html, widget } = setupDom();
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
 
     const result = await captureScreenshot({ method: 'visible' });
 
@@ -453,7 +453,7 @@ describe('captureScreenshot', () => {
       decode = async () => {};
     } as unknown as typeof Image;
     resetScrollSupport();
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
 
     await captureScreenshot({ method: 'visible' });
 
@@ -471,7 +471,7 @@ describe('captureScreenshot', () => {
       };
     } as unknown as typeof Image;
     resetScrollSupport();
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
 
     await captureScreenshot({ method: 'visible' });
 
@@ -520,7 +520,7 @@ describe('captureScreenshot', () => {
 
     it('captures the area by itself without scroll support', async () => {
       const { area, drawn } = setupScrolledArea(false);
-      const { captureScreenshot } = await import('../../capture/screenshot');
+      const { captureScreenshot } = await import('../../src/capture/screenshot');
 
       await captureScreenshot({ method: 'visible' });
 
@@ -533,7 +533,7 @@ describe('captureScreenshot', () => {
 
     it('captures the whole viewport with scroll support', async () => {
       const { html } = setupScrolledArea(true);
-      const { captureScreenshot } = await import('../../capture/screenshot');
+      const { captureScreenshot } = await import('../../src/capture/screenshot');
 
       await captureScreenshot({ method: 'visible' });
 
@@ -544,7 +544,7 @@ describe('captureScreenshot', () => {
     it('captures the page when the window is scrolled', async () => {
       const { html } = setupScrolledArea(false);
       Object.assign(globalThis.window, { scrollY: 50 });
-      const { captureScreenshot } = await import('../../capture/screenshot');
+      const { captureScreenshot } = await import('../../src/capture/screenshot');
 
       await captureScreenshot({ method: 'visible' });
 
@@ -561,7 +561,7 @@ describe('captureScreenshot', () => {
         (element as unknown) === body
           ? { overflowX: 'visible', overflowY: 'auto' }
           : getComputedStyle(element)) as typeof window.getComputedStyle;
-      const { captureScreenshot } = await import('../../capture/screenshot');
+      const { captureScreenshot } = await import('../../src/capture/screenshot');
 
       await captureScreenshot({ method: 'visible' });
 
@@ -574,7 +574,7 @@ describe('captureScreenshot', () => {
     Object.assign(globalThis.document, { compatMode: 'BackCompat' });
     body.clientWidth = 640;
     body.clientHeight = 480;
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
 
     await captureScreenshot({ method: 'visible' });
 
@@ -584,7 +584,7 @@ describe('captureScreenshot', () => {
   it('captures a specific element when selector matches', async () => {
     const selectorElement = new FakeElement('div', 'target');
     setupDom({ selectorElement });
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
 
     await captureScreenshot({ method: 'element', selector: '#target' });
     expect(toCanvasSpy).toHaveBeenCalledWith(selectorElement, expect.any(Object));
@@ -592,7 +592,7 @@ describe('captureScreenshot', () => {
 
   it('throws for missing or invalid element selector', async () => {
     setupDom({ selectorElement: null });
-    const { captureScreenshot } = await import('../../capture/screenshot');
+    const { captureScreenshot } = await import('../../src/capture/screenshot');
 
     await expect(captureScreenshot({ method: 'element' })).rejects.toThrow('Selector required');
     await expect(captureScreenshot({ method: 'element', selector: '#missing' })).rejects.toThrow(

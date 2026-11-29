@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
 import { installMockXMLHttpRequest } from '../helpers/xhr';
-import { t } from '../../i18n/index';
+import { t } from '../../src/i18n/index';
 
 const originalFetch = globalThis.fetch;
 const originalWindow = globalThis.window;
@@ -72,8 +72,8 @@ describe('submit API (offline + errors)', () => {
     };
     globalThis.fetch = mockFetch as unknown as typeof fetch;
 
-    const { submitReport } = await import('../../api/submit');
-    const { clearBuffer, getPendingCount } = await import('../../storage/report-buffer');
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingCount } = await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     const result = await submitReport({
@@ -97,8 +97,8 @@ describe('submit API (offline + errors)', () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
 
-    const { submitReport } = await import('../../api/submit');
-    const { clearBuffer, getPendingReports } = await import('../../storage/report-buffer');
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingReports } = await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     const result = await submitReport({
@@ -129,8 +129,8 @@ describe('submit API (offline + errors)', () => {
       return new Response(JSON.stringify({ success: true }), { status: 200 });
     }) as unknown as typeof fetch;
 
-    const { submitReport } = await import('../../api/submit');
-    const { clearBuffer, getPendingCount } = await import('../../storage/report-buffer');
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingCount } = await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     await expect(
@@ -151,8 +151,8 @@ describe('submit API (offline + errors)', () => {
     installMockXMLHttpRequest((request) => request.fail());
     globalThis.fetch = (async () => new Response('', { status: 502 })) as unknown as typeof fetch;
 
-    const { submitReport } = await import('../../api/submit');
-    const { clearBuffer, getPendingCount } = await import('../../storage/report-buffer');
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingCount } = await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     await expect(
@@ -175,7 +175,7 @@ describe('submit API (offline + errors)', () => {
       request.respond(200, JSON.stringify({ success: true, reportId: 'rpt_1', duplicate: true }));
     });
 
-    const { submitReport } = await import('../../api/submit');
+    const { submitReport } = await import('../../src/api/submit');
     const result = await submitReport({
       submissionId: 'submission-repeat',
       apiKey: 'proj_key',
@@ -198,7 +198,7 @@ describe('submit API (offline + errors)', () => {
       request.respond(200, JSON.stringify({ success: true, reportId: 'rpt_1' }));
     });
 
-    const { submitReport } = await import('../../api/submit');
+    const { submitReport } = await import('../../src/api/submit');
     await submitReport({
       apiKey: 'proj_key',
       serverUrl: 'https://example.com',
@@ -216,8 +216,8 @@ describe('submit API (offline + errors)', () => {
       request.respond(400, JSON.stringify({ success: false, message: 'Nope' }));
     });
 
-    const { submitReport } = await import('../../api/submit');
-    const { clearBuffer, getPendingCount } = await import('../../storage/report-buffer');
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingCount } = await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     await expect(
@@ -236,7 +236,7 @@ describe('submit API (offline + errors)', () => {
     globalThis.navigator = { onLine: true } as Navigator;
     installMockXMLHttpRequest((request) => request.respond(413, ''));
 
-    const { submitReport } = await import('../../api/submit');
+    const { submitReport } = await import('../../src/api/submit');
 
     await expect(
       submitReport({
@@ -262,7 +262,7 @@ describe('submit API (offline + errors)', () => {
       )
     );
 
-    const { submitReport } = await import('../../api/submit');
+    const { submitReport } = await import('../../src/api/submit');
     await expect(
       submitReport({
         apiKey: 'proj_key',
@@ -278,8 +278,8 @@ describe('submit API (offline + errors)', () => {
     globalThis.navigator = { onLine: true } as Navigator;
     installMockXMLHttpRequest(() => undefined);
 
-    const { submitReport } = await import('../../api/submit');
-    const { clearBuffer, getPendingCount } = await import('../../storage/report-buffer');
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingCount } = await import('../../src/storage/report-buffer');
     await clearBuffer();
     const controller = new AbortController();
     const submission = submitReport(
@@ -308,7 +308,7 @@ describe('submit API (offline + errors)', () => {
     const controller = new AbortController();
     controller.abort();
 
-    const { submitReport } = await import('../../api/submit');
+    const { submitReport } = await import('../../src/api/submit');
 
     await expect(
       submitReport(
@@ -328,7 +328,7 @@ describe('submit API (offline + errors)', () => {
 
 describe('submit API (media + config)', () => {
   it('pairs metadata with filenames across mixed uploads and recordings', async () => {
-    const { buildSubmitFormData } = await import('../../api/submit-form');
+    const { buildSubmitFormData } = await import('../../src/api/submit-form');
     const { formData } = buildSubmitFormData({
       title: 'Mixed media',
       priority: 'medium',
@@ -387,7 +387,7 @@ describe('submit API (media + config)', () => {
       request.respond(200, JSON.stringify({ success: true, reportId: 'rpt_2' }));
     });
 
-    const { submitReport } = await import('../../api/submit');
+    const { submitReport } = await import('../../src/api/submit');
 
     await submitReport(
       {
@@ -432,7 +432,7 @@ describe('submit API (media + config)', () => {
   });
 
   it('includes the submission ID in the data field', async () => {
-    const { buildSubmitFormData } = await import('../../api/submit-form');
+    const { buildSubmitFormData } = await import('../../src/api/submit-form');
     const { formData } = buildSubmitFormData({
       submissionId: 'submission-form',
       title: 'Bug report',
@@ -444,7 +444,7 @@ describe('submit API (media + config)', () => {
   });
 
   it('creates submission IDs the server accepts, with or without randomUUID', async () => {
-    const { createSubmissionId } = await import('../../api/submit-form');
+    const { createSubmissionId } = await import('../../src/api/submit-form');
     const pattern = /^[A-Za-z0-9_-]{8,64}$/;
     expect(createSubmissionId()).toMatch(pattern);
 
@@ -463,7 +463,7 @@ describe('submit API (media + config)', () => {
   });
 
   it('counts the JSON field in the request size', async () => {
-    const { buildSubmitFormData } = await import('../../api/submit-form');
+    const { buildSubmitFormData } = await import('../../src/api/submit-form');
     const { formData, byteSize } = buildSubmitFormData({
       title: 'Bug report',
       description: 'Description',
@@ -491,7 +491,7 @@ describe('submit API (media + config)', () => {
     const oversized = new Blob([]);
     Object.defineProperty(oversized, 'size', { value: 256 * 1024 * 1024 + 1 });
 
-    const { submitReport } = await import('../../api/submit');
+    const { submitReport } = await import('../../src/api/submit');
 
     await expect(
       submitReport({
@@ -511,7 +511,7 @@ describe('submit API (media + config)', () => {
       new Response(JSON.stringify({ success: false, message: 'No config' }), { status: 500 });
     globalThis.fetch = mockFetch as unknown as typeof fetch;
 
-    const { fetchWidgetConfig } = await import('../../api/submit');
+    const { fetchWidgetConfig } = await import('../../src/api/submit');
 
     await expect(fetchWidgetConfig('proj_key', 'https://example.com')).rejects.toThrow('No config');
   });

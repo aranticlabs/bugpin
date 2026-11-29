@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { AnnotationCanvas } from '../../annotate/AnnotationCanvas';
+import { AnnotationCanvas } from '../../src/annotate/AnnotationCanvas';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

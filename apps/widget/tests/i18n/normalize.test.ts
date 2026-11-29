@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { normalizeLocale } from '../../i18n/normalize';
+import { normalizeLocale } from '../../src/i18n/normalize';
 
 describe('normalizeLocale', () => {
   describe('supported primary tags', () => {

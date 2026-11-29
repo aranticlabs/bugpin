@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:test';
 import { render, type ComponentProps } from 'preact';
-import type { WidgetDialog } from '../../components/WidgetDialog';
-import type { AnnotationCanvas } from '../../annotate/AnnotationCanvas';
-import type { WidgetConfig } from '../../config';
+import type { WidgetDialog } from '../../src/components/WidgetDialog';
+import type { AnnotationCanvas } from '../../src/annotate/AnnotationCanvas';
+import type { WidgetConfig } from '../../src/config';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
-import type { FormData as WidgetFormData } from '../../components/WidgetDialog';
+import type { FormData as WidgetFormData } from '../../src/components/WidgetDialog';
 import { installDom } from '../helpers/dom';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
-import { recordingStore } from '../../storage/recording-store';
-import { draftStorage } from '../../storage/draft-storage';
-import type { SendOptions, SubmitReportInput } from '../../api/submit';
-import { t } from '../../i18n/index';
+import { recordingStore } from '../../src/storage/recording-store';
+import { draftStorage } from '../../src/storage/draft-storage';
+import type { SendOptions, SubmitReportInput } from '../../src/api/submit';
+import { t } from '../../src/i18n/index';
 
 const captureScreenshot = mock(async () => 'data:image/png;base64,abc');
 const captureContext = mock(() => ({
@@ -245,7 +245,7 @@ function barHandle(container: HTMLElement): Element | null {
 describe('App state transitions', () => {
   it('opens via event and persists draft on close', async () => {
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?app-state');
+    const { App } = await import('../../src/components/App?app-state');
     const container = document.createElement('div');
     document.body.appendChild(container);
 
@@ -302,7 +302,7 @@ describe('App state transitions', () => {
       throw new Error('storage quota exceeded');
     };
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?draft-save-failure');
+    const { App } = await import('../../src/components/App?draft-save-failure');
     const container = document.createElement('div');
     document.body.appendChild(container);
 
@@ -345,7 +345,7 @@ describe('App state transitions', () => {
 
   it('prefills reporter fields without treating defaults as unsaved content', async () => {
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?reporter-prefill');
+    const { App } = await import('../../src/components/App?reporter-prefill');
     const container = document.createElement('div');
     document.body.appendChild(container);
     const config = {
@@ -414,7 +414,7 @@ describe('App state transitions', () => {
 
   it('submits prefilled reporter values and restores them after success', async () => {
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?reporter-submit');
+    const { App } = await import('../../src/components/App?reporter-submit');
     const container = document.createElement('div');
     document.body.appendChild(container);
     const config = {
@@ -467,7 +467,7 @@ describe('App state transitions', () => {
   it('captures screenshots from the screenshot capture bar and adds media', async () => {
     captureScreenshot.mockResolvedValueOnce('data:image/png;base64,abc');
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?app-state');
+    const { App } = await import('../../src/components/App?app-state');
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -504,7 +504,7 @@ describe('App state transitions', () => {
     });
 
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?app-state');
+    const { App } = await import('../../src/components/App?app-state');
     const container = document.createElement('div');
     document.body.appendChild(container);
     render(<App config={baseConfig} deps={appDeps} />, container);
@@ -528,7 +528,7 @@ describe('App state transitions', () => {
 
   it('saves annotations and updates media state', async () => {
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?app-state');
+    const { App } = await import('../../src/components/App?app-state');
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -573,7 +573,7 @@ describe('App state transitions', () => {
     'shows portal success only for delivered submissions (queued %s)',
     async (queued) => {
       submitReport.mockImplementationOnce(async () => ({ success: true, queued }));
-      const { App } = await import('../../components/App');
+      const { App } = await import('../../src/components/App');
       const container = document.createElement('div');
       document.body.appendChild(container);
       const portalUrl = 'https://feedback.example.test/reporter-portal/';
@@ -621,7 +621,7 @@ describe('App state transitions', () => {
       throw new Error('submit failed');
     });
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?app-state');
+    const { App } = await import('../../src/components/App?app-state');
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -664,7 +664,7 @@ describe('App state transitions', () => {
         })
     );
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?cancel-upload');
+    const { App } = await import('../../src/components/App?cancel-upload');
     const container = document.createElement('div');
     document.body.appendChild(container);
     render(<App config={baseConfig} deps={appDeps} />, container);
@@ -707,7 +707,7 @@ describe('App state transitions', () => {
     });
     submitReport.mockImplementationOnce(async () => ({ success: true, queued: true }));
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?submission-id');
+    const { App } = await import('../../src/components/App?submission-id');
     const container = document.createElement('div');
     document.body.appendChild(container);
     render(<App config={baseConfig} deps={appDeps} />, container);
@@ -759,7 +759,7 @@ describe('App state transitions', () => {
 describe('Screenshot bar and capture API', () => {
   async function renderApp(config: Partial<WidgetConfig> = {}, deps: Record<string, unknown> = {}) {
     // @ts-expect-error - Query params in import for test isolation
-    const { App } = await import('../../components/App?app-state');
+    const { App } = await import('../../src/components/App?app-state');
     const container = document.createElement('div');
     document.body.appendChild(container);
     render(<App config={{ ...baseConfig, ...config }} deps={{ ...appDeps, ...deps }} />, container);

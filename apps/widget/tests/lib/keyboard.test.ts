@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { matchesShortcut, parseShortcut } from '../../lib/keyboard';
+import { matchesShortcut, parseShortcut } from '../../src/lib/keyboard';
 
 const originalNavigator = globalThis.navigator;
 

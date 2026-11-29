@@ -63,7 +63,7 @@ afterEach(() => {
 
 describe('AnnotationCanvas', () => {
   it('renders and triggers save/cancel actions', async () => {
-    const { AnnotationCanvas } = await import('../../annotate/AnnotationCanvas');
+    const { AnnotationCanvas } = await import('../../src/annotate/AnnotationCanvas');
 
     const onSave = mock(() => undefined);
     const onCancel = mock(() => undefined);
@@ -113,7 +113,7 @@ describe('AnnotationCanvas', () => {
   });
 
   it('switches tools, colors, and zooms the canvas', async () => {
-    const { AnnotationCanvas } = await import('../../annotate/AnnotationCanvas');
+    const { AnnotationCanvas } = await import('../../src/annotate/AnnotationCanvas');
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -199,7 +199,7 @@ describe('AnnotationCanvas', () => {
   });
 
   it('enables undo/redo after a drawing event', async () => {
-    const { AnnotationCanvas } = await import('../../annotate/AnnotationCanvas');
+    const { AnnotationCanvas } = await import('../../src/annotate/AnnotationCanvas');
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -259,7 +259,7 @@ describe('AnnotationCanvas', () => {
   });
 
   it('updates cursor and drawing mode when switching tools', async () => {
-    const { AnnotationCanvas } = await import('../../annotate/AnnotationCanvas');
+    const { AnnotationCanvas } = await import('../../src/annotate/AnnotationCanvas');
 
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -412,7 +412,7 @@ describe('AnnotationCanvas', () => {
     }
 
     async function renderCanvas(onSave: (image: string, annotations: object) => void = () => {}) {
-      const { AnnotationCanvas } = await import('../../annotate/AnnotationCanvas');
+      const { AnnotationCanvas } = await import('../../src/annotate/AnnotationCanvas');
       const container = document.createElement('div');
       document.body.appendChild(container);
       render(

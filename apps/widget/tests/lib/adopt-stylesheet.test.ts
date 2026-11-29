@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { adoptStylesheet } from '../../lib/adopt-stylesheet';
+import { adoptStylesheet } from '../../src/lib/adopt-stylesheet';
 import { installDom } from '../helpers/dom';
 
 class FakeStyleSheet {

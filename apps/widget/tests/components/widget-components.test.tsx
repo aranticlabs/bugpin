@@ -13,11 +13,11 @@ if (!globalThis.cancelAnimationFrame) {
 import { afterAll, beforeAll, describe, it, expect } from 'bun:test';
 import { installDom } from '../helpers/dom';
 import { renderToString } from 'preact-render-to-string';
-import { Icon } from '../../components/Icon';
-import { WidgetLauncherButton } from '../../components/WidgetLauncherButton';
-import { ScreenshotManager, type CapturedMedia } from '../../components/ScreenshotManager';
-import { WidgetDialog } from '../../components/WidgetDialog';
-import type { WidgetConfig } from '../../config';
+import { Icon } from '../../src/components/Icon';
+import { WidgetLauncherButton } from '../../src/components/WidgetLauncherButton';
+import { ScreenshotManager, type CapturedMedia } from '../../src/components/ScreenshotManager';
+import { WidgetDialog } from '../../src/components/WidgetDialog';
+import type { WidgetConfig } from '../../src/config';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 
 let restoreDom: (() => void) | null = null;
@@ -477,7 +477,7 @@ describe('widget components', () => {
     }) as typeof requestAnimationFrame;
     globalThis.cancelAnimationFrame = (() => undefined) as typeof cancelAnimationFrame;
 
-    const { App } = await import('../../components/App');
+    const { App } = await import('../../src/components/App');
     const html = renderToString(<App config={baseConfig} />);
     expect(html).toContain('bugpin-container');
     expect(html).toContain('bugpin-theme-light');

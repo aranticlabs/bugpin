@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { ComponentChild, render } from 'preact';
 import { useState } from 'preact/hooks';
-import { formatDuration, VideoCaptureBar } from '../../components/VideoCaptureBar';
-import type { CaptureBarPosition } from '../../components/CaptureBar';
-import { ScreenCaptureConsentDialog } from '../../components/ScreenCaptureConsentDialog';
-import { ScreenRecordingPanel } from '../../components/ScreenRecordingPanel';
-import type { CapturedMedia } from '../../components/ScreenshotManager';
-import { WidgetDialog } from '../../components/WidgetDialog';
-import { WidgetLauncherButton } from '../../components/WidgetLauncherButton';
-import { t } from '../../i18n/index';
-import { Tooltip } from '../../components/ui/tooltip';
+import { formatDuration, VideoCaptureBar } from '../../src/components/VideoCaptureBar';
+import type { CaptureBarPosition } from '../../src/components/CaptureBar';
+import { ScreenCaptureConsentDialog } from '../../src/components/ScreenCaptureConsentDialog';
+import { ScreenRecordingPanel } from '../../src/components/ScreenRecordingPanel';
+import type { CapturedMedia } from '../../src/components/ScreenshotManager';
+import { WidgetDialog } from '../../src/components/WidgetDialog';
+import { WidgetLauncherButton } from '../../src/components/WidgetLauncherButton';
+import { t } from '../../src/i18n/index';
+import { Tooltip } from '../../src/components/ui/tooltip';
 import { installDom } from '../helpers/dom';
 
 const noop = () => undefined;

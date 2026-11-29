@@ -8,12 +8,12 @@ export default defineConfig({
   root: '.',
   resolve: {
     alias: {
-      '@shared': path.resolve(import.meta.dirname, '../shared'),
+      '@shared': path.resolve(import.meta.dirname, '../../packages/shared/src'),
     },
   },
   build: {
     lib: {
-      entry: 'index.ts',
+      entry: 'src/index.ts',
       name: 'BugPin',
       fileName: (format) => {
         if (format === 'iife') return 'widget.js';

@@ -5,8 +5,8 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "declarationDir": "./dist",
-    "rootDir": ".."
+    "rootDir": "../.."
   },
-  "include": ["./**/*.ts", "./**/*.tsx", "../shared/**/*.ts"],
-  "exclude": ["node_modules", "dist", "scripts", "tests", "vite.config.ts"]
+  "include": ["./src/**/*.ts", "./src/**/*.tsx", "../../packages/shared/src/**/*.ts"],
+  "exclude": ["node_modules", "dist", "../../packages/shared/src/version-compare.ts"]
 }

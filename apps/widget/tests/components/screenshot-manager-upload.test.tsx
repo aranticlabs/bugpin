@@ -5,10 +5,10 @@ import {
   formatMediaMeta,
   ScreenshotManager,
   type CapturedMedia,
-} from '../../components/ScreenshotManager';
-import { ScreenRecordingPanel } from '../../components/ScreenRecordingPanel';
+} from '../../src/components/ScreenshotManager';
+import { ScreenRecordingPanel } from '../../src/components/ScreenRecordingPanel';
 import { installDom } from '../helpers/dom';
-import { setLocale, t } from '../../i18n/index';
+import { setLocale, t } from '../../src/i18n/index';
 
 const originalFileReader = globalThis.FileReader;
 const originalImage = globalThis.Image;

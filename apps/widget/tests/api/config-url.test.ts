@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import widgetPackage from '../../package.json';
-import { buildWidgetConfigUrl, WIDGET_PACKAGE_VERSION } from '../../api/config-url';
+import { buildWidgetConfigUrl, WIDGET_PACKAGE_VERSION } from '../../src/api/config-url';
 
 describe('buildWidgetConfigUrl', () => {
   it('uses the package manifest version for programmatic initialization', () => {

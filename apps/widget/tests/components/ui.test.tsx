@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'bun:test';
 import { renderToString } from 'preact-render-to-string';
-import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
-import { Textarea } from '../../components/ui/textarea';
-import { Select } from '../../components/ui/select';
-import { Label } from '../../components/ui/label';
-import { Tabs } from '../../components/ui/tabs';
-import { Toast } from '../../components/ui/toast';
+import { Button } from '../../src/components/ui/button';
+import { Input } from '../../src/components/ui/input';
+import { Textarea } from '../../src/components/ui/textarea';
+import { Select } from '../../src/components/ui/select';
+import { Label } from '../../src/components/ui/label';
+import { Tabs } from '../../src/components/ui/tabs';
+import { Toast } from '../../src/components/ui/toast';
 
 describe('widget UI components', () => {
   it('renders a button with content', () => {

@@ -2,12 +2,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { installDom } from '../helpers/dom';
 
 let restoreDom: (() => void) | null = null;
-let captureModule: typeof import('../../capture/context');
+let captureModule: typeof import('../../src/capture/context');
 
 beforeAll(async () => {
   restoreDom = installDom('https://example.com/page?session=secret#section');
   // @ts-expect-error - Query params provide test module isolation.
-  captureModule = await import('../../capture/context?activity-capture');
+  captureModule = await import('../../src/capture/context?activity-capture');
 });
 
 beforeEach(() => {

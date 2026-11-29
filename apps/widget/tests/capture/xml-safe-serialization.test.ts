@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { toSvg } from 'html-to-image';
 import { installDom } from '../helpers/dom';
-import { withCaptureClone } from '../../capture/capture-clone';
+import { withCaptureClone } from '../../src/capture/capture-clone';
 import {
   isXmlSafeAttribute,
   removeXmlUnsafeAttributes,
-} from '../../capture/xml-safe-serialization';
+} from '../../src/capture/xml-safe-serialization';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 

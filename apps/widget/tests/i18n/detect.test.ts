@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { detectLocale, resolveLiveSwitch } from '../../i18n/detect';
+import { detectLocale, resolveLiveSwitch } from '../../src/i18n/detect';
 
 describe('detectLocale', () => {
   describe('manual mode', () => {

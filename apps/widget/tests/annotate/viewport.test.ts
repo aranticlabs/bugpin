@@ -12,7 +12,7 @@ import {
   zoomAtPoint,
   zoomLimits,
   type ViewportTransform,
-} from '../../annotate/viewport';
+} from '../../src/annotate/viewport';
 
 const view = { width: 1032, height: 632 };
 const scene = { width: 800, height: 600 };

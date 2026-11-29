@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { installDom } from '../helpers/dom';
-import { shareRepeatedStyles } from '../../capture/shared-styles';
+import { shareRepeatedStyles } from '../../src/capture/shared-styles';
 
 let restoreDom: () => void;
 

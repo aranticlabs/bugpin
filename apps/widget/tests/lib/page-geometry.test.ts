@@ -4,7 +4,7 @@ import {
   pageElementAtPoint,
   viewportScrolls,
   wheelTarget,
-} from '../../lib/page-geometry';
+} from '../../src/lib/page-geometry';
 import { installDom } from '../helpers/dom';
 
 let restoreDom: (() => void) | null = null;

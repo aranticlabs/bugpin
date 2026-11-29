@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { installDom } from '../helpers/dom';
-import { prepareClone, type CloneRecorders } from '../../capture/clone-preparation';
+import { prepareClone, type CloneRecorders } from '../../src/capture/clone-preparation';
 
 let restoreDom: () => void;
 

@@ -19,7 +19,7 @@ describe('draft storage', () => {
 
   it('saves form data to localStorage', async () => {
     // Import after DOM is set up
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
 
     const formData = {
       title: 'Test Bug',
@@ -47,7 +47,7 @@ describe('draft storage', () => {
   });
 
   it('loads form data from localStorage', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
 
     // Manually set localStorage data
     const key = `bugpin-draft-${TEST_API_KEY}`;
@@ -73,7 +73,7 @@ describe('draft storage', () => {
   });
 
   it('clears form data from localStorage', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
 
     // Set up a draft
     const key = `bugpin-draft-${TEST_API_KEY}`;
@@ -96,7 +96,7 @@ describe('draft storage', () => {
   });
 
   it('keeps drafts separate per API key', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
 
     const formData1 = {
       title: 'Bug for Project 1',
@@ -128,7 +128,7 @@ describe('draft storage', () => {
   });
 
   it('restores drafts owned by the same normalized reporter email', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const apiKey = `${TEST_API_KEY}-owner-match`;
     const formData = {
       title: 'Owned draft',
@@ -158,7 +158,7 @@ describe('draft storage', () => {
   });
 
   it('stores and restores Blob-backed media without conversion', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const apiKey = `${TEST_API_KEY}-blob`;
     const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'video/mp4' });
 
@@ -195,7 +195,7 @@ describe('draft storage', () => {
   });
 
   it('clears drafts and media owned by another or unknown reporter', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const formData = {
       title: 'Private draft',
       description: '',
@@ -227,7 +227,7 @@ describe('draft storage', () => {
   });
 
   it('clears owned drafts when the current session has no reporter email', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const apiKey = `${TEST_API_KEY}-guest-after-owner`;
     const formData = {
       title: 'Private draft',
@@ -254,7 +254,7 @@ describe('draft storage', () => {
   });
 
   it('clears leftover IndexedDB media when the form draft is missing', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const apiKey = `${TEST_API_KEY}-orphaned-media`;
     const formData = {
       title: 'Private draft',
@@ -282,7 +282,7 @@ describe('draft storage', () => {
   });
 
   it('restores unowned drafts for sessions without a reporter email', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const apiKey = `${TEST_API_KEY}-guest-legacy`;
     const formData = {
       title: 'Guest draft',
@@ -299,7 +299,7 @@ describe('draft storage', () => {
   });
 
   it('expires all draft media after seven days while keeping form text', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const apiKey = `${TEST_API_KEY}-expired-media`;
     await draftStorage.save(
       apiKey,
@@ -341,7 +341,7 @@ describe('draft storage', () => {
   });
 
   it('keeps fresh draft media and records its local expiry timestamp', async () => {
-    const { draftStorage } = await import('../../storage/draft-storage.js');
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const apiKey = `${TEST_API_KEY}-fresh-media`;
     await draftStorage.save(
       apiKey,
@@ -372,7 +372,7 @@ describe('draft storage', () => {
   it('does not open IndexedDB when no media expiry timestamp exists', async () => {
     const open = spyOn(globalThis.indexedDB, 'open');
     // @ts-expect-error - Query params isolate the module-level database handle.
-    const { draftStorage } = await import('../../storage/draft-storage?no-media-timestamp');
+    const { draftStorage } = await import('../../src/storage/draft-storage?no-media-timestamp');
 
     expect(await draftStorage.expireMedia(`${TEST_API_KEY}-no-media-timestamp`)).toBe(false);
     expect(open).toHaveBeenCalledTimes(0);

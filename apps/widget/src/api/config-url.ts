@@ -1,4 +1,4 @@
-import widgetPackage from '../package.json';
+import widgetPackage from '../../package.json';
 
 export const WIDGET_PACKAGE_VERSION = widgetPackage.version;
 

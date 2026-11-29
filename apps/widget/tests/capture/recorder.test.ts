@@ -7,7 +7,7 @@ import {
   requestRecordingStream,
   restrictCaptureToPage,
   startRecording,
-} from '../../capture/recorder';
+} from '../../src/capture/recorder';
 
 const originalNavigator = globalThis.navigator;
 const originalMediaRecorder = globalThis.MediaRecorder;

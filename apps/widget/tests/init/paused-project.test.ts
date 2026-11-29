@@ -31,7 +31,7 @@ describe('widget initialization for an inactive project', () => {
       message: 'Project is not active',
     });
 
-    const { default: BugPin } = await import('../../index');
+    const { default: BugPin } = await import('../../src/index');
     await BugPin.init({ apiKey: 'proj_paused', serverUrl: 'https://bugpin.example.com' });
 
     expect(document.getElementById('bugpin-widget')).toBeNull();

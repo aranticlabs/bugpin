@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { formatShortcut } from '../../hooks/use-recording-tools';
+import { formatShortcut } from '../../src/hooks/use-recording-tools';
 
 const originalNavigator = globalThis.navigator;
 

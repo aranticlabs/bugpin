@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { render } from 'preact';
-import { ScreenshotCaptureBar } from '../../components/ScreenshotCaptureBar';
+import { ScreenshotCaptureBar } from '../../src/components/ScreenshotCaptureBar';
 import { installDom } from '../helpers/dom';
-import { t } from '../../i18n/index';
+import { t } from '../../src/i18n/index';
 
 let restoreDom: (() => void) | null = null;
 let container: HTMLElement;

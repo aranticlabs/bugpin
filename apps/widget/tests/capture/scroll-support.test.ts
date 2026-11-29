@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { canRenderScrollPositions, resetScrollSupport } from '../../capture/scroll-support';
+import { canRenderScrollPositions, resetScrollSupport } from '../../src/capture/scroll-support';
 
 const originalImage = globalThis.Image;
 const originalDocument = globalThis.document;

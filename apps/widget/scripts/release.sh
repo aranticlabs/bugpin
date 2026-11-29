@@ -7,7 +7,7 @@ version=${WIDGET_VERSION:-}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Specify a stable widget version with v=X.Y.Z."
 tag="widget-v$version"
 [[ $(git branch --show-current) == main ]] || fail "Run widget releases on main."
-manifest=src/widget/package.json
+manifest=apps/widget/package.json
 package=$(node -p "require('./$manifest').name")
 
 require_clean_tree() {
@@ -49,7 +49,7 @@ case "${1:-}" in
     trap 'rm -rf "$work"' EXIT
     mkdir "$work/source"
     git archive "$release_commit" | tar -x -C "$work/source"
-    if ! (cd "$work/source" && bun install --frozen-lockfile && cd src/widget && bun run build && npm pack --pack-destination "$work"); then
+    if ! (cd "$work/source" && bun install --frozen-lockfile && cd apps/widget && bun run build && npm pack --pack-destination "$work"); then
       if (( bumped )); then
         echo "A version bump commit ($release_commit) was created in this run. To undo it, run: git revert $release_commit" >&2
       fi

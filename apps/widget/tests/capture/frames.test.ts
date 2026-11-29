@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { toSvg } from 'html-to-image';
 import { installDom } from '../helpers/dom';
-import { withCaptureClone } from '../../capture/capture-clone';
-import { recordFrames } from '../../capture/frames';
+import { withCaptureClone } from '../../src/capture/capture-clone';
+import { recordFrames } from '../../src/capture/frames';
 
 // DOM globals used by html-to-image that installDom does not provide.
 const EXTRA_DOM_GLOBALS = [

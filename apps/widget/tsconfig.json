@@ -24,9 +24,9 @@
     "resolveJsonModule": true,
     "types": ["bun"],
     "paths": {
-      "@shared/*": ["../shared/*"]
+      "@shared/*": ["../../packages/shared/src/*"]
     }
   },
-  "include": ["./**/*.ts", "./**/*.tsx", "../shared/**/*.ts"],
-  "exclude": ["node_modules"]
+  "include": ["./**/*.ts", "./**/*.tsx", "../../packages/shared/src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
 }

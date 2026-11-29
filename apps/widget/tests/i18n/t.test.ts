@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { __resetI18nForTests, getLocale, setLocale, subscribe, t } from '../../i18n/index';
-import en from '../../i18n/locales/en';
-import de from '../../i18n/locales/de';
-import es from '../../i18n/locales/es';
-import fr from '../../i18n/locales/fr';
-import italian from '../../i18n/locales/it';
-import ja from '../../i18n/locales/ja';
-import nl from '../../i18n/locales/nl';
-import ptBR from '../../i18n/locales/pt-BR';
-import zh from '../../i18n/locales/zh';
+import { __resetI18nForTests, getLocale, setLocale, subscribe, t } from '../../src/i18n/index';
+import en from '../../src/i18n/locales/en';
+import de from '../../src/i18n/locales/de';
+import es from '../../src/i18n/locales/es';
+import fr from '../../src/i18n/locales/fr';
+import italian from '../../src/i18n/locales/it';
+import ja from '../../src/i18n/locales/ja';
+import nl from '../../src/i18n/locales/nl';
+import ptBR from '../../src/i18n/locales/pt-BR';
+import zh from '../../src/i18n/locales/zh';
 
 describe('widget i18n runtime', () => {
   beforeEach(() => {

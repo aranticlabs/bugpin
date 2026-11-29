@@ -97,7 +97,7 @@ describe('report buffer', () => {
     globalThis.IDBCursor = undefined as unknown as typeof IDBCursor;
 
     const { getPendingReports, getPendingCount, removeBufferedReport, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     const reports = await getPendingReports();
     const count = await getPendingCount();
 
@@ -110,7 +110,7 @@ describe('report buffer', () => {
 
   it('preserves recording metadata through offline storage and retry', async () => {
     const { bufferReport, getPendingCount, getPendingReports, clearBuffer, syncPendingReports } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     const id = await bufferReport({
@@ -160,7 +160,7 @@ describe('report buffer', () => {
   });
 
   it('skips sync when offline', async () => {
-    const { syncPendingReports } = await import('../../storage/report-buffer');
+    const { syncPendingReports } = await import('../../src/storage/report-buffer');
     const result = await syncPendingReports();
     expect(result.synced).toBe(0);
     expect(result.failed).toBe(0);
@@ -168,7 +168,7 @@ describe('report buffer', () => {
 
   it('syncs pending reports and clears buffer', async () => {
     const { bufferReport, syncPendingReports, getPendingCount, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     await bufferReport({
@@ -191,7 +191,7 @@ describe('report buffer', () => {
 
   it('removes report after max retry attempts', async () => {
     const { bufferReport, syncPendingReports, getPendingCount, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     await bufferReport({
@@ -232,7 +232,7 @@ describe('report buffer', () => {
 
   it('submits a quota-limited buffered report without its video', async () => {
     const { bufferReport, syncPendingReports, getPendingCount, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
 
     await bufferReport({
@@ -277,7 +277,7 @@ describe('report buffer', () => {
   });
 
   it('starts and stops auto sync', async () => {
-    const { startAutoSync, stopAutoSync } = await import('../../storage/report-buffer');
+    const { startAutoSync, stopAutoSync } = await import('../../src/storage/report-buffer');
     // Importing api/submit starts auto sync, so another test file may have left an interval running.
     stopAutoSync();
 
@@ -301,7 +301,7 @@ describe('report buffer', () => {
 
   it('syncs pending reports when online event fires', async () => {
     const { bufferReport, clearBuffer, getPendingCount, startAutoSync, stopAutoSync } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
     await bufferReport({
       submissionId: 'submission-1',
@@ -326,7 +326,7 @@ describe('report buffer', () => {
 
   it('reuses the stored submission ID on every retry', async () => {
     const { bufferReport, syncPendingReports, getPendingReports, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
     await bufferReport({
       submissionId: 'submission-retry',
@@ -367,7 +367,7 @@ describe('report buffer', () => {
 
   it('assigns and keeps a submission ID for reports buffered without one', async () => {
     const { bufferReport, syncPendingReports, getPendingReports, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
     await bufferReport({
       apiKey: 'proj_key',
@@ -393,7 +393,7 @@ describe('report buffer', () => {
 
   it('treats a duplicate submission response as success', async () => {
     const { bufferReport, syncPendingReports, getPendingCount, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
     await bufferReport({
       submissionId: 'submission-1',
@@ -416,7 +416,7 @@ describe('report buffer', () => {
 
   it('does not start a second sync while one is in flight', async () => {
     const { bufferReport, syncPendingReports, getPendingCount, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
     await bufferReport({
       submissionId: 'submission-1',
@@ -454,7 +454,7 @@ describe('report buffer', () => {
 
   it('skips the sync while another tab holds the sync lock', async () => {
     const { bufferReport, syncPendingReports, getPendingCount, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
     await bufferReport({
       submissionId: 'submission-1',
@@ -499,7 +499,7 @@ describe('report buffer', () => {
 
   it('syncs without the lock when the lock request is rejected', async () => {
     const { bufferReport, syncPendingReports, getPendingCount, clearBuffer } =
-      await import('../../storage/report-buffer');
+      await import('../../src/storage/report-buffer');
     await clearBuffer();
     await bufferReport({
       submissionId: 'submission-1',

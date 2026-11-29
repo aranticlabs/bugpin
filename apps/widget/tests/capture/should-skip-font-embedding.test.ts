@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { shouldSkipFontEmbedding } from '../../capture/screenshot';
+import { shouldSkipFontEmbedding } from '../../src/capture/screenshot';
 
 const originalDocument = globalThis.document;
 const originalCSSRule = (globalThis as { CSSRule?: unknown }).CSSRule;

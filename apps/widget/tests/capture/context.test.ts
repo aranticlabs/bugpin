@@ -88,7 +88,7 @@ const sharedPerformance = {
 };
 
 let captureContext:
-  (() => ReturnType<typeof import('../../capture/context').captureContext>) | null = null;
+  (() => ReturnType<typeof import('../../src/capture/context').captureContext>) | null = null;
 let startErrorCapture: (() => void) | null = null;
 
 function configureDom(options?: {
@@ -130,7 +130,7 @@ beforeAll(async () => {
 
   configureDom();
 
-  const mod = await import('../../capture/context');
+  const mod = await import('../../src/capture/context');
   captureContext = mod.captureContext;
   startErrorCapture = mod.startErrorCapture;
 
