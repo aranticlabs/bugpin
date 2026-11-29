@@ -1,7 +1,11 @@
 import { toCanvas } from 'html-to-image';
 import { withCaptureClone } from './capture-clone';
-import { recordScrollbars } from './scrollbars';
-import { removeXmlUnsafeAttributes } from './xml-safe-serialization';
+import { prepareClone } from './clone-preparation';
+import { copiedStyleProperties, recordCustomProperties } from './clone-styles';
+import { recordFrames } from './frames';
+import { recordScrollPositions, type ScrollState } from './scroll-positions';
+import { canRenderScrollPositions } from './scroll-support';
+import { isScrollOverflow, recordScrollbars } from './scrollbars';
 
 type ToCanvasOptions = NonNullable<Parameters<typeof toCanvas>[1]>;
 
@@ -172,63 +176,55 @@ function shouldIncludeNode(node: Node): boolean {
 
 /**
  * Render `element` with html-to-image. BugPin's clone is prepared right before
- * serialization: its scrollbars match the live page and its attribute names are
- * valid XML.
+ * serialization: its scrollbars and scroll positions match the live page and its
+ * attribute names are valid XML. `viewport` is the window's scroll position when
+ * the image shows only the viewport.
  */
-function renderToCanvas(
+async function renderToCanvas(
   element: HTMLElement,
-  options: ToCanvasOptions
+  options: ToCanvasOptions,
+  viewport: ScrollState | null = null
 ): Promise<HTMLCanvasElement> {
+  // A browser that cannot show scroll positions keeps the clone as html-to-image built it.
+  const positions = (await canRenderScrollPositions())
+    ? recordScrollPositions(element, viewport)
+    : null;
   // html-to-image applies explicit width or height to the root clone itself.
   const rootSizeLocked = options.width !== undefined || options.height !== undefined;
   const scrollbars = recordScrollbars(element, rootSizeLocked);
+  const filter = scrollbars.observe(options.filter ?? (() => true));
+  const styleProperties = copiedStyleProperties();
+  const customProperties = recordCustomProperties(element);
+  const frames = recordFrames(element, styleProperties);
+  const measured = customProperties.observe(positions ? positions.observe(filter) : filter);
   return withCaptureClone(
     element,
-    (svg, cloneRoot) => {
-      scrollbars.apply(cloneRoot);
-      removeXmlUnsafeAttributes(svg);
-    },
-    (style) => toCanvas(element, { ...options, style, filter: scrollbars.observe(options.filter) })
+    (svg, cloneRoot) =>
+      prepareClone(element, { customProperties, positions, scrollbars, frames }, svg, cloneRoot),
+    (style) =>
+      toCanvas(element, {
+        ...options,
+        style,
+        includeStyleProperties: styleProperties.length ? styleProperties : undefined,
+        filter: frames.observe(measured),
+      })
   );
 }
 
 /**
- * Find the actual scroll container if the page uses a scrollable div instead of window scroll
- * Returns the scroll container element, or null if window scroll is used
+ * The first element of an unscrolled window that scrolls on its own, or null. A
+ * scrolled root or body scrolls the page, which is then captured as a whole.
  */
-function findScrollContainer(): HTMLElement | null {
-  // Check if window is scrolled - if so, use window scroll
-  if (window.scrollY > 0 || window.scrollX > 0) {
-    return null;
-  }
-
-  // Look for elements with overflow:auto or overflow:scroll that are actually scrolled
-  const candidates = document.querySelectorAll('*');
-  for (const el of candidates) {
+function findScrolledArea(): HTMLElement | null {
+  for (const el of document.querySelectorAll('*')) {
     if (!(el instanceof HTMLElement)) continue;
-
-    const style = window.getComputedStyle(el);
-    const overflowY = style.overflowY;
-    const overflowX = style.overflowX;
-
-    // Check if element has scrollable overflow
-    const isScrollable =
-      overflowY === 'auto' ||
-      overflowY === 'scroll' ||
-      overflowX === 'auto' ||
-      overflowX === 'scroll';
-
-    if (isScrollable) {
-      // Check if element is actually scrolled or has scrollable content
-      const hasVerticalScroll = el.scrollHeight > el.clientHeight && el.scrollTop > 0;
-      const hasHorizontalScroll = el.scrollWidth > el.clientWidth && el.scrollLeft > 0;
-
-      if (hasVerticalScroll || hasHorizontalScroll) {
-        return el;
-      }
-    }
+    const { overflowX, overflowY } = window.getComputedStyle(el);
+    if (!isScrollOverflow(overflowX) && !isScrollOverflow(overflowY)) continue;
+    const scrolledY = el.scrollHeight > el.clientHeight && el.scrollTop > 0;
+    const scrolledX = el.scrollWidth > el.clientWidth && el.scrollLeft > 0;
+    if (!scrolledY && !scrolledX) continue;
+    return el === document.documentElement || el === document.body ? null : el;
   }
-
   return null;
 }
 
@@ -512,35 +508,26 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
 
   // Snapshot scroll position and viewport size IMMEDIATELY at trigger time
   // This prevents race conditions if user scrolls during font/image loading
+  let scrollX = window.scrollX || window.pageXOffset || 0;
+  let scrollY = window.scrollY || window.pageYOffset || 0;
+  // In quirks mode the body reports the viewport size and the root reports the page size.
+  const viewportElement =
+    document.compatMode === 'BackCompat' && document.body
+      ? document.body
+      : document.documentElement;
+  let viewportWidth = viewportElement.clientWidth;
+  let viewportHeight = viewportElement.clientHeight;
 
-  // Detect if there's a scroll container (element with overflow:auto/scroll that's actually scrolled)
-  const scrollContainer = findScrollContainer();
-
-  let scrollX: number;
-  let scrollY: number;
-  let viewportWidth: number;
-  let viewportHeight: number;
-
-  if (
-    scrollContainer &&
-    scrollContainer !== document.documentElement &&
-    scrollContainer !== document.body
-  ) {
-    // Scroll container detected - use its scroll position
-    scrollX = scrollContainer.scrollLeft;
-    scrollY = scrollContainer.scrollTop;
-    viewportWidth = scrollContainer.clientWidth;
-    viewportHeight = scrollContainer.clientHeight;
-    // Override element to capture the scroll container
-    if (method === 'visible') {
-      element = scrollContainer;
-    }
-  } else {
-    // Normal window scrolling
-    scrollX = window.scrollX || window.pageXOffset || 0;
-    scrollY = window.scrollY || window.pageYOffset || 0;
-    viewportWidth = document.documentElement.clientWidth;
-    viewportHeight = document.documentElement.clientHeight;
+  const scrollSupport = method === 'visible' && (await canRenderScrollPositions());
+  // Without scroll support, a scrolled area of an unscrolled window is captured by itself.
+  const scrolledArea =
+    method === 'visible' && !scrollSupport && !scrollX && !scrollY ? findScrolledArea() : null;
+  if (scrolledArea) {
+    element = scrolledArea;
+    scrollX = scrolledArea.scrollLeft;
+    scrollY = scrolledArea.scrollTop;
+    viewportWidth = scrolledArea.clientWidth;
+    viewportHeight = scrolledArea.clientHeight;
   }
 
   // Hide all BugPin elements before capture (use visibility to avoid layout shift)
@@ -558,29 +545,40 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
     await waitForFonts();
     await waitForImages(element);
 
-    // For visible mode: capture area that includes the viewport, then crop
+    // For visible mode: render the viewport scrolled like the live page
     if (method === 'visible') {
       const dpr = getSafePixelRatio(viewportWidth, viewportHeight, 'visible', pixelRatioOverride);
       const bgColor = getBackgroundColor();
 
-      // Calculate the area we need to capture (from origin to bottom of viewport)
-      const captureWidth = scrollX + viewportWidth;
-      const captureHeight = scrollY + viewportHeight;
-
-      // Capture from origin to the end of the visible viewport
       const toCanvasOptions: Parameters<typeof toCanvas>[1] = {
         ...getCaptureDefaults(),
         cacheBust: cacheBust ?? false,
         pixelRatio: dpr,
-        width: captureWidth,
-        height: captureHeight,
+        width: viewportWidth,
+        height: viewportHeight,
         backgroundColor: bgColor,
         filter: shouldIncludeNode,
       };
 
-      const fullCanvas = await renderToCanvas(element, toCanvasOptions);
+      if (scrollSupport) {
+        // The window measures in screen pixels, the clone in pixels scaled by the root's zoom.
+        const zoom = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
+        const canvas = await renderToCanvas(element, toCanvasOptions, {
+          x: scrollX / zoom,
+          y: scrollY / zoom,
+          width: viewportWidth / zoom,
+          height: viewportHeight / zoom,
+        });
+        return canvas.toDataURL('image/png');
+      }
 
-      // Crop to the visible viewport
+      // Without scroll support, render from the origin and crop to the visible area.
+      const fullCanvas = await renderToCanvas(element, {
+        ...toCanvasOptions,
+        width: scrollX + viewportWidth,
+        height: scrollY + viewportHeight,
+      });
+
       const croppedCanvas = document.createElement('canvas');
       croppedCanvas.width = viewportWidth * dpr;
       croppedCanvas.height = viewportHeight * dpr;

@@ -38,7 +38,7 @@ export interface ScrollbarRecorder {
 // Scrollbars are wider than this; anything below is layout rounding.
 const MIN_SCROLLBAR_SIZE = 2;
 
-function isScrollOverflow(value: string): boolean {
+export function isScrollOverflow(value: string): boolean {
   return value === 'auto' || value === 'scroll' || value === 'overlay';
 }
 
