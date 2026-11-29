@@ -52,6 +52,7 @@ export interface UpdateSettingsInput {
   appName?: string;
   appUrl?: string;
   portalBaseUrl?: string;
+  emailLegalFooter?: string;
   portalTeamSignIn?: boolean;
   reporterPortal?: Partial<AppSettings['reporterPortal']>;
   reporterPortalLimits?: Partial<AppSettings['reporterPortalLimits']>;
@@ -400,6 +401,9 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
   if (input.appName !== undefined) updates.appName = input.appName.trim();
   if (input.appUrl !== undefined) updates.appUrl = input.appUrl.trim();
   if (input.portalBaseUrl !== undefined) updates.portalBaseUrl = portalBaseUrl;
+  if (input.emailLegalFooter !== undefined) {
+    updates.emailLegalFooter = input.emailLegalFooter.replace(/\r\n/g, '\n').trim();
+  }
   if (input.portalTeamSignIn !== undefined) updates.portalTeamSignIn = input.portalTeamSignIn;
   // Turning the setting off, or losing the secure portal address, ends every team session, so
   // restoring either revives none. Until an admin chooses, the setting follows the portal address.

@@ -31,6 +31,7 @@ function createBaseSettings(): AppSettings {
     appUrl: 'https://example.com',
     portalBaseUrl: '',
     portalTeamSignIn: false,
+    emailLegalFooter: '',
     reporterPortal: { enabled: false, allowNewReports: false },
     reporterPortalLimits: DEFAULT_REPORTER_PORTAL_LIMITS,
     workflow: DEFAULT_WORKFLOW_SETTINGS,

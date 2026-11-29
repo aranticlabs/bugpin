@@ -2,6 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { z, ZodSchema } from 'zod';
 import { isValidHexColor, isValidUrl, normalizeUrl } from '../utils/validators.js';
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
+import { EMAIL_LEGAL_FOOTER_MAX_LENGTH } from '@shared/email-content';
 import { reporterPortalLimitsSchema } from '../utils/reporter-portal-limits.js';
 import {
   ACHIEVEMENT_IDS,
@@ -846,6 +847,7 @@ export const schemas = {
       appName: z.string().min(1).max(100).optional(),
       appUrl: z.string().optional(),
       portalBaseUrl: z.string().max(2048).optional(),
+      emailLegalFooter: z.string().max(EMAIL_LEGAL_FOOTER_MAX_LENGTH).optional(),
       portalTeamSignIn: z.boolean().optional(),
       reporterPortal: z
         .object({ enabled: z.boolean().optional(), allowNewReports: z.boolean().optional() })

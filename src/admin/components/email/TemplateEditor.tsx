@@ -1,6 +1,7 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { cn } from '../../lib/utils';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, type Editor } from '@tiptap/react';
+import { EditorState } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
 import Underline from '@tiptap/extension-underline';
@@ -9,6 +10,7 @@ import { TextStyle } from '@tiptap/extension-text-style';
 import Color from '@tiptap/extension-color';
 import { ScrollArea } from '../ui/scroll-area';
 import { VariableNode } from './tiptap-extensions/variable-node';
+import { emailBlockExtensions, restoreEmailStyles } from './tiptap-extensions/email-blocks';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -38,64 +40,6 @@ interface TemplateEditorProps {
 
 type EditorMode = 'wysiwyg' | 'source';
 
-// Helper to check if HTML is a full email template
-function isFullHtmlTemplate(html: string): boolean {
-  return html.includes('<!DOCTYPE') || html.includes('<html') || html.includes('<head');
-}
-
-// Extract the editable content from a full HTML email template
-function extractEditableContent(html: string): { content: string; wrapper: string } {
-  if (!isFullHtmlTemplate(html)) {
-    // Convert text variables to nodes for WYSIWYG display
-    return { content: convertTextVariablesToNodes(html), wrapper: '' };
-  }
-
-  // Try to extract content from the .content div, excluding the button
-  const contentMatch = html.match(
-    /<div class="content"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/body>/i
-  );
-  if (contentMatch) {
-    let innerContent = contentMatch[1].trim();
-
-    // Extract the button (and any content after it) to keep in wrapper
-    // The button is typically: <a href="..." class="button">...</a>
-    const buttonMatch = innerContent.match(/(\s*<a[^>]*class="button"[^>]*>[\s\S]*?<\/a>\s*)$/i);
-    let buttonHtml = '';
-    if (buttonMatch) {
-      buttonHtml = buttonMatch[1];
-      innerContent = innerContent.replace(buttonMatch[1], '').trim();
-    }
-
-    // Convert text variables to nodes for WYSIWYG display
-    const content = convertTextVariablesToNodes(innerContent);
-
-    // Store wrapper with placeholder, keeping button after placeholder
-    const wrapper = html.replace(contentMatch[1], `{{__EDITOR_CONTENT__}}${buttonHtml}`);
-    return { content, wrapper };
-  }
-
-  // Fallback: try to extract body content
-  const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-  if (bodyMatch) {
-    // Convert text variables to nodes for WYSIWYG display
-    const content = convertTextVariablesToNodes(bodyMatch[1].trim());
-    const wrapper = html.replace(bodyMatch[1], '{{__EDITOR_CONTENT__}}');
-    return { content, wrapper };
-  }
-
-  return { content: convertTextVariablesToNodes(html), wrapper: '' };
-}
-
-// Re-wrap edited content back into the template structure
-function wrapContentInTemplate(content: string, wrapper: string): string {
-  // Convert variable nodes back to plain text for storage
-  const cleanContent = convertNodeVariablesToText(content);
-  if (!wrapper) {
-    return cleanContent;
-  }
-  return wrapper.replace('{{__EDITOR_CONTENT__}}', cleanContent);
-}
-
 // Convert plain text {{variable}} to span elements that Tiptap can parse as VariableNodes
 function convertTextVariablesToNodes(html: string): string {
   // Match {{variable.name}} patterns that are in text content, NOT inside HTML attributes
@@ -117,8 +61,8 @@ function convertTextVariablesToNodes(html: string): string {
       if (lastOpenTag > lastCloseTag) {
         // We're inside a tag - check if we're in an attribute value
         const tagContent = beforeMatch.substring(lastOpenTag);
-        // If there's an = followed by a quote before our position, we're in an attribute
-        if (/=\s*["'][^"']*$/.test(tagContent)) {
+        // A value stays open until its own kind of quote, so the other kind may appear inside it
+        if (/=\s*("[^"]*|'[^']*)$/.test(tagContent)) {
           return match; // Don't convert - it's inside an attribute value
         }
       }
@@ -134,10 +78,24 @@ function convertTextVariablesToNodes(html: string): string {
   );
 }
 
-// Convert VariableNode spans back to plain text for storage
-function convertNodeVariablesToText(html: string): string {
+// Turn editor output back into the stored template: variable chips become plain text again
+function toTemplateHtml(html: string): string {
   // Convert <span data-variable="var" class="variable-node">{{var}}</span> back to {{var}}
-  return html.replace(/<span[^>]*data-variable="([^"]*)"[^>]*>\{\{[^}]*\}\}<\/span>/g, '{{$1}}');
+  const text = html.replace(
+    /<span[^>]*data-variable="([^"]*)"[^>]*>\{\{[^}]*\}\}<\/span>/g,
+    '{{$1}}'
+  );
+  return restoreEmailStyles(text);
+}
+
+/*
+ * Content from outside replaces the document together with its undo history, so that undo cannot
+ * bring back another template or turn the stored source into the editor's own markup.
+ */
+function loadContent(editor: Editor, value: string): void {
+  editor.commands.setContent(convertTextVariablesToNodes(value), { emitUpdate: false });
+  const { doc, plugins } = editor.state;
+  editor.view.updateState(EditorState.create({ doc, plugins }));
 }
 
 export function TemplateEditor({
@@ -146,10 +104,8 @@ export function TemplateEditor({
   availableVariables,
   placeholder,
 }: TemplateEditorProps) {
-  const [mode, setMode] = useState<EditorMode>('source'); // Default to source mode for full HTML templates
+  const [mode, setMode] = useState<EditorMode>('source');
   const [sourceValue, setSourceValue] = useState(value);
-  const { content: initialContent, wrapper: initialWrapper } = extractEditableContent(value);
-  const templateWrapperRef = useRef(initialWrapper);
 
   const editor = useEditor({
     extensions: [
@@ -157,12 +113,15 @@ export function TemplateEditor({
         heading: {
           levels: [1, 2, 3],
         },
+        link: false,
+        underline: false,
+        // An appended empty paragraph would add space at the end of the email
+        trailingNode: false,
       }),
+      // What is set here ends up in the email, so the editor styles its links with CSS instead
       Link.configure({
         openOnClick: false,
-        HTMLAttributes: {
-          class: 'text-primary underline',
-        },
+        HTMLAttributes: { target: null, rel: null },
       }),
       Underline,
       TextAlign.configure({
@@ -171,19 +130,18 @@ export function TemplateEditor({
       TextStyle,
       Color,
       VariableNode,
+      ...emailBlockExtensions,
     ],
-    content: initialContent,
+    content: convertTextVariablesToNodes(value),
     onUpdate: ({ editor }) => {
-      const editedContent = editor.getHTML();
-      // Re-wrap content in template structure if we have a wrapper
-      const fullHtml = wrapContentInTemplate(editedContent, templateWrapperRef.current);
-      onChange(fullHtml);
-      setSourceValue(fullHtml);
+      const html = toTemplateHtml(editor.getHTML());
+      onChange(html);
+      setSourceValue(html);
     },
     editorProps: {
       attributes: {
         class:
-          'prose prose-sm max-w-none min-h-75 p-4 focus:outline-none [&_.variable-node]:variable-chip',
+          'prose prose-sm max-w-none min-h-75 p-4 focus:outline-none [&_a]:text-primary [&_a]:underline [&_.variable-node]:variable-chip',
       },
     },
   });
@@ -191,28 +149,21 @@ export function TemplateEditor({
   // Sync editor content when value prop changes externally
   useEffect(() => {
     if (editor) {
-      const { content: newContent, wrapper: newWrapper } = extractEditableContent(value);
-      templateWrapperRef.current = newWrapper;
-      // Only update if content actually changed
-      if (newContent !== editor.getHTML()) {
-        editor.commands.setContent(newContent, { emitUpdate: false });
+      // Compared as stored templates: the editor's own markup differs from the stored one, and
+      // replacing the content after its own edit would move the cursor to the end
+      if (value !== toTemplateHtml(editor.getHTML())) {
+        loadContent(editor, value);
       }
       setSourceValue(value);
     }
   }, [editor, value]);
 
+  // The editor cannot hold every kind of markup, so only an edit may rewrite the source
   const handleModeToggle = useCallback(() => {
     if (mode === 'wysiwyg') {
-      // Switching to source mode - get full HTML (content re-wrapped in template)
-      const editedContent = editor?.getHTML() || '';
-      const fullHtml = wrapContentInTemplate(editedContent, templateWrapperRef.current);
-      setSourceValue(fullHtml);
       setMode('source');
     } else {
-      // Switching to WYSIWYG mode - extract content from full HTML
-      const { content, wrapper } = extractEditableContent(sourceValue);
-      templateWrapperRef.current = wrapper;
-      editor?.commands.setContent(content, { emitUpdate: false });
+      if (editor) loadContent(editor, sourceValue);
       setMode('wysiwyg');
     }
   }, [mode, editor, sourceValue]);

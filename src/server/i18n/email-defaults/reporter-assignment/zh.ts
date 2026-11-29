@@ -12,7 +12,6 @@ const zh: EmailTemplate = {
     labelReport: '报告：',
     labelStatus: '状态：',
     ctaViewReport: '查看报告',
-    outro: '感谢您的反馈。我们会持续向您通报后续进展。',
   }),
 };
 

@@ -1,11 +1,15 @@
-import type { WhiteLabelConfig } from '../types/ee-plugin.js';
-import { templateService } from '../services/template.service.js';
-import type { EmailTemplateType } from '@shared/types';
 import { defaultEmailTemplates as defaultsByLocale } from '../i18n/email-defaults/index.js';
+import { reporterCopy } from '../i18n/reporter-copy.js';
+import { formatReportDate, getPriorityLabel, getStatusLabel } from '../i18n/labels.js';
+import { fileRowsHtml, markHtml, REPORTER_TEMPLATE_TYPES } from '../services/email-assets.js';
+import {
+  DEFAULT_PRIORITIES,
+  DEFAULT_WORKFLOW_STATUSES,
+  type EmailTemplateType,
+  type LocaleCode,
+} from '@shared/types';
 
 export { defaultsByLocale as defaultEmailTemplates };
-
-const BRAND_COLOR_PLACEHOLDER = '__BRAND_COLOR__';
 
 export const DEFAULT_BRAND_COLOR = '#02658D';
 
@@ -25,63 +29,43 @@ export function applyBrandColor(html: string, primaryColor: string): string {
     .replace(/__BRAND_COLOR_HOVER__/g, hoverColor);
 }
 
-function getEmailFooterHtml(): string {
-  return `
-    <div class="footer">
-      <p style="margin: 0;">&copy; ${new Date().getFullYear()} <a href="https://bugpin.io">BugPin</a> | <a href="https://github.com/aranticlabs/bugpin">GitHub</a></p>
-    </div>
-`;
-}
-
-function getInvitationFooterHtml(): string {
-  return `
-    <div class="footer">
-      <p style="margin: 0;">If the button doesn't work, copy and paste this link into your browser:</p>
-      <p style="margin: 5px 0 0 0; word-break: break-all;"><a href="{{invite.url}}" style="color: ${BRAND_COLOR_PLACEHOLDER};">{{invite.url}}</a></p>
-      <p style="margin: 15px 0 0 0;">&copy; ${new Date().getFullYear()} <a href="https://bugpin.io">BugPin</a> | <a href="https://github.com/aranticlabs/bugpin">GitHub</a></p>
-    </div>
-`;
-}
-
-export function appendFooterToHtml(
-  html: string,
-  templateType: EmailTemplateType,
-  whiteLabel?: WhiteLabelConfig
-): string {
-  let footer = templateType === 'invitation' ? getInvitationFooterHtml() : getEmailFooterHtml();
-  if (whiteLabel?.enabled) {
-    const copyright = whiteLabel.customCopyright
-      ? templateService.compileTemplate('{{copyright}}', { copyright: whiteLabel.customCopyright })
-      : '';
-    if (whiteLabel.hideEmailBranding)
-      footer =
-        templateType === 'invitation'
-          ? `<div class="footer"><a href="{{invite.url}}">{{invite.url}}</a>${copyright ? `<p style="margin: 15px 0 0 0;">${copyright}</p>` : ''}</div>`
-          : copyright
-            ? `<div class="footer">${copyright}</div>`
-            : '';
-    else if (copyright) footer = footer.replace(/&copy;.*?<\/p>/, () => `${copyright}</p>`);
-  }
-  return html.replace(
-    /(\s*<\/div>\s*<\/body>\s*<\/html>\s*)$/i,
-    (closingTags) => `${footer}${closingTags}`
-  );
+interface SampleData extends Record<string, unknown> {
+  reporter: Record<string, string>;
+  report?: { status?: string; priority?: string; [key: string]: unknown };
+  oldStatus?: string;
+  newStatus?: string;
+  oldPriority?: string;
+  newPriority?: string;
 }
 
 export function getSampleDataForTemplate(
   templateType: EmailTemplateType,
   appName: string = 'BugPin',
-  appUrl: string = 'https://example.com'
-): Record<string, unknown> {
+  appUrl: string = 'https://example.com',
+  locale: LocaleCode = 'en'
+): SampleData {
+  // Team emails are English, whatever the locale
+  const teamDate = formatReportDate(new Date().toISOString(), 'en');
+  const date = formatReportDate(new Date().toISOString(), locale);
+  const status = (id: string) => getStatusLabel(id, locale);
+  const priority = (id: string) => getPriorityLabel(id, locale);
   const baseData = {
     portal: { url: `${appUrl}/reporter-portal` },
     reporter: {
       loginUrl: `${appUrl}/reporter-portal/login#sample-login-token`,
       updateUrl: `${appUrl}/reporter-portal/login#sample-login-token`,
       unsubscribeUrl: `${appUrl}/api/portal/unsubscribe?t=sample-unsubscribe-token`,
-      actionLabel: 'View update',
+      // The confirmation and message emails name their own action, as a real send does
+      actionLabel:
+        reporterCopy[locale][
+          templateType === 'reporterConfirmation'
+            ? 'track'
+            : templateType === 'reporterMessage'
+              ? 'reply'
+              : 'view'
+        ],
       portalDisplay: 'block',
-      unsubscribeLabel: 'Unsubscribe from update emails',
+      unsubscribeLabel: reporterCopy[locale].unsubscribe,
       unsubscribeDisplay: 'block',
     },
     app: {
@@ -101,6 +85,7 @@ export function getSampleDataForTemplate(
         ...baseData,
         project: {
           name: 'Sample Project',
+          contextDisplay: 'block',
         },
         report: {
           title: 'Button not working on checkout page',
@@ -112,7 +97,7 @@ export function getSampleDataForTemplate(
           priorityFormatted: 'High',
           url: `${appUrl}/admin/reports/sample-123`,
           pageUrl: 'https://example.com/checkout',
-          createdAt: new Date().toLocaleString(),
+          createdAt: teamDate,
         },
         ...(templateType === 'statusChange' && {
           oldStatus: 'open',
@@ -170,10 +155,10 @@ export function getSampleDataForTemplate(
           description:
             'When clicking the "Complete Purchase" button, nothing happens. The page stays the same and no error is shown.',
           status: 'open',
-          statusFormatted: 'Open',
+          statusFormatted: status('open'),
           priority: 'high',
-          priorityFormatted: 'High',
-          createdAt: new Date().toLocaleString(),
+          priorityFormatted: priority('high'),
+          createdAt: date,
         },
       };
 
@@ -189,15 +174,12 @@ export function getSampleDataForTemplate(
           description:
             'When clicking the "Complete Purchase" button, nothing happens. The page stays the same and no error is shown.',
           status: 'in_progress',
-          statusFormatted: 'In Progress',
+          statusFormatted: status('in_progress'),
         },
         oldStatus: 'open',
-        oldStatusFormatted: 'Open',
+        oldStatusFormatted: status('open'),
         newStatus: 'in_progress',
-        newStatusFormatted: 'In Progress',
-        reporterMessage:
-          'We have identified the issue and are working on a fix. Expect a resolution within the next 24 hours.',
-        reporterMessageDisplay: 'block',
+        newStatusFormatted: status('in_progress'),
       };
 
     case 'reporterPriorityChange':
@@ -212,12 +194,12 @@ export function getSampleDataForTemplate(
           description:
             'When clicking the "Complete Purchase" button, nothing happens. The page stays the same and no error is shown.',
           priority: 'high',
-          priorityFormatted: 'High',
+          priorityFormatted: priority('high'),
         },
         oldPriority: 'medium',
-        oldPriorityFormatted: 'Medium',
+        oldPriorityFormatted: priority('medium'),
         newPriority: 'high',
-        newPriorityFormatted: 'High',
+        newPriorityFormatted: priority('high'),
       };
 
     case 'reporterAssignment':
@@ -232,8 +214,8 @@ export function getSampleDataForTemplate(
           description:
             'When clicking the "Complete Purchase" button, nothing happens. The page stays the same and no error is shown.',
           status: 'in_progress',
-          statusFormatted: 'In Progress',
-          url: `${appUrl}/admin/reports/sample-123`,
+          statusFormatted: status('in_progress'),
+          url: `${appUrl}/reporter-portal/reports/sample-123`,
         },
         assignee: {
           name: 'John Doe',
@@ -253,13 +235,14 @@ export function getSampleDataForTemplate(
           portalUrl: `${appUrl}/reporter-portal/reports/sample-123`,
           title: 'Button not working on checkout page',
           status: 'in_progress',
-          statusFormatted: 'In Progress',
+          statusFormatted: status('in_progress'),
         },
         sender: {
           name: 'John Doe',
         },
-        message:
-          'Thank you for reporting this issue. Please review the files in the portal.\nAttachments:\nscreenshot.png\nrecording.webm',
+        message: 'Thank you for reporting this issue. Please review the files in the portal.',
+        messageFilesDisplay: 'block',
+        messageFilesHint: reporterCopy[locale].fileHint,
       };
 
     case 'reporterLogin':
@@ -269,4 +252,39 @@ export function getSampleDataForTemplate(
     default:
       return baseData;
   }
+}
+
+const SAMPLE_FILES = ['screenshot.png', 'recording.webm'];
+
+/** Sample values for the variables that a real send fills with markup */
+export function getSampleMarkupForTemplate(
+  templateType: EmailTemplateType,
+  baseUrl: string,
+  locale: LocaleCode = 'en'
+): Record<string, string> {
+  const data = getSampleDataForTemplate(templateType);
+  const markup: Record<string, string> = {};
+  // Team emails are English, whatever the locale
+  const labelLocale = REPORTER_TEMPLATE_TYPES.has(templateType) ? locale : 'en';
+  const status = (path: string, id: string | undefined) => {
+    if (!id) return;
+    const item = DEFAULT_WORKFLOW_STATUSES.find((entry) => entry.id === id);
+    markup[path] = markHtml('status', item, getStatusLabel(id, labelLocale), baseUrl);
+  };
+  const priority = (path: string, id: string | undefined) => {
+    if (!id) return;
+    const item = DEFAULT_PRIORITIES.find((entry) => entry.id === id);
+    markup[path] = markHtml('priority', item, getPriorityLabel(id, labelLocale), baseUrl);
+  };
+
+  status('report.statusMark', data.report?.status);
+  status('oldStatusMark', data.oldStatus);
+  status('newStatusMark', data.newStatus);
+  priority('report.priorityMark', data.report?.priority);
+  priority('oldPriorityMark', data.oldPriority);
+  priority('newPriorityMark', data.newPriority);
+  if (templateType === 'reporterMessage') {
+    markup.messageFiles = fileRowsHtml(SAMPLE_FILES, baseUrl);
+  }
+  return markup;
 }

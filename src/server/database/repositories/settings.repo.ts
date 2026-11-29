@@ -186,6 +186,7 @@ const KEY_MAP: Record<string, string> = {
   appUrl: 'app_url',
   portalBaseUrl: 'portal_base_url',
   portalTeamSignIn: 'portal_team_sign_in',
+  emailLegalFooter: 'email_legal_footer',
   reporterPortalLimits: 'reporter_portal_limits',
   retentionDays: 'retention_days',
   rateLimitPerMinute: 'rate_limit_per_minute',
@@ -368,6 +369,7 @@ function readAll(): AppSettings {
     appName: (settings.appName as string) ?? 'BugPin',
     appUrl: (settings.appUrl as string) ?? '',
     portalBaseUrl: (settings.portalBaseUrl as string) ?? '',
+    emailLegalFooter: (settings.emailLegalFooter as string) ?? '',
     portalTeamSignIn:
       (settings.portalTeamSignIn as boolean | undefined) ??
       defaultPortalTeamSignIn((settings.portalBaseUrl as string | undefined) ?? ''),

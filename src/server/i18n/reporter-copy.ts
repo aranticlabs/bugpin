@@ -7,7 +7,6 @@ export interface ReporterCopy {
   track: string;
   reply: string;
   view: string;
-  files: string;
   fileOnly: string;
   fileHint: string;
   fileUnavailable: string;
@@ -28,7 +27,6 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     track: 'Track this report',
     reply: 'Reply in the portal',
     view: 'View update',
-    files: 'Attachments',
     fileOnly: 'The team shared files with you.',
     fileHint:
       'Sign in to the portal to view the files. Files are private and are not attached to this email.',
@@ -47,7 +45,6 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     track: 'Diese Meldung verfolgen',
     reply: 'Im Portal antworten',
     view: 'Update ansehen',
-    files: 'Anhänge',
     fileOnly: 'Das Team hat Dateien mit dir geteilt.',
     fileHint:
       'Melde dich im Portal an, um die Dateien anzusehen. Sie sind privat und nicht an diese E-Mail angehängt.',
@@ -66,7 +63,6 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     track: 'Seguir este informe',
     reply: 'Responder en el portal',
     view: 'Ver actualización',
-    files: 'Archivos adjuntos',
     fileOnly: 'El equipo ha compartido archivos contigo.',
     fileHint:
       'Inicia sesión en el portal para ver los archivos. Son privados y no se adjuntan a este correo.',
@@ -85,7 +81,6 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     track: 'Suivre ce signalement',
     reply: 'Répondre dans le portail',
     view: 'Voir la mise à jour',
-    files: 'Pièces jointes',
     fileOnly: 'L’équipe a partagé des fichiers avec vous.',
     fileHint:
       'Connectez-vous au portail pour voir les fichiers. Ils sont privés et ne sont pas joints à cet e-mail.',
@@ -104,7 +99,6 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     track: 'Segui questa segnalazione',
     reply: 'Rispondi nel portale',
     view: 'Visualizza aggiornamento',
-    files: 'Allegati',
     fileOnly: 'Il team ha condiviso dei file con te.',
     fileHint:
       'Accedi al portale per vedere i file. Sono privati e non sono allegati a questa email.',
@@ -123,7 +117,6 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     track: 'この報告を確認',
     reply: 'ポータルで返信',
     view: '更新を表示',
-    files: '添付ファイル',
     fileOnly: 'チームがファイルを共有しました。',
     fileHint:
       'ファイルを見るにはポータルにサインインしてください。ファイルは非公開で、このメールには添付されていません。',
@@ -142,7 +135,6 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     track: 'Volg deze melding',
     reply: 'Antwoorden in het portaal',
     view: 'Update bekijken',
-    files: 'Bijlagen',
     fileOnly: 'Het team heeft bestanden met je gedeeld.',
     fileHint:
       'Log in op het portaal om de bestanden te bekijken. Ze zijn privé en niet bij deze e-mail gevoegd.',
@@ -160,7 +152,6 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     track: '跟踪此报告',
     reply: '在门户中回复',
     view: '查看更新',
-    files: '附件',
     fileOnly: '团队与你分享了文件。',
     fileHint: '请登录门户查看文件。文件为私密内容，未附加到此邮件中。',
     unsubscribe: '取消订阅更新邮件',

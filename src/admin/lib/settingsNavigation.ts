@@ -205,7 +205,7 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         description: 'Configure outgoing email and notification templates',
         path: '/settings/email',
         icon: Mail,
-        keywords: ['SMTP', 'templates'],
+        keywords: ['SMTP', 'templates', 'legal footer'],
       },
       {
         title: 'Storage',

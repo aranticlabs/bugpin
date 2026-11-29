@@ -129,3 +129,28 @@ describe('SMTP settings', () => {
     expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument();
   });
 });
+
+describe('Legal footer', () => {
+  it('saves the text on the SMTP tab, also while email is turned off', async () => {
+    const user = userEvent.setup();
+    const settingsServer = mockSettingsServer({ emailLegalFooter: 'ACME' });
+    renderWithProviders(<EmailSettings />);
+
+    const field = await screen.findByRole('textbox', { name: 'Legal footer' });
+    expect(field).toHaveValue('ACME');
+    expect(field).toHaveAttribute('maxlength', '1000');
+    expect(screen.getByText(/responsible for its content/)).toBeInTheDocument();
+    expect(field.getAttribute('placeholder')?.split('\n')).toHaveLength(4);
+    expect(screen.getByRole('link', { name: 'What to include' })).toHaveAttribute(
+      'href',
+      'https://docs.bugpin.io/configuration/server#what-to-include'
+    );
+    await user.type(field, ' GmbH{enter}HRB 1');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() =>
+      expect(settingsServer.puts).toEqual([{ emailLegalFooter: 'ACME GmbH\nHRB 1' }])
+    );
+    expect(toast.success).toHaveBeenCalledWith('Legal footer saved');
+  });
+});

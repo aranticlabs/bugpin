@@ -6,7 +6,6 @@ const nl: EmailTemplate = {
   html: reporterPriorityChangeHtml({
     headerTitle: 'Prioriteit van rapport bijgewerkt',
     intro: 'De prioriteit van uw bugrapport is bijgewerkt.',
-    outro: 'Bedankt voor uw rapport. We houden u op de hoogte van eventuele wijzigingen.',
   }),
 };
 

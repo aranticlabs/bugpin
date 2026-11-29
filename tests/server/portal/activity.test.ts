@@ -465,13 +465,14 @@ it('validates and persists a separate portal URL and rejects a colliding Applica
 });
 
 it('renders localized editable staff activity emails with their own footer type and absolute URLs', async () => {
-  const footer = spyOn(emailService, 'appendFooter');
+  const frame = spyOn(emailService, 'frameEmail');
   const settings = await settingsRepo.getAll();
   await settingsRepo.updateAll({ appUrl: '' });
   settingsCacheService.invalidate();
   for (const locale of SUPPORTED_LOCALES) {
     const template = await emailService.getTemplate('reporterActivity', locale);
-    expect(template.html).toContain(`lang="${locale}"`);
+    const rendered = await emailService.renderSample('reporterActivity', template, locale);
+    expect(rendered.html).toContain(`lang="${locale}"`);
   }
   await emailService.sendReporterActivityEmail(
     [{ email: 'editor@example.com' }],
@@ -480,7 +481,7 @@ it('renders localized editable staff activity emails with their own footer type 
   );
   expect(sent.at(-1)!.html).toContain('lang="en"');
   expect(sent.at(-1)!.html).toContain('http://localhost:3000/admin/reports/report');
-  expect(footer).toHaveBeenLastCalledWith(expect.any(String), 'reporterActivity');
+  expect(frame).toHaveBeenLastCalledWith(expect.any(String), 'reporterActivity', expect.anything());
   await settingsRepo.updateAll({ appUrl: settings.appUrl + '/nested/' });
   settingsCacheService.invalidate();
   const hooks = createDefaultHooks();
@@ -488,7 +489,7 @@ it('renders localized editable staff activity emails with their own footer type 
     reporterActivity: {
       en: {
         subject: 'Custom: {{report.title}}',
-        html: '<html><body><div><a href="{{report.url}}">Lien</a></div></body></html>',
+        html: '<p><a href="{{report.url}}">Lien</a></p>',
       },
     },
   });

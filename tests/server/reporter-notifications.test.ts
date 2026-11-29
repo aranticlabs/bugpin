@@ -181,12 +181,6 @@ describe('notificationsService.notifyReporterStatusChange', () => {
     );
   });
 
-  it('does not include unrelated messages in status emails', async () => {
-    await notificationsService.notifyReporterStatusChange(baseReport, 'open', 'resolved');
-    const callArgs = sendReporterStatusChangeEmail.mock.calls[0][1];
-    expect(callArgs.reporterMessage).toBeUndefined();
-  });
-
   it('skips when report has no reporterEmail', async () => {
     const reportWithoutEmail = { ...baseReport, reporterEmail: undefined };
     await notificationsService.notifyReporterStatusChange(reportWithoutEmail, 'open', 'resolved');

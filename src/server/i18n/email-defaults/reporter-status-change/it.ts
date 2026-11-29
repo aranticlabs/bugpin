@@ -6,9 +6,6 @@ const it: EmailTemplate = {
   html: reporterStatusChangeHtml({
     headerTitle: 'Stato della segnalazione aggiornato',
     intro: 'Lo stato della tua segnalazione di bug è stato aggiornato.',
-    teamMessageLabel: 'Messaggio dal team:',
-    outro:
-      'Grazie per la tua segnalazione. Continueremo a tenerti aggiornato su eventuali cambiamenti.',
   }),
 };
 

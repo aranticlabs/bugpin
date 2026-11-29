@@ -863,6 +863,8 @@ export interface AppSettings {
   appUrl: string;
   portalBaseUrl: string;
   portalTeamSignIn: boolean;
+  /** Plain text below every email, for sender details a jurisdiction requires */
+  emailLegalFooter: string;
   /** Read-only: whether an admin saved a team sign-in choice; otherwise it follows the Portal Base URL. */
   portalTeamSignInSaved?: boolean;
   reporterPortalLimits: ReporterPortalLimits;

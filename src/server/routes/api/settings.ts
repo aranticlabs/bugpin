@@ -11,13 +11,7 @@ import { workflowService } from '../../services/workflow.service.js';
 import { prioritiesService } from '../../services/priorities.service.js';
 import { channelsService } from '../../services/channels.service.js';
 import { emailService } from '../../services/email.service.js';
-import { templateService } from '../../services/template.service.js';
-import {
-  defaultEmailTemplates,
-  getSampleDataForTemplate,
-  applyBrandColor,
-  DEFAULT_BRAND_COLOR,
-} from '../../constants/email-templates.js';
+import { defaultEmailTemplates } from '../../constants/email-templates.js';
 import { authMiddleware, authorize } from '../../middleware/auth.js';
 import { validate, validatedBody, schemas } from '../../middleware/validate.js';
 import { requireEEFeature, hasEEFeature } from '../../utils/ee.js';
@@ -340,28 +334,9 @@ settings.post(
         );
       }
 
-      const settings = withEffectiveBranding(result.value);
-      const sampleData = getSampleDataForTemplate(
-        type as EmailTemplateType,
-        settings.appName,
-        settings.appUrl
-      );
+      const preview = await emailService.renderSample(type as EmailTemplateType, { subject, html });
 
-      const compiledSubject = templateService.compileTemplate(subject, sampleData);
-      const compiledHtml = templateService.compileTemplate(html, sampleData);
-      const withFooter = await emailService.appendFooter(compiledHtml, type as EmailTemplateType);
-      const finalHtml = applyBrandColor(
-        withFooter,
-        settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-      );
-
-      return c.json({
-        success: true,
-        preview: {
-          subject: compiledSubject,
-          html: finalHtml,
-        },
-      });
+      return c.json({ success: true, preview });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       return c.json(
@@ -433,26 +408,16 @@ settings.post(
         );
       }
 
-      // Compile template with sample data
-      const sampleData = getSampleDataForTemplate(
-        type as EmailTemplateType,
-        appSettings.appName,
-        appSettings.appUrl
-      );
-
-      const compiledSubject = templateService.compileTemplate(subject, sampleData);
-      const compiledHtml = templateService.compileTemplate(html, sampleData);
-      const withFooter = await emailService.appendFooter(compiledHtml, type as EmailTemplateType);
-      const finalHtml = applyBrandColor(
-        withFooter,
-        appSettings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-      );
+      const rendered = await emailService.renderSample(type as EmailTemplateType, {
+        subject,
+        html,
+      });
 
       // Send the email
       const sendResult = await emailService.sendEmail({
         to: [{ email: recipientEmail }],
-        subject: `[TEST] ${compiledSubject}`,
-        html: finalHtml,
+        subject: `[TEST] ${rendered.subject}`,
+        html: rendered.html,
       });
 
       if (!sendResult.success) {

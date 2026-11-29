@@ -12,7 +12,6 @@ const en: EmailTemplate = {
     labelReport: 'Report:',
     labelStatus: 'Status:',
     ctaViewReport: 'View report',
-    outro: 'Thank you for your report. We will continue to keep you updated on any changes.',
   }),
 };
 

@@ -163,6 +163,34 @@ describe('emailService.sendTestEmail', () => {
   });
 });
 
+describe('plain text parts', () => {
+  async function sentText(legal: string) {
+    const original = settingsRepo.getAll;
+    settingsRepo.getAll = async () => ({ ...(await original()), emailLegalFooter: legal }) as never;
+    settingsCacheService.invalidate();
+    await emailService.sendTestEmail(
+      { host: 'smtp.example.com', port: 587, from: 'no-reply@example.com' },
+      'recipient@example.com'
+    );
+    await emailService.sendReporterLoginEmail('reporter@example.com', {
+      loginUrl: 'https://example.com/reporter-portal/login#token',
+      loginToken: { email: 'reporter@example.com', secret: 'secret' },
+      locale: 'en',
+    });
+    return sendMail.mock.calls.map((call) => (call as unknown as [{ text: string }])[0].text);
+  }
+
+  it('ends with the legal footer', async () => {
+    const texts = await sentText('ACME\nHRB 1');
+    expect(texts).toHaveLength(2);
+    for (const text of texts) expect(text.endsWith('\n\nACME\nHRB 1')).toBe(true);
+  });
+
+  it('adds nothing without a legal footer', async () => {
+    for (const text of await sentText('')) expect(text.endsWith('\n')).toBe(false);
+  });
+});
+
 describe('emailService notification helpers', () => {
   it('sends new report notification', async () => {
     const sendEmailSpy = mock(async () => ({ success: true }));
