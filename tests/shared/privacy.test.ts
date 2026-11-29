@@ -89,6 +89,27 @@ describe('redactSensitiveUrl', () => {
     );
   });
 
+  it('redacts the whole value when it does not parse as a URL', () => {
+    expect(redactSensitiveUrl('https://example.com Customer phone: +49 170.123.45.67')).toBe(
+      'https://example.com Customer phone: [bugpin:redacted-phone]'
+    );
+  });
+
+  it('still redacts text that follows a kept IPv4 host', () => {
+    expect(
+      redactSensitiveUrl('http://192.168.100.200:3000/groups Customer phone: +49 170.123.45.67')
+    ).toBe('http://192.168.100.200:3000/groups Customer phone: [bugpin:redacted-phone]');
+  });
+
+  it('only keeps the host when it is an IPv4 address written as such', () => {
+    expect(redactSensitiveUrl('https://555-123-4567.example.com/')).toBe(
+      'https://[bugpin:redacted-phone].example.com/'
+    );
+    expect(redactSensitiveUrl('http://3232261320/users/person@example.com')).toBe(
+      'http://3232261320/users/[bugpin:redacted-email]'
+    );
+  });
+
   it('redacts relative URLs and URLs with user info as plain text', () => {
     expect(redactSensitiveUrl('/api/callback/555-123-4567')).toBe(
       '/api/callback/[bugpin:redacted-phone]'

@@ -158,6 +158,19 @@ describe('privacyPolicyService', () => {
     expect(filtered.consoleErrors?.[0]?.message).toBe('Customer phone: [bugpin:redacted-phone]');
   });
 
+  it('redacts a phone number appended to a URL field', () => {
+    const filtered = privacyPolicyService.applySubmissionPolicy(
+      {
+        ...metadata,
+        url: 'https://example.com Customer phone: +49 170.123.45.67',
+      },
+      standardPrivacy,
+      projectSettings()
+    );
+
+    expect(filtered.url).toBe('https://example.com Customer phone: [bugpin:redacted-phone]');
+  });
+
   it('keeps automatic activity and enforces diagnostic category restrictions', () => {
     const filtered = privacyPolicyService.applySubmissionPolicy(metadata, standardPrivacy, {
       consoleCapture: false,
