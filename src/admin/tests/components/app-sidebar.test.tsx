@@ -74,7 +74,14 @@ describe('AppSidebar', () => {
       'href',
       '/'
     );
-    for (const group of ['System', 'Account', 'Access', 'Project Defaults', 'Customization']) {
+    for (const group of [
+      'Account',
+      'Workspace',
+      'Widget Defaults',
+      'Team',
+      'Security & Privacy',
+      'System',
+    ]) {
       expect(screen.getByText(group)).toBeInTheDocument();
     }
     expect(screen.getByRole('link', { name: 'General' })).toHaveAttribute('data-active', 'true');
@@ -147,20 +154,20 @@ describe('AppSidebar', () => {
     expect(badgeOf('Reports')).toHaveTextContent('17');
     expect(await screen.findByRole('link', { name: 'Assigned to me' })).toHaveAttribute(
       'href',
-      '/reports?assignedTo=__me__&status=open%2Cin_progress'
+      '/reports?assignedTo=__me__&statusCategory=open'
     );
     expect(screen.getByRole('link', { name: 'Unassigned' })).toHaveAttribute(
       'href',
-      '/reports?assignedTo=__unassigned__&status=open%2Cin_progress'
+      '/reports?assignedTo=__unassigned__&statusCategory=open'
     );
     expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute(
       'href',
-      '/reports?status=open%2Cin_progress'
+      '/reports?statusCategory=open'
     );
   });
 
   it('highlights the view that matches the current filters', async () => {
-    renderSidebar('/reports?status=open%2Cin_progress');
+    renderSidebar('/reports?statusCategory=open');
 
     expect(await screen.findByRole('link', { name: 'Open' })).toHaveAttribute(
       'data-active',
@@ -175,7 +182,7 @@ describe('AppSidebar', () => {
         HttpResponse.json({
           success: true,
           projects: [
-            { id: 'project-1', name: 'Test Project', isActive: true, activeReportsCount: 4 },
+            { id: 'project-1', name: 'Test Project', isActive: true, openReportsCount: 4 },
           ],
         })
       ),
@@ -262,7 +269,7 @@ describe('AppSidebar', () => {
         HttpResponse.json({
           success: true,
           projects: [
-            { id: 'project-1', name: 'Test Project', isActive: true, activeReportsCount: 4 },
+            { id: 'project-1', name: 'Test Project', isActive: true, openReportsCount: 4 },
           ],
         })
       )

@@ -6,6 +6,7 @@ import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 import {
   REPORTERS_SCHEMA,
+  REPORTS_PORTAL_SCHEMA,
   REPORTS_SCHEMA,
   REPORT_HISTORY_SCHEMA,
   REPORT_PORTAL_INDEXES,
@@ -158,9 +159,10 @@ const migrations: Record<string, Migration> = {
   },
   '015_rebuild_reports_for_portal.sql': {
     isSatisfied: (db) =>
-      schemaMatches(db, REPORTS_SCHEMA) && schemaMatches(db, REPORT_PORTAL_INDEXES),
+      (schemaMatches(db, REPORTS_PORTAL_SCHEMA) || schemaMatches(db, REPORTS_SCHEMA)) &&
+      schemaMatches(db, REPORT_PORTAL_INDEXES),
     apply: (db, sql) => {
-      if (!schemaMatches(db, REPORTS_SCHEMA)) {
+      if (!schemaMatches(db, REPORTS_PORTAL_SCHEMA) && !schemaMatches(db, REPORTS_SCHEMA)) {
         rebuildTable(
           db,
           'reports',
@@ -232,6 +234,14 @@ const migrations: Record<string, Migration> = {
   '021_store_relative_file_paths.sql': {
     isSatisfied: (db) => rewriteRelativePaths(db, true),
     apply: (db) => rewriteRelativePaths(db, false),
+  },
+  '022_custom_workflow_fields.sql': {
+    isSatisfied: (db) => schemaMatches(db, REPORTS_SCHEMA),
+    apply: (db, sql) => {
+      if (!schemaMatches(db, REPORTS_SCHEMA)) {
+        rebuildTable(db, 'reports', sql, copyColumns(db, 'reports'), 'reports_fts');
+      }
+    },
   },
 };
 

@@ -3,7 +3,6 @@ import {
   dayPartFor,
   formatHours,
   formatTimeAgo,
-  initials,
   levelProgressPercent,
   unlockedCount,
 } from '../../lib/dashboard';
@@ -44,13 +43,6 @@ describe('formatTimeAgo', () => {
   });
 });
 
-describe('initials', () => {
-  it('takes up to two initials', () => {
-    expect(initials('Priya Shah')).toBe('PS');
-    expect(initials('alex  morgan lee')).toBe('AM');
-  });
-});
-
 describe('level progress', () => {
   const game = (overrides: Partial<GamificationProgress>): GamificationProgress => ({
     xp: 0,
@@ -80,7 +72,7 @@ describe('level progress', () => {
         game({
           achievements: [
             { id: 'hatchling', current: 1, target: 1, unlockedAt: '2026-11-01T10:00:00.000Z' },
-            { id: 'cocoon', current: 3, target: 100 },
+            { id: 'butterfly', current: 3, target: 300 },
           ],
         })
       )

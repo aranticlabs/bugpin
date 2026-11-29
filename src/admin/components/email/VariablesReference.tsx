@@ -15,27 +15,53 @@ const variableDescriptions: Record<string, string> = {
   'project.name': 'Name of the project',
   'report.title': 'Title of the bug report',
   'report.description': 'Description of the bug report',
-  'report.status': 'Current status (open, in_progress, resolved, closed)',
-  'report.statusFormatted': 'Human-readable status (e.g., "In Progress")',
-  'report.priority': 'Priority level (lowest, low, medium, high, highest)',
-  'report.priorityFormatted': 'Human-readable priority (e.g., "High")',
+  'project.contextDisplay': 'block, or none when the project is named like the application',
+  'report.status': "ID of the current status in the project's workflow",
+  'report.statusFormatted': 'Label of the current status (e.g., "In Progress")',
+  'report.statusMark': 'Current status as workflow icon and label',
+  'report.priority': "ID of the priority in the project's priority list",
+  'report.priorityFormatted': 'Label of the priority (e.g., "High")',
+  'report.priorityMark': 'Priority as workflow icon and label',
   'report.url': 'URL to view the report in the admin',
   'report.pageUrl': 'URL of the page where the bug was reported',
   'report.createdAt': 'When the report was created',
   oldStatus: 'Previous status (for status change emails)',
   oldStatusFormatted: 'Human-readable previous status',
+  oldStatusMark: 'Previous status as workflow icon and label',
   newStatus: 'New status (for status change emails)',
   newStatusFormatted: 'Human-readable new status',
+  newStatusMark: 'New status as workflow icon and label',
   oldPriority: 'Previous priority (for priority change emails)',
   oldPriorityFormatted: 'Human-readable previous priority',
+  oldPriorityMark: 'Previous priority as workflow icon and label',
   newPriority: 'New priority (for priority change emails)',
   newPriorityFormatted: 'Human-readable new priority',
+  newPriorityMark: 'New priority as workflow icon and label',
   'assignee.name': 'Name of the assigned user',
   'assignee.email': 'Email of the assigned user',
   'inviter.name': 'Name of the person sending the invitation',
   'invite.url': 'URL to accept the invitation',
   'invite.expiresInDays': 'Days until the invitation expires',
+  message: 'Text of the message',
+  messageFiles: 'Names of the attached files, one row each with an icon',
+  messageFilesDisplay: 'block when files are attached, otherwise none',
+  messageFilesHint: 'Where the reporter finds the attached files',
 };
+
+const CONTENT_CLASSES: [name: string, description: string][] = [
+  ['title', 'Centered headline (h1) with an optional context line'],
+  ['subject', 'Report title'],
+  ['lead', 'Intro paragraph'],
+  ['change', 'Old and new status or priority, with "arrow" between them'],
+  ['meta', 'Box of detail rows'],
+  ['meta-row', 'One detail row, a table with a "label" cell and a value cell'],
+  ['message', 'Message box'],
+  ['files', 'File rows below the message'],
+  ['actions', 'Paragraph around the button'],
+  ['button', 'Call to action link'],
+  ['note', 'Small muted text'],
+  ['url', 'Link colored text that may wrap anywhere'],
+];
 
 export function VariablesReference({ variables, defaultOpen = false }: VariablesReferenceProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
@@ -96,6 +122,19 @@ export function VariablesReference({ variables, defaultOpen = false }: Variables
                   <Copy className="h-3 w-3" />
                 )}
               </Button>
+            </div>
+          ))}
+          <div className="p-2">
+            <p className="text-xs font-medium">Content classes</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              The template is the content of the email. The logo, the card and the footer are added
+              around it.
+            </p>
+          </div>
+          {CONTENT_CLASSES.map(([name, description]) => (
+            <div key={name} className="p-2">
+              <code className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">{name}</code>
+              <p className="text-xs text-muted-foreground mt-1">{description}</p>
             </div>
           ))}
         </ScrollArea>

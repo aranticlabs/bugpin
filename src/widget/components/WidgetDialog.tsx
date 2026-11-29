@@ -6,6 +6,8 @@ import { Button, buttonVariants, Input, Textarea, Select, Label, Tabs } from './
 import { ScreenCaptureConsentDialog, type ConsentMode } from './ScreenCaptureConsentDialog.js';
 import { ScreenRecordingPanel } from './ScreenRecordingPanel.js';
 import type { LauncherTextBundle } from '@shared/types';
+import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
+import type { WidgetPriorityOption } from '../config.js';
 import { useLocale } from '../hooks/use-locale.js';
 import { t } from '../i18n/index.js';
 import { resolveLauncherText } from '../i18n/resolve-launcher-text.js';
@@ -13,18 +15,31 @@ import { resolveLauncherText } from '../i18n/resolve-launcher-text.js';
 export interface FormData {
   title: string;
   description: string;
-  priority: 'lowest' | 'low' | 'medium' | 'high' | 'highest';
+  priority: string;
   reporterEmail: string;
   reporterName: string;
 }
 
-const PRIORITY_VALUES = [
-  'highest',
-  'high',
-  'medium',
-  'low',
-  'lowest',
-] as const satisfies ReadonlyArray<FormData['priority']>;
+const BUILT_IN_PRIORITY_KEYS = {
+  highest: 'dialog.priority.highest',
+  high: 'dialog.priority.high',
+  medium: 'dialog.priority.medium',
+  low: 'dialog.priority.low',
+  lowest: 'dialog.priority.lowest',
+} as const;
+
+const BUILT_IN_PRIORITY_LABELS: Record<string, string> = Object.fromEntries(
+  DEFAULT_PRIORITIES.map(({ id, label }) => [id, label])
+);
+
+/** Built-in priorities keep their translation until an admin renames them */
+function priorityLabel(priority: WidgetPriorityOption): string {
+  if (!Object.prototype.hasOwnProperty.call(BUILT_IN_PRIORITY_KEYS, priority.id)) {
+    return priority.label;
+  }
+  const key = BUILT_IN_PRIORITY_KEYS[priority.id as keyof typeof BUILT_IN_PRIORITY_KEYS];
+  return BUILT_IN_PRIORITY_LABELS[priority.id] === priority.label ? t(key) : priority.label;
+}
 
 export interface WidgetDialogContent {
   title: LauncherTextBundle;
@@ -32,6 +47,7 @@ export interface WidgetDialogContent {
   descriptionPlaceholder: LauncherTextBundle;
   submitButtonText: LauncherTextBundle;
   showPriority: boolean;
+  priorities?: WidgetPriorityOption[];
 }
 
 interface WidgetDialogProps {
@@ -63,14 +79,9 @@ interface WidgetDialogProps {
   onConsentCancel: () => void;
   maxImageSize?: number;
   maxVideoSize?: number;
-  reduceScreenshotQuality: boolean;
-  onReduceScreenshotQualityChange: (value: boolean) => void;
   oversizedCapture: { sizeMb: number; limitMb: number } | null;
   onDismissOversizedCapture: () => void;
   recordingEnabled?: boolean;
-  allowRecordingMicrophone?: boolean;
-  includeMicrophone?: boolean;
-  onIncludeMicrophoneChange?: (value: boolean) => void;
   isRecordingStarting?: boolean;
   onStartRecording?: () => void;
   oversizedRecording?: { sizeMb: number; limitMb: number } | null;
@@ -113,14 +124,9 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
   onConsentCancel,
   maxImageSize,
   maxVideoSize,
-  reduceScreenshotQuality,
-  onReduceScreenshotQualityChange,
   oversizedCapture,
   onDismissOversizedCapture,
   recordingEnabled = false,
-  allowRecordingMicrophone = false,
-  includeMicrophone = false,
-  onIncludeMicrophoneChange = () => undefined,
   isRecordingStarting = false,
   onStartRecording = () => undefined,
   oversizedRecording = null,
@@ -134,6 +140,8 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
   const contentText = (bundle: LauncherTextBundle | undefined, fallback: string) =>
     (bundle ? resolveLauncherText(bundle.project, bundle.global, locale, null) : null) ?? fallback;
   const showPriority = content?.showPriority ?? true;
+  const priorityOptions =
+    content?.priorities && content.priorities.length > 0 ? content.priorities : DEFAULT_PRIORITIES;
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
 
   const images = media.filter((item) => item.mimeType.startsWith('image/'));
@@ -356,9 +364,9 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                         id="bugpin-priority"
                         value={formData.priority}
                         onValueChange={(priority) => handleInputChange('priority', priority)}
-                        options={PRIORITY_VALUES.map((priority) => ({
-                          value: priority,
-                          label: t(`dialog.priority.${priority}`),
+                        options={priorityOptions.map((priority) => ({
+                          value: priority.id,
+                          label: priorityLabel(priority),
                         }))}
                       />
                     </div>
@@ -424,8 +432,6 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                   isCapturing={isCapturing}
                   enableAnnotation={enableAnnotation}
                   maxImageSize={maxImageSize}
-                  reduceQuality={reduceScreenshotQuality}
-                  onReduceQualityChange={onReduceScreenshotQualityChange}
                   oversizedCapture={oversizedCapture}
                   onDismissOversizedCapture={onDismissOversizedCapture}
                 />
@@ -441,9 +447,6 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                   onRemove={onRemoveMedia}
                   isStarting={isRecordingStarting}
                   maxVideoSize={maxVideoSize}
-                  allowMicrophone={allowRecordingMicrophone}
-                  includeMicrophone={includeMicrophone}
-                  onIncludeMicrophoneChange={onIncludeMicrophoneChange}
                   oversizedRecording={blockingOversize ?? oversizedRecording}
                   onDismissOversizedRecording={
                     blockingOversize ? undefined : onDismissOversizedRecording
@@ -466,7 +469,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                   aria-valuenow={Math.round(uploadProgress * 100)}
                 >
                   <div
-                    class="h-full bg-[var(--button-color)] transition-[width]"
+                    class="h-full bg-primary transition-[width]"
                     style={{ width: `${Math.round(uploadProgress * 100)}%` }}
                   />
                 </div>

@@ -4,7 +4,7 @@ const ACTIVATION_DISTANCE = 4;
 
 // Presses on these start their own interaction, so they never start a selection rectangle.
 const INTERACTIVE_SELECTOR =
-  'button, a, input, select, textarea, [role="button"], [role="menuitem"], [data-board-card-id]';
+  'button, a, input, select, textarea, [role="button"], [role="menuitem"], [data-board-card-id], [data-board-column-handle]';
 
 export interface MarqueeRect {
   left: number;

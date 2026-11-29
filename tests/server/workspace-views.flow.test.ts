@@ -90,7 +90,7 @@ describe('pinned projects', () => {
 
     const pinned = await workspaceViewsService.listPinnedProjects(user.id);
     expect(pinned.success && pinned.value).toEqual([
-      { id: project.id, name: project.name, isActive: true, activeReportsCount: 2 },
+      { id: project.id, name: project.name, isActive: true, openReportsCount: 2 },
     ]);
     const others = await workspaceViewsService.listPinnedProjects(otherUser.id);
     expect(others.success && others.value).toEqual([]);
@@ -176,6 +176,6 @@ describe('report view counts', () => {
     if (!after.success) throw new Error(after.error);
     expect(after.value.assignedToMe - before.value.assignedToMe).toBe(2);
     expect(after.value.unassigned - before.value.unassigned).toBe(1);
-    expect(after.value.active - before.value.active).toBe(4);
+    expect(after.value.open - before.value.open).toBe(4);
   });
 });

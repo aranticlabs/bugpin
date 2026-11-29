@@ -13,7 +13,6 @@ const ja: EmailTemplate = {
     labelReport: 'レポート：',
     labelStatus: 'ステータス：',
     ctaViewReport: 'レポートを表示',
-    outro: 'レポートをお送りいただきありがとうございます。今後も変更があり次第お知らせします。',
   }),
 };
 

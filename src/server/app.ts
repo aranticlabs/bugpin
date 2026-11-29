@@ -12,7 +12,7 @@ import { portalCsp } from './middleware/portal-csp.js';
 import { config } from './config.js';
 import { logger } from './utils/logger.js';
 import { widgetCors } from './middleware/cors.js';
-import { serveAdmin, serveBranding, servePortal } from './routes/static.js';
+import { serveAdmin, serveBranding, serveEmailIcon, servePortal } from './routes/static.js';
 
 // Extend Hono context with request ID
 declare module 'hono' {
@@ -20,6 +20,9 @@ declare module 'hono' {
     requestId: string;
   }
 }
+
+/* Images that webmail clients without an image proxy load from the instance cross-origin */
+const EMAIL_IMAGE_PATH = /^\/branding\/(?:email\/|(?:light|dark)\/logo[-.])/;
 
 export function createApp(): Hono {
   const app = new Hono();
@@ -42,6 +45,7 @@ export function createApp(): Hono {
       permissionsPolicy: {
         displayCapture: ['self'],
       },
+      crossOriginResourcePolicy: EMAIL_IMAGE_PATH.test(c.req.path) ? 'cross-origin' : 'same-origin',
     })(c, next);
   });
 
@@ -91,6 +95,7 @@ export function createApp(): Hono {
   app.route('/api', apiRouter);
 
   // Admin Console and branding assets (static files)
+  app.get('/branding/email/:file', serveEmailIcon);
   app.get('/branding/*', serveBranding);
   app.get('/admin/branding/*', serveBranding);
   app.all('/admin', serveAdmin);

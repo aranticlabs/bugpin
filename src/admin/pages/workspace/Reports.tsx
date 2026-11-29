@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { z } from 'zod';
 import { cn } from '../../lib/utils';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
@@ -51,7 +52,6 @@ import { Spinner } from '../../components/ui/spinner';
 import { downloadReportsShare, type ReportShareFormat } from '../../lib/reportsShareExport';
 import {
   REPORT_SORT_KEYS,
-  REPORT_STATUSES,
   REPORT_VIEWS,
   type ReportSortKey,
   type TablePageSize,
@@ -69,6 +69,12 @@ import {
   ReportPriorityLabel,
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
+import { useChannels } from '../../hooks/useChannels';
+import { usePriorities } from '../../hooks/usePriorities';
+import { useWorkflow } from '../../hooks/useWorkflow';
+import { isOpenStatusesFilter, OPEN_STATUSES_OPTION } from '../../lib/openStatusFilter';
+import { getDefaultPriorityId, getVisiblePriorities } from '@shared/priorities';
+import { getVisibleChannels } from '@shared/channels';
 import { ReporterActivityIndicator } from '../../components/report/ReporterActivityIndicator';
 import { ReportsToolbar, type ReportsFilterKey } from '../../components/report/ReportsToolbar';
 import { ReportsBulkActionBar } from '../../components/report/ReportsBulkActionBar';
@@ -99,12 +105,15 @@ interface CreateReportFormState {
   files: File[];
 }
 
-function buildCreateReportForm(defaultProjectId?: string): CreateReportFormState {
+function buildCreateReportForm(
+  defaultProjectId?: string,
+  defaultPriority = 'medium'
+): CreateReportFormState {
   return {
     projectId: defaultProjectId ?? '',
     title: '',
     description: '',
-    priority: 'medium',
+    priority: defaultPriority,
     assignedTo: PROJECT_DEFAULT_ASSIGNEE,
     reporterName: '',
     reporterEmail: '',
@@ -132,6 +141,23 @@ function normalizeManualReportUrl(value: string): string {
   return `https://${trimmed}`;
 }
 
+interface CreateReportFormErrors {
+  title?: string;
+  reporterEmail?: string;
+}
+
+const reporterEmailSchema = z.string().email('Please enter a valid email address');
+
+function validateReporterEmail(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  return reporterEmailSchema.safeParse(trimmed).success
+    ? undefined
+    : 'Please enter a valid email address';
+}
+
 const REPORT_LABEL = { singular: 'report', plural: 'reports' };
 
 const DEFAULT_REPORT_SORT: { key: ReportSortKey; direction: SortDirection } = {
@@ -156,9 +182,9 @@ const MANUAL_SORT: { key: ReportSortKey; direction: SortDirection } = {
   direction: 'asc',
 };
 
-function parseStatusFilter(value: string): ReportStatus[] {
-  const statuses = REPORT_STATUSES.filter((status) => value.split(',').includes(status));
-  return statuses.length > 0 ? statuses : [...REPORT_STATUSES];
+function parseStatusFilter(value: string, allStatuses: readonly ReportStatus[]): ReportStatus[] {
+  const statuses = allStatuses.filter((status) => value.split(',').includes(status));
+  return statuses.length > 0 ? statuses : [...allStatuses];
 }
 
 // Rows also open on click for pointer users; the title link is the keyboard and screen reader path.
@@ -200,6 +226,10 @@ export function Reports({
   const [createForm, setCreateForm] = useState<CreateReportFormState>(() =>
     buildCreateReportForm(fixedProjectId ?? (searchParams.get('projectId') || undefined))
   );
+  const [createFormErrors, setCreateFormErrors] = useState<CreateReportFormErrors>({});
+  const createScopeProjectId = createForm.projectId || fixedProjectId || null;
+  const { visiblePriorities } = usePriorities(createScopeProjectId);
+  const { visibleChannels } = useChannels(createScopeProjectId);
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -210,11 +240,31 @@ export function Reports({
     cache: true,
   });
   // A view in the URL wins, so shared links open the view they were copied from.
-  const view =
-    REPORT_VIEWS.find((candidate) => candidate === searchParams.get('view')) ?? preferredView;
+  const viewParam = REPORT_VIEWS.find((candidate) => candidate === searchParams.get('view'));
+  const view = viewParam ?? preferredView;
+  // The preference follows a view switch only once the URL changed, since unsaved changes on the
+  // board can stop the switch.
+  const requestedView = useRef<ReportView | null>(null);
+  useEffect(() => {
+    if (requestedView.current && viewParam === requestedView.current) {
+      setPreferredView(requestedView.current);
+      requestedView.current = null;
+    }
+  }, [viewParam, setPreferredView]);
   const status = searchParams.get('status') || '';
   const priority = searchParams.get('priority') || '';
   const projectId = fixedProjectId ?? (searchParams.get('projectId') || '');
+  // A single project in scope gets its own settings; All Projects gets every config combined.
+  const { workflow, openStatusIds } = useWorkflow(projectId || null);
+  // "All open" is judged per project by the server, since a status can be open in only some.
+  const openOnly = isOpenStatusesFilter(searchParams, openStatusIds);
+  const statusParams: { status?: string; statusCategory?: 'open' } = openOnly
+    ? { statusCategory: 'open' }
+    : status
+      ? { status }
+      : {};
+  const { priorities: prioritySettings, prioritiesForProject } = usePriorities(projectId || null);
+  const { channelsForProject } = useChannels(projectId || null);
   const assignedTo = searchParams.get('assignedTo') || '';
   const reporterId = searchParams.get('reporterId') || '';
   const reporterActivity = searchParams.get('reporterActivity') === 'new' ? 'new' : '';
@@ -257,7 +307,7 @@ export function Reports({
       {
         page,
         pageSize,
-        status,
+        ...statusParams,
         priority,
         projectId,
         assignedTo,
@@ -269,7 +319,7 @@ export function Reports({
     ],
     queryFn: async () => {
       const params: Record<string, string> = { page: String(page), limit: String(pageSize) };
-      if (status) params.status = status;
+      Object.assign(params, statusParams);
       if (priority) params.priority = priority;
       if (projectId) params.projectId = projectId;
       if (assignedTo) params.assignedTo = assignedTo;
@@ -327,6 +377,7 @@ export function Reports({
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       setShowCreateDialog(false);
       setCreateForm(buildCreateReportForm(report.projectId));
+      setCreateFormErrors({});
       toast.success('Report created successfully');
     },
     onError: (error) => {
@@ -353,10 +404,14 @@ export function Reports({
       // Show appropriate toast message
       const reportText = count === 1 ? 'report' : 'reports';
       if (updates.status) {
-        const statusLabel = updates.status.replace('_', ' ');
+        const statusLabel =
+          workflow.statuses.find((item) => item.id === updates.status)?.label ?? updates.status;
         toast.success(`Updated status to "${statusLabel}" for ${count} ${reportText}`);
       } else if (updates.priority) {
-        toast.success(`Updated priority to "${updates.priority}" for ${count} ${reportText}`);
+        const priorityLabel =
+          prioritySettings.priorities.find((item) => item.id === updates.priority)?.label ??
+          updates.priority;
+        toast.success(`Updated priority to "${priorityLabel}" for ${count} ${reportText}`);
       } else if (updates.assignedTo !== undefined) {
         const assigneeName =
           updates.assignedTo === null
@@ -422,11 +477,15 @@ export function Reports({
     const available = projectsData?.filter(
       (project) => !project.licenseLocked && project.isActive !== false
     );
+    const createProjectId =
+      available?.find((project) => project.id === projectId)?.id || available?.[0]?.id;
     setCreateForm(
       buildCreateReportForm(
-        available?.find((project) => project.id === projectId)?.id || available?.[0]?.id
+        createProjectId,
+        getDefaultPriorityId(prioritiesForProject(createProjectId))
       )
     );
+    setCreateFormErrors({});
     setShowCreateDialog(true);
   };
 
@@ -434,7 +493,38 @@ export function Reports({
     key: K,
     value: CreateReportFormState[K]
   ) => {
-    setCreateForm((current) => ({ ...current, [key]: value }));
+    setCreateForm((current) => {
+      const next = { ...current, [key]: value };
+      if (key === 'projectId') {
+        const projectPriorities = prioritiesForProject(next.projectId);
+        const priorityValid = getVisiblePriorities(projectPriorities).some(
+          (item) => item.id === next.priority
+        );
+        if (!priorityValid) next.priority = getDefaultPriorityId(projectPriorities);
+        const projectChannels = channelsForProject(next.projectId);
+        const channelValid = getVisibleChannels(projectChannels).some(
+          (item) => item.id === next.channel
+        );
+        if (!channelValid) next.channel = NO_CHANNEL;
+      }
+      return next;
+    });
+    if (key === 'reporterEmail' && createFormErrors.reporterEmail) {
+      setCreateFormErrors((current) => ({
+        ...current,
+        reporterEmail: validateReporterEmail(String(value)),
+      }));
+    } else if (key === 'title' && createFormErrors.title) {
+      const trimmed = String(value).trim();
+      setCreateFormErrors((current) => ({
+        ...current,
+        title: !trimmed
+          ? 'Title is required'
+          : trimmed.length < 4
+            ? 'Title must be at least 4 characters'
+            : undefined,
+      }));
+    }
   };
 
   // Bulk action handlers
@@ -494,7 +584,12 @@ export function Reports({
 
   const handleFilterChange = (key: ReportsFilterKey, value: string) => {
     const params = new URLSearchParams(searchParams);
-    if (value && value !== 'all') {
+    // The status picker covers two parameters, so each choice replaces both.
+    if (key === 'status') params.delete('statusCategory');
+    if (key === 'status' && value === OPEN_STATUSES_OPTION) {
+      params.delete('status');
+      params.set('statusCategory', 'open');
+    } else if (value && value !== 'all') {
       params.set(key, value);
     } else {
       params.delete(key);
@@ -548,7 +643,7 @@ export function Reports({
 
   const handleViewChange = (nextView: ReportView) => {
     setSelectedIds(new Set());
-    setPreferredView(nextView);
+    requestedView.current = nextView;
     setSearchParams((current) => {
       const params = new URLSearchParams(current);
       params.set('view', nextView);
@@ -564,6 +659,26 @@ export function Reports({
 
   const handleCreateReport = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedTitle = createForm.title.trim();
+    const nextErrors: CreateReportFormErrors = {};
+
+    if (!trimmedTitle) {
+      nextErrors.title = 'Title is required';
+    } else if (trimmedTitle.length < 4) {
+      nextErrors.title = 'Title must be at least 4 characters';
+    }
+
+    const reporterEmailError = validateReporterEmail(createForm.reporterEmail);
+    if (reporterEmailError) {
+      nextErrors.reporterEmail = reporterEmailError;
+    }
+
+    if (nextErrors.title || nextErrors.reporterEmail) {
+      setCreateFormErrors(nextErrors);
+      return;
+    }
+
+    setCreateFormErrors({});
     createReportMutation.mutate(createForm);
   };
 
@@ -589,7 +704,13 @@ export function Reports({
         search={search}
         onSearchChange={setSearch}
         onSearchSubmit={handleSearch}
-        filters={{ status, priority, projectId, assignedTo, reporterActivity }}
+        filters={{
+          status: openOnly ? OPEN_STATUSES_OPTION : status,
+          priority,
+          projectId,
+          assignedTo,
+          reporterActivity,
+        }}
         onFilterChange={handleFilterChange}
         projects={projectsData}
         showProjectFilter={!fixedProjectId}
@@ -624,6 +745,7 @@ export function Reports({
       {selectedIds.size > 0 && (
         <ReportsBulkActionBar
           selectedCount={selectedIds.size}
+          selectedReports={shownReports.filter((report) => selectedIds.has(report.id))}
           onClear={clearSelection}
           updating={bulkUpdateMutation.isPending}
           deleting={bulkDeleteMutation.isPending}
@@ -647,7 +769,11 @@ export function Reports({
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreateReport} className="flex min-h-0 flex-1 flex-col gap-4">
+          <form
+            onSubmit={handleCreateReport}
+            noValidate
+            className="flex min-h-0 flex-1 flex-col gap-4"
+          >
             <DialogBody className="flex-1" contentClassName="space-y-4 py-1">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
@@ -684,11 +810,11 @@ export function Reports({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="lowest">Lowest</SelectItem>
-                      <SelectItem value="low">Low</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="highest">Highest</SelectItem>
+                      {visiblePriorities.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -702,7 +828,16 @@ export function Reports({
                   onChange={(e) => updateCreateForm('title', e.target.value)}
                   placeholder="What needs attention?"
                   required
+                  aria-invalid={!!createFormErrors.title}
+                  aria-describedby={
+                    createFormErrors.title ? 'create-report-title-error' : undefined
+                  }
                 />
+                {createFormErrors.title && (
+                  <p id="create-report-title-error" className="text-xs text-destructive">
+                    {createFormErrors.title}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -749,11 +884,11 @@ export function Reports({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NO_CHANNEL}>No channel</SelectItem>
-                      <SelectItem value="email">Email</SelectItem>
-                      <SelectItem value="chat">Chat</SelectItem>
-                      <SelectItem value="phone">Phone</SelectItem>
-                      <SelectItem value="qa">QA</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
+                      {visibleChannels.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -777,8 +912,25 @@ export function Reports({
                     type="email"
                     value={createForm.reporterEmail}
                     onChange={(e) => updateCreateForm('reporterEmail', e.target.value)}
+                    onBlur={(e) =>
+                      setCreateFormErrors((current) => ({
+                        ...current,
+                        reporterEmail: validateReporterEmail(e.target.value),
+                      }))
+                    }
                     placeholder="Optional"
+                    aria-invalid={!!createFormErrors.reporterEmail}
+                    aria-describedby={
+                      createFormErrors.reporterEmail
+                        ? 'create-report-reporter-email-error'
+                        : undefined
+                    }
                   />
+                  {createFormErrors.reporterEmail && (
+                    <p id="create-report-reporter-email-error" className="text-xs text-destructive">
+                      {createFormErrors.reporterEmail}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -882,12 +1034,17 @@ export function Reports({
             assignedTo,
             reporterId,
             reporterActivity,
+            statusCategory: statusParams.statusCategory,
             search: searchParams.get('search') || '',
             sortBy: boardSort.key,
             sortOrder: boardSort.direction,
           }}
-          visibleStatuses={parseStatusFilter(status)}
+          visibleStatuses={parseStatusFilter(
+            openOnly ? openStatusIds.join(',') : status,
+            workflow.statuses.map((item) => item.id)
+          )}
           canManageReports={canManageReports}
+          canEditWorkflow={user?.role === 'admin'}
           showProject={!fixedProjectId}
           onOpenReport={openReport}
           onManualOrder={() => handleBoardSort(MANUAL_SORT.key)}
@@ -952,8 +1109,11 @@ export function Reports({
                           <AssigneeDisplay user={report.assignee} compact />
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-2">
-                          <ReportStatusLabel status={report.status} />
-                          <ReportPriorityLabel priority={report.priority} />
+                          <ReportStatusLabel status={report.status} projectId={report.projectId} />
+                          <ReportPriorityLabel
+                            priority={report.priority}
+                            projectId={report.projectId}
+                          />
                           <span className="text-xs text-muted-foreground">
                             {report.projectName || 'Unknown'}
                           </span>
@@ -1099,10 +1259,13 @@ export function Reports({
                         </span>
                       </TableCell>
                       <TableCell className="@6xl:whitespace-nowrap">
-                        <ReportStatusLabel status={report.status} />
+                        <ReportStatusLabel status={report.status} projectId={report.projectId} />
                       </TableCell>
                       <TableCell className="@6xl:whitespace-nowrap">
-                        <ReportPriorityLabel priority={report.priority} />
+                        <ReportPriorityLabel
+                          priority={report.priority}
+                          projectId={report.projectId}
+                        />
                       </TableCell>
                       <TableCell className="@6xl:whitespace-nowrap">
                         <AssigneeDisplay user={report.assignee} compact />

@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { REPORT_STATUSES, SUPPORTED_LOCALES } from '@shared/types';
+import { SUPPORTED_LOCALES, WORKFLOW_ID_PATTERN } from '@shared/types';
 import { PORTAL_REPORT_SORTS } from '@shared/portal-types';
 
 export const portalReportQuerySchema = z
   .object({
     projectId: z.string().min(1).max(200).optional(),
-    status: z.enum(REPORT_STATUSES).optional(),
+    status: z.string().regex(WORKFLOW_ID_PATTERN).optional(),
     q: z
       .string()
       .trim()

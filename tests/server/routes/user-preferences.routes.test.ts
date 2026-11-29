@@ -117,7 +117,7 @@ describe('user preferences routes', () => {
       { projectsPageSize: 20 },
       { reportsPageSize: '25' },
       { reportsView: 'grid' },
-      { reportsBoardCollapsed: ['done'] },
+      { reportsBoardCollapsed: ['Not A Status'] },
       { reportsBoardCollapsed: 'closed' },
       { dismissedUpdateVersion: 'x'.repeat(101) },
     ]) {

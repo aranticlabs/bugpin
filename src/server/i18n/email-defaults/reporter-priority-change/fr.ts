@@ -6,7 +6,6 @@ const fr: EmailTemplate = {
   html: reporterPriorityChangeHtml({
     headerTitle: 'Priorité du rapport mise à jour',
     intro: 'La priorité de ton rapport de bug a été mise à jour.',
-    outro: 'Merci pour ton rapport. Nous continuerons à te tenir au courant de toute évolution.',
   }),
 };
 

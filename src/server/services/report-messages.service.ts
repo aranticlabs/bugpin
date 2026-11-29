@@ -27,7 +27,14 @@ import { MAX_MESSAGE_FILES, MESSAGE_BODY_OVERHEAD_BYTES } from '../utils/request
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { normalizeMimeType } from '@shared/mime';
-import type { AppSettings, FileRecord, ReportMessage, ReporterMessage } from '@shared/types';
+import {
+  isClosedStatus,
+  normalizeWorkflowSettings,
+  type AppSettings,
+  type FileRecord,
+  type ReportMessage,
+  type ReporterMessage,
+} from '@shared/types';
 import type {
   MessageAuthor,
   MessageWriteContext,
@@ -109,7 +116,10 @@ function checkAccess(
   if (writing) {
     if (!messagingEnabled(context.settings, settings))
       return Result.fail('Messaging is disabled for this project', 'MESSAGING_DISABLED');
-    if (author.kind === 'reporter' && context.status === 'closed')
+    const workflow = context.settings.workflow
+      ? normalizeWorkflowSettings(context.settings.workflow)
+      : settings.workflow;
+    if (author.kind === 'reporter' && isClosedStatus(workflow, context.status))
       return Result.fail('This report is closed', 'REPORT_CLOSED');
     if (
       author.kind === 'staff' &&

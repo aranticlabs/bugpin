@@ -22,7 +22,7 @@ import { Conversation } from '../components/report/Conversation';
 
 export function ReportDetail() {
   const { id = '' } = useParams();
-  const { t, locale } = useI18n();
+  const { t, tStatus, locale } = useI18n();
   const auth = useAuth();
   const projects = useProjects();
   const client = useQueryClient();
@@ -76,7 +76,12 @@ export function ReportDetail() {
       <div className="space-y-2">
         <h1 className="break-words text-2xl font-bold [overflow-wrap:anywhere]">{report.title}</h1>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-          <ReportStatusLabel status={report.status} label={t(report.status)} />
+          <ReportStatusLabel
+            status={report.status}
+            label={tStatus(report.statusInfo)}
+            icon={report.statusInfo.icon}
+            color={report.statusInfo.color}
+          />
           <span className="break-words">{report.project.name}</span>
           <span>{t('openedAgo', { time: relativeTime(report.createdAt, locale) })}</span>
         </p>

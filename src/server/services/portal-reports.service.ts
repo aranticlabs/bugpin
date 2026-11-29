@@ -6,6 +6,7 @@ import {
 } from '../database/repositories/portal-reports.repo.js';
 import { reportHistoryRepo } from '../database/repositories/report-history.repo.js';
 import { settingsCacheService } from './settings-cache.service.js';
+import { workflowService } from './workflow.service.js';
 import { createStoredFileHandle, type StoredFileHandle } from '../storage/files.js';
 import {
   portalCursorSchema,
@@ -13,7 +14,14 @@ import {
   type PortalReportCursor,
 } from '../utils/portal-schemas.js';
 import { Result } from '../utils/result.js';
-import { REPORT_STATUSES } from '@shared/types';
+import {
+  DEFAULT_WORKFLOW_STATUSES,
+  getPortalStatuses,
+  getStatusCategory,
+  mergeWorkflows,
+  type WorkflowSettings,
+  type WorkflowStatus,
+} from '@shared/types';
 import { stripUrlQueryAndFragment } from '@shared/privacy';
 import type {
   PortalFile,
@@ -23,11 +31,62 @@ import type {
   PortalReportDetail,
   PortalReportEnvironment,
   PortalReportList,
+  PortalReportPage,
   PortalReportSummary,
   PortalMessage,
   PortalStatusEvent,
+  PortalStatusInfo,
 } from '@shared/portal-types';
 import type { FileRecord, ReportMessage, ReportMetadata, ReportStatus } from '@shared/types';
+
+type WorkflowOf = (projectId: string) => WorkflowSettings;
+
+const DEFAULT_STATUSES = new Map(DEFAULT_WORKFLOW_STATUSES.map((status) => [status.id, status]));
+
+async function loadWorkflows(projectIds?: readonly string[]): Promise<WorkflowOf> {
+  const { global, byProject } = await workflowService.getEffectiveForProjects(projectIds);
+  return (projectId) => byProject.get(projectId) ?? global;
+}
+
+/** Built-in statuses keep their default definition when a custom workflow no longer lists them */
+function findStatus(workflow: WorkflowSettings, statusId: string): WorkflowStatus | undefined {
+  return (
+    workflow.statuses.find((status) => status.id === statusId) ?? DEFAULT_STATUSES.get(statusId)
+  );
+}
+
+function toStatusInfo(status: WorkflowStatus): PortalStatusInfo {
+  return {
+    id: status.id,
+    label: status.label,
+    category: status.category,
+    color: status.color,
+    icon: status.icon,
+  };
+}
+
+function statusInfo(workflow: WorkflowSettings, statusId: string): PortalStatusInfo {
+  const status = findStatus(workflow, statusId);
+  if (status) return toStatusInfo(status);
+  return {
+    id: statusId,
+    label: statusId,
+    category: getStatusCategory(workflow, statusId),
+    color: 'slate',
+    icon: 'circle-dot',
+  };
+}
+
+/** The statuses the portal shows as tabs and columns, from the workflows of the given projects */
+function portalStatuses(projectIds: readonly string[], workflowOf: WorkflowOf): PortalStatusInfo[] {
+  // Projects without a custom workflow resolve to the same global object, which then leads the
+  // order and the labels, so they do not depend on which project name sorts first.
+  const global = workflowOf('');
+  const used = [...new Set(projectIds.map(workflowOf))];
+  const base = used.length === 0 || used.includes(global) ? global : used[0]!;
+  const others = used.filter((workflow) => workflow !== base);
+  return getPortalStatuses(mergeWorkflows(base, others)).map(toStatusInfo);
+}
 
 function toPortalFile(reportId: string, file: PortalFileRow | FileRecord): PortalFile {
   return {
@@ -84,13 +143,14 @@ function latestReply(row: ListRow, perspective: string): PortalLatestReply | nul
   };
 }
 
-function toSummary(row: ListRow, scope: PortalScope): PortalReportSummary {
+function toSummary(row: ListRow, scope: PortalScope, workflowOf: WorkflowOf): PortalReportSummary {
   // The team view shows each report as its current owner sees it.
   const perspective = scope.kind === 'reporter' ? scope.reporterId : (row.ownerId ?? '');
   return {
     id: row.id,
     title: row.title,
     status: row.status,
+    statusInfo: statusInfo(workflowOf(row.projectId), row.status),
     project: { id: row.projectId, name: row.projectName },
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -152,24 +212,23 @@ function toEnvironment(raw: string | null): PortalReportEnvironment | null {
   return Object.values(environment).some((value) => value !== null) ? environment : null;
 }
 
-function isStatus(value: string | null): value is ReportStatus {
-  return REPORT_STATUSES.some((status) => status === value);
-}
-
-function statusEvents(reportId: string): PortalStatusEvent[] {
-  return reportHistoryRepo.statusChanges(reportId).flatMap((row) =>
-    isStatus(row.oldValue) && isStatus(row.newValue) && row.oldValue !== row.newValue
+/** Changes involving a status the workflow does not know are left out, so raw IDs never reach the portal */
+function statusEvents(reportId: string, workflow: WorkflowSettings): PortalStatusEvent[] {
+  return reportHistoryRepo.statusChanges(reportId).flatMap((row) => {
+    const from = row.oldValue === null ? undefined : findStatus(workflow, row.oldValue);
+    const to = row.newValue === null ? undefined : findStatus(workflow, row.newValue);
+    return from && to && from.id !== to.id
       ? [
           {
             id: row.id,
-            from: row.oldValue,
-            to: row.newValue,
+            from: toStatusInfo(from),
+            to: toStatusInfo(to),
             actorName: row.actorName,
             createdAt: row.createdAt,
           },
         ]
-      : []
-  );
+      : [];
+  });
 }
 
 function encodeCursor(cursor: PortalReportCursor): string {
@@ -203,7 +262,10 @@ export const portalReportsService = {
     );
   },
 
-  list(scope: PortalScope, input: PortalReportQuery): Result<PortalReportList | PortalReportBoard> {
+  async list(
+    scope: PortalScope,
+    input: PortalReportQuery
+  ): Promise<Result<PortalReportList | PortalReportBoard>> {
     let cursor: PortalReportCursor | undefined;
     if (input.cursor) {
       try {
@@ -217,47 +279,63 @@ export const portalReportsService = {
         return Result.fail('Invalid cursor', 'VALIDATION_ERROR');
       }
     }
-    const page = (status = input.status) => {
-      const result = portalReportsRepo.list(scope, { ...input, status, cursor });
+    const projectIds = portalReportsRepo
+      .projects(scope)
+      .map((project) => project.id)
+      .filter((id) => !input.projectId || id === input.projectId);
+    const workflowOf = await loadWorkflows(projectIds);
+    const statuses = portalStatuses(projectIds, workflowOf);
+    const query = (status?: ReportStatus) =>
+      portalReportsRepo.list(scope, {
+        projectId: input.projectId,
+        status,
+        q: input.q,
+        sort: input.sort,
+        cursor,
+        limit: input.limit,
+      });
+    const at = (row: ListRow) => (input.sort === 'updated' ? row.updatedAt : row.createdAt);
+    const page = (status?: ReportStatus): PortalReportPage & { unreadCount: number } => {
+      const result = query(status);
       const rows = result.rows.slice(0, input.limit);
       const last = rows.at(-1);
       return {
-        reports: rows.map((row) => toSummary(row, scope)),
+        reports: rows.map((row) => toSummary(row, scope, workflowOf)),
         nextCursor:
           result.rows.length > input.limit && last
-            ? encodeCursor({
-                sort: input.sort,
-                at: input.sort === 'updated' ? last.updatedAt : last.createdAt,
-                id: last.id,
-              })
+            ? encodeCursor({ sort: input.sort, at: at(last), id: last.id })
             : null,
         total: result.total,
         unreadCount: result.unreadCount,
       };
     };
     if (!input.groupByStatus) {
-      const statusCounts = Object.fromEntries(
-        REPORT_STATUSES.map((status) => [status, 0])
-      ) as PortalReportList['statusCounts'];
-      for (const row of portalReportsRepo.statusCounts(scope, input))
-        if (isStatus(row.status)) statusCounts[row.status] = row.count;
-      return Result.ok({ ...page(), statusCounts });
+      const statusCounts: Record<ReportStatus, number> = {};
+      for (const row of portalReportsRepo.statusCounts(scope, {
+        projectId: input.projectId,
+        q: input.q,
+      })) {
+        statusCounts[row.status] = (statusCounts[row.status] ?? 0) + row.count;
+      }
+      return Result.ok({ ...page(input.status), statuses, statusCounts });
     }
-    const columns = {} as PortalReportBoard['columns'];
+    const columns: PortalReportBoard['columns'] = {};
     let unreadCount = 0;
-    for (const status of REPORT_STATUSES) {
+    for (const status of statuses) {
       const column =
-        input.status && status !== input.status
+        input.status && status.id !== input.status
           ? { reports: [], nextCursor: null, total: 0, unreadCount: 0 }
-          : page(status);
-      columns[status] = {
+          : page(status.id);
+      columns[status.id] = {
         reports: column.reports,
         nextCursor: column.nextCursor,
         total: column.total,
       };
       unreadCount += column.unreadCount;
     }
-    return Result.ok({ columns, unreadCount });
+    // Without a status filter the count covers every report, also those in statuses without a column.
+    if (!input.status) unreadCount = query().unreadCount;
+    return Result.ok({ statuses, columns, unreadCount });
   },
 
   async detail(
@@ -265,10 +343,15 @@ export const portalReportsService = {
     scope: PortalScope,
     markSeen = true
   ): Promise<Result<PortalReportDetail>> {
-    const settings = await settingsCacheService.getAll();
+    const [settings, workflowOf] = await Promise.all([
+      settingsCacheService.getAll(),
+      loadWorkflows(),
+    ]);
     return portalReportsRepo.transaction(() => {
       const row = portalReportsRepo.detail(reportId, scope);
       if (!row) return Result.fail('Report not found', 'NOT_FOUND');
+      const workflow = workflowOf(row.projectId);
+      const status = statusInfo(workflow, row.status);
       const readOnly = scope.kind === 'operator';
       // The team view shows the thread as the current owner sees it.
       const perspective = scope.kind === 'reporter' ? scope.reporterId : (row.ownerId ?? '');
@@ -285,6 +368,7 @@ export const portalReportsService = {
         title: row.title,
         description: row.description,
         status: row.status,
+        statusInfo: status,
         project: { id: row.projectId, name: row.projectName },
         assigneeName: row.assigneeName,
         createdAt: row.createdAt,
@@ -293,12 +377,12 @@ export const portalReportsService = {
         messages: messages.map((message) =>
           toPortalMessage(message, perspective, byMessage.get(message.id) ?? [])
         ),
-        statusEvents: statusEvents(reportId),
+        statusEvents: statusEvents(reportId, workflow),
         // Captured details describe the original reporter's device, so a new owner never sees them.
         environment: row.handedOver ? null : toEnvironment(row.metadata),
         canReply:
           !readOnly &&
-          row.status !== 'closed' &&
+          status.category !== 'closed' &&
           row.notifyReporter !== 0 &&
           (row.messagingEnabled === null
             ? (settings.reporterNotifications?.messagingEnabled ?? true)

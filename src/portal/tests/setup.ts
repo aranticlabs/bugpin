@@ -31,7 +31,8 @@ export const server = setupServer(
       nextCursor: null,
       total: 0,
       unreadCount: 0,
-      statusCounts: { open: 0, in_progress: 0, resolved: 0, closed: 0 },
+      statuses: [],
+      statusCounts: {},
     })
   )
 );

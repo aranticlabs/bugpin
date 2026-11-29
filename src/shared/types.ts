@@ -2,10 +2,17 @@ import type { RecordingQuality } from './recording-quality';
 import type { MediaMetadata } from './media-metadata';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { ChannelSettings } from './channels';
+import type { PrioritySettings } from './priorities';
+import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
+
+export * from './channels';
+export * from './priorities';
+export * from './workflow';
 
 // Locale Types
 
-export type LocaleCode = 'en' | 'de' | 'fr' | 'nl' | 'es' | 'it' | 'ja' | 'zh';
+export type LocaleCode = 'en' | 'de' | 'fr' | 'nl' | 'es' | 'it' | 'ja' | 'pt-BR' | 'zh';
 
 export const SUPPORTED_LOCALES: readonly LocaleCode[] = [
   'en',
@@ -15,6 +22,7 @@ export const SUPPORTED_LOCALES: readonly LocaleCode[] = [
   'es',
   'it',
   'ja',
+  'pt-BR',
   'zh',
 ] as const;
 
@@ -26,10 +34,12 @@ export interface LauncherTextBundle {
   builtin: Partial<Record<LocaleCode, string>> | null;
 }
 
-// Status and Priority Enums
+// Status and Priority Types
 
-export type ReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
-export type ReportPriority = 'lowest' | 'low' | 'medium' | 'high' | 'highest';
+export type DefaultReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export type DefaultReportPriority = 'lowest' | 'low' | 'medium' | 'high' | 'highest';
+export type ReportStatus = string;
+export type ReportPriority = string;
 export type ReportSource = 'widget' | 'manual' | 'portal';
 
 /** URL/query value for filtering reports with no assignee */
@@ -37,14 +47,6 @@ export const UNASSIGNED_FILTER = '__unassigned__';
 
 /** URL/query value for filtering reports assigned to the signed-in user */
 export const ASSIGNED_TO_ME_FILTER = '__me__';
-
-/** Report statuses in workflow order */
-export const REPORT_STATUSES = [
-  'open',
-  'in_progress',
-  'resolved',
-  'closed',
-] as const satisfies readonly ReportStatus[];
 
 /** Statuses of reports that still need work */
 export const ACTIVE_REPORT_STATUSES: ReportStatus[] = ['open', 'in_progress'];
@@ -171,7 +173,7 @@ export const DEFAULT_REPORTER_PORTAL_LIMITS: ReporterPortalLimits = {
   sseStreamsPerSession: 3,
   uploadMbPerReporterPerDay: 200,
 };
-export type ManualReportChannel = 'email' | 'chat' | 'phone' | 'qa' | 'other';
+export type ManualReportChannel = string;
 export type UserRole = 'admin' | 'editor' | 'viewer';
 export type FileType = 'screenshot' | 'video' | 'attachment';
 export type GitHubSyncStatus = 'pending' | 'synced' | 'error';
@@ -465,6 +467,12 @@ export interface ProjectLanguageSettings {
 export interface ProjectSettings {
   // Missing or null: inherit the instance-wide Reporter Portal defaults. null clears an override on PATCH.
   reporterPortal?: ReporterPortalProjectSettings | null;
+  // Missing: inherit the instance-wide workflow. Set and cleared through the workflow endpoints.
+  workflow?: WorkflowSettings | null;
+  workflowLayout?: WorkflowLayout | null;
+  // Missing: inherit the instance-wide priorities or channels. Set and cleared through their endpoints.
+  priorities?: PrioritySettings | null;
+  channels?: ChannelSettings | null;
   defaultAssigneeUserId?: string | null;
   widgetLauncherButton?: WidgetLauncherButtonSettings;
   widgetDialog?: WidgetDialogSettings;
@@ -537,7 +545,7 @@ export interface Project {
 }
 
 export type ProjectSummary = Pick<Project, 'id' | 'name' | 'isActive' | 'licenseLocked'> & {
-  activeReportsCount?: number;
+  openReportsCount?: number;
   reportsCount?: number;
   createdAt?: string;
   lastReportAt?: string | null;
@@ -545,7 +553,7 @@ export type ProjectSummary = Pick<Project, 'id' | 'name' | 'isActive' | 'license
   apiKeyPrefix?: string;
 };
 
-export type PinnedProject = ProjectSummary & { activeReportsCount: number };
+export type PinnedProject = ProjectSummary & { openReportsCount: number };
 
 export interface RecentReport {
   id: string;
@@ -558,7 +566,7 @@ export interface RecentReport {
 export interface ReportViewCounts {
   assignedToMe: number;
   unassigned: number;
-  active: number;
+  open: number;
 }
 
 export interface DefaultProjectReference {
@@ -706,6 +714,8 @@ export interface ReportFilter {
   projectId?: string;
   source?: ReportSource;
   status?: ReportStatus[];
+  /** Matches statuses of this category in each report's own project workflow */
+  statusCategory?: StatusCategory;
   priority?: ReportPriority[];
   assignedTo?: string;
   search?: string;
@@ -722,7 +732,14 @@ export interface ReportFilter {
 /** The reports a board shows, which limits the cards a drop on a sorted board reorders */
 export type ReportBoardScope = Pick<
   ReportFilter,
-  'projectId' | 'reporterId' | 'reporterActivity' | 'status' | 'priority' | 'assignedTo' | 'search'
+  | 'projectId'
+  | 'reporterId'
+  | 'reporterActivity'
+  | 'status'
+  | 'statusCategory'
+  | 'priority'
+  | 'assignedTo'
+  | 'search'
 >;
 
 /** Where a report is dropped on the board */
@@ -847,6 +864,8 @@ export interface AppSettings {
   appUrl: string;
   portalBaseUrl: string;
   portalTeamSignIn: boolean;
+  /** Plain text below every email, for sender details a jurisdiction requires */
+  emailLegalFooter: string;
   /** Read-only: whether an admin saved a team sign-in choice; otherwise it follows the Portal Base URL. */
   portalTeamSignInSaved?: boolean;
   reporterPortalLimits: ReporterPortalLimits;
@@ -906,6 +925,12 @@ export interface AppSettings {
   emailTemplates?: EmailTemplates;
   // Language settings (instance-wide default)
   language: ProjectLanguageSettings;
+  // Workflow settings (statuses and transitions)
+  workflow: WorkflowSettings;
+  // Report priority levels and default priority
+  priorities: PrioritySettings;
+  // Manual report source channels
+  channels: ChannelSettings;
   // White-label settings (EE feature)
   whiteLabel?: WhiteLabelSettings;
 }
@@ -1211,13 +1236,13 @@ export interface ResolveTimeSummary {
 
 export const ACHIEVEMENT_IDS = [
   'hatchling',
-  'cocoon',
   'butterfly',
   'firefly',
   'dragonfly',
-  'ladybug',
+  'stag_beetle',
+  'honeybee',
   'web_weaver',
-  'amber',
+  'cricket',
 ] as const;
 export type AchievementId = (typeof ACHIEVEMENT_IDS)[number];
 
@@ -1242,26 +1267,20 @@ export const EARLY_RESOLVE_MINUTES = 60;
 /** How many qualifying events unlock each achievement */
 export const ACHIEVEMENT_TARGETS: Record<AchievementId, number> = {
   hatchling: 1,
-  cocoon: 100,
-  butterfly: 500,
-  firefly: 1,
-  dragonfly: 50,
-  ladybug: 25,
-  web_weaver: 5,
-  amber: 1,
+  butterfly: 300,
+  firefly: 5,
+  dragonfly: 25,
+  stag_beetle: 50,
+  honeybee: 6,
+  web_weaver: 3,
+  cricket: 25,
 };
 
 /** Firefly: a highest-priority report resolved this soon after its first assignment or arrival */
 export const FIREFLY_RESOLVE_HOURS = 4;
 
-/** Dragonfly: the priority of a new report set this soon after it arrived */
-export const DRAGONFLY_TRIAGE_MINUTES = 60;
-
-/** Ladybug: a resolved report that is not reopened for this long */
-export const LADYBUG_STAYS_FIXED_DAYS = 14;
-
-/** Amber find: a report that waited longer than this before it was resolved */
-export const AMBER_WAITED_DAYS = 90;
+/** Web weaver: reports resolved in a project for that project to count */
+export const WEB_WEAVER_BUGS_PER_PROJECT = 10;
 
 export interface AchievementProgress {
   id: AchievementId;

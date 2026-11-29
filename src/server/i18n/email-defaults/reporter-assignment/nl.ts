@@ -12,7 +12,6 @@ const nl: EmailTemplate = {
     labelReport: 'Rapport:',
     labelStatus: 'Status:',
     ctaViewReport: 'Rapport bekijken',
-    outro: 'Bedankt voor uw rapport. We houden u op de hoogte van eventuele wijzigingen.',
   }),
 };
 

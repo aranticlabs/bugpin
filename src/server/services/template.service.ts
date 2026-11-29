@@ -1,15 +1,37 @@
 import type { Result } from '../utils/result.js';
 
+const PLACEHOLDER = /\{\{(\w+(?:\.\w+)*)\}\}/g;
+
+/** Inserted values must not read as the color placeholders that the email frame fills in */
+function literal(html: string): string {
+  return html.replaceAll('__BRAND_COLOR', '&#95;_BRAND_COLOR');
+}
+
 export const templateService = {
   /**
-   * Compile a template string by replacing {{variable.path}} placeholders with values from data
+   * Compile a template string by replacing {{variable.path}} placeholders with values from data.
+   * `markup` maps variable paths to HTML that is inserted as it is, so it must be built from
+   * escaped values.
    */
-  compileTemplate(template: string, data: Record<string, unknown>): string {
-    return template.replace(/\{\{(\w+(?:\.\w+)*)\}\}/g, (match, path: string) => {
+  compileTemplate(
+    template: string,
+    data: Record<string, unknown>,
+    markup?: Record<string, string>
+  ): string {
+    return template.replace(PLACEHOLDER, (match, path: string) => {
+      if (markup && Object.hasOwn(markup, path)) return literal(markup[path]);
       const value = getNestedValue(data, path);
       if (value === undefined) return match;
       const escaped = escapeHtml(String(value));
-      return escaped.replace(/\n/g, '<br>');
+      return literal(escaped.replace(/\n/g, '<br>'));
+    });
+  },
+
+  /** Compile a subject line, which is plain text: nothing is escaped and it stays on one line */
+  compileSubject(template: string, data: Record<string, unknown>): string {
+    return template.replace(PLACEHOLDER, (match, path: string) => {
+      const value = getNestedValue(data, path);
+      return value === undefined ? match : String(value).replace(/[\r\n]+/g, ' ');
     });
   },
 
@@ -79,7 +101,7 @@ function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
 /**
  * Escape HTML special characters to prevent XSS
  */
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   const map: Record<string, string> = {
     '&': '&amp;',
     '<': '&lt;',

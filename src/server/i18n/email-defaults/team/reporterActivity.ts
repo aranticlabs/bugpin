@@ -1,5 +1,5 @@
 import type { LocaleCode, TeamTemplateDefaults } from '@shared/types';
-import { emailStyles } from '../styles.js';
+import { actionBlock, titleBlock } from '../styles.js';
 
 const copy: Record<LocaleCode, { title: string; intro: string; action: string }> = {
   en: {
@@ -37,6 +37,11 @@ const copy: Record<LocaleCode, { title: string; intro: string; action: string }>
     intro: 'Een melder heeft geantwoord of een melding ingediend in {{project.name}}.',
     action: 'Bekijken in de Admin Console',
   },
+  'pt-BR': {
+    title: 'Nova atividade em um relato',
+    intro: 'Um relator respondeu ou enviou um relato em {{project.name}}.',
+    action: 'Ver no Admin Console',
+  },
   zh: {
     title: '报告者的新动态',
     intro: '报告者在 {{project.name}} 中回复或提交了报告。',
@@ -48,7 +53,12 @@ function template(locale: LocaleCode) {
   const text = copy[locale];
   return {
     subject: `${text.title}: {{report.title}}`,
-    html: `<!DOCTYPE html><html lang="${locale}"><head><meta charset="utf-8"><style>${emailStyles}</style></head><body><div class="container"><div class="header"><h1>${text.title}</h1><p>{{app.name}}</p></div><div class="content"><p>${text.intro}</p><h2>{{report.title}}</h2><a class="button" style="color: white;" href="{{report.url}}">${text.action}</a></div></div></body></html>`,
+    html: [
+      titleBlock(text.title, { text: '{{project.name}}', display: '{{project.contextDisplay}}' }),
+      '<h2 class="subject">{{report.title}}</h2>',
+      `<p class="lead">${text.intro}</p>`,
+      actionBlock('{{report.url}}', text.action),
+    ].join('\n'),
   };
 }
 
@@ -60,5 +70,6 @@ export const reporterActivity: TeamTemplateDefaults = {
   it: template('it'),
   ja: template('ja'),
   nl: template('nl'),
+  'pt-BR': template('pt-BR'),
   zh: template('zh'),
 };

@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { cn } from '../../lib/utils';
 import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DragDropProvider, type DragEndEvent } from '@dnd-kit/react';
-import { isSortable, useSortable } from '@dnd-kit/react/sortable';
+import { useSortable } from '@dnd-kit/react/sortable';
 import {
   type LucideIcon,
   ChevronDown,
@@ -21,7 +20,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { Badge } from '../ui/badge';
 import { api } from '../../api/client';
-import { sortableSensors } from '../../lib/sortable-sensors';
+import { SortableListProvider } from '../SortableList';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import {
   SidebarGroup,
@@ -37,7 +36,6 @@ import {
   useSidebar,
 } from '../ui/sidebar';
 import {
-  ACTIVE_REPORT_STATUSES,
   ASSIGNED_TO_ME_FILTER,
   UNASSIGNED_FILTER,
   type PinnedProject,
@@ -58,29 +56,27 @@ interface ReportView {
   params: Record<string, string>;
 }
 
-const ACTIVE_STATUS_PARAM = ACTIVE_REPORT_STATUSES.join(',');
-
-const REPORT_VIEWS: ReportView[] = [
+const REPORT_VIEW_LINKS: ReportView[] = [
   {
     key: 'assignedToMe',
     title: 'Assigned to me',
     icon: UserCheck,
     iconClassName: 'text-violet-600 dark:text-violet-400',
-    params: { assignedTo: ASSIGNED_TO_ME_FILTER, status: ACTIVE_STATUS_PARAM },
+    params: { assignedTo: ASSIGNED_TO_ME_FILTER, statusCategory: 'open' },
   },
   {
     key: 'unassigned',
     title: 'Unassigned',
     icon: Inbox,
     iconClassName: 'text-amber-500 dark:text-amber-400',
-    params: { assignedTo: UNASSIGNED_FILTER, status: ACTIVE_STATUS_PARAM },
+    params: { assignedTo: UNASSIGNED_FILTER, statusCategory: 'open' },
   },
   {
-    key: 'active',
+    key: 'open',
     title: 'Open',
     icon: CircleDot,
     iconClassName: 'text-sky-500',
-    params: { status: ACTIVE_STATUS_PARAM },
+    params: { statusCategory: 'open' },
   },
 ];
 
@@ -144,11 +140,11 @@ function SortablePinnedProject({
           to={`/projects/${project.id}`}
           draggable={false}
           onClick={onNavigate}
-          title={labelWithCount(project.name, project.activeReportsCount)}
+          title={labelWithCount(project.name, project.openReportsCount)}
         >
           <span className="truncate">{project.name}</span>
           <span className="ml-auto pl-2 text-xs text-muted-foreground">
-            {project.activeReportsCount}
+            {project.openReportsCount}
           </span>
         </Link>
       </SidebarMenuSubButton>
@@ -223,18 +219,7 @@ export function NavMain() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['pinned-projects'] }),
   });
 
-  const handlePinnedDragEnd = (event: DragEndEvent) => {
-    if (event.canceled) return;
-    const { source } = event.operation;
-    if (!isSortable(source)) return;
-    const { initialIndex, index } = source;
-    if (initialIndex === index) return;
-
-    const next = [...pinnedProjects];
-    const [moved] = next.splice(initialIndex, 1);
-    if (!moved) return;
-    next.splice(index, 0, moved);
-
+  const handlePinnedReorder = (next: PinnedProject[]) => {
     void queryClient.cancelQueries({ queryKey: ['pinned-projects'] });
     queryClient.setQueryData(['pinned-projects'], next);
     reorderPinned.mutate(next.map((project) => project.id));
@@ -245,7 +230,7 @@ export function NavMain() {
   };
 
   const activeViewKey = onReports
-    ? REPORT_VIEWS.find((view) => sameParams(location.search, view.params))?.key
+    ? REPORT_VIEW_LINKS.find((view) => sameParams(location.search, view.params))?.key
     : undefined;
   const activePinnedId = pinnedProjects.find(
     (project) =>
@@ -325,7 +310,7 @@ export function NavMain() {
                     </SidebarMenuAction>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
-                    <DragDropProvider sensors={sortableSensors} onDragEnd={handlePinnedDragEnd}>
+                    <SortableListProvider items={pinnedProjects} onReorder={handlePinnedReorder}>
                       <SidebarMenuSub aria-label="Pinned projects">
                         {pinnedProjects.map((project, index) => (
                           <SortablePinnedProject
@@ -337,7 +322,7 @@ export function NavMain() {
                           />
                         ))}
                       </SidebarMenuSub>
-                    </DragDropProvider>
+                    </SortableListProvider>
                   </CollapsibleContent>
                 </>
               )}
@@ -349,7 +334,7 @@ export function NavMain() {
       <SidebarGroup>
         <SidebarGroupLabel>Views</SidebarGroupLabel>
         <SidebarMenu>
-          {REPORT_VIEWS.map((view) => (
+          {REPORT_VIEW_LINKS.map((view) => (
             <SidebarMenuItem key={view.key}>
               <SidebarMenuButton
                 asChild

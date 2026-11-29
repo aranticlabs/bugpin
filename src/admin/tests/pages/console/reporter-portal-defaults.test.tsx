@@ -98,6 +98,20 @@ describe('ReporterPortalDefaults', () => {
     expect(screen.getByLabelText(enableLabel)).toBeDisabled();
   });
 
+  it('sends an insecure separate portal address to its own field', async () => {
+    mockSettingsServer({
+      appUrl: 'https://bugpin.example.com',
+      portalBaseUrl: 'http://portal.example.com',
+    });
+    mockOverview({ prerequisites: ['https'] });
+    renderWithProviders(<ReporterPortalDefaults />);
+
+    expect(await screen.findByRole('link', { name: 'secure portal URLs' })).toHaveAttribute(
+      'href',
+      '/settings/reporter-portal'
+    );
+  });
+
   it('keeps the portal switch usable for turning it off when prerequisites are missing', async () => {
     mockSettingsServer({ reporterPortal: { enabled: true, allowNewReports: false } });
     mockOverview({ prerequisites: ['smtp'] });

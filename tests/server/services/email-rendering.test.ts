@@ -5,7 +5,7 @@ import { settingsRepo } from '../../../src/server/database/repositories/settings
 import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
 import { emailService, resolveTemplate } from '../../../src/server/services/email.service';
 import { templateService } from '../../../src/server/services/template.service';
-import { applyBrandColor, appendFooterToHtml } from '../../../src/server/constants/email-templates';
+import { renderEmailFrame } from '../../../src/server/services/email-frame.service';
 import {
   getStatusLabel,
   getPriorityLabel,
@@ -35,6 +35,16 @@ const baseReport: Report = {
   updatedAt: '2026-05-03T12:34:00.000Z',
 };
 
+function framed(content: string, locale: LocaleCode): string {
+  return renderEmailFrame({
+    content,
+    locale,
+    appName: 'BugPin',
+    brandColor: BRAND_COLOR,
+    logo: null,
+  });
+}
+
 function renderReporterConfirmation(locale: LocaleCode): { subject: string; html: string } {
   const template = resolveTemplate('reporterConfirmation', locale);
   const data = {
@@ -60,9 +70,13 @@ function renderReporterConfirmation(locale: LocaleCode): { subject: string; html
     },
   };
   const subject = templateService.compileTemplate(template.subject, data);
-  const compiled = templateService.compileTemplate(template.html, data);
-  const withFooter = appendFooterToHtml(compiled, 'reporterConfirmation');
-  const html = applyBrandColor(withFooter, BRAND_COLOR);
+  const html = framed(
+    templateService.compileTemplate(template.html, data, {
+      'report.statusMark': data.report.statusFormatted,
+      'report.priorityMark': data.report.priorityFormatted,
+    }),
+    locale
+  );
   return { subject, html };
 }
 
@@ -94,13 +108,15 @@ function renderReporterStatusChange(
     oldStatusFormatted: getStatusLabel(oldStatus, locale),
     newStatus,
     newStatusFormatted: getStatusLabel(newStatus, locale),
-    reporterMessage: '',
-    reporterMessageDisplay: 'none',
   };
   const subject = templateService.compileTemplate(template.subject, data);
-  const compiled = templateService.compileTemplate(template.html, data);
-  const withFooter = appendFooterToHtml(compiled, 'reporterStatusChange');
-  const html = applyBrandColor(withFooter, BRAND_COLOR);
+  const html = framed(
+    templateService.compileTemplate(template.html, data, {
+      oldStatusMark: `<span class="mark">${data.oldStatusFormatted}</span>`,
+      newStatusMark: `<span class="mark">${data.newStatusFormatted}</span>`,
+    }),
+    locale
+  );
   return { subject, html };
 }
 
@@ -214,7 +230,7 @@ describe('translated email rendering', () => {
   });
 });
 
-it('keeps button text white in reporter templates and staff activity emails', () => {
+it('styles the action of every default template as the frame button', () => {
   for (const type of [
     'reporterLogin',
     'reporterConfirmation',
@@ -225,13 +241,29 @@ it('keeps button text white in reporter templates and staff activity emails', ()
     'reporterActivity',
   ] as const) {
     const { html } = resolveTemplate(type, 'en');
-    expect(html).toContain('.content a.button, .button');
-    expect(html).toMatch(/<a class="button"[^>]*style="color: white;"/);
+    expect(html).toMatch(/<p class="actions"[^>]*><a class="button" href="\{\{/);
   }
 });
 
+it('keeps the closing sentence only in the reporter confirmation', () => {
+  const closing = 'We will continue to keep you updated';
+  for (const type of [
+    'reporterStatusChange',
+    'reporterPriorityChange',
+    'reporterAssignment',
+  ] as const) {
+    expect(resolveTemplate(type, 'en').html).not.toContain(closing);
+    expect(resolveTemplate(type, 'en').html).not.toContain('reporterMessage');
+    expect(resolveTemplate(type, 'en').html).not.toContain('unsubscribe');
+  }
+  expect(resolveTemplate('reporterConfirmation', 'en').html).toContain(
+    'You will receive email updates'
+  );
+  expect(resolveTemplate('reporterMessage', 'en').html).toContain('New Message About Your Report');
+});
+
 it('words reporter update subjects for the reporter, without the staff project prefix', () => {
-  const locales: LocaleCode[] = ['en', 'de', 'es', 'fr', 'it', 'ja', 'nl', 'zh'];
+  const locales: LocaleCode[] = ['en', 'de', 'es', 'fr', 'it', 'ja', 'nl', 'pt-BR', 'zh'];
   for (const locale of locales) {
     for (const type of [
       'reporterConfirmation',
@@ -270,7 +302,7 @@ it('uses the reporter origin for reporter logos and the application origin for s
       'reporterMessage',
       'reporterActivity',
     ] as const) {
-      const html = await emailService.appendFooter(resolveTemplate(type, 'en').html, type);
+      const html = await emailService.frameEmail(resolveTemplate(type, 'en').html, type);
       const host = type === 'reporterActivity' ? 'staff' : 'portal';
       expect(html).toContain(`src="https://${host}.example.com/branding/light/logo.png"`);
     }

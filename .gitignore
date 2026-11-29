@@ -43,6 +43,7 @@ Thumbs.db
 .cursor/
 .codex/
 .codegraph/
+.impeccable/
 CLAUDE.md
 AGENTS.md
 GEMINI.md

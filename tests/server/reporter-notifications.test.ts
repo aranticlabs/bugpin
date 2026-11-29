@@ -121,6 +121,7 @@ afterEach(() => {
   Object.assign(settingsRepo, originalSettingsRepo);
   Object.assign(emailService, originalEmailService);
   Object.assign(logger, originalLogger);
+  settingsCacheService.invalidate();
 });
 
 describe('notificationsService.notifyReporterSubmission', () => {
@@ -178,12 +179,6 @@ describe('notificationsService.notifyReporterStatusChange', () => {
         newStatus: 'resolved',
       })
     );
-  });
-
-  it('does not include unrelated messages in status emails', async () => {
-    await notificationsService.notifyReporterStatusChange(baseReport, 'open', 'resolved');
-    const callArgs = sendReporterStatusChangeEmail.mock.calls[0][1];
-    expect(callArgs.reporterMessage).toBeUndefined();
   });
 
   it('skips when report has no reporterEmail', async () => {

@@ -3,6 +3,7 @@ import { render, type ComponentProps } from 'preact';
 import type { WidgetDialog } from '../../components/WidgetDialog';
 import type { AnnotationCanvas } from '../../annotate/AnnotationCanvas';
 import type { WidgetConfig } from '../../config';
+import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import type { FormData as WidgetFormData } from '../../components/WidgetDialog';
 import { installDom } from '../helpers/dom';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
@@ -112,6 +113,8 @@ const baseConfig: WidgetConfig = {
   dialogDescriptionPlaceholder: { project: undefined, global: null, builtin: null },
   dialogSubmitButtonText: { project: undefined, global: null, builtin: null },
   dialogShowPriority: true,
+  dialogPriorities: DEFAULT_PRIORITIES.map(({ id, label }) => ({ id, label })),
+  dialogDefaultPriority: 'medium',
   enableScreenshot: true,
   enableAnnotation: true,
   enableConsoleCapture: true,
@@ -881,6 +884,62 @@ describe('Screenshot bar and capture API', () => {
     cleanup(container);
   });
 
+  it('keeps the bar and session open on oversized capture, clears warning on reduced size, and retries with 1x', async () => {
+    localStorage.setItem('bugpin-skip-screen-capture-consent', 'true');
+    const session = { grabFrame: mock(async () => 'data:image/png;base64,ok'), stop: mock() };
+    const openScreenCaptureSession = mock(async () => session);
+    const container = await renderApp(
+      { useScreenCaptureAPI: true, maxScreenshotSize: 4 },
+      { openScreenCaptureSession }
+    );
+    captureScreenshot
+      .mockImplementationOnce(async () => 'data:image/png;base64,AAAAAAAAAAAAAAAAAAAA')
+      .mockImplementationOnce(async () => 'data:image/png;base64,AA==');
+
+    await openBar(container);
+    await flush();
+
+    clickCapture(container);
+    await settle();
+
+    // Stays on the capture bar with the warning visible and session still alive
+    expect(barHandle(container)).not.toBeNull();
+    expect(session.stop).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      t('screenshot.error.captureTooLargeHint')
+    );
+
+    // Switch image size to Reduced size (1x) — warning clears automatically
+    const sizeTrigger = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')
+    ).find((b) => b.textContent?.includes(t('screenshot.bar.sizeLabel')));
+    sizeTrigger?.click();
+    await flush();
+    const reducedItem = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')
+    )[1];
+    reducedItem?.click();
+    await flush();
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    // Retry passes pixelRatioOverride: 1 and reuses the same session
+    clickCapture(container);
+    await settle();
+
+    const retryOptions = (captureScreenshot.mock.calls as unknown[][])[1]?.[0] as Record<
+      string,
+      unknown
+    >;
+    expect(retryOptions.pixelRatioOverride).toBe(1);
+    expect(retryOptions.screenCaptureSession).toBe(session);
+    expect(session.stop).toHaveBeenCalledTimes(1);
+    expect(barHandle(container)).toBeNull();
+    expect((lastDialogProps?.media as unknown[]).length).toBe(1);
+
+    cleanup(container);
+  });
+
   it('captures the DOM without a second picker when the tab share was declined', async () => {
     localStorage.setItem('bugpin-skip-screen-capture-consent', 'true');
     const openScreenCaptureSession = mock(async () => {
@@ -1101,6 +1160,31 @@ describe('Screenshot bar and capture API', () => {
 
     cleanup(container);
   });
+
+  it.each([
+    { stored: 'critical', expected: 'low' },
+    { stored: 'high', expected: 'high' },
+  ])(
+    'restores a draft with priority $stored as $expected when the offered priorities differ',
+    async ({ stored, expected }) => {
+      await draftStorage.save(
+        baseConfig.apiKey,
+        { title: 'Saved', description: '', priority: stored, reporterEmail: '', reporterName: '' },
+        'details',
+        []
+      );
+      const container = await renderApp({ dialogDefaultPriority: 'low' });
+
+      document.dispatchEvent(new window.CustomEvent('bugpin:capture'));
+      await settle();
+
+      const formData = lastDialogProps?.formData as WidgetFormData;
+      expect(formData.title).toBe('Saved');
+      expect(formData.priority).toBe(expected);
+
+      cleanup(container);
+    }
+  );
 
   it('runs the configured shortcut outside editable fields only', async () => {
     const container = await renderApp({ captureShortcut: 'Alt+Shift+S' });

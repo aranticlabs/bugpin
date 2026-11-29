@@ -18,7 +18,13 @@ import type {
   PrivacySettings,
   DiagnosticSettings,
 } from '@shared/types';
-import { DEFAULT_DIAGNOSTIC_SETTINGS, DEFAULT_REPORTER_PORTAL_LIMITS } from '@shared/types';
+import {
+  DEFAULT_DIAGNOSTIC_SETTINGS,
+  DEFAULT_REPORTER_PORTAL_LIMITS,
+  normalizeChannelSettings,
+  normalizePrioritySettings,
+  normalizeWorkflowSettings,
+} from '@shared/types';
 import { DEFAULT_REPORTER_PORTAL } from '@shared/reporter-portal';
 import {
   wrapLegacyLocalizedString,
@@ -180,6 +186,7 @@ const KEY_MAP: Record<string, string> = {
   appUrl: 'app_url',
   portalBaseUrl: 'portal_base_url',
   portalTeamSignIn: 'portal_team_sign_in',
+  emailLegalFooter: 'email_legal_footer',
   reporterPortalLimits: 'reporter_portal_limits',
   retentionDays: 'retention_days',
   rateLimitPerMinute: 'rate_limit_per_minute',
@@ -206,6 +213,9 @@ const KEY_MAP: Record<string, string> = {
   adminButton: 'admin_button',
   emailTemplates: 'email_templates',
   language: 'language',
+  workflow: 'workflow',
+  priorities: 'priorities',
+  channels: 'channels',
 };
 
 // Repository
@@ -359,6 +369,7 @@ function readAll(): AppSettings {
     appName: (settings.appName as string) ?? 'BugPin',
     appUrl: (settings.appUrl as string) ?? '',
     portalBaseUrl: (settings.portalBaseUrl as string) ?? '',
+    emailLegalFooter: (settings.emailLegalFooter as string) ?? '',
     portalTeamSignIn:
       (settings.portalTeamSignIn as boolean | undefined) ??
       defaultPortalTeamSignIn((settings.portalBaseUrl as string | undefined) ?? ''),
@@ -439,6 +450,11 @@ function readAll(): AppSettings {
       ...DEFAULT_LANGUAGE,
       ...(settings.language as Partial<ProjectLanguageSettings>),
     },
+    // Workflow settings
+    workflow: normalizeWorkflowSettings(settings.workflow),
+    // Priorities and channels
+    priorities: normalizePrioritySettings(settings.priorities),
+    channels: normalizeChannelSettings(settings.channels),
   };
 }
 

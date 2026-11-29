@@ -3,8 +3,10 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import type { ComponentProps } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { Report, ReportStatus } from '@shared/types';
+import { DEFAULT_WORKFLOW_SETTINGS, type WorkflowSettings } from '@shared/workflow';
 import { server } from '../../mocks/server';
 import { mockReports as untypedReports } from '../../mocks/handlers';
 import { renderWithProviders } from '../../utils';
@@ -62,6 +64,7 @@ function boardServer() {
     for (const key of Object.keys(columns) as ReportStatus[]) {
       columns[key] = columns[key].filter((candidate) => candidate.id !== id);
     }
+    columns[status] ??= [];
     const target = columns[status];
     const previousIndex = target.findIndex((candidate) => candidate.id === previousId);
     const nextIndex = target.findIndex((candidate) => candidate.id === nextId);
@@ -76,7 +79,9 @@ function boardServer() {
     http.get('/api/reports', ({ request }) => {
       const params = new URL(request.url).searchParams;
       listRequests.push(params);
-      const data = columns[params.get('status') as ReportStatus] ?? [];
+      const data = (params.get('status') ?? '')
+        .split(',')
+        .flatMap((status) => columns[status as ReportStatus] ?? []);
       return HttpResponse.json({
         success: true,
         data,
@@ -146,6 +151,15 @@ function cardTitles(columnName: RegExp): string[] {
     .map((button) => button.getAttribute('aria-label')?.replace(/^Open /, '') ?? '');
 }
 
+/** Names of the board's columns, left to right */
+function columnNames(): string[] {
+  return screen
+    .getAllByRole('region')
+    .map((region) => region.getAttribute('aria-label') ?? '')
+    .filter((label) => /, \d+ reports?$/.test(label))
+    .map((label) => label.split(',')[0]!);
+}
+
 function report(id: string): Report {
   const found = mockReports.find((candidate) => candidate.id === id);
   if (!found) throw new Error(`Unknown report ${id}`);
@@ -190,7 +204,11 @@ describe('reports board moves', () => {
       expect(api.moves).toEqual([
         {
           id: 'report-1',
-          body: { status: 'in_progress', previousId: null, nextId: 'report-2' },
+          body: {
+            status: 'in_progress',
+            previousId: null,
+            nextId: 'report-2',
+          },
         },
       ])
     );
@@ -224,6 +242,7 @@ describe('reports board moves', () => {
       scope: {
         projectId: 'project-1',
         status: ['open', 'in_progress'],
+        statusCategory: 'open',
         priority: ['high'],
         assignedTo: '__me__',
         search: 'crash',
@@ -271,7 +290,11 @@ describe('reports board moves', () => {
     await waitFor(() => expect(api.moves).toHaveLength(2));
     expect(api.moves[1]).toEqual({
       id: 'report-3',
-      body: { status: 'open', previousId: 'report-1', nextId: null },
+      body: {
+        status: 'open',
+        previousId: 'report-1',
+        nextId: null,
+      },
     });
     await waitFor(() =>
       expect(cardTitles(/^Open/)).toEqual(['Button not working', 'Form validation issue'])
@@ -371,6 +394,169 @@ describe('reports board selection', () => {
     );
   });
 
+  it('keeps a dragged column order for the save bar and saves it to the global workflow', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    const puts: { workflow: WorkflowSettings }[] = [];
+    server.use(
+      http.put('/api/settings', async ({ request }) => {
+        puts.push((await request.json()) as { workflow: WorkflowSettings });
+        return HttpResponse.json({ success: true, settings: {} });
+      }),
+      http.get('/api/settings/workflow', () =>
+        HttpResponse.json({
+          success: true,
+          workflow: puts[puts.length - 1]?.workflow ?? DEFAULT_WORKFLOW_SETTINGS,
+          projectWorkflows: {},
+        })
+      )
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('region', { name: 'Open, 2 reports' });
+    await waitFor(() => expect(board.props?.onReorderColumns).toBeDefined());
+
+    await act(async () => board.props?.onReorderColumns?.(0, 2));
+
+    // The board shows the new order right away, but nothing is saved until the save bar is used.
+    await waitFor(() =>
+      expect(columnNames()).toEqual(['In Progress', 'Resolved', 'Open', 'Closed'])
+    );
+    expect(puts).toHaveLength(0);
+    const saveBar = screen.getByRole('region', { name: 'Unsaved changes' });
+    await user.click(within(saveBar).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.workflow.statuses.map((status) => status.id)).toEqual([
+      'in_progress',
+      'resolved',
+      'open',
+      'closed',
+    ]);
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Column order saved for every project that uses the global workflow'
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+    );
+    expect(columnNames()).toEqual(['In Progress', 'Resolved', 'Open', 'Closed']);
+  });
+
+  it('keeps an order dragged while the previous one is saving', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.put('/api/settings', async () => {
+        await pending;
+        return HttpResponse.json({ success: true, settings: {} });
+      })
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('region', { name: 'Open, 2 reports' });
+    await waitFor(() => expect(board.props?.onReorderColumns).toBeDefined());
+
+    await act(async () => board.props?.onReorderColumns?.(0, 2));
+    const saveBar = await screen.findByRole('region', { name: 'Unsaved changes' });
+    await user.click(within(saveBar).getByRole('button', { name: 'Save changes' }));
+    await act(async () => board.props?.onReorderColumns?.(0, 1));
+    await act(async () => release());
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
+    expect(columnNames()).toEqual(['Resolved', 'In Progress', 'Open', 'Closed']);
+  });
+
+  it('keeps the dragged order and the save bar while saving it fails', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    server.use(
+      http.put('/api/settings', () =>
+        HttpResponse.json({ success: false, message: 'Save failed' }, { status: 500 })
+      )
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('region', { name: 'Open, 2 reports' });
+    await waitFor(() => expect(board.props?.onReorderColumns).toBeDefined());
+
+    await act(async () => board.props?.onReorderColumns?.(0, 2));
+    const saveBar = await screen.findByRole('region', { name: 'Unsaved changes' });
+    await user.click(within(saveBar).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
+    expect(columnNames()).toEqual(['In Progress', 'Resolved', 'Open', 'Closed']);
+  });
+
+  it('asks about an unsaved column order before switching to the list view', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('region', { name: 'Open, 2 reports' });
+    await waitFor(() => expect(board.props?.onReorderColumns).toBeDefined());
+
+    await act(async () => board.props?.onReorderColumns?.(0, 2));
+    await screen.findByRole('region', { name: 'Unsaved changes' });
+    await user.click(screen.getByRole('tab', { name: 'List' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unsaved changes' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(columnNames()).toEqual(['In Progress', 'Resolved', 'Open', 'Closed']);
+
+    await user.click(screen.getByRole('tab', { name: 'List' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Unsaved changes' })).getByRole(
+        'button',
+        { name: 'Discard changes' }
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Open, 2 reports' })).not.toBeInTheDocument()
+    );
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+  });
+
+  it('asks about an unsaved column order before the tab query parameter changes', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    renderWithProviders(
+      <>
+        <Link to="/reports?tab=workflow">Switch tab</Link>
+        <Reports />
+      </>,
+      { initialEntries: ['/reports'] }
+    );
+    await screen.findByRole('region', { name: 'Open, 2 reports' });
+    await waitFor(() => expect(board.props?.onReorderColumns).toBeDefined());
+
+    await act(async () => board.props?.onReorderColumns?.(0, 2));
+    await screen.findByRole('region', { name: 'Unsaved changes' });
+    await user.click(screen.getByRole('link', { name: 'Switch tab' }));
+
+    expect(await screen.findByRole('alertdialog', { name: 'Unsaved changes' })).toBeInTheDocument();
+  });
+
+  it('puts the columns back when the dragged order is discarded', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('region', { name: 'Open, 2 reports' });
+    await waitFor(() => expect(board.props?.onReorderColumns).toBeDefined());
+
+    await act(async () => board.props?.onReorderColumns?.(0, 2));
+    const saveBar = await screen.findByRole('region', { name: 'Unsaved changes' });
+    await user.click(within(saveBar).getByRole('button', { name: 'Discard' }));
+
+    await waitFor(() =>
+      expect(columnNames()).toEqual(['Open', 'In Progress', 'Resolved', 'Closed'])
+    );
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+  });
+
   it('puts every card of a failed group move back where it was', async () => {
     const api = boardServer();
     renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
@@ -389,6 +575,233 @@ describe('reports board selection', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Report not found'));
     expect(cardTitles(/^Closed/)).toEqual([]);
     expect(cardTitles(/^Open/)).toEqual(['Button not working', 'Form validation issue']);
+  });
+});
+
+const CUSTOM_WORKFLOW: WorkflowSettings = {
+  ...DEFAULT_WORKFLOW_SETTINGS,
+  statuses: [
+    ...DEFAULT_WORKFLOW_SETTINGS.statuses,
+    { id: 'review', label: 'Review', category: 'open', color: 'violet', icon: 'eye' },
+    {
+      id: 'triage',
+      label: 'Triage',
+      category: 'open',
+      color: 'amber',
+      icon: 'flag',
+      hiddenFromBoard: true,
+    },
+  ],
+  transitions: [
+    ...['open', 'in_progress', 'review', 'triage', 'closed'].map((to) => ({
+      id: `any_to_${to}`,
+      from: 'any',
+      to,
+    })),
+    { id: 'in_progress_to_resolved', from: 'in_progress', to: 'resolved' },
+  ],
+};
+
+function useCustomWorkflow() {
+  server.use(
+    http.get('/api/settings/workflow', () =>
+      HttpResponse.json({
+        success: true,
+        workflow: DEFAULT_WORKFLOW_SETTINGS,
+        projectWorkflows: { 'project-1': CUSTOM_WORKFLOW },
+      })
+    )
+  );
+}
+
+describe('reports board with a custom workflow', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    board.props = null;
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
+  });
+  afterEach(() => window.localStorage.clear());
+
+  it('moves selected cards into a custom status column', async () => {
+    const api = boardServer();
+    useCustomWorkflow();
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?projectId=project-1'] });
+    await screen.findByRole('region', { name: 'Review, 0 reports' });
+    await waitFor(() => expect(board.props?.onReorderGroup).toBeDefined());
+
+    await act(async () => {
+      board.props?.onReorderGroup?.([report('report-2'), report('report-1')], {
+        status: 'review',
+        previousId: null,
+        nextId: null,
+      });
+    });
+
+    await waitFor(() =>
+      expect(api.moves).toEqual([
+        {
+          id: 'report-2,report-1',
+          body: {
+            ids: ['report-2', 'report-1'],
+            status: 'review',
+            previousId: null,
+            nextId: null,
+          },
+        },
+      ])
+    );
+    await waitFor(() =>
+      expect(cardTitles(/^Review/)).toEqual(['Page layout broken', 'Button not working'])
+    );
+    expect(toast.success).toHaveBeenCalledWith('Moved 2 reports to Review', {
+      description: undefined,
+    });
+  });
+
+  it.each([
+    { name: 'offers Undo when the workflow allows moving back', backTransition: true },
+    { name: 'offers no Undo when the workflow has no way back', backTransition: false },
+  ])('$name', async ({ backTransition }) => {
+    const user = userEvent.setup();
+    boardServer();
+    const projectWorkflow: WorkflowSettings = {
+      ...CUSTOM_WORKFLOW,
+      transitions: [
+        { id: 'open_to_review', from: 'open', to: 'review' },
+        ...(backTransition ? [{ id: 'review_to_open', from: 'review', to: 'open' }] : []),
+      ],
+    };
+    server.use(
+      http.get('/api/settings/workflow', () =>
+        HttpResponse.json({
+          success: true,
+          workflow: DEFAULT_WORKFLOW_SETTINGS,
+          projectWorkflows: { 'project-1': projectWorkflow },
+        })
+      )
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?projectId=project-1'] });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Form validation issue' })
+    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Review' }));
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Moved "Form validation issue" to Review',
+        expect.anything()
+      )
+    );
+    const [, options] = vi.mocked(toast.success).mock.calls[0]!;
+    const action = (options as { action?: { label: string } }).action;
+    if (backTransition) expect(action?.label).toBe('Undo');
+    else expect(action).toBeUndefined();
+  });
+
+  it('moves a card from its menu to an allowed status that is hidden from the board', async () => {
+    const user = userEvent.setup();
+    const api = boardServer();
+    useCustomWorkflow();
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?projectId=project-1'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Page layout broken' }));
+    expect(screen.queryByRole('menuitem', { name: 'In Progress' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('menuitem', { name: 'Triage' }));
+
+    await waitFor(() =>
+      expect(api.moves).toEqual([{ id: 'report-2', body: { status: 'triage' } }])
+    );
+    expect(toast.success).toHaveBeenCalledWith(
+      'Moved "Page layout broken" to Triage',
+      expect.anything()
+    );
+  });
+
+  it('gives every status a column except the ones hidden from the board', async () => {
+    boardServer();
+    useCustomWorkflow();
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?projectId=project-1'] });
+
+    await screen.findByRole('region', { name: 'Review, 0 reports' });
+    const columns = screen
+      .getAllByRole('region')
+      .map((region) => region.getAttribute('aria-label')?.split(',')[0]);
+    expect(columns).toEqual(['Open', 'In Progress', 'Resolved', 'Closed', 'Review']);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('saves a dragged column order to the project workflow', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    useCustomWorkflow();
+    const puts: { url: string; body: WorkflowSettings }[] = [];
+    server.use(
+      http.get('/api/projects/:id/workflow', () =>
+        HttpResponse.json({ success: true, workflow: CUSTOM_WORKFLOW, isCustom: true })
+      ),
+      http.put('/api/projects/:id/workflow', async ({ request }) => {
+        puts.push({
+          url: new URL(request.url).pathname,
+          body: (await request.json()) as WorkflowSettings,
+        });
+        return HttpResponse.json({ success: true, workflow: CUSTOM_WORKFLOW, isCustom: true });
+      })
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?projectId=project-1'] });
+    await screen.findByRole('region', { name: 'Review, 0 reports' });
+    await waitFor(() => expect(board.props?.onReorderColumns).toBeDefined());
+
+    await act(async () => board.props?.onReorderColumns?.(4, 0));
+    await user.click(
+      within(await screen.findByRole('region', { name: 'Unsaved changes' })).getByRole('button', {
+        name: 'Save changes',
+      })
+    );
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.url).toBe('/api/projects/project-1/workflow');
+    // The hidden Triage status keeps its place; the shown statuses take the new column order.
+    expect(puts[0]!.body.statuses.map((status) => status.id)).toEqual([
+      'review',
+      'open',
+      'in_progress',
+      'resolved',
+      'closed',
+      'triage',
+    ]);
+  });
+
+  it('offers no column dragging on All Projects while a project has its own workflow', async () => {
+    boardServer();
+    useCustomWorkflow();
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('region', { name: /^Open/ });
+    await waitFor(() => expect(board.props).not.toBeNull());
+    expect(board.props?.onReorderColumns).toBeUndefined();
+  });
+
+  it('disables bulk status targets the workflow does not allow for every selected report', async () => {
+    const user = userEvent.setup();
+    boardServer();
+    useCustomWorkflow();
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?projectId=project-1'] });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Button not working' }), {
+      metaKey: true,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Page layout broken' }), {
+      metaKey: true,
+    });
+    expect(await screen.findByText('2 reports selected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Set Status' }));
+
+    expect(await screen.findByRole('menuitem', { name: 'Resolved' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    expect(screen.getByRole('menuitem', { name: 'Closed' })).not.toHaveAttribute('aria-disabled');
   });
 });
 

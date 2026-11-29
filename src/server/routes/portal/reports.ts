@@ -10,8 +10,8 @@ portalReportsRoutes.get(
   '/reports',
   portalReaderAuthMiddleware,
   validate({ query: portalReportQuerySchema }),
-  (c) => {
-    const result = portalReportsService.list(
+  async (c) => {
+    const result = await portalReportsService.list(
       c.get('portalScope'),
       validatedQuery(c, portalReportQuerySchema)
     );

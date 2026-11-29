@@ -72,7 +72,12 @@ export function TeamTab() {
                   {index + 1}
                 </span>
               )}
-              <UserAvatar name={member.name} avatarUrl={member.avatarUrl} size="md" />
+              <UserAvatar
+                id={member.id}
+                name={member.name}
+                avatarUrl={member.avatarUrl}
+                size="md"
+              />
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 text-sm font-medium">
                   <span className="truncate">{member.name}</span>

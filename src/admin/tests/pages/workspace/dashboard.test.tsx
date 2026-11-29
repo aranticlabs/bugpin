@@ -6,6 +6,7 @@ import { renderWithProviders } from '../../utils';
 import { Dashboard } from '../../../pages/workspace/Dashboard';
 import { server } from '../../mocks/server';
 import { mockDashboardOverview, mockDashboardPersonal, mockUsers } from '../../mocks/handlers';
+import { cloneDefaultPrioritySettings } from '@shared/priorities';
 import type { DashboardActivityItem, DashboardPersonal, UserPreferences } from '@shared/types';
 
 const withGamification: DashboardPersonal = {
@@ -17,7 +18,7 @@ const withGamification: DashboardPersonal = {
     nextLevelXp: 500,
     achievements: [
       { id: 'hatchling', current: 1, target: 1, unlockedAt: '2026-11-01T10:00:00.000Z' },
-      { id: 'cocoon', current: 12, target: 100 },
+      { id: 'butterfly', current: 12, target: 300 },
     ],
   },
 };
@@ -50,6 +51,52 @@ describe('Dashboard Page', () => {
     );
   });
 
+  it('lists the configured priorities present in the backlog, including custom ones', async () => {
+    const priorities = cloneDefaultPrioritySettings();
+    priorities.priorities.push({
+      id: 'urgent',
+      label: 'Urgent',
+      color: 'red',
+      icon: 'triangle-alert',
+    });
+    server.use(
+      http.get('/api/settings/priorities', () =>
+        HttpResponse.json({ success: true, priorities, projectPriorities: {} })
+      ),
+      http.get('/api/dashboard/overview', () =>
+        HttpResponse.json({
+          success: true,
+          overview: { ...mockDashboardOverview, backlogByPriority: { high: 2, urgent: 3 } },
+        })
+      )
+    );
+    renderWithProviders(<Dashboard />);
+
+    expect(await screen.findByText('5 open')).toBeInTheDocument();
+    const card = screen.getByText('Active reports by priority').closest('.rounded-xl');
+    expect(card).not.toBeNull();
+    expect(
+      (await within(card as HTMLElement).findByText('Urgent')).nextElementSibling
+    ).toHaveTextContent('3');
+    expect(within(card as HTMLElement).getByText('High').nextElementSibling).toHaveTextContent('2');
+    expect(within(card as HTMLElement).queryByText('Lowest')).not.toBeInTheDocument();
+  });
+
+  it('never shows NaN when the backlog lacks a default priority', async () => {
+    server.use(
+      http.get('/api/dashboard/overview', () =>
+        HttpResponse.json({
+          success: true,
+          overview: { ...mockDashboardOverview, backlogByPriority: { high: 2 } },
+        })
+      )
+    );
+    renderWithProviders(<Dashboard />);
+
+    expect(await screen.findByText('2 open')).toBeInTheDocument();
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+  });
+
   it('shows personal time to resolve to admins and editors', async () => {
     renderWithProviders(<Dashboard />);
     expect(await screen.findByText('Your time to resolve')).toBeInTheDocument();
@@ -75,13 +122,13 @@ describe('Dashboard Page', () => {
     expect(screen.getByText('Showing 1 of 23')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /View open reports/ })).toHaveAttribute(
       'href',
-      '/reports?status=open%2Cin_progress&sort=priority&dir=desc'
+      '/reports?statusCategory=open&sort=priority&dir=desc'
     );
 
     await user.click(screen.getByRole('tab', { name: /Assigned to you/ }));
     expect(await screen.findByRole('link', { name: /View all assigned to you/ })).toHaveAttribute(
       'href',
-      '/reports?assignedTo=__me__&status=open%2Cin_progress'
+      '/reports?assignedTo=__me__&statusCategory=open'
     );
   });
 
@@ -250,7 +297,7 @@ describe('Dashboard Page', () => {
         ...(withGamification.gamification as NonNullable<DashboardPersonal['gamification']>),
         achievements: [
           { id: 'hatchling', current: 1, target: 1, unlockedAt: '2026-11-01T10:00:00.000Z' },
-          { id: 'amber', current: 1, target: 1, unlockedAt: '2026-11-01T10:00:00.000Z' },
+          { id: 'stag_beetle', current: 50, target: 50, unlockedAt: '2026-11-01T10:00:00.000Z' },
         ],
       },
     };
@@ -273,12 +320,14 @@ describe('Dashboard Page', () => {
     await user.click(within(first).getByRole('button', { name: 'Keep going' }));
 
     const second = await screen.findByRole('dialog');
-    expect(await within(second).findByText('Achievement unlocked: Amber find')).toBeInTheDocument();
+    expect(
+      await within(second).findByText('Achievement unlocked: Stag beetle')
+    ).toBeInTheDocument();
     await waitFor(() => expect(saved).toEqual([{ seenAchievements: ['hatchling'] }]));
     await user.click(within(second).getByRole('button', { name: 'Keep going' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(saved[saved.length - 1]).toEqual({ seenAchievements: ['hatchling', 'amber'] });
+    expect(saved[saved.length - 1]).toEqual({ seenAchievements: ['hatchling', 'stag_beetle'] });
   });
 
   it('records what is already unlocked on the first visit without a dialog', async () => {

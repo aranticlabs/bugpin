@@ -217,6 +217,48 @@ describe('reports routes', () => {
     });
   });
 
+  it('rejects invalid reporterEmail on manual report creation and trims valid emails', async () => {
+    userRole = 'editor';
+    const app = createApp();
+
+    const invalidRes = await app.request('http://localhost/reports', {
+      method: 'POST',
+      headers: {
+        cookie: 'session=sess_1',
+        origin: 'http://localhost',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        projectId: 'prj_1',
+        title: 'Manual report',
+        reporterEmail: 'rter',
+      }),
+    });
+
+    expect(invalidRes.status).toBe(400);
+    expect(((await invalidRes.json()) as { error: string }).error).toBe('VALIDATION_ERROR');
+    expect(createManualPayload).toBeUndefined();
+
+    const validRes = await app.request('http://localhost/reports', {
+      method: 'POST',
+      headers: {
+        cookie: 'session=sess_1',
+        origin: 'http://localhost',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        projectId: 'prj_1',
+        title: 'Manual report',
+        reporterEmail: '  reporter@example.com  ',
+      }),
+    });
+
+    expect(validRes.status).toBe(201);
+    expect(createManualPayload).toMatchObject({
+      reporterEmail: 'reporter@example.com',
+    });
+  });
+
   it('normalizes MIME parameters on manual report files', async () => {
     const formData = new FormData();
     formData.append(
@@ -322,7 +364,7 @@ describe('reports routes', () => {
         body: JSON.stringify(body),
       });
 
-    expect((await request({ status: 'done' })).status).toBe(400);
+    expect((await request({ status: 'Not A Status' })).status).toBe(400);
     expect((await request({ status: 'open', position: 3 })).status).toBe(400);
     expect(
       (await request({ status: 'open', adoptSort: { sortBy: 'random', sortOrder: 'asc' } })).status
@@ -386,8 +428,8 @@ describe('reports routes', () => {
       });
 
     expect((await request({ createdAfter: '2024-01-01' })).status).toBe(400);
-    expect((await request({ status: ['done'] })).status).toBe(400);
-    expect((await request({ priority: ['urgent'] })).status).toBe(400);
+    expect((await request({ status: ['Not A Status'] })).status).toBe(400);
+    expect((await request({ priority: ['Not A Priority'] })).status).toBe(400);
     expect(boardMove).toBeUndefined();
   });
 

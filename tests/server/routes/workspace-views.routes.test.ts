@@ -57,7 +57,7 @@ beforeEach(() => {
   };
   workspaceViewsService.getViewCounts = async (userId) => {
     calls.push(`counts:${userId}`);
-    return Result.ok({ assignedToMe: 1, unassigned: 2, active: 3 });
+    return Result.ok({ assignedToMe: 1, unassigned: 2, open: 3 });
   };
   workspaceViewsService.listRecentReports = async (userId, limit) => {
     calls.push(`recent:${userId}:${limit}`);
@@ -108,7 +108,7 @@ describe('report view routes', () => {
   it('returns view counts for the signed-in user', async () => {
     const res = await request('/reports/views/counts');
     expect(await res.json()).toMatchObject({
-      counts: { assignedToMe: 1, unassigned: 2, active: 3 },
+      counts: { assignedToMe: 1, unassigned: 2, open: 3 },
     });
     expect(calls).toEqual([`counts:${viewer.id}`]);
   });

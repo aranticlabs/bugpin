@@ -2,9 +2,10 @@ import { pinnedProjectsRepo } from '../database/repositories/pinned-projects.rep
 import { recentReportsRepo } from '../database/repositories/recent-reports.repo.js';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
+import { workflowService } from './workflow.service.js';
+import type { WorkflowScope } from '../database/workflow-sql.js';
 import { Result } from '../utils/result.js';
 import {
-  ACTIVE_REPORT_STATUSES,
   UNASSIGNED_FILTER,
   type PinnedProject,
   type RecentReport,
@@ -14,19 +15,23 @@ import {
 
 const RECENT_REPORTS_KEPT = 20;
 
-async function countReports(filter: ReportFilter): Promise<number> {
-  const { total } = await reportsRepo.find({ ...filter, page: 1, limit: 1 });
+async function countOpenReports(filter: ReportFilter, workflows: WorkflowScope): Promise<number> {
+  const { total } = await reportsRepo.find(
+    { ...filter, statusCategory: 'open', page: 1, limit: 1 },
+    undefined,
+    workflows
+  );
   return total;
 }
 
 export const workspaceViewsService = {
   async listPinnedProjects(userId: string): Promise<Result<PinnedProject[]>> {
     const projects = await pinnedProjectsRepo.listForUser(userId);
-    const activeCounts = await reportsRepo.countPerProject(ACTIVE_REPORT_STATUSES);
+    const openCounts = await workflowService.countOpenPerProject();
     return Result.ok(
       projects.map((project) => ({
         ...project,
-        activeReportsCount: activeCounts[project.id] ?? 0,
+        openReportsCount: openCounts[project.id] ?? 0,
       }))
     );
   },
@@ -71,11 +76,13 @@ export const workspaceViewsService = {
   },
 
   async getViewCounts(userId: string): Promise<Result<ReportViewCounts>> {
-    const [assignedToMe, unassigned, active] = await Promise.all([
-      countReports({ assignedTo: userId, status: ACTIVE_REPORT_STATUSES }),
-      countReports({ assignedTo: UNASSIGNED_FILTER, status: ACTIVE_REPORT_STATUSES }),
-      countReports({ status: ACTIVE_REPORT_STATUSES }),
+    // Matches the report views, which judge each report by its own project's workflow
+    const workflows = await workflowService.getProjectScope();
+    const [assignedToMe, unassigned, open] = await Promise.all([
+      countOpenReports({ assignedTo: userId }, workflows),
+      countOpenReports({ assignedTo: UNASSIGNED_FILTER }, workflows),
+      countOpenReports({}, workflows),
     ]);
-    return Result.ok({ assignedToMe, unassigned, active });
+    return Result.ok({ assignedToMe, unassigned, open });
   },
 };

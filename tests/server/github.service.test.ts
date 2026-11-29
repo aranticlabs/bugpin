@@ -14,7 +14,12 @@ import {
 } from '../../src/server/services/integrations/github.service';
 import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
 import { logger } from '../../src/server/utils/logger';
-import type { FileRecord, Report } from '../../src/shared/types';
+import {
+  DEFAULT_WORKFLOW_SETTINGS,
+  type FileRecord,
+  type Report,
+  type WorkflowSettings,
+} from '../../src/shared/types';
 
 const originalHooks = getEEHooks();
 const originalFetch = globalThis.fetch;
@@ -133,7 +138,7 @@ describe('github service', () => {
         const result =
           operation === 'create'
             ? await createGitHubIssue(report, config)
-            : await updateGitHubIssue(123, report, config);
+            : await updateGitHubIssue(123, report, config, DEFAULT_WORKFLOW_SETTINGS);
 
         expect(result.success).toBe(true);
         expect(uploads).toBe(exists ? 0 : files.length);
@@ -406,23 +411,53 @@ describe('github service', () => {
         { status: 200 }
       );
 
-    const result = await updateGitHubIssue(321, baseReport, {
-      owner: 'org',
-      repo: 'repo',
-      accessToken: 'token',
-    });
+    const result = await updateGitHubIssue(
+      321,
+      baseReport,
+      { owner: 'org', repo: 'repo', accessToken: 'token' },
+      DEFAULT_WORKFLOW_SETTINGS
+    );
 
     expect(result.success).toBe(true);
+  });
+
+  it('closes the GitHub issue for a custom resolved-category status', async () => {
+    const workflow: WorkflowSettings = {
+      ...DEFAULT_WORKFLOW_SETTINGS,
+      statuses: [
+        ...DEFAULT_WORKFLOW_SETTINGS.statuses,
+        { id: 'shipped', label: 'Shipped', category: 'resolved', color: 'green', icon: 'flag' },
+      ],
+    };
+    let state: unknown;
+    fetchStub = async (_input, init) => {
+      state = (JSON.parse(String(init?.body)) as { state?: string }).state;
+      return new Response(
+        JSON.stringify({ number: 321, html_url: 'https://github.com/org/repo/issues/321' }),
+        { status: 200 }
+      );
+    };
+
+    const result = await updateGitHubIssue(
+      321,
+      { ...baseReport, status: 'shipped' },
+      { owner: 'org', repo: 'repo', accessToken: 'token' },
+      workflow
+    );
+
+    expect(result.success).toBe(true);
+    expect(state).toBe('closed');
   });
 
   it('returns error when update GitHub issue fails', async () => {
     fetchStub = async () => new Response(JSON.stringify({ message: 'Nope' }), { status: 500 });
 
-    const result = await updateGitHubIssue(321, baseReport, {
-      owner: 'org',
-      repo: 'repo',
-      accessToken: 'token',
-    });
+    const result = await updateGitHubIssue(
+      321,
+      baseReport,
+      { owner: 'org', repo: 'repo', accessToken: 'token' },
+      DEFAULT_WORKFLOW_SETTINGS
+    );
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('Nope');

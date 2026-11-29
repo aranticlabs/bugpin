@@ -110,6 +110,10 @@ async function fetchConfig(
           dialogSubmitButtonText:
             cfg.dialogSubmitButtonText ?? defaultConfig.dialogSubmitButtonText,
           dialogShowPriority: cfg.dialogShowPriority ?? true,
+          dialogPriorities: cfg.dialogPriorities?.length
+            ? cfg.dialogPriorities
+            : defaultConfig.dialogPriorities,
+          dialogDefaultPriority: cfg.dialogDefaultPriority ?? defaultConfig.dialogDefaultPriority,
           enableScreenshot: cfg.features?.screenshot ?? true,
           enableAnnotation: cfg.features?.annotation ?? true,
           enableConsoleCapture: cfg.features?.consoleCapture ?? true,

@@ -1,5 +1,6 @@
 import type { Context } from 'hono';
 import { config } from '../config.js';
+import { emailIconService } from '../services/email-icon.service.js';
 import { hasEEFeature } from '../utils/ee.js';
 import { settingsRepo } from '../database/repositories/settings.repo.js';
 import { resolvePathInside, resolveStaticPath } from '../utils/safe-path.js';
@@ -80,6 +81,17 @@ export const serveAdmin = async (c: Context) => {
   }
 
   return c.json({ success: false, error: 'NOT_FOUND', message: 'File not found' }, 404);
+};
+
+// Serve the status, priority and file icons that emails link to
+export const serveEmailIcon = async (c: Context) => {
+  const png = await emailIconService.render(c.req.param('file') ?? '');
+  if (!png) {
+    return c.json({ success: false, error: 'NOT_FOUND', message: 'Icon not found' }, 404);
+  }
+  return new Response(new Uint8Array(png), {
+    headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=2592000' },
+  });
 };
 
 // Serve branding files (favicons, manifest, etc.)

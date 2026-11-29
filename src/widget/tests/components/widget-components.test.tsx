@@ -18,6 +18,7 @@ import { WidgetLauncherButton } from '../../components/WidgetLauncherButton';
 import { ScreenshotManager, type CapturedMedia } from '../../components/ScreenshotManager';
 import { WidgetDialog } from '../../components/WidgetDialog';
 import type { WidgetConfig } from '../../config';
+import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 
 let restoreDom: (() => void) | null = null;
 
@@ -92,6 +93,8 @@ const baseConfig: WidgetConfig = {
   dialogDescriptionPlaceholder: { project: undefined, global: null, builtin: null },
   dialogSubmitButtonText: { project: undefined, global: null, builtin: null },
   dialogShowPriority: true,
+  dialogPriorities: DEFAULT_PRIORITIES.map(({ id, label }) => ({ id, label })),
+  dialogDefaultPriority: 'medium',
   enableScreenshot: true,
   enableAnnotation: true,
   enableConsoleCapture: true,
@@ -195,8 +198,6 @@ describe('widget components', () => {
         onAnnotate={() => undefined}
         isCapturing={false}
         enableAnnotation={true}
-        reduceQuality={false}
-        onReduceQualityChange={() => undefined}
         oversizedCapture={null}
         onDismissOversizedCapture={() => undefined}
       />
@@ -214,8 +215,6 @@ describe('widget components', () => {
         onAnnotate={() => undefined}
         isCapturing={false}
         enableAnnotation={true}
-        reduceQuality={false}
-        onReduceQualityChange={() => undefined}
         oversizedCapture={null}
         onDismissOversizedCapture={() => undefined}
       />
@@ -233,8 +232,6 @@ describe('widget components', () => {
         onAnnotate={() => undefined}
         isCapturing={false}
         enableAnnotation={false}
-        reduceQuality={false}
-        onReduceQualityChange={() => undefined}
         oversizedCapture={null}
         onDismissOversizedCapture={() => undefined}
       />
@@ -271,8 +268,6 @@ describe('widget components', () => {
         showScreenCaptureConsent={false}
         onConsentConfirm={() => undefined}
         onConsentCancel={() => undefined}
-        reduceScreenshotQuality={false}
-        onReduceScreenshotQualityChange={() => undefined}
         oversizedCapture={null}
         onDismissOversizedCapture={() => undefined}
       />
@@ -349,8 +344,6 @@ describe('widget components', () => {
         showScreenCaptureConsent={false}
         onConsentConfirm={() => undefined}
         onConsentCancel={() => undefined}
-        reduceScreenshotQuality={false}
-        onReduceScreenshotQualityChange={() => undefined}
         oversizedCapture={null}
         onDismissOversizedCapture={() => undefined}
       />
@@ -391,8 +384,6 @@ describe('widget components', () => {
         showScreenCaptureConsent={false}
         onConsentConfirm={() => undefined}
         onConsentCancel={() => undefined}
-        reduceScreenshotQuality={false}
-        onReduceScreenshotQualityChange={() => undefined}
         oversizedCapture={null}
         onDismissOversizedCapture={() => undefined}
       />
@@ -429,8 +420,6 @@ describe('widget components', () => {
         showScreenCaptureConsent={false}
         onConsentConfirm={() => undefined}
         onConsentCancel={() => undefined}
-        reduceScreenshotQuality={false}
-        onReduceScreenshotQualityChange={() => undefined}
         oversizedCapture={null}
         onDismissOversizedCapture={() => undefined}
       />
@@ -450,8 +439,6 @@ describe('widget components', () => {
         onAnnotate={() => undefined}
         isCapturing={true}
         enableAnnotation={true}
-        reduceQuality={false}
-        onReduceQualityChange={() => undefined}
         oversizedCapture={null}
         onDismissOversizedCapture={() => undefined}
       />

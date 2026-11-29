@@ -10,6 +10,7 @@ import { api } from '../../api/client';
 import { apiErrorMessage } from '../../lib/apiError';
 import { useAuth } from '../../contexts/AuthContext';
 import { Card } from '../../components/ui/card';
+import { Alert, AlertDescription } from '../../components/ui/alert';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
@@ -48,7 +49,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../../components/ui/alert-dialog';
-import { Avatar, AvatarFallback, AvatarImage } from '../../components/ui/avatar';
+import { UserAvatar } from '../../components/ui/user-avatar';
 import { Trash2, RefreshCw, Mail, ChevronsUpDown, ShieldOff } from 'lucide-react';
 import { Spinner } from '../../components/ui/spinner';
 import { LoadError } from '../../components/dashboard/LoadError';
@@ -223,15 +224,13 @@ export function Users() {
         <TableRow key={user.id}>
           <TableCell className="max-w-65">
             <div className="flex items-center gap-3 min-w-0">
-              <Avatar key={user.avatarUrl || 'no-avatar'}>
-                {user.avatarUrl && user.avatarUrl.trim() !== '' ? (
-                  <AvatarImage src={user.avatarUrl} alt={user.name || 'User'} />
-                ) : (
-                  <AvatarFallback className="bg-brand-subtle text-brand-subtle-foreground">
-                    {user.name?.charAt(0).toUpperCase() || 'U'}
-                  </AvatarFallback>
-                )}
-              </Avatar>
+              <UserAvatar
+                id={user.id}
+                name={user.name}
+                email={user.email}
+                avatarUrl={user.avatarUrl}
+                size="lg"
+              />
               <div className="min-w-0">
                 <Link
                   to={`/settings/users/${user.id}`}
@@ -389,6 +388,16 @@ export function Users() {
           Invite User
         </Button>
       </div>
+
+      <Alert role="note">
+        <AlertDescription>
+          Reporter accounts are managed in{' '}
+          <Link to="/settings/reporter-portal?tab=reporters" className="underline">
+            Reporter Portal › Reporters
+          </Link>
+          .
+        </AlertDescription>
+      </Alert>
 
       <Card>
         <Table>

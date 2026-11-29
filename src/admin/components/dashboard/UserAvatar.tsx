@@ -1,27 +1,26 @@
-import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
-import { initials } from '../../lib/dashboard';
-
-const SIZES = {
-  sm: { avatar: 'size-6', fallback: 'text-2xs' },
-  md: { avatar: 'size-8', fallback: 'text-xs' },
-} as const;
+import { UserAvatar as BaseUserAvatar } from '../ui/user-avatar';
 
 export function UserAvatar({
+  id,
   name,
   avatarUrl,
   size = 'sm',
   showName = false,
 }: {
+  id?: string | null;
   name: string;
   avatarUrl?: string | null;
-  size?: keyof typeof SIZES;
+  size?: 'sm' | 'md';
   /** Shows the name as a native tooltip, for avatars that appear without a visible name. */
   showName?: boolean;
 }) {
   return (
-    <Avatar className={SIZES[size].avatar} title={showName ? name : undefined}>
-      {avatarUrl && <AvatarImage src={avatarUrl} alt="" />}
-      <AvatarFallback className={SIZES[size].fallback}>{initials(name)}</AvatarFallback>
-    </Avatar>
+    <BaseUserAvatar
+      id={id}
+      name={name}
+      avatarUrl={avatarUrl}
+      size={size === 'sm' ? 'xs' : 'md'}
+      showTitle={showName}
+    />
   );
 }

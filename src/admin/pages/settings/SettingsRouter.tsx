@@ -26,6 +26,12 @@ const ApiTokens = lazyWithRetry(() =>
 const General = lazyWithRetry(() =>
   import('../console/Settings').then((m) => ({ default: m.Settings }))
 );
+const Workflow = lazyWithRetry(() =>
+  import('../console/Workflow').then((m) => ({ default: m.Workflow }))
+);
+const PrioritiesChannels = lazyWithRetry(() =>
+  import('../console/PrioritiesChannels').then((m) => ({ default: m.PrioritiesChannels }))
+);
 const DataPrivacy = lazyWithRetry(() =>
   import('../console/DataPrivacy').then((m) => ({ default: m.DataPrivacy }))
 );
@@ -42,9 +48,6 @@ const License = lazyWithRetry(() =>
   import('../console/License').then((m) => ({ default: m.License }))
 );
 const Users = lazyWithRetry(() => import('../console/Users').then((m) => ({ default: m.Users })));
-const Reporters = lazyWithRetry(() =>
-  import('../console/Reporters').then((m) => ({ default: m.Reporters }))
-);
 const UserDetail = lazyWithRetry(() =>
   import('./UserDetail').then((m) => ({ default: m.UserDetail }))
 );
@@ -81,14 +84,11 @@ const Capture = lazyWithRetry(() =>
 const NotificationDefaults = lazyWithRetry(() =>
   import('../console/NotificationDefaults').then((m) => ({ default: m.NotificationDefaults }))
 );
-const ReporterPortalDefaults = lazyWithRetry(() =>
-  import('../console/ReporterPortalDefaults').then((m) => ({ default: m.ReporterPortalDefaults }))
+const ReporterPortal = lazyWithRetry(() =>
+  import('../console/ReporterPortal').then((m) => ({ default: m.ReporterPortal }))
 );
-const Branding = lazyWithRetry(() =>
-  import('../console/Branding').then((m) => ({ default: m.Branding }))
-);
-const WhiteLabel = lazyWithRetry(() =>
-  import('../console/WhiteLabelSettings').then((m) => ({ default: m.WhiteLabel }))
+const BrandingSettings = lazyWithRetry(() =>
+  import('../console/BrandingSettings').then((m) => ({ default: m.BrandingSettings }))
 );
 
 function SectionFallback() {
@@ -180,6 +180,30 @@ export function SettingsRouter() {
         }
       />
       <Route
+        path="workflow"
+        element={
+          <SettingsPage adminOnly wide>
+            <Workflow />
+          </SettingsPage>
+        }
+      />
+      <Route
+        path="priorities-channels"
+        element={
+          <SettingsPage adminOnly>
+            <PrioritiesChannels />
+          </SettingsPage>
+        }
+      />
+      <Route
+        path="reporter-portal"
+        element={
+          <SettingsPage adminOnly wide>
+            <ReporterPortal />
+          </SettingsPage>
+        }
+      />
+      <Route
         path="data-privacy"
         element={
           <SettingsPage adminOnly>
@@ -229,14 +253,6 @@ export function SettingsRouter() {
         }
       />
       <Route
-        path="reporters"
-        element={
-          <SettingsPage adminOnly wide>
-            <Reporters />
-          </SettingsPage>
-        }
-      />
-      <Route
         path="users/:id"
         element={
           <SettingsPage adminOnly header={false}>
@@ -264,7 +280,7 @@ export function SettingsRouter() {
         }
       />
       <Route
-        path="project-defaults/launcher-button"
+        path="widget-defaults/launcher-button"
         element={
           <SettingsPage adminOnly wide>
             <WidgetButton />
@@ -272,7 +288,7 @@ export function SettingsRouter() {
         }
       />
       <Route
-        path="project-defaults/dialog"
+        path="widget-defaults/dialog"
         element={
           <SettingsPage adminOnly wide>
             <WidgetDialog />
@@ -280,7 +296,7 @@ export function SettingsRouter() {
         }
       />
       <Route
-        path="project-defaults/language"
+        path="widget-defaults/language"
         element={
           <SettingsPage adminOnly>
             <WidgetLanguage />
@@ -288,7 +304,7 @@ export function SettingsRouter() {
         }
       />
       <Route
-        path="project-defaults/capture"
+        path="widget-defaults/capture"
         element={
           <SettingsPage adminOnly>
             <Capture />
@@ -296,7 +312,7 @@ export function SettingsRouter() {
         }
       />
       <Route
-        path="project-defaults/notifications"
+        path="notifications"
         element={
           <SettingsPage adminOnly>
             <NotificationDefaults />
@@ -304,26 +320,10 @@ export function SettingsRouter() {
         }
       />
       <Route
-        path="project-defaults/reporter-portal"
-        element={
-          <SettingsPage adminOnly>
-            <ReporterPortalDefaults />
-          </SettingsPage>
-        }
-      />
-      <Route
         path="branding"
         element={
           <SettingsPage adminOnly>
-            <Branding />
-          </SettingsPage>
-        }
-      />
-      <Route
-        path="white-label"
-        element={
-          <SettingsPage adminOnly>
-            <WhiteLabel />
+            <BrandingSettings />
           </SettingsPage>
         }
       />

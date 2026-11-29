@@ -15,9 +15,11 @@ import { ReportHistoryTimeline } from './ReportHistoryTimeline';
 interface ActivityDialogProps {
   entries: ReportHistoryEntry[];
   isLoading: boolean;
+  /** The report's project, whose workflow names the statuses and priorities in the history */
+  projectId?: string | null;
 }
 
-export function ActivityDialog({ entries, isLoading }: ActivityDialogProps) {
+export function ActivityDialog({ entries, isLoading, projectId }: ActivityDialogProps) {
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -39,7 +41,7 @@ export function ActivityDialog({ entries, isLoading }: ActivityDialogProps) {
           </DialogTitle>
         </DialogHeader>
         <DialogBody contentClassName="px-6 py-1">
-          <ReportHistoryTimeline entries={entries} isLoading={isLoading} />
+          <ReportHistoryTimeline entries={entries} isLoading={isLoading} projectId={projectId} />
         </DialogBody>
       </DialogContent>
     </Dialog>

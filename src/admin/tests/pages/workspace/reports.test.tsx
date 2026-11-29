@@ -399,6 +399,44 @@ describe('Reports Page - Bulk Actions', () => {
     expect(screen.getByText(/Download CSV/i)).toBeInTheDocument();
   });
 
+  it('asks the server for open reports by category, not by status', async () => {
+    const queries: URLSearchParams[] = [];
+    server.use(
+      http.get('/api/reports', ({ request }) => {
+        queries.push(new URL(request.url).searchParams);
+        return HttpResponse.json({
+          success: true,
+          data: [],
+          total: 0,
+          page: 1,
+          limit: 20,
+          totalPages: 0,
+        });
+      })
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports?statusCategory=open'] });
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Filter by status' })).toHaveTextContent(
+        'Open + In Progress'
+      )
+    );
+    await waitFor(() => expect(queries[queries.length - 1]?.get('statusCategory')).toBe('open'));
+    expect(queries[queries.length - 1]?.has('status')).toBe(false);
+
+    // Picking a status replaces the category, and picking "All open" brings it back.
+    const user = userEvent.setup();
+    const picker = screen.getByRole('combobox', { name: 'Filter by status' });
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Resolved' }));
+    await waitFor(() => expect(queries[queries.length - 1]?.get('status')).toBe('resolved'));
+    expect(queries[queries.length - 1]?.has('statusCategory')).toBe(false);
+
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Open + In Progress' }));
+    await waitFor(() => expect(picker).toHaveTextContent('Open + In Progress'));
+  });
+
   it('filters reports by assignee', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Reports />);
@@ -472,6 +510,63 @@ describe('Reports Page - Bulk Actions', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Reports' })).toBeInTheDocument();
     });
+    postSpy.mockRestore();
+  });
+
+  it('validates reporter email before submitting a manual report', async () => {
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({
+      data: {
+        success: true,
+        report: {
+          id: 'rpt_manual_email',
+          projectId: 'proj-1',
+          source: 'manual',
+          title: 'Escalated QA issue',
+          status: 'open',
+          priority: 'medium',
+          reporterEmail: 'qa@example.com',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    } as never);
+
+    const user = userEvent.setup();
+    renderWithProviders(<Reports />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Create Report' })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Create Report' }));
+    await user.type(screen.getByLabelText('Title'), 'Escalated QA issue');
+    const emailInput = screen.getByLabelText('Reporter Email');
+    await user.type(emailInput, 'rter');
+
+    const createButtons = screen.getAllByRole('button', { name: 'Create Report' });
+    await user.click(createButtons[createButtons.length - 1]);
+
+    expect(screen.getByText('Please enter a valid email address')).toBeInTheDocument();
+    expect(emailInput).toHaveAttribute('aria-invalid', 'true');
+    expect(postSpy).not.toHaveBeenCalled();
+
+    await user.clear(emailInput);
+    await user.type(emailInput, 'qa@example.com');
+
+    expect(screen.queryByText('Please enter a valid email address')).not.toBeInTheDocument();
+    expect(emailInput).toHaveAttribute('aria-invalid', 'false');
+
+    await user.click(createButtons[createButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledTimes(1);
+    });
+
+    const formData = postSpy.mock.calls[0]?.[1] as FormData;
+    const data = JSON.parse(String(formData.get('data') ?? '{}')) as {
+      reporterEmail?: string;
+    };
+    expect(data.reporterEmail).toBe('qa@example.com');
     postSpy.mockRestore();
   });
 

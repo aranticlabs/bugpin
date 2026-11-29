@@ -9,9 +9,16 @@ import { reportHistoryRepo } from '../../src/server/database/repositories/report
 import { githubService } from '../../src/server/services/integrations/github.service';
 import { realtimeService } from '../../src/server/services/realtime.service';
 import { settingsService } from '../../src/server/services/settings.service';
+import { workflowService } from '../../src/server/services/workflow.service';
 import { logger } from '../../src/server/utils/logger';
 import { Result } from '../../src/server/utils/result';
-import type { Integration, Report } from '../../src/shared/types';
+import {
+  DEFAULT_WORKFLOW_SETTINGS,
+  type Integration,
+  type Report,
+  type StatusCategory,
+  type WorkflowSettings,
+} from '../../src/shared/types';
 
 function immediateTimeout(original: typeof setTimeout): typeof setTimeout {
   const immediate = (handler: () => void) => {
@@ -64,6 +71,7 @@ const originalReportHistoryRepo = { ...reportHistoryRepo };
 const originalGithubService = { ...githubService };
 const originalRealtimeService = { ...realtimeService };
 const originalSettingsService = { ...settingsService };
+const originalWorkflowService = { ...workflowService };
 const originalLogger = { ...logger };
 const originalAccess = projectLicenseService.checkAccess;
 
@@ -109,6 +117,7 @@ beforeEach(() => {
 
   reportHistoryRepo.insert = () => 'hist_1';
   realtimeService.publish = () => undefined;
+  workflowService.getForProject = async () => DEFAULT_WORKFLOW_SETTINGS;
 
   integrationsRepo.findById = async () => integrationById;
   integrationsRepo.findByProjectId = async () => [baseIntegration];
@@ -158,6 +167,7 @@ afterEach(() => {
   Object.assign(githubService, originalGithubService);
   Object.assign(realtimeService, originalRealtimeService);
   Object.assign(settingsService, originalSettingsService);
+  Object.assign(workflowService, originalWorkflowService);
   Object.assign(logger, originalLogger);
   projectLicenseService.checkAccess = originalAccess;
 });
@@ -473,6 +483,99 @@ describe('githubSyncService', () => {
     });
     expect(result.success).toBe(true);
     expect(updateStatusPayload).toMatchObject({ status: 'open' });
+  });
+
+  describe('with a custom project workflow', () => {
+    const customWorkflow: WorkflowSettings = {
+      ...DEFAULT_WORKFLOW_SETTINGS,
+      statuses: [
+        { id: 'triage', label: 'Triage', category: 'open', color: 'sky', icon: 'circle-dot' },
+        { id: 'fixed', label: 'Fixed', category: 'resolved', color: 'green', icon: 'flag' },
+        {
+          id: 'shipped',
+          label: 'Shipped',
+          category: 'resolved',
+          color: 'emerald',
+          icon: 'sparkles',
+        },
+        { id: 'wontfix', label: "Won't fix", category: 'closed', color: 'slate', icon: 'archive' },
+      ],
+      initialStatusId: 'triage',
+      transitions: [
+        { id: 'triage_to_shipped', from: 'triage', to: 'shipped' },
+        { id: 'any_to_triage', from: 'any', to: 'triage' },
+        { id: 'any_to_wontfix', from: 'any', to: 'wontfix' },
+      ],
+    };
+    let categories: { next?: StatusCategory; previous?: StatusCategory } = {};
+
+    beforeEach(() => {
+      categories = {};
+      workflowService.getForProject = async () => customWorkflow;
+      reportsRepo.applyUpdate = (_id, payload, _ack, next, previous) => {
+        updateStatusPayload = payload;
+        categories = { next, previous };
+      };
+    });
+
+    it('moves a closed issue to the first resolved status the workflow allows', async () => {
+      reportById = { ...baseReport, status: 'triage', githubIssueNumber: 123 } as Report;
+      reportsRepo.findByGitHubIssueNumber = async () => reportById;
+
+      const result = await githubSyncService.handleWebhook('int_1', 'closed', {
+        number: 123,
+        state: 'closed',
+      });
+
+      expect(result.success).toBe(true);
+      expect(updateStatusPayload).toEqual({ status: 'shipped' });
+      expect(categories).toEqual({ next: 'resolved', previous: 'open' });
+    });
+
+    it('treats a closed-category status as already done', async () => {
+      reportById = { ...baseReport, status: 'wontfix', githubIssueNumber: 123 } as Report;
+      reportsRepo.findByGitHubIssueNumber = async () => reportById;
+
+      const result = await githubSyncService.handleWebhook('int_1', 'closed', {
+        number: 123,
+        state: 'closed',
+      });
+
+      expect(result.success).toBe(true);
+      expect(updateStatusPayload).toBeUndefined();
+    });
+
+    it('reopens a custom resolved status to the initial status', async () => {
+      reportById = { ...baseReport, status: 'fixed', githubIssueNumber: 123 } as Report;
+      reportsRepo.findByGitHubIssueNumber = async () => reportById;
+
+      const result = await githubSyncService.handleWebhook('int_1', 'reopened', {
+        number: 123,
+        state: 'open',
+      });
+
+      expect(result.success).toBe(true);
+      expect(updateStatusPayload).toEqual({ status: 'triage' });
+      expect(categories).toEqual({ next: 'open', previous: 'resolved' });
+    });
+
+    it('moves a closed issue to a Closed status when the workflow has no Resolved status', async () => {
+      workflowService.getForProject = async () => ({
+        ...customWorkflow,
+        statuses: customWorkflow.statuses.filter((status) => status.category !== 'resolved'),
+      });
+      reportById = { ...baseReport, status: 'triage', githubIssueNumber: 123 } as Report;
+      reportsRepo.findByGitHubIssueNumber = async () => reportById;
+
+      const result = await githubSyncService.handleWebhook('int_1', 'closed', {
+        number: 123,
+        state: 'closed',
+      });
+
+      expect(result.success).toBe(true);
+      expect(updateStatusPayload).toEqual({ status: 'wontfix' });
+      expect(categories).toEqual({ next: 'closed', previous: 'open' });
+    });
   });
 
   it('returns auto sync integration when configured', async () => {

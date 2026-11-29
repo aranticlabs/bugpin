@@ -8,10 +8,8 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { DragDropProvider, type DragEndEvent } from '@dnd-kit/react';
-import { isSortable, useSortable } from '@dnd-kit/react/sortable';
+import { useSortable } from '@dnd-kit/react/sortable';
 import {
-  GripVertical,
   KeyRound,
   ListOrdered,
   MoreHorizontal,
@@ -30,7 +28,7 @@ import { licenseApi } from '../../api/license';
 import { useAuth } from '../../contexts/AuthContext';
 import { cn } from '../../lib/utils';
 import { formatDateTime } from '../../lib/format';
-import { sortableSensors } from '../../lib/sortable-sensors';
+import { DragHandle, SortableListProvider } from '../../components/SortableList';
 import { SortableTableHead, type SortDirection } from '../../components/SortableTableHead';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { useElementHeight } from '../../hooks/useElementHeight';
@@ -91,7 +89,6 @@ import {
   type ProjectStatusKey,
 } from '../../components/project/ProjectStatusBadge';
 import {
-  ACTIVE_REPORT_STATUSES,
   type IntegrationType,
   type PinnedProject,
   type Project,
@@ -100,7 +97,7 @@ import {
 
 type ApiError = Error & { response?: { data?: { message?: string } } };
 
-type SortKey = 'custom' | 'name' | 'status' | 'active' | 'total' | 'lastReport' | 'created';
+type SortKey = 'custom' | 'name' | 'status' | 'open' | 'total' | 'lastReport' | 'created';
 
 interface Sort {
   key: SortKey;
@@ -121,15 +118,7 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'read-only', label: 'Read-only' },
 ];
 
-const SORT_KEYS: SortKey[] = [
-  'custom',
-  'name',
-  'status',
-  'active',
-  'total',
-  'lastReport',
-  'created',
-];
+const SORT_KEYS: SortKey[] = ['custom', 'name', 'status', 'open', 'total', 'lastReport', 'created'];
 
 const INTEGRATION_NAMES: Record<IntegrationType, string> = {
   github: 'GitHub',
@@ -155,8 +144,8 @@ function compareProjects(
       return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
     case 'status':
       return projectStatus(a).rank - projectStatus(b).rank;
-    case 'active':
-      return (a.activeReportsCount ?? 0) - (b.activeReportsCount ?? 0);
+    case 'open':
+      return (a.openReportsCount ?? 0) - (b.openReportsCount ?? 0);
     case 'total':
       return (a.reportsCount ?? 0) - (b.reportsCount ?? 0);
     case 'lastReport':
@@ -460,7 +449,6 @@ export function ProjectsPage() {
   const visible = matching.slice(pageOffset, pageOffset + pageSize);
   const showDragHandles = isAdmin && sort.key === 'custom';
   const canReorder = showDragHandles && !filtersActive && !reorderProjects.isPending;
-  const activeStatus = ACTIVE_REPORT_STATUSES.join(',');
   const selected = projects.filter((project) => selectedIds.has(project.id));
   const selectedLocked = selected.some((project) => project.licenseLocked === true);
   const selectedToPin = selected.filter((project) => !pinnedIds.has(project.id));
@@ -495,18 +483,7 @@ export function ProjectsPage() {
     updateParams({ sort: key, dir: direction });
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    if (event.canceled) return;
-    const { source } = event.operation;
-    if (!isSortable(source)) return;
-    const { initialIndex, index } = source;
-    if (initialIndex === index) return;
-
-    const next = [...projects];
-    const [moved] = next.splice(pageOffset + initialIndex, 1);
-    if (!moved) return;
-    next.splice(pageOffset + index, 0, moved);
-
+  const handleReorder = (next: ProjectSummary[]) => {
     void queryClient.cancelQueries({ queryKey: ['project-summaries'] });
     queryClient.setQueryData(['project-summaries'], next);
     reorderProjects.mutate(next.map((project) => project.id));
@@ -547,7 +524,7 @@ export function ProjectsPage() {
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="Search projects"
-              placeholder="Search projects..."
+              placeholder="Search projects"
               value={search}
               onChange={(event) => updateParams({ q: event.target.value })}
               className="pl-10"
@@ -692,7 +669,12 @@ export function ProjectsPage() {
         )}
 
         <Card style={{ '--table-sticky-top': `${bulkBarHeight}px` } as CSSProperties}>
-          <DragDropProvider sensors={sortableSensors} onDragEnd={handleDragEnd}>
+          <SortableListProvider
+            items={projects}
+            indexOffset={pageOffset}
+            disabled={!canReorder}
+            onReorder={handleReorder}
+          >
             <Table stickyHeader>
               <TableHeader>
                 <TableRow>
@@ -727,7 +709,7 @@ export function ProjectsPage() {
                   />
                   <SortableTableHead
                     label="Open reports"
-                    sortKey="active"
+                    sortKey="open"
                     activeKey={sort.key}
                     direction={sort.direction}
                     onSort={onSort}
@@ -824,16 +806,11 @@ export function ProjectsPage() {
                                       : 'Clear search and filters to reorder'
                                   }
                                 >
-                                  <Button
+                                  <DragHandle
                                     ref={handleRef}
-                                    variant="ghost"
-                                    size="sm"
+                                    label={project.name}
                                     disabled={!canReorder}
-                                    aria-label={`Reorder ${project.name}`}
-                                    className="h-7 w-7 cursor-grab p-0 text-muted-foreground active:cursor-grabbing"
-                                  >
-                                    <GripVertical />
-                                  </Button>
+                                  />
                                 </WithTooltip>
                               </TableCell>
                             )}
@@ -885,8 +862,8 @@ export function ProjectsPage() {
                             </TableCell>
                             <TableCell className="text-right">
                               <CountCell
-                                count={project.activeReportsCount ?? 0}
-                                to={projectUrl(project.id, { status: activeStatus })}
+                                count={project.openReportsCount ?? 0}
+                                to={projectUrl(project.id, { statusCategory: 'open' })}
                               />
                             </TableCell>
                             <TableCell className="text-right">
@@ -1015,7 +992,7 @@ export function ProjectsPage() {
                 )}
               </TableBody>
             </Table>
-          </DragDropProvider>
+          </SortableListProvider>
           {!isLoading && (
             <TablePagination
               className="border-t px-4 py-3"

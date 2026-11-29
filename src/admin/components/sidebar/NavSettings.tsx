@@ -1,10 +1,12 @@
-import { Link, useLocation } from 'react-router-dom';
-import { ArrowLeft, Crown } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Crown, Search } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { settingsNavigationFor } from '../../lib/settingsNavigation';
+import { searchSettingsNavigation, settingsNavigationFor } from '../../lib/settingsNavigation';
 import {
   SidebarGroup,
   SidebarGroupLabel,
+  SidebarInput,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -14,11 +16,23 @@ import {
 export function NavSettings() {
   const { user } = useAuth();
   const location = useLocation();
-  const { isMobile, setOpenMobile } = useSidebar();
-  const groups = settingsNavigationFor(user);
+  const { isMobile, setOpenMobile, state } = useSidebar();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  // The collapsed sidebar has no search field, so it lists every page.
+  const filter = !isMobile && state === 'collapsed' ? '' : query;
+  const groups = searchSettingsNavigation(settingsNavigationFor(user), filter);
 
   const closeSidebarOnMobile = () => {
     if (isMobile) setOpenMobile(false);
+  };
+
+  const openFirstMatch = () => {
+    const first = query.trim() ? groups[0]?.items[0] : undefined;
+    if (!first) return;
+    navigate(first.path);
+    setQuery('');
+    closeSidebarOnMobile();
   };
 
   return (
@@ -34,7 +48,38 @@ export function NavSettings() {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+        <form
+          role="search"
+          className="relative pt-2 group-data-[collapsible=icon]:hidden"
+          onSubmit={(event) => {
+            event.preventDefault();
+            openFirstMatch();
+          }}
+        >
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 mt-1 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <SidebarInput
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setQuery('');
+            }}
+            placeholder="Search settings"
+            aria-label="Search settings"
+            className="rounded-md border pl-8"
+          />
+        </form>
       </SidebarGroup>
+      {/* Stays mounted, so screen readers announce the message when it appears */}
+      <p
+        role="status"
+        className="px-4 text-sm text-muted-foreground group-data-[collapsible=icon]:hidden"
+      >
+        {groups.length === 0 && <span className="block py-2">No settings found</span>}
+      </p>
       {groups.map((group) => (
         <SidebarGroup key={group.label}>
           <SidebarGroupLabel>{group.label}</SidebarGroupLabel>

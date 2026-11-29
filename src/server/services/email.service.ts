@@ -1,27 +1,41 @@
 import { withEffectiveBranding } from '../utils/effective-branding.js';
-import { securePortalBaseUrl } from '../utils/portal-url.js';
 import nodemailer from 'nodemailer';
 import { settingsCacheService } from './settings-cache.service.js';
 import { logger } from '../utils/logger.js';
 import { templateService } from './template.service.js';
 import {
   defaultEmailTemplates,
-  appendFooterToHtml,
-  applyBrandColor,
+  getSampleDataForTemplate,
+  getSampleMarkupForTemplate,
   DEFAULT_BRAND_COLOR,
 } from '../constants/email-templates.js';
+import { renderEmailFrame } from './email-frame.service.js';
+import {
+  REPORTER_TEMPLATE_TYPES,
+  emailAssetBaseUrl,
+  emailUrl,
+  fileRowsHtml,
+  markHtml,
+} from './email-assets.js';
+import { isDocumentTemplate } from '@shared/email-content';
 import { normalizeEmail } from '../utils/email-normalize.js';
 import { reporterCopy } from '../i18n/reporter-copy.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { getStatusLabel, getPriorityLabel, formatReportDate } from '../i18n/labels.js';
-import type {
-  Report,
-  EmailTemplate,
-  EmailTemplateType,
-  LocaleCode,
-  ReportStatus,
-  ReportPriority,
-  CustomEmailTemplates,
+import { workflowService } from './workflow.service.js';
+import { prioritiesService } from './priorities.service.js';
+import {
+  DEFAULT_PRIORITY_SETTINGS,
+  DEFAULT_WORKFLOW_SETTINGS,
+  isClosedStatus,
+  type Report,
+  type EmailTemplate,
+  type EmailTemplateType,
+  type LocaleCode,
+  type CustomEmailTemplates,
+  type PrioritySettings,
+  type WorkflowSettings,
+  type AppSettings,
 } from '@shared/types';
 
 // Types
@@ -48,6 +62,32 @@ export interface ReporterEmailOptions {
   loginUrl: string;
   unsubscribeUrl: string;
   loginToken?: { email: string; secret: string };
+}
+
+/** Labels in an email follow the report's project workflow; a failed lookup keeps the defaults */
+async function reportWorkflow(report: Pick<Report, 'projectId'>): Promise<WorkflowSettings> {
+  try {
+    return await workflowService.getForProject(report.projectId);
+  } catch (error) {
+    logger.warn('Failed to load the project workflow for an email', {
+      projectId: report.projectId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return DEFAULT_WORKFLOW_SETTINGS;
+  }
+}
+
+/** Priority labels in an email follow the report's project priorities; a failed lookup keeps defaults */
+async function reportPriorities(report: Pick<Report, 'projectId'>): Promise<PrioritySettings> {
+  try {
+    return await prioritiesService.getForProject(report.projectId);
+  } catch (error) {
+    logger.warn('Failed to load the project priorities for an email', {
+      projectId: report.projectId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return DEFAULT_PRIORITY_SETTINGS;
+  }
 }
 
 function reporterTemplateData(
@@ -91,6 +131,17 @@ export interface ReportEmailData {
   reportUrl: string;
 }
 
+export interface ReporterMessageData {
+  report: Report;
+  projectName: string;
+  appName: string;
+  appUrl: string;
+  correspondence?: ReporterEmailOptions;
+  senderName: string;
+  message: string;
+  files?: { filename: string }[];
+}
+
 export interface SMTPConfig {
   host: string;
   port: number;
@@ -105,10 +156,12 @@ export function resolveTemplate(
   overrides?: CustomEmailTemplates
 ): EmailTemplate {
   const overriddenForType = overrides?.[type];
-  const overriddenForLocale = overriddenForType?.[locale];
-  if (overriddenForLocale) return overriddenForLocale;
+  const override = (code: LocaleCode) => {
+    const entry = overriddenForType?.[code];
+    return entry && !isDocumentTemplate(entry.html) ? entry : undefined;
+  };
   const def = defaultEmailTemplates[type];
-  return def[locale] ?? overriddenForType?.en ?? def.en;
+  return override(locale) ?? def[locale] ?? override('en') ?? def.en;
 }
 
 async function loadOverridesFromEE(): Promise<CustomEmailTemplates | undefined> {
@@ -116,40 +169,206 @@ async function loadOverridesFromEE(): Promise<CustomEmailTemplates | undefined> 
   return overrides ?? undefined;
 }
 
-const reporterTemplates = new Set<EmailTemplateType>([
-  'reporterLogin',
-  'reporterConfirmation',
-  'reporterStatusChange',
-  'reporterPriorityChange',
-  'reporterAssignment',
-  'reporterMessage',
+export interface EmailFrameOptions {
+  locale?: LocaleCode;
+  unsubscribeUrl?: string;
+  appName?: string;
+}
+
+const TEAM_NOTIFICATION_TYPES: ReadonlySet<EmailTemplateType> = new Set<EmailTemplateType>([
+  'reporterActivity',
+  'newReport',
+  'statusChange',
+  'priorityChange',
+  'assignment',
+  'reportDeleted',
 ]);
+
+/** The link that lets a recipient stop or tune an email; emails that cannot be switched off have none */
+function notificationLink(
+  type: EmailTemplateType,
+  locale: LocaleCode,
+  settings: AppSettings,
+  unsubscribeUrl: string | undefined
+): { label: string; url: string } | undefined {
+  if (TEAM_NOTIFICATION_TYPES.has(type)) {
+    const url = emailUrl('/admin/settings/account/notifications', settings.appUrl);
+    return url ? { label: 'Manage your notifications', url } : undefined;
+  }
+  if (REPORTER_TEMPLATE_TYPES.has(type) && type !== 'reporterLogin' && unsubscribeUrl) {
+    return { label: reporterCopy[locale].unsubscribe, url: unsubscribeUrl };
+  }
+  return undefined;
+}
+
+const DEFAULT_LOGO = {
+  light: '/branding/light/logo-light.png',
+  dark: '/branding/dark/logo-dark.png',
+  width: 125,
+};
+
+function emailLogo(type: EmailTemplateType, settings: AppSettings) {
+  const { logoLightUrl, logoDarkUrl } = settings.branding ?? {};
+  const uploaded = logoLightUrl || logoDarkUrl;
+  const paths = uploaded
+    ? { light: uploaded, dark: logoDarkUrl || uploaded, width: undefined }
+    : DEFAULT_LOGO;
+  const baseUrl = emailAssetBaseUrl(type, settings);
+  const light = emailUrl(paths.light, baseUrl);
+  const dark = emailUrl(paths.dark, baseUrl);
+  return light && dark ? { light, dark, width: paths.width } : null;
+}
+
+/** The legal footer for the plain text part, which the HTML frame does not cover */
+function withLegalFooter(text: string, settings: AppSettings): string {
+  const legal = settings.emailLegalFooter?.trim();
+  return legal ? `${text}\n\n${legal}` : text;
+}
+
+/** Team emails name the project under the headline, unless the logo above already says it */
+function teamProject(projectName: string, appName: string) {
+  return { name: projectName, contextDisplay: projectName === appName ? 'none' : 'block' };
+}
+
+function statusMark(
+  workflow: WorkflowSettings,
+  status: string,
+  locale: LocaleCode,
+  baseUrl: string
+): string {
+  const item = workflow.statuses.find((entry) => entry.id === status);
+  return markHtml('status', item, getStatusLabel(status, locale, workflow), baseUrl);
+}
+
+function priorityMark(
+  priorities: PrioritySettings,
+  priority: string,
+  locale: LocaleCode,
+  baseUrl: string
+): string {
+  const item = priorities.priorities.find((entry) => entry.id === priority);
+  return markHtml('priority', item, getPriorityLabel(priority, locale, priorities), baseUrl);
+}
+
+async function reporterMessageVariables(data: ReporterMessageData) {
+  const settings = withEffectiveBranding(await settingsCacheService.getAll());
+  const { report, projectName, appName, appUrl, senderName, message, files = [] } = data;
+  const workflow = await reportWorkflow(report);
+  const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
+  const copy = reporterCopy[locale];
+  const baseUrl = emailAssetBaseUrl('reporterMessage', settings);
+
+  const templateData = {
+    ...reporterTemplateData(
+      data.correspondence,
+      locale,
+      isClosedStatus(workflow, report.status) ? copy.view : copy.reply
+    ),
+    app: {
+      name: appName,
+      url: appUrl,
+    },
+    project: {
+      name: projectName,
+    },
+    report: {
+      portalUrl: data.correspondence?.reportPortalUrl ?? '',
+      title: report.title,
+      description: report.description || '',
+      status: report.status,
+      statusFormatted: getStatusLabel(report.status, locale, workflow),
+    },
+    sender: {
+      name: senderName,
+    },
+    message: message || (files.length ? copy.fileOnly : ''),
+    messageFilesDisplay: files.length ? 'block' : 'none',
+    messageFilesHint: !files.length
+      ? ''
+      : data.correspondence?.portalUrl
+        ? copy.fileHint
+        : copy.fileUnavailable,
+  };
+
+  return {
+    templateData,
+    options: {
+      locale,
+      unsubscribeUrl: data.correspondence?.unsubscribeUrl,
+      markup: {
+        'report.statusMark': statusMark(workflow, report.status, locale, baseUrl),
+        messageFiles: fileRowsHtml(
+          files.map((file) => file.filename),
+          baseUrl
+        ),
+      },
+    },
+  };
+}
 
 // Service
 
 export const emailService = {
-  async appendFooter(html: string, type: EmailTemplateType): Promise<string> {
+  /** Wrap compiled template content in the frame that every email shares */
+  async frameEmail(
+    content: string,
+    type: EmailTemplateType,
+    options: EmailFrameOptions = {}
+  ): Promise<string> {
     const whiteLabel = await getEEHooks().getWhiteLabelService()?.getConfig();
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
-    let branded = appendFooterToHtml(html, type, whiteLabel);
-    const baseUrl = reporterTemplates.has(type)
-      ? securePortalBaseUrl(settings) || settings.appUrl
-      : settings.appUrl;
-    if (settings.branding?.logoLightUrl && baseUrl) {
-      try {
-        const url = new URL(settings.branding.logoLightUrl, baseUrl);
-        if (['http:', 'https:'].includes(url.protocol)) {
-          const logo = templateService.compileTemplate(
-            '<img src="{{logo.url}}" alt="{{app.name}}" style="max-width:240px;max-height:80px" />',
-            { logo: { url: url.href }, app: { name: settings.appName } }
-          );
-          branded = branded.replace('<div class="header">', `<div class="header">${logo}`);
-        }
-      } catch {
-        /* An absolute application URL is required for email assets. */
-      }
-    }
-    return branded;
+    const locale = options.locale ?? 'en';
+    return renderEmailFrame({
+      content,
+      locale,
+      appName: options.appName || settings.appName || 'BugPin',
+      brandColor: settings.branding?.primaryColor || DEFAULT_BRAND_COLOR,
+      logo: emailLogo(type, settings),
+      whiteLabel,
+      legalFooter: settings.emailLegalFooter,
+      notificationLink: notificationLink(type, locale, settings, options.unsubscribeUrl),
+    });
+  },
+
+  /** Compile the template for a type and locale and put it in the frame */
+  async renderTemplate(
+    type: EmailTemplateType,
+    data: Record<string, unknown>,
+    options: EmailFrameOptions & { markup?: Record<string, string> } = {}
+  ): Promise<{ subject: string; html: string }> {
+    const template = await this.getTemplate(type, options.locale ?? 'en');
+    return {
+      subject: templateService.compileSubject(template.subject, data),
+      html: await this.frameEmail(
+        templateService.compileTemplate(template.html, data, options.markup),
+        type,
+        options
+      ),
+    };
+  },
+
+  /** Render an edited template with sample data, the way a real send would */
+  async renderSample(
+    type: EmailTemplateType,
+    template: EmailTemplate,
+    locale: LocaleCode = 'en'
+  ): Promise<{ subject: string; html: string }> {
+    const settings = withEffectiveBranding(await settingsCacheService.getAll());
+    const baseUrl = emailAssetBaseUrl(type, settings);
+    const data = {
+      ...getSampleDataForTemplate(type, settings.appName, baseUrl || undefined, locale),
+      // A real send names the Application URL, also where its links use the portal host
+      app: { name: settings.appName, url: settings.appUrl },
+    };
+    const markup = getSampleMarkupForTemplate(type, baseUrl, locale);
+    return {
+      subject: templateService.compileSubject(template.subject, data),
+      html: await this.frameEmail(
+        templateService.compileTemplate(template.html, data, markup),
+        type,
+        { locale, unsubscribeUrl: data.reporter.unsubscribeUrl }
+      ),
+    };
   },
 
   createTransporter(config: {
@@ -296,36 +515,38 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl } = data;
+    const [workflow, priorities] = await Promise.all([
+      reportWorkflow(report),
+      reportPriorities(report),
+    ]);
 
-    const template = await this.getTemplate('newReport', teamLocale);
     const templateData = {
       app: {
         name: settings.appName || 'BugPin',
         url: settings.appUrl || '',
       },
-      project: {
-        name: projectName,
-      },
+      project: teamProject(projectName, settings.appName || 'BugPin'),
       report: {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, teamLocale),
+        statusFormatted: getStatusLabel(report.status, teamLocale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority as ReportPriority, teamLocale),
+        priorityFormatted: getPriorityLabel(report.priority, teamLocale, priorities),
         url: reportUrl,
         pageUrl: report.metadata?.url || '',
         createdAt: formatReportDate(report.createdAt, teamLocale),
       },
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'newReport');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const baseUrl = emailAssetBaseUrl('newReport', settings);
+    const { subject, html } = await this.renderTemplate('newReport', templateData, {
+      locale: teamLocale,
+      markup: {
+        'report.statusMark': statusMark(workflow, report.status, teamLocale, baseUrl),
+        'report.priorityMark': priorityMark(priorities, report.priority, teamLocale, baseUrl),
+      },
+    });
 
     return this.sendEmail({
       to: recipients,
@@ -344,34 +565,33 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl, oldStatus, newStatus } = data;
+    const workflow = await reportWorkflow(report);
 
-    const template = await this.getTemplate('statusChange', teamLocale);
     const templateData = {
       app: {
         name: settings.appName || 'BugPin',
         url: settings.appUrl || '',
       },
-      project: {
-        name: projectName,
-      },
+      project: teamProject(projectName, settings.appName || 'BugPin'),
       report: {
         title: report.title,
         description: report.description || '',
         url: reportUrl,
       },
       oldStatus,
-      oldStatusFormatted: getStatusLabel(oldStatus as ReportStatus, teamLocale),
+      oldStatusFormatted: getStatusLabel(oldStatus, teamLocale, workflow),
       newStatus,
-      newStatusFormatted: getStatusLabel(newStatus as ReportStatus, teamLocale),
+      newStatusFormatted: getStatusLabel(newStatus, teamLocale, workflow),
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'statusChange');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const baseUrl = emailAssetBaseUrl('statusChange', settings);
+    const { subject, html } = await this.renderTemplate('statusChange', templateData, {
+      locale: teamLocale,
+      markup: {
+        oldStatusMark: statusMark(workflow, oldStatus, teamLocale, baseUrl),
+        newStatusMark: statusMark(workflow, newStatus, teamLocale, baseUrl),
+      },
+    });
 
     return this.sendEmail({
       to: recipients,
@@ -390,34 +610,33 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl, oldPriority, newPriority } = data;
+    const priorities = await reportPriorities(report);
 
-    const template = await this.getTemplate('priorityChange', teamLocale);
     const templateData = {
       app: {
         name: settings.appName || 'BugPin',
         url: settings.appUrl || '',
       },
-      project: {
-        name: projectName,
-      },
+      project: teamProject(projectName, settings.appName || 'BugPin'),
       report: {
         title: report.title,
         description: report.description || '',
         url: reportUrl,
       },
       oldPriority,
-      oldPriorityFormatted: getPriorityLabel(oldPriority as ReportPriority, teamLocale),
+      oldPriorityFormatted: getPriorityLabel(oldPriority, teamLocale, priorities),
       newPriority,
-      newPriorityFormatted: getPriorityLabel(newPriority as ReportPriority, teamLocale),
+      newPriorityFormatted: getPriorityLabel(newPriority, teamLocale, priorities),
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'priorityChange');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const baseUrl = emailAssetBaseUrl('priorityChange', settings);
+    const { subject, html } = await this.renderTemplate('priorityChange', templateData, {
+      locale: teamLocale,
+      markup: {
+        oldPriorityMark: priorityMark(priorities, oldPriority, teamLocale, baseUrl),
+        newPriorityMark: priorityMark(priorities, newPriority, teamLocale, baseUrl),
+      },
+    });
 
     return this.sendEmail({
       to: recipients,
@@ -436,33 +655,35 @@ export const emailService = {
     const teamLocale: LocaleCode = 'en';
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName } = data;
+    const [workflow, priorities] = await Promise.all([
+      reportWorkflow(report),
+      reportPriorities(report),
+    ]);
 
-    const template = await this.getTemplate('reportDeleted', teamLocale);
     const templateData = {
       app: {
         name: settings.appName || 'BugPin',
         url: settings.appUrl || '',
       },
-      project: {
-        name: projectName,
-      },
+      project: teamProject(projectName, settings.appName || 'BugPin'),
       report: {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, teamLocale),
+        statusFormatted: getStatusLabel(report.status, teamLocale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority as ReportPriority, teamLocale),
+        priorityFormatted: getPriorityLabel(report.priority, teamLocale, priorities),
       },
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'reportDeleted');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const baseUrl = emailAssetBaseUrl('reportDeleted', settings);
+    const { subject, html } = await this.renderTemplate('reportDeleted', templateData, {
+      locale: teamLocale,
+      markup: {
+        'report.statusMark': statusMark(workflow, report.status, teamLocale, baseUrl),
+        'report.priorityMark': priorityMark(priorities, report.priority, teamLocale, baseUrl),
+      },
+    });
 
     return this.sendEmail({
       to: recipients,
@@ -482,15 +703,12 @@ export const emailService = {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, reportUrl, assignedToName, assignedToEmail } = data;
 
-    const template = await this.getTemplate('assignment', teamLocale);
     const templateData = {
       app: {
         name: settings.appName || 'BugPin',
         url: settings.appUrl || '',
       },
-      project: {
-        name: projectName,
-      },
+      project: teamProject(projectName, settings.appName || 'BugPin'),
       report: {
         title: report.title,
         description: report.description || '',
@@ -502,13 +720,9 @@ export const emailService = {
       },
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'assignment');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const { subject, html } = await this.renderTemplate('assignment', templateData, {
+      locale: teamLocale,
+    });
 
     return this.sendEmail({
       to: recipients,
@@ -525,7 +739,7 @@ export const emailService = {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const variables = {
       app: { name: settings.appName },
-      project: { name: projectName },
+      project: teamProject(projectName, settings.appName || 'BugPin'),
       report: {
         title: report.title,
         url: new URL(
@@ -534,13 +748,7 @@ export const emailService = {
         ).href,
       },
     };
-    const template = await this.getTemplate('reporterActivity');
-    const subject = templateService.compileTemplate(template.subject, variables);
-    const content = templateService.compileTemplate(template.html, variables);
-    const html = applyBrandColor(
-      await this.appendFooter(content, 'reporterActivity'),
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const { subject, html } = await this.renderTemplate('reporterActivity', variables);
     return this.sendEmail({ to: recipients, subject, html });
   },
 
@@ -549,24 +757,21 @@ export const emailService = {
     data: { loginUrl: string; loginToken: { email: string; secret: string }; locale: LocaleCode }
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
-    const template = await this.getTemplate('reporterLogin', data.locale);
     const variables = {
       app: { name: settings.appName, url: settings.appUrl },
       reporter: { loginUrl: data.loginUrl },
     };
-    const subject = templateService.compileTemplate(template.subject, variables);
-    const html = applyBrandColor(
-      await this.appendFooter(
-        templateService.compileTemplate(template.html, variables),
-        'reporterLogin'
-      ),
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const { subject, html } = await this.renderTemplate('reporterLogin', variables, {
+      locale: data.locale,
+    });
     return this.sendEmail({
       to: [{ email: recipient }],
       subject,
       html,
-      text: `${reporterCopy[data.locale].login}: ${data.loginUrl}\n${reporterCopy[data.locale].loginExpiry}`,
+      text: withLegalFooter(
+        `${reporterCopy[data.locale].login}: ${data.loginUrl}\n${reporterCopy[data.locale].loginExpiry}`,
+        settings
+      ),
       loginToken: data.loginToken,
       sensitive: true,
     });
@@ -584,9 +789,12 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl } = data;
+    const [workflow, priorities] = await Promise.all([
+      reportWorkflow(report),
+      reportPriorities(report),
+    ]);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
-    const template = await this.getTemplate('reporterConfirmation', locale);
     const templateData = {
       ...reporterTemplateData(data.correspondence, locale, reporterCopy[locale].track),
       app: {
@@ -601,20 +809,22 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
+        statusFormatted: getStatusLabel(report.status, locale, workflow),
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority as ReportPriority, locale),
+        priorityFormatted: getPriorityLabel(report.priority, locale, priorities),
         createdAt: formatReportDate(report.createdAt, locale),
       },
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'reporterConfirmation');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const baseUrl = emailAssetBaseUrl('reporterConfirmation', settings);
+    const { subject, html } = await this.renderTemplate('reporterConfirmation', templateData, {
+      locale,
+      unsubscribeUrl: data.correspondence?.unsubscribeUrl,
+      markup: {
+        'report.statusMark': statusMark(workflow, report.status, locale, baseUrl),
+        'report.priorityMark': priorityMark(priorities, report.priority, locale, baseUrl),
+      },
+    });
 
     return this.sendEmail({
       ...reporterSendOptions(data.correspondence),
@@ -637,14 +847,13 @@ export const emailService = {
       correspondence?: ReporterEmailOptions;
       oldStatus: string;
       newStatus: string;
-      reporterMessage?: string;
     }
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
-    const { report, projectName, appName, appUrl, oldStatus, newStatus, reporterMessage } = data;
+    const { report, projectName, appName, appUrl, oldStatus, newStatus } = data;
+    const workflow = await reportWorkflow(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
-    const template = await this.getTemplate('reporterStatusChange', locale);
     const templateData = {
       ...reporterTemplateData(data.correspondence, locale, reporterCopy[locale].view),
       app: {
@@ -659,23 +868,24 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
+        statusFormatted: getStatusLabel(report.status, locale, workflow),
       },
       oldStatus,
-      oldStatusFormatted: getStatusLabel(oldStatus as ReportStatus, locale),
+      oldStatusFormatted: getStatusLabel(oldStatus, locale, workflow),
       newStatus,
-      newStatusFormatted: getStatusLabel(newStatus as ReportStatus, locale),
-      reporterMessage: reporterMessage || '',
-      reporterMessageDisplay: reporterMessage ? 'block' : 'none',
+      newStatusFormatted: getStatusLabel(newStatus, locale, workflow),
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'reporterStatusChange');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const baseUrl = emailAssetBaseUrl('reporterStatusChange', settings);
+    const { subject, html } = await this.renderTemplate('reporterStatusChange', templateData, {
+      locale,
+      unsubscribeUrl: data.correspondence?.unsubscribeUrl,
+      markup: {
+        'report.statusMark': statusMark(workflow, report.status, locale, baseUrl),
+        oldStatusMark: statusMark(workflow, oldStatus, locale, baseUrl),
+        newStatusMark: statusMark(workflow, newStatus, locale, baseUrl),
+      },
+    });
 
     return this.sendEmail({
       ...reporterSendOptions(data.correspondence),
@@ -702,9 +912,9 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, oldPriority, newPriority } = data;
+    const priorities = await reportPriorities(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
-    const template = await this.getTemplate('reporterPriorityChange', locale);
     const templateData = {
       ...reporterTemplateData(data.correspondence, locale, reporterCopy[locale].view),
       app: {
@@ -719,21 +929,24 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         priority: report.priority,
-        priorityFormatted: getPriorityLabel(report.priority as ReportPriority, locale),
+        priorityFormatted: getPriorityLabel(report.priority, locale, priorities),
       },
       oldPriority,
-      oldPriorityFormatted: getPriorityLabel(oldPriority as ReportPriority, locale),
+      oldPriorityFormatted: getPriorityLabel(oldPriority, locale, priorities),
       newPriority,
-      newPriorityFormatted: getPriorityLabel(newPriority as ReportPriority, locale),
+      newPriorityFormatted: getPriorityLabel(newPriority, locale, priorities),
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'reporterPriorityChange');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const baseUrl = emailAssetBaseUrl('reporterPriorityChange', settings);
+    const { subject, html } = await this.renderTemplate('reporterPriorityChange', templateData, {
+      locale,
+      unsubscribeUrl: data.correspondence?.unsubscribeUrl,
+      markup: {
+        'report.priorityMark': priorityMark(priorities, report.priority, locale, baseUrl),
+        oldPriorityMark: priorityMark(priorities, oldPriority, locale, baseUrl),
+        newPriorityMark: priorityMark(priorities, newPriority, locale, baseUrl),
+      },
+    });
 
     return this.sendEmail({
       ...reporterSendOptions(data.correspondence),
@@ -760,9 +973,9 @@ export const emailService = {
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, assigneeName, previousAssigneeName } = data;
+    const workflow = await reportWorkflow(report);
     const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
 
-    const template = await this.getTemplate('reporterAssignment', locale);
     const templateData = {
       ...reporterTemplateData(data.correspondence, locale, reporterCopy[locale].view),
       app: {
@@ -777,7 +990,7 @@ export const emailService = {
         title: report.title,
         description: report.description || '',
         status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
+        statusFormatted: getStatusLabel(report.status, locale, workflow),
         url: data.correspondence?.reportPortalUrl ?? '',
       },
       assignee: {
@@ -788,13 +1001,14 @@ export const emailService = {
       noPreviousAssigneeDisplay: previousAssigneeName ? 'none' : 'block',
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'reporterAssignment');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const baseUrl = emailAssetBaseUrl('reporterAssignment', settings);
+    const { subject, html } = await this.renderTemplate('reporterAssignment', templateData, {
+      locale,
+      unsubscribeUrl: data.correspondence?.unsubscribeUrl,
+      markup: {
+        'report.statusMark': statusMark(workflow, report.status, locale, baseUrl),
+      },
+    });
 
     return this.sendEmail({
       ...reporterSendOptions(data.correspondence),
@@ -809,66 +1023,10 @@ export const emailService = {
    */
   async sendReporterMessageEmail(
     recipient: string,
-    data: {
-      report: Report;
-      projectName: string;
-      appName: string;
-      appUrl: string;
-      correspondence?: ReporterEmailOptions;
-      senderName: string;
-      message: string;
-      files?: { filename: string }[];
-    }
+    data: ReporterMessageData
   ): Promise<{ success: boolean; error?: string }> {
-    const settings = withEffectiveBranding(await settingsCacheService.getAll());
-    const { report, projectName, appName, appUrl, senderName, message } = data;
-    const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
-
-    const template = await this.getTemplate('reporterMessage', locale);
-    const templateData = {
-      ...reporterTemplateData(
-        data.correspondence,
-        locale,
-        report.status === 'closed' ? reporterCopy[locale].view : reporterCopy[locale].reply
-      ),
-      app: {
-        name: appName,
-        url: appUrl,
-      },
-      project: {
-        name: projectName,
-      },
-      report: {
-        portalUrl: data.correspondence?.reportPortalUrl ?? '',
-        title: report.title,
-        description: report.description || '',
-        status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
-      },
-      sender: {
-        name: senderName,
-      },
-      message: [
-        message || (data.files?.length ? reporterCopy[locale].fileOnly : ''),
-        ...(data.files?.length
-          ? [
-              `${reporterCopy[locale].files}:`,
-              ...data.files.map((file) => file.filename),
-              data.correspondence?.portalUrl
-                ? reporterCopy[locale].fileHint
-                : reporterCopy[locale].fileUnavailable,
-            ]
-          : []),
-      ].join('\n'),
-    };
-
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'reporterMessage');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const { templateData, options } = await reporterMessageVariables(data);
+    const { subject, html } = await this.renderTemplate('reporterMessage', templateData, options);
 
     return this.sendEmail({
       ...reporterSendOptions(data.correspondence),
@@ -883,18 +1041,9 @@ export const emailService = {
    */
   async sendReporterMessageCcEmail(
     recipient: string,
-    data: {
-      report: Report;
-      projectName: string;
-      appName: string;
-      appUrl: string;
-      correspondence?: ReporterEmailOptions;
-      senderName: string;
-      message: string;
-      files?: { filename: string }[];
-    }
+    data: ReporterMessageData
   ): Promise<{ success: boolean; error?: string }> {
-    data = {
+    const copy: ReporterMessageData = {
       ...data,
       correspondence: data.correspondence
         ? {
@@ -905,61 +1054,13 @@ export const emailService = {
           }
         : undefined,
     };
-    const settings = withEffectiveBranding(await settingsCacheService.getAll());
-    const { report, projectName, appName, appUrl, senderName, message } = data;
-    const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
-
-    const template = await this.getTemplate('reporterMessage', locale);
-    const templateData = {
-      ...reporterTemplateData(
-        data.correspondence,
-        locale,
-        report.status === 'closed' ? reporterCopy[locale].view : reporterCopy[locale].reply
-      ),
-      app: {
-        name: appName,
-        url: appUrl,
-      },
-      project: {
-        name: projectName,
-      },
-      report: {
-        portalUrl: data.correspondence?.reportPortalUrl ?? '',
-        title: report.title,
-        description: report.description || '',
-        status: report.status,
-        statusFormatted: getStatusLabel(report.status as ReportStatus, locale),
-      },
-      sender: {
-        name: senderName,
-      },
-      message: [
-        message || (data.files?.length ? reporterCopy[locale].fileOnly : ''),
-        ...(data.files?.length
-          ? [
-              `${reporterCopy[locale].files}:`,
-              ...data.files.map((file) => file.filename),
-              data.correspondence?.portalUrl
-                ? reporterCopy[locale].fileHint
-                : reporterCopy[locale].fileUnavailable,
-            ]
-          : []),
-      ].join('\n'),
-    };
-
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'reporterMessage');
-    const html = applyBrandColor(
-      withFooter,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
-
-    const subject = `[CC] Message sent to reporter - ${report.title}`;
+    const { templateData, options } = await reporterMessageVariables(copy);
+    const { html } = await this.renderTemplate('reporterMessage', templateData, options);
 
     return this.sendEmail({
-      ...reporterSendOptions(data.correspondence),
+      ...reporterSendOptions(copy.correspondence),
       to: [{ email: recipient }],
-      subject,
+      subject: `[CC] Message sent to reporter - ${copy.report.title}`,
       html,
     });
   },
@@ -974,7 +1075,6 @@ export const emailService = {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const appName = settings.appName || 'BugPin';
 
-    const template = await this.getTemplate('invitation', 'en');
     const templateData = {
       app: {
         name: appName,
@@ -988,14 +1088,7 @@ export const emailService = {
       },
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'invitation');
-    const withFooterCompiled = templateService.compileTemplate(withFooter, templateData);
-    const html = applyBrandColor(
-      withFooterCompiled,
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const { subject, html } = await this.renderTemplate('invitation', templateData);
 
     return this.sendEmail({
       to: [recipient],
@@ -1011,20 +1104,13 @@ export const emailService = {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const appName = settings.appName || 'BugPin';
 
-    const template = await this.getTemplate('passwordReset', 'en');
     const templateData = {
       app: { name: appName },
       user: { name: recipient.name ?? recipient.email },
       reset: { url: data.resetUrl, expiresInHours: data.expiresInHours },
     };
 
-    const subject = templateService.compileTemplate(template.subject, templateData);
-    const compiledHtml = templateService.compileTemplate(template.html, templateData);
-    const withFooter = await this.appendFooter(compiledHtml, 'passwordReset');
-    const html = applyBrandColor(
-      templateService.compileTemplate(withFooter, templateData),
-      settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-    );
+    const { subject, html } = await this.renderTemplate('passwordReset', templateData);
 
     return this.sendEmail({ to: [recipient], subject, html });
   },
@@ -1060,20 +1146,15 @@ export const emailService = {
       // Get template and compile
       const settings = withEffectiveBranding(await settingsCacheService.getAll());
       const resolvedAppName = appName || settings.appName || 'BugPin';
-      const template = await this.getTemplate('testEmail', 'en');
       const templateData = {
         app: {
           name: resolvedAppName,
         },
       };
 
-      const subject = templateService.compileTemplate(template.subject, templateData);
-      const compiledHtml = templateService.compileTemplate(template.html, templateData);
-      const withFooter = await this.appendFooter(compiledHtml, 'testEmail');
-      const html = applyBrandColor(
-        withFooter,
-        settings.branding?.primaryColor || DEFAULT_BRAND_COLOR
-      );
+      const { subject, html } = await this.renderTemplate('testEmail', templateData, {
+        appName: resolvedAppName,
+      });
 
       // Send test email
       await transporter.sendMail({
@@ -1081,7 +1162,10 @@ export const emailService = {
         to: recipientEmail,
         subject,
         html,
-        text: `This is a test email from ${resolvedAppName} to verify your SMTP configuration is working correctly.`,
+        text: withLegalFooter(
+          `This is a test email from ${resolvedAppName} to verify your SMTP configuration is working correctly.`,
+          settings
+        ),
       });
 
       logger.info('Test email sent successfully', { to: recipientEmail });

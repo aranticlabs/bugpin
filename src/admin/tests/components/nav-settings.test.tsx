@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { renderWithProviders, screen } from '../utils';
+import { useLocation } from 'react-router-dom';
+import { renderWithProviders, screen, userEvent } from '../utils';
 import { NavSettings } from '../../components/sidebar/NavSettings';
-import { SidebarProvider } from '../../components/ui/sidebar';
+import { SidebarProvider, SidebarTrigger } from '../../components/ui/sidebar';
 import { useAuth } from '../../contexts/AuthContext';
 import { server } from '../mocks/server';
 import { mockUsers } from '../mocks/handlers';
 import type { User } from '@shared/types';
 
-const ADMIN_GROUPS = ['System', 'Project Defaults', 'Access', 'Customization'];
+const ADMIN_GROUPS = ['Workspace', 'Widget Defaults', 'Team', 'Security & Privacy', 'System'];
 
 function signInAs(user: Partial<User> & Pick<User, 'id' | 'email' | 'name' | 'role'>) {
   server.use(
@@ -22,16 +23,27 @@ function SignedIn({ children }: { children: ReactNode }) {
   return isLoading || !user ? null : <>{children}</>;
 }
 
+function CurrentPath() {
+  return <output aria-label="Current path">{useLocation().pathname}</output>;
+}
+
 function renderNav() {
   return renderWithProviders(
     <SignedIn>
       <SidebarProvider defaultOpen={true}>
+        <SidebarTrigger />
         <NavSettings />
+        <CurrentPath />
       </SidebarProvider>
     </SignedIn>,
     { initialEntries: ['/settings/account/profile'] }
   );
 }
+
+// The sidebar keeps its open state in a cookie, which would carry over to the next test.
+afterEach(() => {
+  document.cookie = 'sidebar:state=; path=/; max-age=0';
+});
 
 describe('NavSettings', () => {
   it('shows every group and API Tokens to admins', async () => {
@@ -45,6 +57,58 @@ describe('NavSettings', () => {
       'href',
       '/settings/account/api-tokens'
     );
+  });
+
+  it('narrows the list while searching and restores it on Escape', async () => {
+    const user = userEvent.setup();
+    renderNav();
+    const search = await screen.findByRole('searchbox', { name: 'Search settings' });
+
+    await user.type(search, 'smtp');
+    expect(screen.getByRole('link', { name: 'Email' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'General' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Console' })).toBeInTheDocument();
+
+    await user.type(search, 'zzz');
+    expect(screen.getByText('No settings found').closest('[role="status"]')).not.toBeNull();
+
+    await user.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+    expect(screen.getByRole('link', { name: 'General' })).toBeInTheDocument();
+  });
+
+  it('opens the first match with Enter and clears the search', async () => {
+    const user = userEvent.setup();
+    renderNav();
+    const search = await screen.findByRole('searchbox', { name: 'Search settings' });
+
+    await user.type(search, 'smtp{Enter}');
+
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/settings/email');
+    expect(search).toHaveValue('');
+  });
+
+  it('shows every page while the sidebar is collapsed and the search field hidden', async () => {
+    const user = userEvent.setup();
+    renderNav();
+    await user.type(await screen.findByRole('searchbox', { name: 'Search settings' }), 'zzz');
+    expect(screen.queryByRole('link', { name: 'General' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+
+    expect(screen.getByRole('link', { name: 'General' })).toBeInTheDocument();
+    expect(screen.queryByText('No settings found')).not.toBeInTheDocument();
+  });
+
+  it('finds no admin pages for viewers', async () => {
+    signInAs(mockUsers.viewer);
+    const user = userEvent.setup();
+    renderNav();
+
+    await user.type(await screen.findByRole('searchbox', { name: 'Search settings' }), 'smtp');
+
+    expect(screen.getByText('No settings found')).toBeInTheDocument();
   });
 
   it('hides the admin-only groups from viewers', async () => {

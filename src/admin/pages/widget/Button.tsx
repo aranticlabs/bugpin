@@ -14,34 +14,27 @@ import {
 } from '../../components/widget/WidgetSettingsLayout';
 import { changedFields } from '../../lib/changedFields';
 import type { ColorMode } from '../../components/ThemeColorPicker';
+import { SUPPORTED_LOCALES } from '@shared/types';
 import type {
-  LocaleCode,
   GlobalWidgetLauncherButtonSettings,
+  LocaleCode,
   WidgetLauncherButtonSettings,
 } from '@shared/types';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 
+const optionalLocaleFields = Object.fromEntries(
+  SUPPORTED_LOCALES.filter((code) => code !== 'en').map((code) => [code, z.string().optional()])
+) as Record<Exclude<LocaleCode, 'en'>, z.ZodOptional<z.ZodString>>;
+
 const localizedStringWithEnSchema = z.object({
   en: z.string().trim().min(1, 'English value is required'),
-  de: z.string().optional(),
-  fr: z.string().optional(),
-  nl: z.string().optional(),
-  es: z.string().optional(),
-  it: z.string().optional(),
-  ja: z.string().optional(),
-  zh: z.string().optional(),
+  ...optionalLocaleFields,
 });
 
 const localizedStringSchema = z.object({
   en: z.string(),
-  de: z.string().optional(),
-  fr: z.string().optional(),
-  nl: z.string().optional(),
-  es: z.string().optional(),
-  it: z.string().optional(),
-  ja: z.string().optional(),
-  zh: z.string().optional(),
+  ...optionalLocaleFields,
 });
 
 const buttonSettingsSchema = z.object({

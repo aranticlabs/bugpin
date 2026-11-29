@@ -3,6 +3,7 @@ import {
   InvalidReportCursorError,
   reportsRepo,
   type CreateReportData,
+  type WorkflowSortOrder,
 } from '../database/repositories/reports.repo.js';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { filesRepo } from '../database/repositories/files.repo.js';
@@ -21,6 +22,7 @@ import { settingsCacheService } from './settings-cache.service.js';
 import { Result } from '../utils/result.js';
 import { normalizeEmail } from '../utils/email-normalize.js';
 import { logger } from '../utils/logger.js';
+import { runSettingsWrite } from '../utils/settings-write-queue.js';
 import { checkProjectLicense } from '../utils/project-license.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { notificationsService } from './notifications.service.js';
@@ -31,9 +33,22 @@ import { reportHistoryService } from './report-history.service.js';
 import { reportHistoryRepo } from '../database/repositories/report-history.repo.js';
 import { reporterOwnershipRepo } from '../database/repositories/reporter-ownership.repo.js';
 import { reporterOwnershipService } from './reporter-ownership.service.js';
-import { normalizeUrl } from '../utils/validators.js';
+import { isValidEmail, normalizeUrl } from '../utils/validators.js';
 import { effectiveReporterPortal } from '@shared/reporter-portal';
 import { inspectRecording, remuxRecording } from './video-remux.service.js';
+import {
+  canTransitionStatus,
+  getDefaultStatusId,
+  getStatusCategory,
+  getStatusLabelFromWorkflow,
+  type StatusCategory,
+  type WorkflowSettings,
+} from '@shared/workflow';
+import { getDefaultPriorityId, type PrioritySettings } from '@shared/priorities';
+import type { ChannelSettings } from '@shared/channels';
+import { workflowService } from './workflow.service.js';
+import { prioritiesService } from './priorities.service.js';
+import { channelsService } from './channels.service.js';
 import type {
   Report,
   ReportFilter,
@@ -379,6 +394,11 @@ async function createForProject(
     return Result.fail('Title must be at most 200 characters', 'INVALID_TITLE');
   }
 
+  const reporterEmail = normalizeOptionalText(input.reporterEmail);
+  if (reporterEmail && !isValidEmail(reporterEmail)) {
+    return Result.fail('Invalid email address', 'INVALID_EMAIL');
+  }
+
   let assignedTo: string | undefined;
   if (options.requestedAssignee === undefined) {
     assignedTo = await resolveDefaultAssignee(project.id, project.settings?.defaultAssigneeUserId);
@@ -398,30 +418,67 @@ async function createForProject(
     }
   }
 
-  const portalEnabled = effectiveReporterPortal(
-    project.settings,
-    await settingsCacheService.getAll()
-  ).enabled;
-  const reportData: CreateReportData = {
+  const appSettings = await settingsCacheService.getAll();
+  const portalEnabled = effectiveReporterPortal(project.settings, appSettings).enabled;
+  const reportData: Omit<CreateReportData, 'status' | 'priority'> = {
     projectId: project.id,
     source: options.source,
     title: input.title.trim(),
     description: normalizeOptionalText(input.description),
-    priority: input.priority ?? 'medium',
     assignedTo,
     annotations: input.annotations,
     metadata: input.metadata,
-    reporterEmail: normalizeOptionalText(input.reporterEmail),
+    reporterEmail,
     reporterName: normalizeOptionalText(input.reporterName),
     reporterLocale: input.reporterLocale ?? 'en',
     claimableEmail:
-      options.source === 'widget' && portalEnabled && input.reporterEmail?.trim()
-        ? normalizeEmail(input.reporterEmail)
+      options.source === 'widget' && portalEnabled && reporterEmail
+        ? normalizeEmail(reporterEmail)
         : undefined,
     submissionId: input.submissionId,
   };
 
-  const report = await reportsRepo.create(reportData);
+  // Queued with the settings writes, so the status, priority and channel cannot be deleted between
+  // checking them and inserting the report.
+  const inserted = await runSettingsWrite(async (): Promise<Result<Report>> => {
+    const current = await projectsRepo.findById(project.id);
+    if (!current) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
+    const [workflow, priorityConfig, channelConfig] = await Promise.all([
+      workflowService.getForProjectSettings(current.settings),
+      prioritiesService.getForProjectSettings(current.settings),
+      channelsService.getForProjectSettings(current.settings),
+    ]);
+    // A team member is told about an unavailable choice; a widget visitor gets the default.
+    if (options.source === 'manual') {
+      const priorityValid = validatePriorityField(priorityConfig, input.priority);
+      if (!priorityValid.success) return priorityValid;
+      const channelValid = validateChannelField(
+        channelConfig,
+        input.metadata.manualContext?.channel
+      );
+      if (!channelValid.success) return channelValid;
+    }
+    const priority =
+      input.priority &&
+      priorityConfig.priorities.some((item) => item.id === input.priority && !item.archived)
+        ? input.priority
+        : getDefaultPriorityId(priorityConfig);
+    if (input.priority && input.priority !== priority) {
+      logger.info(
+        'Submitted priority is not available in the project priorities, using the default',
+        { projectId: project.id, submitted: input.priority, used: priority }
+      );
+    }
+    return Result.ok(
+      await reportsRepo.create({
+        ...reportData,
+        status: getDefaultStatusId(workflow),
+        priority,
+      })
+    );
+  });
+  if (!inserted.success) return inserted;
+  const report = inserted.value;
 
   const recordingPolicy = input.files?.some((file) => file.isRecording)
     ? await resolveRecordingPolicy(project)
@@ -621,6 +678,23 @@ export function positionBetween(previous?: number, next?: number): number | null
   return (previous + next) / 2;
 }
 
+/** Status and priority order for sorting: one project's config, or all configs combined */
+async function workflowSortOrder(projectId?: string): Promise<WorkflowSortOrder> {
+  const [workflow, priorityConfig] = projectId
+    ? await Promise.all([
+        workflowService.getForProject(projectId),
+        prioritiesService.getForProject(projectId),
+      ])
+    : await Promise.all([
+        workflowService.getEffectiveForProjects().then((res) => res.merged),
+        prioritiesService.getEffectiveForProjects().then((res) => res.merged),
+      ]);
+  return {
+    statuses: workflow.statuses.map((item) => item.id),
+    priorities: priorityConfig.priorities.map((item) => item.id),
+  };
+}
+
 /** The positions a dropped report goes between, from the neighbors that are still in the column */
 function boardBounds(
   id: string,
@@ -631,9 +705,10 @@ function boardBounds(
       Boolean(neighborId)
     )
   );
+  const column = target.status;
   const inColumn = (neighborId: string | null | undefined) => {
     const placement = neighborId ? placements.get(neighborId) : undefined;
-    return placement?.status === target.status ? placement : undefined;
+    return placement && placement.status === column ? placement : undefined;
   };
   const previous = inColumn(target.previousId);
   const next = inColumn(target.nextId);
@@ -643,12 +718,12 @@ function boardBounds(
   if (previous) {
     return {
       above: previous.position,
-      below: reportsRepo.adjacentBoardPosition(target.status, id, { after: previous.position }),
+      below: reportsRepo.adjacentBoardPosition(column, id, { after: previous.position }),
     };
   }
   if (next) {
     return {
-      above: reportsRepo.adjacentBoardPosition(target.status, id, { before: next.position }),
+      above: reportsRepo.adjacentBoardPosition(column, id, { before: next.position }),
       below: next.position,
     };
   }
@@ -656,15 +731,69 @@ function boardBounds(
   // end of the column, anything else to the top.
   if (target.previousId) {
     return {
-      above: reportsRepo.adjacentBoardPosition(target.status, id, 'last'),
+      above: reportsRepo.adjacentBoardPosition(column, id, 'last'),
       below: undefined,
     };
   }
-  return { above: undefined, below: reportsRepo.adjacentBoardPosition(target.status, id, 'first') };
+  return { above: undefined, below: reportsRepo.adjacentBoardPosition(column, id, 'first') };
 }
 
-function statusUpdates(status: ReportStatus, userId: string | undefined): Partial<Report> {
-  return status === 'resolved' && userId ? { status, resolvedBy: userId } : { status };
+function statusUpdates(
+  status: ReportStatus,
+  userId: string | undefined,
+  category: StatusCategory
+): Partial<Report> {
+  return category === 'resolved' && userId ? { status, resolvedBy: userId } : { status };
+}
+
+function transitionNotAllowed<T>(workflow: WorkflowSettings, from: string, to: string): Result<T> {
+  return Result.fail(
+    `Transition from "${getStatusLabelFromWorkflow(workflow, from)}" to "${getStatusLabelFromWorkflow(workflow, to)}" is not allowed by the workflow`,
+    'INVALID_STATUS_TRANSITION'
+  );
+}
+
+interface PlannedBoardMove {
+  report: Report;
+  status: string;
+  category: StatusCategory;
+  from: StatusCategory;
+}
+
+function validateStatusField(
+  workflow: WorkflowSettings,
+  value: string | undefined,
+  existingValue?: string
+): Result<void> {
+  if (value === undefined) return Result.ok(undefined);
+  if (existingValue !== undefined && value === existingValue) return Result.ok(undefined);
+  const found = workflow.statuses.find((s) => s.id === value && !s.archived);
+  if (!found) return Result.fail(`Invalid status: "${value}"`, 'INVALID_STATUS');
+  return Result.ok(undefined);
+}
+
+function validatePriorityField(
+  priorities: PrioritySettings,
+  value: string | undefined,
+  existingValue?: string
+): Result<void> {
+  if (value === undefined) return Result.ok(undefined);
+  if (existingValue !== undefined && value === existingValue) return Result.ok(undefined);
+  const found = priorities.priorities.find((p) => p.id === value && !p.archived);
+  if (!found) return Result.fail(`Invalid priority: "${value}"`, 'INVALID_PRIORITY');
+  return Result.ok(undefined);
+}
+
+function validateChannelField(
+  channels: ChannelSettings,
+  value: string | undefined,
+  existingValue?: string
+): Result<void> {
+  if (value === undefined) return Result.ok(undefined);
+  if (existingValue !== undefined && value === existingValue) return Result.ok(undefined);
+  const found = channels.channels.find((c) => c.id === value && !c.archived);
+  if (!found) return Result.fail(`Invalid channel: "${value}"`, 'INVALID_CHANNEL');
+  return Result.ok(undefined);
 }
 
 class BoardPlacementError extends Error {}
@@ -827,7 +956,11 @@ export const reportsService = {
   async list(filter: ReportFilter): Promise<Result<PaginatedResponse<Report>>> {
     let result: Awaited<ReturnType<typeof reportsRepo.find>>;
     try {
-      result = await reportsRepo.find(filter);
+      result = await reportsRepo.find(
+        filter,
+        await workflowSortOrder(filter.projectId),
+        filter.statusCategory ? await workflowService.getProjectScope() : undefined
+      );
     } catch (error) {
       if (error instanceof InvalidReportCursorError) {
         return Result.fail('The cursor does not match this list', 'INVALID_CURSOR');
@@ -858,42 +991,78 @@ export const reportsService = {
     let result: Result<{ report: Report; changes: ReportChanges }>;
     try {
       const assignee = await validateAssignee(input.assignedTo);
-      result = reportsRepo.transaction((): Result<{ report: Report; changes: ReportChanges }> => {
-        const existing = reportsRepo.findByIdSync(id);
-        if (!existing) return Result.fail('Report not found', 'NOT_FOUND');
-        const access = checkProjectLicense(existing.projectId);
-        if (!access.success) return access;
-        if (!assignee.success) return assignee;
+      const current = await reportsRepo.findById(id);
+      if (!current) return Result.fail('Report not found', 'NOT_FOUND');
+      // Queued with the settings writes, so no status or priority the update relies on can be
+      // deleted between reading it and writing the report.
+      result = await runSettingsWrite(async () => {
+        const [workflow, priorityConfig] = await Promise.all([
+          workflowService.getForProject(current.projectId),
+          prioritiesService.getForProject(current.projectId),
+        ]);
+        return reportsRepo.transaction((): Result<{ report: Report; changes: ReportChanges }> => {
+          const existing = reportsRepo.findByIdSync(id);
+          if (!existing) return Result.fail('Report not found', 'NOT_FOUND');
+          const access = checkProjectLicense(existing.projectId);
+          if (!access.success) return access;
+          if (!assignee.success) return assignee;
 
-        const updates: Partial<Report> = {};
-        if (input.title !== undefined) {
-          if (input.title.trim().length < 4)
-            return Result.fail('Title must be at least 4 characters', 'INVALID_TITLE');
-          if (input.title.length > 500)
-            return Result.fail('Title must be at most 500 characters', 'INVALID_TITLE');
-          updates.title = input.title.trim();
-        }
-        if (input.description !== undefined) updates.description = input.description.trim();
-        if (input.status !== undefined) Object.assign(updates, statusUpdates(input.status, userId));
-        if (input.priority !== undefined) updates.priority = input.priority;
-        if (input.assignedTo !== undefined) updates.assignedTo = input.assignedTo ?? undefined;
+          const statusValid = validateStatusField(workflow, input.status, existing.status);
+          if (!statusValid.success) return statusValid;
+          if (
+            input.status !== undefined &&
+            input.status !== existing.status &&
+            !canTransitionStatus(workflow, existing.status, input.status)
+          ) {
+            return transitionNotAllowed(workflow, existing.status, input.status);
+          }
+          const priorityValid = validatePriorityField(
+            priorityConfig,
+            input.priority,
+            existing.priority
+          );
+          if (!priorityValid.success) return priorityValid;
 
-        reportsRepo.applyUpdate(id, updates, Boolean(userId));
-        const report = reportsRepo.findByIdSync(id);
-        if (!report) throw new Error('Updated report not found');
-        const changes: ReportChanges = {};
-        for (const [field, action] of [
-          ['status', 'status_changed'],
-          ['priority', 'priority_changed'],
-          ['assignedTo', 'assignee_changed'],
-        ] as const) {
-          const oldValue = existing[field] ?? null;
-          const newValue = report[field] ?? null;
-          if (oldValue === newValue) continue;
-          changes[field] = { old: oldValue, new: newValue };
-          reportHistoryRepo.insert({ reportId: id, userId, action, oldValue, newValue });
-        }
-        return Result.ok({ report, changes });
+          const updates: Partial<Report> = {};
+          if (input.title !== undefined) {
+            if (input.title.trim().length < 4)
+              return Result.fail('Title must be at least 4 characters', 'INVALID_TITLE');
+            if (input.title.length > 500)
+              return Result.fail('Title must be at most 500 characters', 'INVALID_TITLE');
+            updates.title = input.title.trim();
+          }
+          if (input.description !== undefined) updates.description = input.description.trim();
+          const statusCategory =
+            input.status !== undefined ? getStatusCategory(workflow, input.status) : undefined;
+          if (input.status !== undefined && statusCategory) {
+            Object.assign(updates, statusUpdates(input.status, userId, statusCategory));
+          }
+          if (input.priority !== undefined) updates.priority = input.priority;
+          if (input.assignedTo !== undefined) updates.assignedTo = input.assignedTo ?? undefined;
+
+          reportsRepo.applyUpdate(
+            id,
+            updates,
+            Boolean(userId),
+            statusCategory,
+            getStatusCategory(workflow, existing.status)
+          );
+          const report = reportsRepo.findByIdSync(id);
+          if (!report) throw new Error('Updated report not found');
+          const changes: ReportChanges = {};
+          for (const [field, action] of [
+            ['status', 'status_changed'],
+            ['priority', 'priority_changed'],
+            ['assignedTo', 'assignee_changed'],
+          ] as const) {
+            const oldValue = existing[field] ?? null;
+            const newValue = report[field] ?? null;
+            if (oldValue === newValue) continue;
+            changes[field] = { old: oldValue, new: newValue };
+            reportHistoryRepo.insert({ reportId: id, userId, action, oldValue, newValue });
+          }
+          return Result.ok({ report, changes });
+        });
       });
     } catch (error) {
       logger.error('Failed to update report', error, { reportId: id });
@@ -943,58 +1112,97 @@ export const reportsService = {
       return Result.fail('A moved report cannot be a neighbor', 'INVALID_BOARD_POSITION');
     }
 
-    const existing: Report[] = [];
+    const projectIds = new Set<string>();
     for (const id of ids) {
       const report = await reportsRepo.findById(id);
       if (!report) return Result.fail('Report not found', 'NOT_FOUND');
       const access = checkProjectLicense(report.projectId);
       if (!access.success) return access;
-      existing.push(report);
+      projectIds.add(report.projectId);
     }
+    // Queued with the settings and report writes, so neither the target status nor the reports'
+    // current statuses change mid-move.
+    const written = await runSettingsWrite(async (): Promise<Result<PlannedBoardMove[]>> => {
+      const { byProject, global } = await workflowService.getEffectiveForProjects([...projectIds]);
+      const adoptSort = target.adoptSort?.sortBy === 'position' ? undefined : target.adoptSort;
+      const sortOrder = adoptSort ? await workflowSortOrder(adoptSort.scope?.projectId) : undefined;
+      const scopeWorkflows = adoptSort?.scope?.statusCategory
+        ? await workflowService.getProjectScope()
+        : undefined;
 
-    const adoptSort = target.adoptSort?.sortBy === 'position' ? undefined : target.adoptSort;
-
-    try {
-      reportsRepo.transaction(() => {
-        if (adoptSort) {
-          reportsRepo.adoptBoardOrder(adoptSort.sortBy, adoptSort.sortOrder, adoptSort.scope ?? {});
-        }
-        existing.forEach((report, index) => {
-          if (report.status !== target.status) {
-            reportsRepo.applyUpdate(
-              report.id,
-              statusUpdates(target.status, userId),
-              Boolean(userId)
-            );
-            reportHistoryRepo.insert({
-              reportId: report.id,
-              userId: userId ?? null,
-              action: 'status_changed',
-              oldValue: report.status,
-              newValue: target.status,
+      try {
+        return reportsRepo.transaction((): Result<PlannedBoardMove[]> => {
+          // Read here, so the checks and the history see what earlier queued writes left behind.
+          const existing: PlannedBoardMove[] = [];
+          for (const id of ids) {
+            const report = reportsRepo.findByIdSync(id);
+            if (!report) return Result.fail('Report not found', 'NOT_FOUND');
+            const access = checkProjectLicense(report.projectId);
+            if (!access.success) return access;
+            const workflow = byProject.get(report.projectId) ?? global;
+            const status = target.status;
+            const statusValid = validateStatusField(workflow, status, report.status);
+            if (!statusValid.success) return statusValid;
+            if (report.status !== status && !canTransitionStatus(workflow, report.status, status)) {
+              return transitionNotAllowed(workflow, report.status, status);
+            }
+            existing.push({
+              report,
+              status,
+              category: getStatusCategory(workflow, status),
+              from: getStatusCategory(workflow, report.status),
             });
           }
-          const slot: ReportBoardMove =
-            index === 0 ? target : { ...target, previousId: existing[index - 1].id };
-          placeOnBoard(report.id, slot);
+          if (adoptSort) {
+            reportsRepo.adoptBoardOrder(
+              adoptSort.sortBy,
+              adoptSort.sortOrder,
+              adoptSort.scope ?? {},
+              sortOrder,
+              scopeWorkflows
+            );
+          }
+          existing.forEach(({ report, status, category, from }, index) => {
+            if (report.status !== status) {
+              reportsRepo.applyUpdate(
+                report.id,
+                statusUpdates(status, userId, category),
+                Boolean(userId),
+                category,
+                from
+              );
+              reportHistoryRepo.insert({
+                reportId: report.id,
+                userId: userId ?? null,
+                action: 'status_changed',
+                oldValue: report.status,
+                newValue: status,
+              });
+            }
+            const slot: ReportBoardMove =
+              index === 0 ? target : { ...target, previousId: existing[index - 1]!.report.id };
+            placeOnBoard(report.id, slot);
+          });
+          return Result.ok(existing);
         });
-      });
-    } catch (error) {
-      if (error instanceof BoardPlacementError) {
-        logger.error('Failed to place reports on the board', error, { reportIds: ids });
-        return Result.fail('Failed to move report', 'UPDATE_FAILED');
+      } catch (error) {
+        if (error instanceof BoardPlacementError) {
+          logger.error('Failed to place reports on the board', error, { reportIds: ids });
+          return Result.fail('Failed to move report', 'UPDATE_FAILED');
+        }
+        throw error;
       }
-      throw error;
-    }
+    });
+    if (!written.success) return written;
 
     const moved: Report[] = [];
-    for (const before of existing) {
+    for (const { report: before } of written.value) {
       const report = await reportsRepo.findById(before.id);
       if (!report) return Result.fail('Failed to move report', 'UPDATE_FAILED');
       moved.push(report);
-      if (before.status !== target.status) {
+      if (before.status !== report.status) {
         logger.info('Report updated', { reportId: report.id, updates: ['status'] });
-        announceReportChanges(report, { status: { old: before.status, new: target.status } });
+        announceReportChanges(report, { status: { old: before.status, new: report.status } });
       } else {
         realtimeService.publish('report.updated', {
           reportId: report.id,
@@ -1070,11 +1278,37 @@ export const reportsService = {
       return Result.fail('Cannot update more than 100 reports at once', 'TOO_MANY_IDS');
     }
 
+    const reports: Report[] = [];
     for (const id of ids) {
       const report = await reportsRepo.findById(id);
       if (!report) return Result.fail('Report not found', 'NOT_FOUND');
       const access = checkProjectLicense(report.projectId);
       if (!access.success) return access;
+      reports.push(report);
+    }
+    const projectIds = [...new Set(reports.map((report) => report.projectId))];
+    const [wfScope, prioScope] = await Promise.all([
+      workflowService.getEffectiveForProjects(projectIds),
+      prioritiesService.getEffectiveForProjects(projectIds),
+    ]);
+    for (const report of reports) {
+      const workflow = wfScope.byProject.get(report.projectId) ?? wfScope.global;
+      const priorityConfig = prioScope.byProject.get(report.projectId) ?? prioScope.global;
+      const statusValid = validateStatusField(workflow, updates.status, report.status);
+      if (!statusValid.success) return statusValid;
+      const priorityValid = validatePriorityField(
+        priorityConfig,
+        updates.priority,
+        report.priority
+      );
+      if (!priorityValid.success) return priorityValid;
+      if (
+        updates.status !== undefined &&
+        report.status !== updates.status &&
+        !canTransitionStatus(workflow, report.status, updates.status)
+      ) {
+        return transitionNotAllowed(workflow, report.status, updates.status);
+      }
     }
 
     if (updates.assignedTo !== undefined) {

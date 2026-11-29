@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '../api/client';
-import { browserTimeZone, OPEN_STATUS_FILTER } from '../lib/dashboard';
+import { browserTimeZone } from '../lib/dashboard';
 import { ASSIGNED_TO_ME_FILTER } from '@shared/types';
 import type {
   DashboardOverview,
@@ -92,7 +92,7 @@ export function useDashboardReports({
       const params: Record<string, string> = assignedToMe
         ? {
             assignedTo: ASSIGNED_TO_ME_FILTER,
-            status: OPEN_STATUS_FILTER,
+            statusCategory: 'open',
             sortBy: 'priority',
             sortOrder: 'desc',
             limit: '10',

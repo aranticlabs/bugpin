@@ -55,6 +55,22 @@ function createContext({
 }
 
 describe('validate middleware', () => {
+  it('rejects workflow, priorities, or channels in the settings of a new project', () => {
+    expect(schemas.createProject.safeParse({ name: 'BugPin', settings: {} }).success).toBe(true);
+    expect(
+      schemas.createProject.safeParse({ name: 'BugPin', settings: { workflow: {} } }).success
+    ).toBe(false);
+    expect(
+      schemas.createProject.safeParse({ name: 'BugPin', settings: { workflowLayout: {} } }).success
+    ).toBe(false);
+    expect(
+      schemas.createProject.safeParse({ name: 'BugPin', settings: { priorities: {} } }).success
+    ).toBe(false);
+    expect(
+      schemas.createProject.safeParse({ name: 'BugPin', settings: { channels: {} } }).success
+    ).toBe(false);
+  });
+
   it('stores validated JSON body data', async () => {
     const middleware = validate({
       body: schemas.createProject,

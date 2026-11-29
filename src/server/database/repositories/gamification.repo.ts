@@ -1,4 +1,5 @@
 import { getDb } from '../database.js';
+import { DEFAULT_WORKFLOW_SCOPE, statusInCategories, type WorkflowScope } from '../workflow-sql.js';
 import type { ReportPriority } from '@shared/types';
 
 export interface UserResolutionRow {
@@ -12,17 +13,17 @@ export interface UserResolutionRow {
   assignedAt: string | null;
   /** First time anyone was assigned the report before the resolution */
   firstAssignedAt: string | null;
-  /** First time the report went back to open or in progress after this resolution */
-  reopenedAt: string | null;
 }
 
-export interface UserTimeRow {
+export interface ReporterMessageRow {
   userId: string;
+  reportId: string;
   at: string;
 }
 
 export interface OpenAssignedRow {
   reportId: string;
+  projectId: string;
   priority: ReportPriority;
   createdAt: string;
   firstAssignedAt: string | null;
@@ -48,13 +49,26 @@ function placeholders(values: readonly unknown[]): string {
 
 export const gamificationRepo = {
   /**
-   * Every report each user has ever moved to resolved, counted once at its first resolution by
-   * that user. Reopening and resolving a report again does not count twice. Reports resolved
-   * before report history was recorded fall back to the report's own resolver and time.
+   * Every report each user has ever moved to a resolved-category status of its project's
+   * workflow, counted once at its first resolution by that user. Reopening and resolving a report
+   * again does not count twice. Reports resolved before report history was recorded fall back to
+   * the report's own resolver and time.
    */
-  listUserResolutions(userIds: readonly string[]): UserResolutionRow[] {
+  listUserResolutions(
+    userIds: readonly string[],
+    workflows: WorkflowScope = DEFAULT_WORKFLOW_SCOPE
+  ): UserResolutionRow[] {
     if (userIds.length === 0) return [];
     const ids = placeholders(userIds);
+    const resolvedChange = statusInCategories(workflows, 'h.new_value', 'hr.project_id', [
+      'resolved',
+    ]);
+    const recordedChange = statusInCategories(
+      workflows,
+      'recorded.new_value',
+      'legacy.project_id',
+      ['resolved']
+    );
     return getDb()
       .query(
         `SELECT first.user_id AS userId, first.report_id AS reportId, r.project_id AS projectId,
@@ -62,15 +76,12 @@ export const gamificationRepo = {
            (SELECT MAX(a.created_at) FROM report_history a
             WHERE a.report_id = first.report_id AND a.action = 'assignee_changed'
               AND a.new_value = first.user_id AND a.created_at <= first.resolved_at) AS assignedAt,
-           ${FIRST_ASSIGNED_AT('first.report_id', 'first.resolved_at')} AS firstAssignedAt,
-           (SELECT MIN(o.created_at) FROM report_history o
-            WHERE o.report_id = first.report_id AND o.action = 'status_changed'
-              AND o.old_value IN ('resolved', 'closed') AND o.new_value IN ('open', 'in_progress')
-              AND o.created_at > first.resolved_at) AS reopenedAt
+           ${FIRST_ASSIGNED_AT('first.report_id', 'first.resolved_at')} AS firstAssignedAt
          FROM (
            SELECT h.user_id, h.report_id, MIN(h.created_at) AS resolved_at
            FROM report_history h
-           WHERE h.user_id IN (${ids}) AND h.action = 'status_changed' AND h.new_value = 'resolved'
+           JOIN reports hr ON hr.id = h.report_id
+           WHERE h.user_id IN (${ids}) AND h.action = 'status_changed' AND ${resolvedChange.sql}
            GROUP BY h.user_id, h.report_id
            UNION ALL
            SELECT legacy.resolved_by, legacy.id, legacy.resolved_at
@@ -79,56 +90,58 @@ export const gamificationRepo = {
              AND NOT EXISTS (
                SELECT 1 FROM report_history recorded
                WHERE recorded.report_id = legacy.id AND recorded.action = 'status_changed'
-                 AND recorded.new_value = 'resolved'
+                 AND ${recordedChange.sql}
              )
          ) AS first
          JOIN reports r ON r.id = first.report_id
          ORDER BY first.resolved_at ASC`
       )
-      .all(...userIds, ...userIds) as UserResolutionRow[];
+      .all(
+        ...userIds,
+        ...resolvedChange.params,
+        ...userIds,
+        ...recordedChange.params
+      ) as UserResolutionRow[];
   },
 
-  /** Times each user first set the priority of a report within the triage window after it arrived */
-  listQuickTriage(userIds: readonly string[], withinSeconds: number): UserTimeRow[] {
+  listReporterMessageTimes(userIds: readonly string[]): ReporterMessageRow[] {
     if (userIds.length === 0) return [];
     return getDb()
       .query(
-        `SELECT h.user_id AS userId, MIN(h.created_at) AS at
-         FROM report_history h
-         JOIN reports r ON r.id = h.report_id
-         WHERE h.user_id IN (${placeholders(userIds)}) AND h.action = 'priority_changed'
-           AND unixepoch(h.created_at) - unixepoch(r.created_at) <= ?
-         GROUP BY h.user_id, h.report_id
-         ORDER BY at ASC`
+        `SELECT user_id AS userId, report_id AS reportId, created_at AS at FROM report_messages
+         WHERE author_kind = 'staff' AND user_id IN (${placeholders(userIds)})
+         ORDER BY created_at ASC`
       )
-      .all(...userIds, withinSeconds) as UserTimeRow[];
-  },
-
-  listReporterMessageTimes(userIds: readonly string[]): UserTimeRow[] {
-    if (userIds.length === 0) return [];
-    return getDb()
-      .query(
-        `SELECT user_id AS userId, created_at AS at FROM report_messages
-         WHERE author_kind = 'staff' AND user_id IN (${placeholders(userIds)})`
-      )
-      .all(...userIds) as UserTimeRow[];
+      .all(...userIds) as ReporterMessageRow[];
   },
 
   /** Open reports assigned to the user, with what decides the XP a resolution would earn now */
-  listOpenAssigned(userId: string, now: string): OpenAssignedRow[] {
+  listOpenAssigned(
+    userId: string,
+    now: string,
+    workflows: WorkflowScope = DEFAULT_WORKFLOW_SCOPE
+  ): OpenAssignedRow[] {
+    const resolvedChange = statusInCategories(workflows, 'h.new_value', 'r.project_id', [
+      'resolved',
+    ]);
+    const isOpen = statusInCategories(workflows, 'r.status', 'r.project_id', ['open']);
     const rows = getDb()
       .query(
-        `SELECT r.id AS reportId, r.priority AS priority, r.created_at AS createdAt,
+        `SELECT r.id AS reportId, r.project_id AS projectId, r.priority AS priority,
+           r.created_at AS createdAt,
            ${FIRST_ASSIGNED_AT('r.id', '?')} AS firstAssignedAt,
            EXISTS (
              SELECT 1 FROM report_history h
              WHERE h.report_id = r.id AND h.user_id = ? AND h.action = 'status_changed'
-               AND h.new_value = 'resolved'
+               AND ${resolvedChange.sql}
            ) AS resolvedBefore
          FROM reports r
-         WHERE r.status IN ('open', 'in_progress') AND r.assigned_to = ?`
+         WHERE ${isOpen.sql} AND r.assigned_to = ?`
       )
-      .all(now, userId, userId) as (Omit<OpenAssignedRow, 'resolvedBefore'> & {
+      .all(now, userId, ...resolvedChange.params, ...isOpen.params, userId) as (Omit<
+      OpenAssignedRow,
+      'resolvedBefore'
+    > & {
       resolvedBefore: number;
     })[];
     return rows.map((row) => ({ ...row, resolvedBefore: row.resolvedBefore === 1 }));

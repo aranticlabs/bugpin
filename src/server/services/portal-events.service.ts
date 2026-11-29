@@ -41,6 +41,7 @@ export const portalEventsService = {
             event: { type: 'access.changed', data: { revoked: true } },
             close: true,
           });
+        if (event?.type === 'workflow.updated') return Result.ok({ event, close: false });
         if (event && event.type !== 'access.changed' && visible.has(event.data.reportId))
           return Result.ok({ event, close: false });
         if (gained || event?.type === 'access.changed')

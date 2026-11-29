@@ -15,7 +15,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Slider } from '../ui/slider';
 import { SettingRow, SettingRows } from '../ui/setting-row';
-import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
+import { UserAvatar } from '../ui/user-avatar';
 import { Badge } from '../ui/badge';
 import {
   Dialog,
@@ -188,15 +188,13 @@ function ProfileSection({ user }: { user: User | null }) {
           onActivate={() => setIsDialogOpen(true)}
           shape="circle"
         >
-          <Avatar className="h-16 w-16" key={user?.avatarUrl || 'no-avatar'}>
-            {user?.avatarUrl && user.avatarUrl.trim() !== '' ? (
-              <AvatarImage src={user.avatarUrl} alt={user?.name || 'User'} />
-            ) : (
-              <AvatarFallback className="bg-brand-subtle text-brand-subtle-foreground text-2xl">
-                {user?.name?.charAt(0).toUpperCase() || 'U'}
-              </AvatarFallback>
-            )}
-          </Avatar>
+          <UserAvatar
+            id={user?.id}
+            name={user?.name}
+            email={user?.email}
+            avatarUrl={user?.avatarUrl}
+            size="2xl"
+          />
         </ImageUploadTile>
         <div>
           <p className="text-lg font-medium">{user?.name}</p>
@@ -218,15 +216,13 @@ function ProfileSection({ user }: { user: User | null }) {
           <div className="space-y-6 py-4">
             {/* Current Avatar Preview */}
             <div className="flex justify-center">
-              <Avatar className="h-32 w-32" key={user?.avatarUrl || 'no-avatar'}>
-                {user?.avatarUrl && user.avatarUrl.trim() !== '' ? (
-                  <AvatarImage src={user.avatarUrl} alt={user?.name || 'User'} />
-                ) : (
-                  <AvatarFallback className="bg-brand-subtle text-brand-subtle-foreground text-5xl">
-                    {user?.name?.charAt(0).toUpperCase() || 'U'}
-                  </AvatarFallback>
-                )}
-              </Avatar>
+              <UserAvatar
+                id={user?.id}
+                name={user?.name}
+                email={user?.email}
+                avatarUrl={user?.avatarUrl}
+                size="3xl"
+              />
             </div>
 
             {/* Actions */}

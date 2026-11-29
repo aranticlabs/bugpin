@@ -19,15 +19,15 @@ const PROJECTS: ProjectSummary[] = [
     id: 'p-beta',
     name: 'Beta',
     isActive: true,
-    activeReportsCount: 2,
+    openReportsCount: 2,
     reportsCount: 9,
     createdAt: '2026-01-15T09:00:00.000Z',
     lastReportAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
     integrationTypes: ['github', 'jira'],
     apiKeyPrefix: 'proj_betakey',
   },
-  { id: 'p-alpha', name: 'alpha', isActive: false, activeReportsCount: 7, reportsCount: 7 },
-  { id: 'p-gamma', name: 'Gamma', isActive: true, activeReportsCount: 0, reportsCount: 1 },
+  { id: 'p-alpha', name: 'alpha', isActive: false, openReportsCount: 7, reportsCount: 7 },
+  { id: 'p-gamma', name: 'Gamma', isActive: true, openReportsCount: 0, reportsCount: 1 },
 ];
 
 interface RecordedRequest {
@@ -142,7 +142,7 @@ describe('ProjectsPage', () => {
     expect(within(beta).getByText('Active')).toBeInTheDocument();
     expect(within(beta).getByRole('link', { name: '2' })).toHaveAttribute(
       'href',
-      '/projects/p-beta?status=open%2Cin_progress'
+      '/projects/p-beta?statusCategory=open'
     );
     expect(within(beta).getByRole('link', { name: '9' })).toHaveAttribute(
       'href',
@@ -159,7 +159,7 @@ describe('ProjectsPage', () => {
       id: `p-${index + 1}`,
       name: `Project ${String(index + 1).padStart(2, '0')}`,
       isActive: true,
-      activeReportsCount: 0,
+      openReportsCount: 0,
       reportsCount: 0,
     }));
     useProjects(many);
@@ -256,9 +256,7 @@ describe('ProjectsPage', () => {
 
   it('filters to pinned projects', async () => {
     const user = userEvent.setup();
-    useProjects(PROJECTS, [
-      { id: 'p-gamma', name: 'Gamma', isActive: true, activeReportsCount: 0 },
-    ]);
+    useProjects(PROJECTS, [{ id: 'p-gamma', name: 'Gamma', isActive: true, openReportsCount: 0 }]);
     renderPage();
 
     await screen.findByRole('link', { name: 'Beta' });
@@ -290,9 +288,7 @@ describe('ProjectsPage', () => {
   });
 
   it('shows the pin next to the name on hover, and always once pinned', async () => {
-    useProjects(PROJECTS, [
-      { id: 'p-gamma', name: 'Gamma', isActive: true, activeReportsCount: 0 },
-    ]);
+    useProjects(PROJECTS, [{ id: 'p-gamma', name: 'Gamma', isActive: true, openReportsCount: 0 }]);
     renderPage();
 
     const pin = await screen.findByRole('button', { name: 'Pin Beta' });
@@ -318,7 +314,7 @@ describe('ProjectsPage', () => {
         name: 'Locked',
         isActive: true,
         licenseLocked: true,
-        activeReportsCount: 0,
+        openReportsCount: 0,
         reportsCount: 0,
       },
     ]);
@@ -357,7 +353,7 @@ describe('ProjectsPage', () => {
         name: 'Locked',
         isActive: true,
         licenseLocked: true,
-        activeReportsCount: 0,
+        openReportsCount: 0,
         reportsCount: 0,
       },
     ]);
@@ -380,9 +376,7 @@ describe('ProjectsPage', () => {
 
   it('pins and unpins projects', async () => {
     const user = userEvent.setup();
-    useProjects(PROJECTS, [
-      { id: 'p-gamma', name: 'Gamma', isActive: true, activeReportsCount: 0 },
-    ]);
+    useProjects(PROJECTS, [{ id: 'p-gamma', name: 'Gamma', isActive: true, openReportsCount: 0 }]);
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: 'Pin Beta' }));
@@ -400,7 +394,7 @@ describe('ProjectsPage', () => {
       id: `p-${index}`,
       name: `Pinned ${index}`,
       isActive: true,
-      activeReportsCount: 0,
+      openReportsCount: 0,
     }));
     useProjects([...pinned, ...PROJECTS], pinned);
     renderPage();
@@ -528,7 +522,7 @@ describe('ProjectsPage', () => {
         name: 'Locked',
         isActive: true,
         licenseLocked: true,
-        activeReportsCount: 0,
+        openReportsCount: 0,
         reportsCount: 1,
       },
     ]);
@@ -615,7 +609,7 @@ describe('ProjectsPage', () => {
         id: `p-${index}`,
         name: `Pinned ${index}`,
         isActive: true,
-        activeReportsCount: 0,
+        openReportsCount: 0,
       }));
       useProjects([...pinned, ...PROJECTS], pinned);
       renderPage();
@@ -633,7 +627,7 @@ describe('ProjectsPage', () => {
     it('unpins the selected pinned projects', async () => {
       const user = userEvent.setup();
       useProjects(PROJECTS, [
-        { id: 'p-gamma', name: 'Gamma', isActive: true, activeReportsCount: 0 },
+        { id: 'p-gamma', name: 'Gamma', isActive: true, openReportsCount: 0 },
       ]);
       renderPage();
 
@@ -695,7 +689,7 @@ describe('ProjectsPage', () => {
           name: 'Locked',
           isActive: true,
           licenseLocked: true,
-          activeReportsCount: 0,
+          openReportsCount: 0,
           reportsCount: 0,
         },
       ]);

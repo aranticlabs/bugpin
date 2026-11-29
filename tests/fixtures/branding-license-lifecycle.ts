@@ -80,7 +80,7 @@ async function run() {
         assert.equal(response.status, 200);
         assert.equal(await response.text(), enabled ? 'custom logo' : 'default logo');
       }
-      const html = await emailService.appendFooter('<div class="header">Hello</div>', 'newReport');
+      const html = await emailService.frameEmail('<p>Hello</p>', 'newReport');
       assert.equal(html.includes('/branding/light/logo.svg'), enabled);
       const htmlColor = '<p style="color:__BRAND_COLOR__">Preview</p>';
       for (const prefix of ['/api/templates', '/api/settings/email-templates']) {

@@ -86,7 +86,7 @@ export function ProjectDialogSection({
           >
             <InheritedFields
               custom={useCustomDialogContent}
-              defaultsPath="/settings/project-defaults/dialog"
+              defaultsPath="/settings/widget-defaults/dialog"
             >
               <WidgetDialogContentForm
                 value={dialogContentSettings}
@@ -120,7 +120,7 @@ export function ProjectDialogSection({
           >
             <InheritedFields
               custom={useCustomWidgetDialog}
-              defaultsPath="/settings/project-defaults/dialog"
+              defaultsPath="/settings/widget-defaults/dialog"
             >
               <WidgetDialogSettingsForm
                 value={widgetDialogSettings}

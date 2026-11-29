@@ -3,7 +3,17 @@ export function errorStatus(
 ): 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 502 {
   if (!code) return 500;
   if (code === 'UNAUTHORIZED') return 401;
-  if (['REPORT_CLOSED', 'CONFIRMATION_REQUIRED', 'PORTAL_PREREQUISITES_MISSING'].includes(code))
+  if (
+    [
+      'REPORT_CLOSED',
+      'CONFIRMATION_REQUIRED',
+      'PORTAL_PREREQUISITES_MISSING',
+      'WORKFLOW_ITEM_IN_USE',
+      'WORKFLOW_NOT_CUSTOM',
+      'PRIORITY_ITEM_IN_USE',
+      'CHANNEL_ITEM_IN_USE',
+    ].includes(code)
+  )
     return 409;
   if (['UPLOAD_QUOTA_EXCEEDED', 'VIDEO_QUOTA_EXCEEDED', 'PAYLOAD_TOO_LARGE'].includes(code))
     return 413;

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -16,6 +17,8 @@ import {
   TooltipTrigger,
 } from '../../components/ui/tooltip';
 import { ProjectIntegrations } from '../../components/project/ProjectIntegrations';
+import { ProjectPrioritiesChannels } from '../../components/project/ProjectPrioritiesChannels';
+import { ProjectWorkflow } from '../../components/project/ProjectWorkflow';
 import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
@@ -36,7 +39,8 @@ const SETTINGS_TABS: { value: ProjectSettingsSection; label: string }[] = [
   { value: 'reporter-portal', label: 'Reporter Portal' },
 ];
 
-type ProjectTab = 'reports' | ProjectSettingsSection | 'integrations';
+type ProjectTab =
+  'reports' | ProjectSettingsSection | 'workflow' | 'priorities-channels' | 'integrations';
 
 function isSettingsTab(tab: ProjectTab): tab is ProjectSettingsSection {
   return SETTINGS_TABS.some((item) => item.value === tab);
@@ -44,6 +48,8 @@ function isSettingsTab(tab: ProjectTab): tab is ProjectSettingsSection {
 
 function toProjectTab(value: string | null): ProjectTab {
   if (value === 'integrations') return 'integrations';
+  if (value === 'workflow') return 'workflow';
+  if (value === 'priorities-channels') return 'priorities-channels';
   return SETTINGS_TABS.find((item) => item.value === value)?.value ?? 'reports';
 }
 
@@ -96,6 +102,16 @@ export function ProjectDetail() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = toProjectTab(searchParams.get('tab'));
   const tab: ProjectTab = isAdmin ? requestedTab : 'reports';
+  // Mounted on first visit and kept afterwards, so unsaved drafts survive tab switches.
+  const [workflowMountedFor, setWorkflowMountedFor] = useState(tab === 'workflow' ? id : null);
+  if (tab === 'workflow' && workflowMountedFor !== id) setWorkflowMountedFor(id);
+  const workflowMounted = workflowMountedFor === id;
+
+  const [prioritiesMountedFor, setPrioritiesMountedFor] = useState(
+    tab === 'priorities-channels' ? id : null
+  );
+  if (tab === 'priorities-channels' && prioritiesMountedFor !== id) setPrioritiesMountedFor(id);
+  const prioritiesMounted = prioritiesMountedFor === id;
 
   const { data: projects, isLoading } = useQuery({
     queryKey: ['project-summaries'],
@@ -160,6 +176,8 @@ export function ProjectDetail() {
           {item.label}
         </TabsTrigger>
       ))}
+      <TabsTrigger value="workflow">Workflow</TabsTrigger>
+      <TabsTrigger value="priorities-channels">Priorities & Channels</TabsTrigger>
       <TabsTrigger value="integrations">Integrations</TabsTrigger>
     </TabsList>
   );
@@ -183,6 +201,16 @@ export function ProjectDetail() {
           <Webhooks projectId={project.id} />
         </TabsContent>
       </Tabs>
+      {workflowMounted && (
+        <div className={tab === 'workflow' ? undefined : 'hidden'}>
+          <ProjectWorkflow projectId={project.id} />
+        </div>
+      )}
+      {prioritiesMounted && (
+        <div className={tab === 'priorities-channels' ? undefined : 'hidden'}>
+          <ProjectPrioritiesChannels projectId={project.id} />
+        </div>
+      )}
       {/* Stays mounted across the settings tabs so unsaved edits survive switching tabs. */}
       <div className={isSettingsTab(tab) ? 'space-y-6' : 'hidden'}>
         <ProjectSettingsPanel

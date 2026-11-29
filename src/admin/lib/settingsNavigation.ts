@@ -8,14 +8,15 @@ import {
   Key,
   KeyRound,
   Languages,
+  ListTree,
   Mail,
   MessagesSquare,
   MousePointerClick,
-  Paintbrush,
   Palette,
   Shield,
   ShieldCheck,
   SlidersHorizontal,
+  Tags,
   Trophy,
   User,
   UsersRound,
@@ -30,6 +31,8 @@ export interface SettingsNavItem {
   adminOnly?: boolean;
   requiresApiAccess?: boolean;
   enterprise?: boolean;
+  /** Further search terms for content of the page that its title does not name */
+  keywords?: string[];
 }
 
 export interface SettingsNavGroup {
@@ -49,12 +52,14 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         description: 'Manage your account details and security',
         path: '/settings/account/profile',
         icon: User,
+        keywords: ['password', 'avatar', 'two-factor', '2FA', 'passkey', 'sessions'],
       },
       {
         title: 'Notifications',
         description: 'Choose which notifications you receive',
         path: '/settings/account/notifications',
         icon: Bell,
+        keywords: ['email'],
       },
       {
         title: 'API Tokens',
@@ -67,6 +72,124 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
     ],
   },
   {
+    label: 'Workspace',
+    adminOnly: true,
+    items: [
+      {
+        title: 'Workflow',
+        description:
+          'Report statuses and the transitions between them. Projects can use their own workflow.',
+        path: '/settings/workflow',
+        icon: ListTree,
+        keywords: ['statuses', 'transitions', 'diagram', 'board'],
+      },
+      {
+        title: 'Priorities & Channels',
+        description:
+          'Report priorities and the sources of manual reports. Projects can use their own.',
+        path: '/settings/priorities-channels',
+        icon: Tags,
+        keywords: ['priority', 'channel', 'source'],
+      },
+      {
+        title: 'Reporter Portal',
+        description: 'Portal setup, reporter accounts and rate limits',
+        path: '/settings/reporter-portal',
+        icon: MessagesSquare,
+        keywords: ['Portal Base URL', 'team sign-in', 'reporters', 'rate limits', 'claimable'],
+      },
+      {
+        title: 'Notifications',
+        description:
+          'Default email notifications for the team and for reporters. Projects can override them.',
+        path: '/settings/notifications',
+        icon: Bell,
+        keywords: ['email', 'team', 'reporters'],
+      },
+    ],
+  },
+  {
+    label: 'Widget Defaults',
+    adminOnly: true,
+    items: [
+      {
+        title: 'Launcher Button',
+        description: 'Default appearance of the widget launcher button',
+        path: '/settings/widget-defaults/launcher-button',
+        icon: MousePointerClick,
+        keywords: ['position', 'colors', 'icon'],
+      },
+      {
+        title: 'Dialog',
+        description: 'Default texts, fields and colors of the report dialog',
+        path: '/settings/widget-defaults/dialog',
+        icon: AppWindow,
+        keywords: ['title', 'placeholders', 'form'],
+      },
+      {
+        title: 'Capture',
+        description: 'Default screenshot and recording settings',
+        path: '/settings/widget-defaults/capture',
+        icon: Camera,
+        keywords: ['screenshot', 'recording', 'diagnostics', 'console', 'microphone'],
+      },
+      {
+        title: 'Language',
+        description: 'Default language of the widget',
+        path: '/settings/widget-defaults/language',
+        icon: Languages,
+        keywords: ['translation', 'locale'],
+      },
+    ],
+  },
+  {
+    label: 'Team',
+    adminOnly: true,
+    items: [
+      {
+        title: 'Users',
+        description: 'Manage user accounts and permissions',
+        path: '/settings/users',
+        icon: UsersRound,
+        keywords: ['invitations', 'roles', 'members'],
+      },
+      {
+        title: 'Gamification',
+        description: 'Levels and achievements on the dashboard',
+        path: '/settings/gamification',
+        icon: Trophy,
+        keywords: ['XP', 'ranking'],
+      },
+    ],
+  },
+  {
+    label: 'Security & Privacy',
+    adminOnly: true,
+    items: [
+      {
+        title: 'Authentication',
+        description: 'Sessions, two-factor enforcement and password policy',
+        path: '/settings/authentication',
+        icon: ShieldCheck,
+        keywords: ['2FA', 'login', 'session duration'],
+      },
+      {
+        title: 'Privacy & Data',
+        description: 'Manage data retention, deletion and privacy controls',
+        path: '/settings/data-privacy',
+        icon: Shield,
+        keywords: ['retention', 'delete all data', 'GDPR', 'EU Privacy Mode'],
+      },
+      {
+        title: 'Network',
+        description: 'HTTPS enforcement, proxy token and widget rate limiting',
+        path: '/settings/network',
+        icon: Globe,
+        keywords: ['HTTPS', 'proxy', 'requests per minute'],
+      },
+    ],
+  },
+  {
     label: 'System',
     adminOnly: true,
     items: [
@@ -75,24 +198,14 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         description: 'Application name, URL and update checks',
         path: '/settings/general',
         icon: SlidersHorizontal,
-      },
-      {
-        title: 'Privacy & Data',
-        description: 'Manage data retention, deletion and privacy controls',
-        path: '/settings/data-privacy',
-        icon: Shield,
+        keywords: ['Application URL', 'updates'],
       },
       {
         title: 'Email',
         description: 'Configure outgoing email and notification templates',
         path: '/settings/email',
         icon: Mail,
-      },
-      {
-        title: 'Gamification',
-        description: 'Levels and achievements on the dashboard',
-        path: '/settings/gamification',
-        icon: Trophy,
+        keywords: ['SMTP', 'templates', 'legal footer'],
       },
       {
         title: 'Storage',
@@ -100,104 +213,21 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         path: '/settings/storage',
         icon: HardDrive,
         enterprise: true,
+        keywords: ['S3', 'files', 'migration'],
+      },
+      {
+        title: 'Branding',
+        description: 'Logos, brand colors and white-label',
+        path: '/settings/branding',
+        icon: Palette,
+        enterprise: true,
+        keywords: ['logo', 'colors', 'favicon', 'white-label', 'powered by'],
       },
       {
         title: 'License',
         description: 'Manage your Enterprise license',
         path: '/settings/license',
         icon: KeyRound,
-        enterprise: true,
-      },
-    ],
-  },
-  {
-    label: 'Project Defaults',
-    adminOnly: true,
-    items: [
-      {
-        title: 'Launcher Button',
-        description: 'Default appearance of the widget launcher button',
-        path: '/settings/project-defaults/launcher-button',
-        icon: MousePointerClick,
-      },
-      {
-        title: 'Dialog',
-        description: 'Default texts, fields and colors of the report dialog',
-        path: '/settings/project-defaults/dialog',
-        icon: AppWindow,
-      },
-      {
-        title: 'Language',
-        description: 'Default language of the widget',
-        path: '/settings/project-defaults/language',
-        icon: Languages,
-      },
-      {
-        title: 'Capture',
-        description: 'Default screenshot and recording settings',
-        path: '/settings/project-defaults/capture',
-        icon: Camera,
-      },
-      {
-        title: 'Notifications',
-        description: 'Default email notifications for the team and for reporters',
-        path: '/settings/project-defaults/notifications',
-        icon: Bell,
-      },
-      {
-        title: 'Reporter Portal',
-        description: 'Default Reporter Portal access and claimable existing reports',
-        path: '/settings/project-defaults/reporter-portal',
-        icon: MessagesSquare,
-      },
-    ],
-  },
-  {
-    label: 'Access',
-    adminOnly: true,
-    items: [
-      {
-        title: 'Users',
-        description: 'Manage user accounts and permissions',
-        path: '/settings/users',
-        icon: UsersRound,
-      },
-      {
-        title: 'Reporters',
-        description: 'Manage reporter accounts and portal access',
-        path: '/settings/reporters',
-        icon: UsersRound,
-      },
-      {
-        title: 'Authentication',
-        description: 'Sessions, two-factor enforcement and password policy',
-        path: '/settings/authentication',
-        icon: ShieldCheck,
-      },
-      {
-        title: 'Network',
-        description: 'HTTPS enforcement, proxy token, widget rate limiting and portal limits',
-        path: '/settings/network',
-        icon: Globe,
-      },
-    ],
-  },
-  {
-    label: 'Customization',
-    adminOnly: true,
-    items: [
-      {
-        title: 'Branding',
-        description: 'Customize logos and brand colors',
-        path: '/settings/branding',
-        icon: Palette,
-        enterprise: true,
-      },
-      {
-        title: 'White-label',
-        description: 'Control footer branding in the Admin Console and email notifications',
-        path: '/settings/white-label',
-        icon: Paintbrush,
         enterprise: true,
       },
     ],
@@ -216,6 +246,25 @@ export function settingsNavigationFor(user: NavigationUser): SettingsNavGroup[] 
     (isAdmin || !item.adminOnly) && (!item.requiresApiAccess || canUseApiTokens(user));
   return SETTINGS_NAVIGATION.filter((group) => isAdmin || !group.adminOnly)
     .map((group) => ({ ...group, items: group.items.filter(isVisible) }))
+    .filter((group) => group.items.length > 0);
+}
+
+/** Keeps the pages whose group, title, description or keywords contain the query */
+export function searchSettingsNavigation(
+  groups: SettingsNavGroup[],
+  query: string
+): SettingsNavGroup[] {
+  const term = query.trim().toLowerCase();
+  if (!term) return groups;
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) =>
+        [group.label, item.title, item.description, ...(item.keywords ?? [])].some((text) =>
+          text.toLowerCase().includes(term)
+        )
+      ),
+    }))
     .filter((group) => group.items.length > 0);
 }
 

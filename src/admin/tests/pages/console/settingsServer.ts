@@ -1,4 +1,7 @@
 import { http, HttpResponse } from 'msw';
+import { DEFAULT_CHANNEL_SETTINGS } from '@shared/channels';
+import { DEFAULT_PRIORITY_SETTINGS } from '@shared/priorities';
+import { DEFAULT_WORKFLOW_SETTINGS } from '@shared/workflow';
 import { server } from '../../mocks/server';
 
 type Settings = Record<string, unknown>;
@@ -73,6 +76,9 @@ const baseSettings: Settings = {
     messagingEnabled: true,
   },
   language: { mode: 'auto', defaultLanguage: 'en' },
+  workflow: DEFAULT_WORKFLOW_SETTINGS,
+  priorities: DEFAULT_PRIORITY_SETTINGS,
+  channels: DEFAULT_CHANNEL_SETTINGS,
 };
 
 /**

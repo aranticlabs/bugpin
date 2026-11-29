@@ -1,5 +1,11 @@
 import { getDb, transaction } from '../database.js';
-import type { FileType, MessageAuthorKind, ReportStatus, ProjectSettings } from '@shared/types';
+import type {
+  FileType,
+  MessageAuthorKind,
+  ReportPriority,
+  ReportStatus,
+  ProjectSettings,
+} from '@shared/types';
 import type { PortalReportSort } from '@shared/portal-types';
 import type { PortalReportCursor } from '../../utils/portal-schemas.js';
 import { portalSetting } from '../reporter-portal-sql.js';
@@ -190,17 +196,21 @@ export const portalReportsRepo = {
     displayName: string;
     locale: string;
     assignedTo: string | null;
+    status: ReportStatus;
+    priority: ReportPriority;
     now: string;
   }): void {
     getDb().run(
-      `INSERT INTO reports (id, project_id, source, title, description, original_description,
-      reporter_id, reporter_email, reporter_name, reporter_locale, assigned_to,
+      `INSERT INTO reports (id, project_id, source, status, priority, title, description,
+      original_description, reporter_id, reporter_email, reporter_name, reporter_locale, assigned_to,
       metadata, created_at, updated_at, last_reporter_activity_at, owner_seen_at, board_position)
-      VALUES (?, ?, 'portal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        (SELECT COALESCE(MIN(board_position), 0) - 1 FROM reports WHERE status = 'open'))`,
+      VALUES (?, ?, 'portal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        (SELECT COALESCE(MIN(board_position), 0) - 1 FROM reports WHERE status = ?))`,
       [
         input.id,
         input.projectId,
+        input.status,
+        input.priority,
         input.title,
         input.description ?? null,
         input.description ?? null,
@@ -214,6 +224,7 @@ export const portalReportsRepo = {
         input.now,
         input.now,
         input.now,
+        input.status,
       ]
     );
   },

@@ -195,7 +195,8 @@ for (const locale of SUPPORTED_LOCALES) {
       await emailService.sendReporterMessageCcEmail('staff@example.com', data);
       for (const email of sent) {
         expect(email.html).toContain('&lt;screen&gt;.png');
-        expect(email.html).toContain(reporterCopy[locale].files);
+        expect(email.html).toContain('<p class="file">');
+        expect(email.html).toContain(reporterCopy[locale].fileHint);
         expect(email.html).toContain(message || reporterCopy[locale].fileOnly);
         expect(email.html).not.toContain('/private/screen.png');
         expect(email.html).not.toContain('/files/private');
@@ -279,7 +280,7 @@ it('renders custom CC variables without login or unsubscribe credentials', async
   const { options } = await prepare('invitation');
   spyOn(emailService, 'getTemplate').mockResolvedValue({
     subject: '{{reporter.loginUrl}}',
-    html: '<html><body><div><p>{{reporter.loginUrl}} {{reporter.unsubscribeUrl}} {{report.portalUrl}} {{message}}</p></div></body></html>',
+    html: '<p>{{reporter.loginUrl}} {{reporter.unsubscribeUrl}} {{report.portalUrl}} {{message}}</p>{{messageFiles}}',
   });
   await emailService.sendReporterMessageCcEmail('staff@example.com', {
     report: (await reportsRepo.findById('report'))!,

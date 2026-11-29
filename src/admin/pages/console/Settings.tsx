@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -10,31 +10,32 @@ import { SettingRow, SettingRows } from '../../components/ui/setting-row';
 import { Spinner } from '../../components/ui/spinner';
 import { Switch } from '../../components/ui/switch';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { dirtyValues } from '../../lib/dirtyValues';
 import { submitForm } from '../../lib/submitForm';
 import { useSettings, useUpdateSettings } from '../../hooks/useSettings';
 
-const settingsSchema = z
-  .object({
-    appName: z
-      .string()
-      .trim()
-      .min(1, 'Application name is required')
-      .max(100, 'Application name must be 100 characters or less'),
-    appUrl: z.string().trim().url('Please enter a valid URL').or(z.literal('')),
-    portalBaseUrl: z.string().trim().url('Please enter a valid URL').or(z.literal('')),
-    portalTeamSignIn: z.boolean(),
-    updateCheckEnabled: z.boolean(),
-  })
-  .superRefine((values, context) => {
-    if (values.portalBaseUrl && !/^https?:\/\//i.test(values.appUrl))
-      context.addIssue({
-        code: 'custom',
-        path: ['appUrl'],
-        message: 'A valid Application URL is required while a Portal Base URL is configured',
-      });
-  });
+function settingsSchema(portalBaseUrl: string) {
+  return z
+    .object({
+      appName: z
+        .string()
+        .trim()
+        .min(1, 'Application name is required')
+        .max(100, 'Application name must be 100 characters or less'),
+      appUrl: z.string().trim().url('Please enter a valid URL').or(z.literal('')),
+      updateCheckEnabled: z.boolean(),
+    })
+    .superRefine((values, context) => {
+      if (portalBaseUrl && !/^https?:\/\//i.test(values.appUrl))
+        context.addIssue({
+          code: 'custom',
+          path: ['appUrl'],
+          message: 'A valid Application URL is required while a Portal Base URL is configured',
+        });
+    });
+}
 
-type SettingsFormData = z.infer<typeof settingsSchema>;
+type SettingsFormData = z.infer<ReturnType<typeof settingsSchema>>;
 
 const retentionSchema = z.object({
   retentionDays: z
@@ -45,18 +46,6 @@ const retentionSchema = z.object({
 });
 
 type RetentionFormData = z.infer<typeof retentionSchema>;
-
-/** Only the fields the user changed, so a save never overwrites settings edited elsewhere. */
-function dirtyValues<T extends object>(
-  data: T,
-  dirtyFields: Partial<Record<keyof T, unknown>>
-): Partial<T> {
-  const changes: Partial<T> = {};
-  for (const key of Object.keys(data) as (keyof T)[]) {
-    if (dirtyFields[key]) changes[key] = data[key];
-  }
-  return changes;
-}
 
 function LoadingCard() {
   return (
@@ -76,8 +65,6 @@ export function Settings() {
       settings && {
         appName: settings.appName || '',
         appUrl: settings.appUrl || '',
-        portalBaseUrl: settings.portalBaseUrl || '',
-        portalTeamSignIn: settings.portalTeamSignIn ?? true,
         updateCheckEnabled: settings.updateCheckEnabled ?? true,
       },
     [settings]
@@ -86,33 +73,19 @@ export function Settings() {
     register,
     handleSubmit,
     reset,
-    resetField,
-    watch,
     control,
     formState: { errors, isDirty, dirtyFields },
   } = useForm<SettingsFormData>({
-    resolver: zodResolver(settingsSchema),
+    resolver: zodResolver(settingsSchema(settings?.portalBaseUrl ?? '')),
     defaultValues: {
       appName: '',
       appUrl: '',
-      portalBaseUrl: '',
-      portalTeamSignIn: true,
       updateCheckEnabled: true,
     },
     // Reloaded settings replace only the fields the user has not edited.
     values: saved,
     resetOptions: { keepDirtyValues: true },
   });
-
-  // Without a saved choice the server derives team sign-in from the Portal Base URL, so the switch
-  // previews what saving the typed address will do. Flipping it saves a real choice.
-  const portalBaseUrl = watch('portalBaseUrl');
-  const teamSignInFollowsDefault = settings !== undefined && !settings.portalTeamSignInSaved;
-  const teamSignInEdited = Boolean(dirtyFields.portalTeamSignIn);
-  useEffect(() => {
-    if (!teamSignInFollowsDefault || teamSignInEdited) return;
-    resetField('portalTeamSignIn', { defaultValue: !portalBaseUrl.trim() });
-  }, [teamSignInFollowsDefault, teamSignInEdited, portalBaseUrl, resetField]);
 
   const mutation = useUpdateSettings({ successMessage: 'Settings saved successfully' });
 
@@ -167,40 +140,6 @@ export function Settings() {
               aria-invalid={!!errors.appUrl}
             />
             {errors.appUrl && <p className="text-xs text-destructive">{errors.appUrl.message}</p>}
-          </SettingRow>
-          <SettingRow
-            label="Portal Base URL"
-            htmlFor="portal-base-url"
-            description="Optional separate origin for the Reporter Portal. Requires an Application URL on a different host. Leave blank to use the Application URL."
-            controlClassName="@sm:w-80"
-          >
-            <Input
-              id="portal-base-url"
-              type="url"
-              placeholder="https://portal.example.com"
-              {...register('portalBaseUrl')}
-              aria-invalid={!!errors.portalBaseUrl}
-            />
-            {errors.portalBaseUrl && (
-              <p className="text-xs text-destructive">{errors.portalBaseUrl.message}</p>
-            )}
-          </SettingRow>
-          <SettingRow
-            label="Team Sign-in to the Reporter Portal"
-            htmlFor="portal-team-sign-in"
-            description="Lets every BugPin user sign in to the Reporter Portal with their account for a read-only view of the reports from reporters. The first sign-in confirms the user's email address."
-          >
-            <Controller
-              control={control}
-              name="portalTeamSignIn"
-              render={({ field }) => (
-                <Switch
-                  id="portal-team-sign-in"
-                  checked={field.value}
-                  onCheckedChange={field.onChange}
-                />
-              )}
-            />
           </SettingRow>
           <SettingRow
             label="Check for Updates"

@@ -20,5 +20,6 @@ describe('useUpdateSettings', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['settings', 'address-check'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['settings', 'reporter-portal'] });
   });
 });

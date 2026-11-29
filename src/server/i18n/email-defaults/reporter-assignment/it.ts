@@ -13,8 +13,6 @@ const it: EmailTemplate = {
     labelReport: 'Segnalazione:',
     labelStatus: 'Stato:',
     ctaViewReport: 'Visualizza la segnalazione',
-    outro:
-      'Grazie per la tua segnalazione. Continueremo a tenerti aggiornato su eventuali cambiamenti.',
   }),
 };
 

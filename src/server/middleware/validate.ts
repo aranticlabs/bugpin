@@ -2,6 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { z, ZodSchema } from 'zod';
 import { isValidHexColor, isValidUrl, normalizeUrl } from '../utils/validators.js';
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
+import { EMAIL_LEGAL_FOOTER_MAX_LENGTH } from '@shared/email-content';
 import { reporterPortalLimitsSchema } from '../utils/reporter-portal-limits.js';
 import {
   ACHIEVEMENT_IDS,
@@ -11,16 +12,108 @@ import {
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
   REPORT_SORT_KEYS,
-  REPORT_PRIORITIES,
-  REPORT_STATUSES,
   REPORT_VIEWS,
+  STATUS_CATEGORIES,
   SUPPORTED_LOCALES,
   TEAM_PERIODS,
   TABLE_PAGE_SIZES,
   THEME_PREFERENCES,
+  ANY_TRANSITION_SOURCE,
+  PRIORITY_ICONS,
+  WORKFLOW_COLORS,
+  WORKFLOW_ID_PATTERN,
+  WORKFLOW_SIDES,
+  WORKFLOW_STATUS_ICONS,
   type LocaleCode,
   type TablePageSize,
 } from '@shared/types';
+
+const workflowIdSchema = z.string().regex(WORKFLOW_ID_PATTERN, 'Invalid identifier');
+
+const workflowPositionSchema = z
+  .object({
+    x: z.number().finite().min(-10000).max(10000),
+    y: z.number().finite().min(-10000).max(10000),
+  })
+  .strict();
+
+const workflowTransitionSchema = z
+  .object({
+    id: workflowIdSchema,
+    from: workflowIdSchema,
+    to: workflowIdSchema,
+    label: z.string().trim().max(40).optional(),
+    sourceSide: z.enum(WORKFLOW_SIDES).optional(),
+    targetSide: z.enum(WORKFLOW_SIDES).optional(),
+  })
+  .strict()
+  .refine(
+    (transition) => (transition.sourceSide === undefined) === (transition.targetSide === undefined),
+    {
+      message: 'sourceSide and targetSide must be set together',
+    }
+  );
+
+const workflowStatusSchema = z
+  .object({
+    id: workflowIdSchema.refine((id) => id !== ANY_TRANSITION_SOURCE, 'Reserved identifier'),
+    label: z.string().trim().min(1).max(60),
+    category: z.enum(STATUS_CATEGORIES),
+    color: z.enum(WORKFLOW_COLORS),
+    icon: z.enum(WORKFLOW_STATUS_ICONS),
+    archived: z.boolean().optional(),
+    hiddenFromBoard: z.boolean().optional(),
+    hiddenFromPortal: z.boolean().optional(),
+  })
+  .strict();
+
+const priorityItemSchema = z
+  .object({
+    id: workflowIdSchema,
+    label: z.string().trim().min(1).max(60),
+    color: z.enum(WORKFLOW_COLORS),
+    icon: z.enum(PRIORITY_ICONS),
+    archived: z.boolean().optional(),
+  })
+  .strict();
+
+const channelItemSchema = z
+  .object({
+    id: workflowIdSchema,
+    label: z.string().trim().min(1).max(60),
+    color: z.enum(WORKFLOW_COLORS),
+    archived: z.boolean().optional(),
+  })
+  .strict();
+
+const workflowSettingsSchema = z
+  .object({
+    statuses: z.array(workflowStatusSchema).min(1).max(50).optional(),
+    initialStatusId: workflowIdSchema.optional(),
+    startEdge: z
+      .object({
+        statusId: workflowIdSchema,
+        sourceSide: z.enum(WORKFLOW_SIDES),
+        targetSide: z.enum(WORKFLOW_SIDES),
+      })
+      .strict()
+      .optional(),
+    transitions: z.array(workflowTransitionSchema).max(300).optional(),
+  })
+  .strict();
+
+const prioritySettingsSchema = z
+  .object({
+    priorities: z.array(priorityItemSchema).min(1).max(50).optional(),
+    defaultPriorityId: workflowIdSchema.optional(),
+  })
+  .strict();
+
+const channelSettingsSchema = z
+  .object({
+    channels: z.array(channelItemSchema).max(50).optional(),
+  })
+  .strict();
 
 const webhookEventSchema = z.enum([
   'report.created',
@@ -203,7 +296,7 @@ const projectFieldsSchema = z
     descriptionRequired: z.boolean().optional(),
     descriptionPlaceholder: z.string().optional(),
     priorityVisible: z.boolean().optional(),
-    priorityDefault: z.enum(['lowest', 'low', 'medium', 'high', 'highest']).optional(),
+    priorityDefault: workflowIdSchema.optional(),
     emailVisible: z.boolean().optional(),
     emailRequired: z.boolean().optional(),
     customFields: z.array(customFieldSchema).optional(),
@@ -415,7 +508,7 @@ export function validate(options: ValidationOptions): MiddlewareHandler {
 // Common Schemas
 
 const boardMoveShape = {
-  status: z.enum(REPORT_STATUSES),
+  status: workflowIdSchema,
   previousId: z.string().min(1).max(64).nullable().optional(),
   nextId: z.string().min(1).max(64).nullable().optional(),
   adoptSort: z
@@ -427,8 +520,9 @@ const boardMoveShape = {
           projectId: z.string().min(1).max(64).optional(),
           reporterId: z.string().min(1).max(64).optional(),
           reporterActivity: z.literal('new').optional(),
-          status: z.array(z.enum(REPORT_STATUSES)).max(REPORT_STATUSES.length).optional(),
-          priority: z.array(z.enum(REPORT_PRIORITIES)).max(REPORT_PRIORITIES.length).optional(),
+          status: z.array(workflowIdSchema).max(50).optional(),
+          statusCategory: z.enum(STATUS_CATEGORIES).optional(),
+          priority: z.array(workflowIdSchema).max(50).optional(),
           assignedTo: z.string().min(1).max(64).optional(),
           search: z.string().min(1).max(200).optional(),
         })
@@ -440,6 +534,16 @@ const boardMoveShape = {
 };
 
 export const schemas = {
+  updateWorkflowLayout: z
+    .object({
+      projectId: z.string().min(1).max(64).optional(),
+      startPosition: workflowPositionSchema.optional(),
+      statusPositions: z.record(workflowIdSchema, workflowPositionSchema).optional(),
+    })
+    .strict(),
+  updateProjectWorkflow: workflowSettingsSchema,
+  updateProjectPriorities: prioritySettingsSchema,
+  updateProjectChannels: channelSettingsSchema,
   reporterActivitySeen: z
     .object({ lastReporterActivityAt: z.string().datetime({ offset: true }) })
     .strict(),
@@ -466,6 +570,7 @@ export const schemas = {
     reporterId: z.string().min(1).max(64).optional(),
     source: z.enum(['widget', 'manual', 'portal']).optional(),
     status: z.string().optional(), // comma-separated list
+    statusCategory: z.enum(STATUS_CATEGORIES).optional(),
     priority: z.string().optional(), // comma-separated list
     assignedTo: z.string().optional(),
     search: z.string().optional(),
@@ -514,7 +619,20 @@ export const schemas = {
   // Create project request
   createProject: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-    settings: z.record(z.string(), z.unknown()).optional(),
+    // Custom workflow, priorities, and channels go through their dedicated endpoints.
+    settings: z
+      .record(z.string(), z.unknown())
+      .refine(
+        (settings) =>
+          !('workflow' in settings) &&
+          !('workflowLayout' in settings) &&
+          !('priorities' in settings) &&
+          !('channels' in settings),
+        {
+          message: 'Set custom workflow, priorities, or channels after creating the project',
+        }
+      )
+      .optional(),
   }),
 
   // Update project request
@@ -528,8 +646,8 @@ export const schemas = {
   updateReport: z.object({
     title: z.string().min(4).max(500).optional(),
     description: z.string().optional(),
-    status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
-    priority: z.enum(['lowest', 'low', 'medium', 'high', 'highest']).optional(),
+    status: workflowIdSchema.optional(),
+    priority: workflowIdSchema.optional(),
     assignedTo: z.string().nullable().optional(),
   }),
 
@@ -546,8 +664,8 @@ export const schemas = {
   bulkUpdateReports: z.object({
     ids: z.array(z.string()).min(1).max(100),
     updates: z.object({
-      status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
-      priority: z.enum(['lowest', 'low', 'medium', 'high', 'highest']).optional(),
+      status: workflowIdSchema.optional(),
+      priority: workflowIdSchema.optional(),
       assignedTo: z.string().nullable().optional(),
     }),
   }),
@@ -556,10 +674,14 @@ export const schemas = {
     projectId: z.string().min(1, 'Project ID is required'),
     title: z.string().min(4, 'Title must be at least 4 characters').max(200),
     description: z.string().optional(),
-    priority: z.enum(['lowest', 'low', 'medium', 'high', 'highest']).optional(),
+    priority: workflowIdSchema.optional(),
     assignedTo: z.string().nullable().optional(),
     reporterName: z.string().optional(),
-    reporterEmail: z.string().email('Invalid email address').optional().or(z.literal('')),
+    reporterEmail: z
+      .string()
+      .trim()
+      .pipe(z.string().email('Invalid email address').or(z.literal('')))
+      .optional(),
     url: z
       .string()
       .trim()
@@ -567,7 +689,7 @@ export const schemas = {
       .or(z.literal(''))
       .transform((value) => (typeof value === 'string' ? normalizeUrl(value) : value))
       .refine((value) => !value || isValidUrl(value), 'Invalid URL'),
-    channel: z.enum(['email', 'chat', 'phone', 'qa', 'other']).optional(),
+    channel: workflowIdSchema.optional(),
   }),
 
   // Create webhook request
@@ -632,10 +754,7 @@ export const schemas = {
       projectsPageSize: tablePageSizeSchema.optional(),
       reportsPageSize: tablePageSizeSchema.optional(),
       reportsView: z.enum(REPORT_VIEWS).optional(),
-      reportsBoardCollapsed: z
-        .array(z.enum(REPORT_STATUSES))
-        .max(REPORT_STATUSES.length)
-        .optional(),
+      reportsBoardCollapsed: z.array(workflowIdSchema).max(50).optional(),
       lastExport: z
         .object({ format: z.enum(EXPORT_FORMATS), action: z.enum(EXPORT_ACTIONS) })
         .strict()
@@ -728,6 +847,7 @@ export const schemas = {
       appName: z.string().min(1).max(100).optional(),
       appUrl: z.string().optional(),
       portalBaseUrl: z.string().max(2048).optional(),
+      emailLegalFooter: z.string().max(EMAIL_LEGAL_FOOTER_MAX_LENGTH).optional(),
       portalTeamSignIn: z.boolean().optional(),
       reporterPortal: z
         .object({ enabled: z.boolean().optional(), allowNewReports: z.boolean().optional() })
@@ -749,6 +869,9 @@ export const schemas = {
         })
         .strict()
         .optional(),
+      workflow: workflowSettingsSchema.optional(),
+      priorities: prioritySettingsSchema.optional(),
+      channels: channelSettingsSchema.optional(),
       widgetLauncherButton: widgetLauncherButtonGlobalSchema.optional(),
       smtpEnabled: z.boolean().optional(),
       smtpConfig: z

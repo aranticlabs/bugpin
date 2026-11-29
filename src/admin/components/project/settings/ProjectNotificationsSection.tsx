@@ -46,10 +46,7 @@ export function ProjectNotificationsSection({
             />
           }
         >
-          <InheritedFields
-            custom={useCustomNotifications}
-            defaultsPath="/settings/project-defaults/notifications"
-          >
+          <InheritedFields custom={useCustomNotifications} defaultsPath="/settings/notifications">
             {panel}
           </InheritedFields>
         </SectionCard>

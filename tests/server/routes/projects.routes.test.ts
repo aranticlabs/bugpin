@@ -3,6 +3,8 @@ import { Hono } from '../../../src/server/node_modules/hono';
 import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
 import { projectsRoutes } from '../../../src/server/routes/api/projects';
 import { projectsService } from '../../../src/server/services/projects.service';
+import { prioritiesService } from '../../../src/server/services/priorities.service';
+import { channelsService } from '../../../src/server/services/channels.service';
 import { authService } from '../../../src/server/services/auth.service';
 import { Result } from '../../../src/server/utils/result';
 import type { AppSettings } from '../../../src/shared/types';
@@ -40,6 +42,8 @@ const baseProject: Project = {
 
 const originalAuthService = { ...authService };
 const originalProjectsService = { ...projectsService };
+const originalPrioritiesService = { ...prioritiesService };
+const originalChannelsService = { ...channelsService };
 
 let listResult: Project[] = [baseProject];
 let projectResult: Project | null = baseProject;
@@ -93,6 +97,8 @@ afterEach(() => {
   settingsCacheService.getAll = originalSettingsCacheGetAll;
   Object.assign(authService, originalAuthService);
   Object.assign(projectsService, originalProjectsService);
+  Object.assign(prioritiesService, originalPrioritiesService);
+  Object.assign(channelsService, originalChannelsService);
 });
 
 function createApp() {
@@ -324,5 +330,145 @@ describe('projects routes', () => {
       expect(res.status).toBe(400);
     }
     expect(lastUpdateBody).toBeUndefined();
+  });
+
+  describe('project priorities and channels routes', () => {
+    const validPriorities = {
+      priorities: [{ id: 'p0', label: 'P0', color: 'red' as const, icon: 'flame' as const }],
+      defaultPriorityId: 'p0',
+    };
+    const validChannels = {
+      channels: [{ id: 'slack', label: 'Slack', color: 'violet' as const }],
+    };
+
+    it('rejects editor and viewer access on priorities and channels endpoints', async () => {
+      const endpoints = [
+        { method: 'GET', path: '/projects/prj_1/priorities' },
+        { method: 'PUT', path: '/projects/prj_1/priorities', body: validPriorities },
+        { method: 'DELETE', path: '/projects/prj_1/priorities' },
+        { method: 'GET', path: '/projects/prj_1/channels' },
+        { method: 'PUT', path: '/projects/prj_1/channels', body: validChannels },
+        { method: 'DELETE', path: '/projects/prj_1/channels' },
+      ];
+
+      for (const role of ['viewer', 'editor'] as const) {
+        authService.validateSession = async () =>
+          Result.ok({ user: { ...baseUser, role }, session: baseSession });
+        const app = createApp();
+        for (const endpoint of endpoints) {
+          const res = await app.request(`http://localhost${endpoint.path}`, {
+            method: endpoint.method,
+            headers: {
+              cookie: 'session=sess_1',
+              origin: 'http://localhost',
+              ...(endpoint.body ? { 'content-type': 'application/json' } : {}),
+            },
+            ...(endpoint.body ? { body: JSON.stringify(endpoint.body) } : {}),
+          });
+          expect(res.status).toBe(403);
+        }
+      }
+    });
+
+    it('rejects malformed payloads on PUT /projects/:id/priorities and /channels', async () => {
+      const app = createApp();
+      const badPriorityRes = await app.request('http://localhost/projects/prj_1/priorities', {
+        method: 'PUT',
+        headers: {
+          cookie: 'session=sess_1',
+          origin: 'http://localhost',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          priorities: [{ id: 'UPPERCASE', label: 'Bad', color: 'red', icon: 'flame' }],
+        }),
+      });
+      expect(badPriorityRes.status).toBe(400);
+
+      const badChannelRes = await app.request('http://localhost/projects/prj_1/channels', {
+        method: 'PUT',
+        headers: {
+          cookie: 'session=sess_1',
+          origin: 'http://localhost',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          channels: [{ id: 'slack', label: '', color: 'violet' }],
+        }),
+      });
+      expect(badChannelRes.status).toBe(400);
+    });
+
+    it('serves GET, PUT, and DELETE for project priorities and channels to admins', async () => {
+      prioritiesService.getProjectBundle = async () =>
+        Result.ok({
+          priorities: validPriorities,
+          isCustom: true,
+          globalPriorities: validPriorities,
+        });
+      prioritiesService.saveProject = async () =>
+        Result.ok({ priorities: validPriorities, isCustom: true });
+      prioritiesService.resetProject = async () =>
+        Result.ok({ priorities: validPriorities, isCustom: false });
+      channelsService.getProjectBundle = async () =>
+        Result.ok({
+          channels: validChannels,
+          isCustom: true,
+          globalChannels: validChannels,
+        });
+      channelsService.saveProject = async () =>
+        Result.ok({ channels: validChannels, isCustom: true });
+      channelsService.resetProject = async () =>
+        Result.ok({ channels: validChannels, isCustom: false });
+
+      const app = createApp();
+      const headers = {
+        cookie: 'session=sess_1',
+        origin: 'http://localhost',
+        'content-type': 'application/json',
+      };
+
+      expect(
+        (await app.request('http://localhost/projects/prj_1/priorities', { headers })).status
+      ).toBe(200);
+      expect(
+        (
+          await app.request('http://localhost/projects/prj_1/priorities', {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify(validPriorities),
+          })
+        ).status
+      ).toBe(200);
+      expect(
+        (
+          await app.request('http://localhost/projects/prj_1/priorities', {
+            method: 'DELETE',
+            headers,
+          })
+        ).status
+      ).toBe(200);
+
+      expect(
+        (await app.request('http://localhost/projects/prj_1/channels', { headers })).status
+      ).toBe(200);
+      expect(
+        (
+          await app.request('http://localhost/projects/prj_1/channels', {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify(validChannels),
+          })
+        ).status
+      ).toBe(200);
+      expect(
+        (
+          await app.request('http://localhost/projects/prj_1/channels', {
+            method: 'DELETE',
+            headers,
+          })
+        ).status
+      ).toBe(200);
+    });
   });
 });

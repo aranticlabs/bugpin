@@ -61,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(settingsRepo, originalSettingsRepo);
   Object.assign(logger, originalLogger);
+  settingsCacheService.invalidate();
 });
 
 describe('emailService.sendReporterConfirmationEmail', () => {
@@ -106,51 +107,6 @@ describe('emailService.sendReporterStatusChangeEmail', () => {
     const call = sendEmailSpy.mock.calls[0];
     const options = call[0];
     expect(options.to).toEqual([{ email: 'reporter@example.com' }]);
-
-    emailService.sendEmail = originalSendEmail;
-  });
-
-  it('includes message block when reporterMessage is present', async () => {
-    const sendEmailSpy = createSendEmailSpy();
-    const originalSendEmail = emailService.sendEmail;
-    emailService.sendEmail = sendEmailSpy;
-
-    await emailService.sendReporterStatusChangeEmail('reporter@example.com', {
-      report: baseReport,
-      projectName: 'Project One',
-      appName: 'BugPin',
-      appUrl: 'https://app.example.com',
-      oldStatus: 'open',
-      newStatus: 'resolved',
-      reporterMessage: 'We fixed the issue you reported.',
-    });
-
-    expect(sendEmailSpy).toHaveBeenCalled();
-    const call = sendEmailSpy.mock.calls[0];
-    const options = call[0];
-    expect(options.html).toContain('We fixed the issue you reported.');
-
-    emailService.sendEmail = originalSendEmail;
-  });
-
-  it('hides message block when no reporterMessage', async () => {
-    const sendEmailSpy = createSendEmailSpy();
-    const originalSendEmail = emailService.sendEmail;
-    emailService.sendEmail = sendEmailSpy;
-
-    await emailService.sendReporterStatusChangeEmail('reporter@example.com', {
-      report: baseReport,
-      projectName: 'Project One',
-      appName: 'BugPin',
-      appUrl: 'https://app.example.com',
-      oldStatus: 'open',
-      newStatus: 'resolved',
-    });
-
-    expect(sendEmailSpy).toHaveBeenCalled();
-    const call = sendEmailSpy.mock.calls[0];
-    const options = call[0];
-    expect(options.html).toContain('display: none');
 
     emailService.sendEmail = originalSendEmail;
   });

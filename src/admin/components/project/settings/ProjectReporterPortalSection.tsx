@@ -13,12 +13,14 @@ import type { AppSettings, Project } from '@shared/types';
 import type { ProjectSettingsForm, UpdateProjectSettingsForm } from './projectSettingsForm';
 import { DEFAULT_REPORTER_PORTAL } from '@shared/reporter-portal';
 import { ReporterPortalSwitches } from '../../ReporterPortalSwitches';
+import { securePortalUrlsPath } from '../../../lib/securePortalUrlsPath';
 import { CustomSwitch, InheritedBadge, InheritedFields } from './ProjectSettingsControls';
 
 const prerequisites = [
   { key: 'appUrl', label: 'Application URL configured', path: '/settings/general' },
   { key: 'smtp', label: 'SMTP configured', path: '/settings/email' },
-  { key: 'https', label: 'Secure portal URLs', path: '/settings/general' },
+  // Its page depends on which address is insecure.
+  { key: 'https', label: 'Secure portal URLs' },
 ];
 
 export function ProjectReporterPortalSection({
@@ -101,7 +103,7 @@ export function ProjectReporterPortalSection({
         <div className="min-w-0 space-y-6">
           <InheritedFields
             custom={form.useCustomReporterPortal}
-            defaultsPath="/settings/project-defaults/reporter-portal"
+            defaultsPath="/settings/reporter-portal"
           >
             <ReporterPortalSwitches
               value={form.useCustomReporterPortal ? portal : inherited}
@@ -181,7 +183,10 @@ export function ProjectReporterPortalSection({
                       {missing.includes(key) ? 'Missing' : 'Ready'}
                     </Badge>
                     {missing.includes(key) && (
-                      <Link to={path} className="text-primary hover:underline">
+                      <Link
+                        to={path ?? securePortalUrlsPath(globalSettings)}
+                        className="text-primary hover:underline"
+                      >
                         Configure
                       </Link>
                     )}

@@ -21,12 +21,7 @@ import { Spinner } from '../ui/spinner';
 import { ReportPriorityLabel, ReportStatusLabel } from '../report/ReportStatusPriority';
 import { LoadError } from './LoadError';
 import { reportOriginState } from '../../lib/reportOrigin';
-import {
-  DASHBOARD_ORIGIN,
-  OPEN_STATUS_FILTER,
-  daysSince,
-  formatTimeAgo,
-} from '../../lib/dashboard';
+import { DASHBOARD_ORIGIN, daysSince, formatTimeAgo } from '../../lib/dashboard';
 import { useUpdateDashboardReport, type DashboardReportList } from '../../hooks/useDashboard';
 import {
   ASSIGNED_TO_ME_FILTER,
@@ -146,7 +141,12 @@ function NeedsAttentionList({
           detail={`${item.projectName} · ${attentionDetail(item)}`}
           trailing={
             item.assignee ? (
-              <UserAvatar name={item.assignee.name} avatarUrl={item.assignee.avatarUrl} showName />
+              <UserAvatar
+                id={item.assignee.id}
+                name={item.assignee.name}
+                avatarUrl={item.assignee.avatarUrl}
+                showName
+              />
             ) : canEdit ? (
               <AssignMenu reportId={item.id} currentUserId={currentUserId} />
             ) : (
@@ -261,6 +261,7 @@ function RecentReportsTable({ query }: { query: ReportListQuery }) {
               {report.assignee ? (
                 <div className="flex items-center gap-2">
                   <UserAvatar
+                    id={report.assignee.id}
                     name={report.assignee.name}
                     avatarUrl={report.assignee.avatarUrl}
                     showName
@@ -366,7 +367,7 @@ export function ReportListsCard({
               shown={needsAttention.length}
               total={needsAttentionTotal}
               to={reportsUrl({
-                status: OPEN_STATUS_FILTER,
+                statusCategory: 'open',
                 sort: 'priority',
                 dir: 'desc',
                 projectId,
@@ -382,7 +383,7 @@ export function ReportListsCard({
                 total={assigned.data?.total ?? 0}
                 to={reportsUrl({
                   assignedTo: ASSIGNED_TO_ME_FILTER,
-                  status: OPEN_STATUS_FILTER,
+                  statusCategory: 'open',
                   projectId,
                 })}
                 label="View all assigned to you"

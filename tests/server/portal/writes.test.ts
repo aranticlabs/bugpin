@@ -21,6 +21,7 @@ import { config } from '../../../src/server/config';
 import { Result } from '../../../src/server/utils/result';
 import type { PortalMessage, PortalReportDetail } from '../../../src/shared/portal-types';
 import type { ReporterPortalLimits, ProjectSettings } from '../../../src/shared/types';
+import { cloneDefaultWorkflowSettings } from '../../../src/shared/workflow';
 import { createPortalTestApp, openPortalDatabase, portalOrigin, portalPost } from './helpers';
 
 let close: () => void;
@@ -324,6 +325,21 @@ it('returns closed, messaging-disabled, unauthorized, and missing errors without
   ]);
   expect((await reply()).status).toBe(401);
   expect((await submit()).status).toBe(401);
+  expect(count('report_messages')).toBe(0);
+});
+
+it('rejects reporter replies for a custom closed-category status', async () => {
+  const workflow = cloneDefaultWorkflowSettings();
+  workflow.statuses.push({
+    id: 'wont_fix',
+    label: "Won't fix",
+    category: 'closed',
+    color: 'rose',
+    icon: 'archive',
+  });
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, workflow });
+  await reportsRepo.update(reportId, { status: 'wont_fix' });
+  expect((await reply()).status).toBe(409);
   expect(count('report_messages')).toBe(0);
 });
 

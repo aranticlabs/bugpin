@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpDown, Inbox, MessageSquare, Paperclip, Search } from 'lucide-react';
-import { REPORT_STATUSES, type ReportStatus } from '@shared/types';
 import {
   PORTAL_REPORT_SORTS,
   type PortalReportSort,
   type PortalReportSummary,
+  type PortalStatusInfo,
 } from '@shared/portal-types';
-import { ReportBoard } from '@shared-ui/components/report-board/ReportBoard';
+import {
+  ReportBoard,
+  type ReportBoardColumnData,
+} from '@shared-ui/components/report-board/ReportBoard';
 import { ReportViewSwitcher } from '@shared-ui/components/report-board/ReportViewSwitcher';
 import { ReportStatusIcon, ReportStatusLabel } from '@shared-ui/lib/status';
 import { cn } from '@shared-ui/lib/utils';
@@ -43,7 +46,7 @@ const sortLabels: Record<PortalReportSort, MessageKey> = {
 
 interface Filters {
   projectId?: string;
-  status?: ReportStatus;
+  status?: string;
   q?: string;
   sort: PortalReportSort;
 }
@@ -64,17 +67,22 @@ function useReplyAuthor() {
 }
 
 function ReportRow({ report }: { report: PortalReportSummary }) {
-  const { t, locale } = useI18n();
+  const { t, tStatus, locale } = useI18n();
   const replyAuthor = useReplyAuthor();
   const reply = report.latestReply;
-  const waiting = report.status === 'open' || report.status === 'in_progress';
+  const waiting = report.statusInfo.category === 'open';
   return (
     <li>
       <Link
         to={`/reports/${encodeURIComponent(report.id)}`}
         className="flex w-full gap-4 px-5 py-4 text-left transition-colors hover:bg-primary-tint"
       >
-        <ReportStatusIcon status={report.status} className="mt-1" />
+        <ReportStatusIcon
+          status={report.status}
+          icon={report.statusInfo.icon}
+          color={report.statusInfo.color}
+          className="mt-1"
+        />
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span
@@ -85,7 +93,7 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
             {report.unread && <Badge size="sm">{t('newReply')}</Badge>}
           </div>
           <p className="text-xs text-muted-foreground">
-            {report.project.name} · {t(report.status)} ·{' '}
+            {report.project.name} · {tStatus(report.statusInfo)} ·{' '}
             {t('openedAgo', { time: relativeTime(report.createdAt, locale) })}
           </p>
           {reply ? (
@@ -129,7 +137,7 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
 }
 
 function BoardCard({ report }: { report: PortalReportSummary }) {
-  const { t, locale } = useI18n();
+  const { t, tStatus, locale } = useI18n();
   return (
     <div className="min-w-0 space-y-2">
       <span className="flex min-w-0 items-start gap-2 font-medium">
@@ -143,7 +151,12 @@ function BoardCard({ report }: { report: PortalReportSummary }) {
       </span>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
         <span className="break-words">{report.project.name}</span>
-        <ReportStatusLabel status={report.status} label={t(report.status)} />
+        <ReportStatusLabel
+          status={report.status}
+          label={tStatus(report.statusInfo)}
+          icon={report.statusInfo.icon}
+          color={report.statusInfo.color}
+        />
         {report.replyCount > 0 && (
           <span className="inline-flex items-center gap-1">
             <MessageSquare className="size-3.5" aria-hidden />
@@ -213,100 +226,157 @@ function ReportList({ query }: { query: ReturnType<typeof useReportList> }) {
   );
 }
 
-/** Reports per status for the current project and search, shared by the list and the board */
-function useStatusCounts(filters: Pick<Filters, 'projectId' | 'q'>) {
+/**
+ * The statuses the portal shows as tabs and columns, with the reports per status for the current
+ * project and search. Shared by the list and the board.
+ */
+function useStatusOverview(filters: Pick<Filters, 'projectId' | 'q'>) {
   return useQuery({
     queryKey: ['portal', 'reports', 'counts', filters],
     queryFn: ({ signal }) => portalApi.list({ ...filters, limit: 1 }, signal),
-    select: (list) => list.statusCounts,
+    select: (list) => ({ statuses: list.statuses, statusCounts: list.statusCounts }),
     placeholderData: keepPreviousData,
-  }).data;
+  });
 }
 
-function useColumn(status: ReportStatus, filters: Omit<Filters, 'status'>, filter?: ReportStatus) {
-  return useInfiniteQuery({
-    queryKey: ['portal', 'reports', 'board', filters, status],
-    enabled: !filter || status === filter,
+type BoardColumn = ReportBoardColumnData<PortalReportSummary>;
+
+/** Loads one status column and hands it to the board, so the number of columns can follow the workflow */
+function BoardColumnSource({
+  status,
+  filters,
+  included,
+  onColumn,
+}: {
+  status: PortalStatusInfo;
+  filters: Omit<Filters, 'status'>;
+  included: boolean;
+  onColumn: (status: string, column: BoardColumn) => void;
+}) {
+  const query = useInfiniteQuery({
+    queryKey: ['portal', 'reports', 'board', filters, status.id],
+    enabled: included,
     queryFn: async ({ pageParam, signal }) => {
-      const result = await portalApi.board({ ...filters, status, cursor: pageParam }, signal);
-      return result.columns[status];
+      const result = await portalApi.board(
+        { ...filters, status: status.id, cursor: pageParam },
+        signal
+      );
+      return result.columns[status.id] ?? { reports: [], nextCursor: null, total: 0 };
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
+  const { data, isPending, isFetchingNextPage, hasNextPage, isError, isFetchNextPageError } = query;
+  const { fetchNextPage, refetch } = query;
+  const column = useMemo<BoardColumn>(
+    () => ({
+      status: status.id,
+      icon: status.icon,
+      color: status.color,
+      items: included ? unique(data?.pages.flatMap((page) => page.reports) ?? []) : [],
+      total: included ? (data?.pages[0]?.total ?? 0) : 0,
+      loading: included && isPending,
+      loadingMore: isFetchingNextPage,
+      hasMore: included && hasNextPage,
+      error: included && isError,
+      onLoadMore: () => void fetchNextPage(),
+      onRetry: () => void (isFetchNextPageError ? fetchNextPage() : refetch()),
+    }),
+    [
+      status.id,
+      status.icon,
+      status.color,
+      included,
+      data,
+      isPending,
+      isFetchingNextPage,
+      hasNextPage,
+      isError,
+      isFetchNextPageError,
+      fetchNextPage,
+      refetch,
+    ]
+  );
+  useLayoutEffect(() => onColumn(status.id, column), [status.id, column, onColumn]);
+  return null;
 }
 
 function ReportsBoard({
   filters,
+  statuses,
   status,
+  onRetry,
 }: {
   filters: Omit<Filters, 'status'>;
-  status?: ReportStatus;
+  statuses: PortalStatusInfo[] | undefined;
+  status?: string;
+  /** Set when the statuses failed to load */
+  onRetry?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, tStatus } = useI18n();
   const navigate = useNavigate();
-  const [collapsed, setCollapsed] = useState<ReportStatus[]>([]);
-  const queries = [
-    useColumn('open', filters, status),
-    useColumn('in_progress', filters, status),
-    useColumn('resolved', filters, status),
-    useColumn('closed', filters, status),
-  ];
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [columnData, setColumnData] = useState<Record<string, BoardColumn>>({});
+  const handleColumn = useCallback((id: string, column: BoardColumn) => {
+    setColumnData((current) => (current[id] === column ? current : { ...current, [id]: column }));
+  }, []);
+  if (!statuses) return onRetry ? <QueryState retry={onRetry} /> : <QueryState loading />;
   return (
-    <ReportBoard
-      columns={REPORT_STATUSES.map((column, index) => {
-        const query = queries[index];
-        const included = !status || column === status;
-        return {
-          status: column,
-          items: included ? unique(query.data?.pages.flatMap((page) => page.reports) ?? []) : [],
-          total: included ? (query.data?.pages[0]?.total ?? 0) : 0,
-          loading: included && query.isPending,
-          loadingMore: query.isFetchingNextPage,
-          hasMore: included && query.hasNextPage,
-          error: included && query.isError,
-          onLoadMore: () => {
-            void query.fetchNextPage();
-          },
-          onRetry: () => {
-            void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch());
-          },
-        };
-      })}
-      statusLabels={{
-        open: t('open'),
-        in_progress: t('in_progress'),
-        resolved: t('resolved'),
-        closed: t('closed'),
-      }}
-      collapsed={collapsed}
-      onToggleCollapsed={(column) =>
-        setCollapsed((current) =>
-          current.includes(column)
-            ? current.filter((value) => value !== column)
-            : [...current, column]
-        )
-      }
-      getItemLabel={(report) => report.title}
-      renderCard={(report) => <BoardCard report={report} />}
-      onOpen={(report) => navigate(`/reports/${encodeURIComponent(report.id)}`)}
-      emptyColumnText={t('emptyColumn')}
-      labels={{
-        columnSummary: (label, total, collapsed) =>
-          t(collapsed ? 'columnCollapsed' : 'columnSummary', { label, total }),
-        collapseColumn: (label) => t('collapseColumn', { label }),
-        expandColumn: (label) => t('expandColumn', { label }),
-        openCard: (label) => t('openCard', { label }),
-        loadMore: () => t('loadMore'),
-        loadError: t('requestFailed'),
-        retry: t('retry'),
-      }}
-    />
+    <>
+      {statuses.map((info) => (
+        <BoardColumnSource
+          key={info.id}
+          status={info}
+          filters={filters}
+          included={!status || info.id === status}
+          onColumn={handleColumn}
+        />
+      ))}
+      <ReportBoard
+        columns={statuses.map(
+          (info) =>
+            columnData[info.id] ?? {
+              status: info.id,
+              icon: info.icon,
+              color: info.color,
+              items: [],
+              total: 0,
+              loading: true,
+              loadingMore: false,
+              hasMore: false,
+              onLoadMore: () => undefined,
+            }
+        )}
+        statusLabels={Object.fromEntries(statuses.map((info) => [info.id, tStatus(info)]))}
+        collapsed={collapsed}
+        onToggleCollapsed={(column) =>
+          setCollapsed((current) =>
+            current.includes(column)
+              ? current.filter((value) => value !== column)
+              : [...current, column]
+          )
+        }
+        getItemLabel={(report) => report.title}
+        renderCard={(report) => <BoardCard report={report} />}
+        onOpen={(report) => navigate(`/reports/${encodeURIComponent(report.id)}`)}
+        emptyColumnText={t('emptyColumn')}
+        labels={{
+          columnSummary: (label, total, collapsed) =>
+            t(collapsed ? 'columnCollapsed' : 'columnSummary', { label, total }),
+          collapseColumn: (label) => t('collapseColumn', { label }),
+          expandColumn: (label) => t('expandColumn', { label }),
+          openCard: (label) => t('openCard', { label }),
+          loadMore: () => t('loadMore'),
+          loadError: t('requestFailed'),
+          retry: t('retry'),
+        }}
+      />
+    </>
   );
 }
 
 export function MyReports() {
-  const { t, locale } = useI18n();
+  const { t, tStatus, locale } = useI18n();
   const heading = useAuth().operator ? 'teamReports' : 'myReports';
   const branding = useBranding();
   const projects = useProjects();
@@ -317,17 +387,28 @@ export function MyReports() {
     rawProjectId && projects.data && !projects.data.some((project) => project.id === rawProjectId)
   );
   const projectId = staleProjectId ? undefined : rawProjectId;
-  const status = REPORT_STATUSES.find((value) => value === search.get('status'));
+  const rawStatus = search.get('status') || undefined;
   const sort = PORTAL_REPORT_SORTS.find((value) => value === search.get('sort')) ?? 'updated';
   const q = search.get('q')?.trim() || undefined;
-  const board = search.get('view') === 'board';
   const [term, setTerm] = useState(q ?? '');
+  const overviewQuery = useStatusOverview({ projectId, q });
+  const overview = overviewQuery.data;
+  // Without a status to show as a column, the list is the only view that can show the reports.
+  const boardAvailable = overview?.statuses.length !== 0;
+  const board = boardAvailable && search.get('view') === 'board';
+  // A status the portal no longer shows falls back to all reports.
+  const status =
+    rawStatus && overview && !overview.statuses.some((info) => info.id === rawStatus)
+      ? undefined
+      : rawStatus;
   const list = useReportList({ projectId, status, q, sort }, !board);
-  const counts = useStatusCounts({ projectId, q });
 
   useEffect(() => {
     if (staleProjectId) filter('projectId', undefined, true);
   }, [staleProjectId]);
+  useEffect(() => {
+    if (rawStatus && status === undefined) filter('status', undefined, true);
+  }, [rawStatus, status]);
 
   useEffect(() => {
     document.title = `${unread ? `(${unread}) ` : ''}${t(heading)} | ${branding?.appName ?? 'BugPin'}`;
@@ -364,26 +445,26 @@ export function MyReports() {
         value={status ?? 'all'}
         onValueChange={(value) => filter('status', value === 'all' ? undefined : value)}
       >
-        <TabsList variant="line" aria-label={t('statusFilter')}>
-          <TabsTrigger value="all" className="gap-2">
-            {t('allStatuses')}
-            {counts && (
-              <Badge variant="secondary" size="sm">
-                {REPORT_STATUSES.reduce((total, value) => total + counts[value], 0)}
-              </Badge>
-            )}
-          </TabsTrigger>
-          {REPORT_STATUSES.map((value) => (
-            <TabsTrigger key={value} value={value} className="gap-2">
-              {t(value)}
-              {counts && (
+        <div className="max-w-full overflow-x-auto">
+          <TabsList variant="line" aria-label={t('statusFilter')}>
+            <TabsTrigger value="all" className="gap-2">
+              {t('allStatuses')}
+              {overview && (
                 <Badge variant="secondary" size="sm">
-                  {counts[value]}
+                  {Object.values(overview.statusCounts).reduce((total, count) => total + count, 0)}
                 </Badge>
               )}
             </TabsTrigger>
-          ))}
-        </TabsList>
+            {overview?.statuses.map((info) => (
+              <TabsTrigger key={info.id} value={info.id} className="gap-2">
+                {tStatus(info)}
+                <Badge variant="secondary" size="sm">
+                  {overview.statusCounts[info.id] ?? 0}
+                </Badge>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
       </Tabs>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-72">
@@ -435,17 +516,26 @@ export function MyReports() {
             ))}
           </SelectContent>
         </Select>
-        <div className="sm:ml-auto">
-          <ReportViewSwitcher
-            value={board ? 'board' : 'list'}
-            onChange={(value) => filter('view', value)}
-            labels={{ view: t('reportView'), list: t('list'), board: t('board') }}
-          />
-        </div>
+        {boardAvailable && (
+          <div className="sm:ml-auto">
+            <ReportViewSwitcher
+              value={board ? 'board' : 'list'}
+              onChange={(value) => filter('view', value)}
+              labels={{ view: t('reportView'), list: t('list'), board: t('board') }}
+            />
+          </div>
+        )}
       </div>
       {projects.isError && <QueryState retry={() => void projects.refetch()} />}
       {board ? (
-        <ReportsBoard filters={{ projectId, q, sort }} status={status} />
+        <ReportsBoard
+          filters={{ projectId, q, sort }}
+          statuses={overview?.statuses}
+          onRetry={
+            overviewQuery.isError && !overview ? () => void overviewQuery.refetch() : undefined
+          }
+          status={status}
+        />
       ) : (
         <ReportList query={list} />
       )}

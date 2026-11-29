@@ -36,6 +36,7 @@ export interface CreateReportData {
   source?: ReportSource;
   title: string;
   description?: string;
+  status?: ReportStatus;
   priority?: ReportPriority;
   assignedTo?: string;
   annotations?: object;
@@ -55,7 +56,6 @@ export interface IReportsRepository {
   delete(id: string): Promise<boolean>;
   bulkUpdate(ids: string[], updates: Partial<Report>): Promise<number>;
   countByProject(projectId: string): Promise<number>;
-  countPerProject(statuses: ReportStatus[]): Promise<Record<string, number>>;
   latestCreatedAtPerProject(): Promise<Record<string, string>>;
   getStats(projectId?: string): Promise<{
     total: number;

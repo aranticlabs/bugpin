@@ -267,4 +267,34 @@ describe('EmailTemplates', () => {
     });
     expect(screen.getByRole('tab', { name: /Français/ })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('shows the default content in place of a stored full document template', async () => {
+    mockApi({
+      overrides: {
+        newReport: { en: { subject: 'Old subject', html: '<!DOCTYPE html><html></html>' } },
+      },
+    });
+    renderWithProviders(<EmailTemplates />);
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Subject Line/i)).toHaveValue('Default subject')
+    );
+    expect(screen.getByLabelText('Email Body')).toHaveValue('<p>def</p>');
+  });
+
+  it('previews in the locale that is being edited', async () => {
+    mockApi();
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      data: { success: true, preview: { subject: 'S', html: '<p>H</p>' } },
+    } as never);
+    const user = userEvent.setup();
+    renderWithProviders(<EmailTemplates />);
+    await user.click(await screen.findByRole('tab', { name: /Deutsch/ }));
+    await user.click(await screen.findByRole('button', { name: 'Preview' }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        '/templates/preview',
+        expect.objectContaining({ type: 'newReport', locale: 'de' })
+      )
+    );
+  });
 });

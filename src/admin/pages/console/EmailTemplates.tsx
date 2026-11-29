@@ -22,6 +22,7 @@ import {
   type EmailTemplateType,
   type LocaleCode,
 } from '@shared/types';
+import { isDocumentTemplate } from '@shared/email-content';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { useConfirmUnsavedChanges } from '../../hooks/useConfirmUnsavedChanges';
 import { useSettings } from '../../hooks/useSettings';
@@ -121,6 +122,7 @@ const LOCALE_LABELS: Record<LocaleCode, string> = {
   es: 'Español',
   it: 'Italiano',
   ja: '日本語 (JP)',
+  'pt-BR': 'Português (BR)',
   zh: '中文 (简体) (CN)',
 };
 
@@ -137,17 +139,26 @@ const REPORTER_VARIABLES = [
 ];
 
 const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
-  reporterActivity: ['app.name', 'project.name', 'report.title', 'report.url'],
+  reporterActivity: [
+    'app.name',
+    'project.name',
+    'project.contextDisplay',
+    'report.title',
+    'report.url',
+  ],
   newReport: [
     'app.name',
     'app.url',
     'project.name',
+    'project.contextDisplay',
     'report.title',
     'report.description',
     'report.status',
     'report.statusFormatted',
+    'report.statusMark',
     'report.priority',
     'report.priorityFormatted',
+    'report.priorityMark',
     'report.url',
     'report.pageUrl',
     'report.createdAt',
@@ -156,30 +167,37 @@ const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
     'app.name',
     'app.url',
     'project.name',
+    'project.contextDisplay',
     'report.title',
     'report.description',
     'report.url',
     'oldStatus',
     'oldStatusFormatted',
+    'oldStatusMark',
     'newStatus',
     'newStatusFormatted',
+    'newStatusMark',
   ],
   priorityChange: [
     'app.name',
     'app.url',
     'project.name',
+    'project.contextDisplay',
     'report.title',
     'report.description',
     'report.url',
     'oldPriority',
     'oldPriorityFormatted',
+    'oldPriorityMark',
     'newPriority',
     'newPriorityFormatted',
+    'newPriorityMark',
   ],
   assignment: [
     'app.name',
     'app.url',
     'project.name',
+    'project.contextDisplay',
     'report.title',
     'report.description',
     'report.url',
@@ -192,12 +210,15 @@ const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
     'app.name',
     'app.url',
     'project.name',
+    'project.contextDisplay',
     'report.title',
     'report.description',
     'report.status',
     'report.statusFormatted',
+    'report.statusMark',
     'report.priority',
     'report.priorityFormatted',
+    'report.priorityMark',
   ],
   testEmail: ['app.name'],
   reporterLogin: ['app.name', 'app.url', 'reporter.loginUrl'],
@@ -210,8 +231,10 @@ const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
     'report.description',
     'report.status',
     'report.statusFormatted',
+    'report.statusMark',
     'report.priority',
     'report.priorityFormatted',
+    'report.priorityMark',
     'report.createdAt',
   ],
   reporterStatusChange: [
@@ -223,10 +246,10 @@ const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
     'report.description',
     'oldStatus',
     'oldStatusFormatted',
+    'oldStatusMark',
     'newStatus',
     'newStatusFormatted',
-    'reporterMessage',
-    'reporterMessageDisplay',
+    'newStatusMark',
   ],
   reporterPriorityChange: [
     ...REPORTER_VARIABLES,
@@ -237,8 +260,10 @@ const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
     'report.description',
     'oldPriority',
     'oldPriorityFormatted',
+    'oldPriorityMark',
     'newPriority',
     'newPriorityFormatted',
+    'newPriorityMark',
   ],
   reporterMessage: [
     ...REPORTER_VARIABLES,
@@ -248,8 +273,12 @@ const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
     'report.title',
     'report.status',
     'report.statusFormatted',
+    'report.statusMark',
     'sender.name',
     'message',
+    'messageFiles',
+    'messageFilesDisplay',
+    'messageFilesHint',
   ],
   reporterAssignment: [
     ...REPORTER_VARIABLES,
@@ -259,6 +288,7 @@ const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
     'report.title',
     'report.status',
     'report.statusFormatted',
+    'report.statusMark',
     'report.url',
     'assignee.name',
     'previousAssigneeName',
@@ -328,7 +358,10 @@ export function EmailTemplates() {
     if (!typeChanged && hasChanges) return;
     const next = emptyDraft();
     for (const code of SUPPORTED_LOCALES) {
-      const entry = customTemplates?.[selectedType]?.[code] ?? defaults[code] ?? defaults.en;
+      const stored = customTemplates?.[selectedType]?.[code];
+      // A stored full document is not used at send time, so the editor starts from the default
+      const override = stored && !isDocumentTemplate(stored.html) ? stored : undefined;
+      const entry = override ?? defaults[code] ?? defaults.en;
       if (entry) next[code] = { ...entry };
     }
     baseline.current = next;
@@ -375,6 +408,7 @@ export function EmailTemplates() {
       const entry = draft[activeLocale];
       const response = await api.post('/templates/preview', {
         type: selectedType,
+        locale: activeLocale,
         subject: entry.subject,
         html: entry.html,
       });
@@ -397,6 +431,7 @@ export function EmailTemplates() {
       const entry = draft[activeLocale];
       const response = await api.post('/templates/send-test', {
         type: selectedType,
+        locale: activeLocale,
         subject: entry.subject,
         html: entry.html,
         recipientEmail: user.email,

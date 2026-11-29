@@ -114,6 +114,22 @@ describe('useStaffEvents', () => {
     expect(source.close).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['priorities.updated', [['settings', 'priorities'], ['project-priorities'], ['reports']]],
+    ['channels.updated', [['settings', 'channels'], ['project-channels'], ['reports']]],
+  ])('refreshes the data behind a %s hint', (type, queryKeys) => {
+    vi.stubGlobal('EventSource', TestEventSource);
+    const queryClient = createTestQueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    renderWithQuery(<Harness />, { queryClient });
+
+    act(() => {
+      TestEventSource.instances[0].dispatchEvent(new MessageEvent(type, { data: '{}' }));
+    });
+
+    for (const queryKey of queryKeys) expect(invalidate).toHaveBeenCalledWith({ queryKey });
+  });
+
   it('opens no stream while staff data is unavailable', () => {
     vi.stubGlobal('EventSource', TestEventSource);
     renderWithQuery(<Harness enabled={false} />);

@@ -3,9 +3,6 @@ import type { GamificationProgress } from '@shared/types';
 /** Where the report page's back link leads when a report is opened from the dashboard */
 export const DASHBOARD_ORIGIN = { path: '/', label: 'Dashboard' };
 
-/** Reports filter for Open and In Progress, the reports that still need work */
-export const OPEN_STATUS_FILTER = 'open,in_progress';
-
 export type DayPart = 'morning' | 'day' | 'evening' | 'night';
 
 export const GREETINGS: Record<DayPart, string> = {
@@ -52,16 +49,6 @@ export function daysSince(iso: string, now = Date.now()): number {
 export function formatDay(value: string): string {
   const date = value.length === 10 ? new Date(`${value}T12:00:00`) : new Date(value);
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((part) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
 }
 
 /** Progress from the start of the current level to the next one, 0 to 100 */

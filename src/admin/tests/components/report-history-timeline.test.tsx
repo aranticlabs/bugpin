@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReportHistoryTimeline } from '../../components/report/ReportHistoryTimeline';
+import { workflowKeys, type WorkflowBundle } from '../../hooks/useWorkflow';
 import type { ReportHistoryEntry } from '@shared/types';
+import { EMPTY_WORKFLOW_LAYOUT, cloneDefaultWorkflowSettings } from '@shared/workflow';
 
 function entry(overrides: Partial<ReportHistoryEntry>): ReportHistoryEntry {
   return {
@@ -38,5 +41,29 @@ describe('ReportHistoryTimeline', () => {
   ])('describes %o', (overrides, text) => {
     render(<ReportHistoryTimeline entries={[entry(overrides)]} isLoading={false} />);
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("names statuses the way the report's own project workflow does", () => {
+    const custom = cloneDefaultWorkflowSettings();
+    custom.statuses = custom.statuses.map((status) =>
+      status.id === 'open' ? { ...status, label: 'Submitted' } : status
+    );
+    const client = new QueryClient();
+    client.setQueryData<WorkflowBundle>(workflowKeys.all, {
+      workflow: cloneDefaultWorkflowSettings(),
+      layout: EMPTY_WORKFLOW_LAYOUT,
+      projectWorkflows: { 'project-1': custom },
+    });
+    const change = entry({
+      action: 'status_changed',
+      oldValue: 'in_progress',
+      newValue: 'open',
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <ReportHistoryTimeline entries={[change]} isLoading={false} projectId="project-1" />
+      </QueryClientProvider>
+    );
+    expect(screen.getByText(/Submitted/)).toBeInTheDocument();
   });
 });

@@ -22,6 +22,9 @@ import {
 } from '../ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { ReportViewSwitcher } from '@shared-ui/components/report-board/ReportViewSwitcher';
+import { usePriorities } from '../../hooks/usePriorities';
+import { useWorkflow } from '../../hooks/useWorkflow';
+import { OPEN_STATUSES_OPTION } from '../../lib/openStatusFilter';
 import { AssigneeDisplay } from './ReportFields';
 
 export type ReportsFilterKey =
@@ -74,6 +77,12 @@ export function ReportsToolbar({
   onCreate,
 }: ReportsToolbarProps) {
   const { status, priority, projectId, assignedTo } = filters;
+  const { visibleStatuses, openStatusIds } = useWorkflow(projectId || null);
+  const { visiblePriorities } = usePriorities(projectId || null);
+  const openStatusLabel =
+    openStatusIds.join(',') === ACTIVE_REPORT_STATUSES.join(',')
+      ? 'Open + In Progress'
+      : 'All open';
 
   // Below xl the filters wrap onto their own row under search and the create button; from xl up
   // the wrapper dissolves so everything shares one row.
@@ -89,7 +98,7 @@ export function ReportsToolbar({
           aria-label="Search reports"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search reports..."
+          placeholder="Search reports"
           className="pl-10"
         />
       </form>
@@ -104,11 +113,15 @@ export function ReportsToolbar({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value={ACTIVE_REPORT_STATUSES.join(',')}>Open + In Progress</SelectItem>
-            <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="in_progress">In Progress</SelectItem>
-            <SelectItem value="resolved">Resolved</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
+            {/* With a single open status, that status's own option already covers it. */}
+            {(openStatusIds.length > 1 || status === OPEN_STATUSES_OPTION) && (
+              <SelectItem value={OPEN_STATUSES_OPTION}>{openStatusLabel}</SelectItem>
+            )}
+            {visibleStatuses.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {item.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
 
@@ -124,11 +137,11 @@ export function ReportsToolbar({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All priorities</SelectItem>
-            <SelectItem value="highest">Highest</SelectItem>
-            <SelectItem value="high">High</SelectItem>
-            <SelectItem value="medium">Medium</SelectItem>
-            <SelectItem value="low">Low</SelectItem>
-            <SelectItem value="lowest">Lowest</SelectItem>
+            {visiblePriorities.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {item.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
 

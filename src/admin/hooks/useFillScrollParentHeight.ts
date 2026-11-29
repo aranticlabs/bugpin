@@ -26,8 +26,16 @@ export function useFillScrollParentHeight<T extends HTMLElement>(
         const parentRect = parent.getBoundingClientRect();
         const rect = element.getBoundingClientRect();
         const top = rect.top - parentRect.top + parent.scrollTop;
-        const spaceBelow = content.getBoundingClientRect().bottom - rect.bottom;
-        setHeight(Math.max(minHeight, Math.floor(parent.clientHeight - top - spaceBelow)));
+        const spacer = content.querySelector<HTMLElement>('[data-floating-bar-spacer]');
+        const spacerGap = spacer?.parentElement
+          ? parseFloat(getComputedStyle(spacer.parentElement).rowGap) || 0
+          : 0;
+        const spacerHeight = spacer ? spacer.getBoundingClientRect().height + spacerGap : 0;
+        const spaceBelow = Math.max(
+          0,
+          content.getBoundingClientRect().bottom - rect.bottom - spacerHeight
+        );
+        setHeight(Math.max(minHeight, Math.floor(parent.clientHeight - top - spaceBelow - 1)));
       };
 
       measure();

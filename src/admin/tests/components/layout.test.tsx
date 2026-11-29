@@ -123,10 +123,10 @@ describe('Layout', () => {
   });
 
   it.each([
-    ['/settings/authentication', 'Access', 'Authentication'],
-    ['/settings/data-privacy', 'System', 'Privacy & Data'],
+    ['/settings/authentication', 'Security & Privacy', 'Authentication'],
+    ['/settings/data-privacy', 'Security & Privacy', 'Privacy & Data'],
     ['/settings/account/profile', 'Account', 'Profile'],
-    ['/settings/project-defaults/dialog', 'Project Defaults', 'Dialog'],
+    ['/settings/widget-defaults/dialog', 'Widget Defaults', 'Dialog'],
   ])('renders the settings breadcrumb on %s', async (path, group, page) => {
     renderWithProviders(
       <BrandingProvider>
@@ -157,7 +157,7 @@ describe('Layout', () => {
     );
 
     const breadcrumb = await screen.findByRole('navigation', { name: 'Breadcrumb' });
-    expect(breadcrumb).toHaveTextContent('SettingsAccessUsersDetails');
+    expect(breadcrumb).toHaveTextContent('SettingsTeamUsersDetails');
     expect(within(breadcrumb).getByRole('link', { name: 'Users' })).toHaveAttribute(
       'href',
       '/settings/users'

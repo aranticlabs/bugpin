@@ -20,6 +20,8 @@ type SaveHandler = () => Promise<unknown>;
 interface GuardEntry {
   save: SaveHandler;
   discard: () => void;
+  /** Query parameters whose change also leaves the form, for state that belongs to one view */
+  guardedSearchParams: () => readonly string[];
 }
 
 interface UnsavedChangesRegistry {
@@ -76,11 +78,19 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  // Only a change of path leaves the page. Query changes, such as switching tabs, keep the edits.
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      isDirty && currentLocation.pathname !== nextLocation.pathname
-  );
+  // A change of path leaves the page. Query changes, such as switching tabs, keep the edits,
+  // except the parameters a dirty form names because its changes only apply to that view.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (!isDirty) return false;
+    if (currentLocation.pathname !== nextLocation.pathname) return true;
+    const current = new URLSearchParams(currentLocation.search);
+    const next = new URLSearchParams(nextLocation.search);
+    return [...dirty.keys()].some((id) =>
+      (entries.current.get(id)?.guardedSearchParams() ?? []).some(
+        (key) => current.get(key) !== next.get(key)
+      )
+    );
+  });
 
   // Reloading or closing the browser tab can only show the browser's own confirmation.
   useEffect(() => {
@@ -126,7 +136,11 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
           description="You changed settings that are not saved yet. Save them before you leave, or discard them."
           onSave={() => saveForms([...dirty.keys()])}
           onSaved={proceed}
-          onDiscard={proceed}
+          onDiscard={() => {
+            // Forms that stay on screen, such as after a query change, need their edits undone.
+            for (const id of dirty.keys()) entries.current.get(id)?.discard();
+            proceed();
+          }}
           onCancel={() => {
             if (blocker.state === 'blocked') blocker.reset();
           }}
@@ -166,7 +180,7 @@ export function UnsavedChangesBar() {
 export function UnsavedChangesBarSpacer() {
   const saveBar = useContext(SaveBarContext);
   if (!saveBar?.hasChanges) return null;
-  return <div aria-hidden="true" className="h-16 shrink-0" />;
+  return <div aria-hidden="true" data-floating-bar-spacer="" className="h-16 shrink-0" />;
 }
 
 interface UnsavedChangesGuardProps {
@@ -177,19 +191,28 @@ interface UnsavedChangesGuardProps {
    * forms without it keep their own Save button and are only covered when leaving the page.
    */
   onDiscard?: () => void;
+  /** Query parameters whose change asks about the unsaved changes like leaving the page does */
+  guardedSearchParams?: readonly string[];
 }
 
 /** Registers a form with the UnsavedChangesProvider. Renders nothing. */
-export function UnsavedChangesGuard({ isDirty, onSave, onDiscard }: UnsavedChangesGuardProps) {
+export function UnsavedChangesGuard({
+  isDirty,
+  onSave,
+  onDiscard,
+  guardedSearchParams,
+}: UnsavedChangesGuardProps) {
   const registry = useContext(UnsavedChangesContext);
   const id = useId();
   const latestSave = useRef(onSave);
   const latestDiscard = useRef(onDiscard);
+  const latestParams = useRef(guardedSearchParams);
   const inSaveBar = onDiscard !== undefined;
 
   useEffect(() => {
     latestSave.current = onSave;
     latestDiscard.current = onDiscard;
+    latestParams.current = guardedSearchParams;
   });
 
   useEffect(() => {
@@ -197,6 +220,7 @@ export function UnsavedChangesGuard({ isDirty, onSave, onDiscard }: UnsavedChang
     registry.register(id, {
       save: () => latestSave.current(),
       discard: () => latestDiscard.current?.(),
+      guardedSearchParams: () => latestParams.current ?? [],
     });
     return () => registry.unregister(id);
   }, [registry, id]);
