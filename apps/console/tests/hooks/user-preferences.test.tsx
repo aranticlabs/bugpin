@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, screen, userEvent, waitFor } from '../utils';
 import { server } from '../mocks/server';
-import { usePreference } from '../../hooks/useUserPreferences';
-import { ThemePreferenceSync } from '../../components/ThemePreferenceSync';
-import { useTheme } from '../../contexts/ThemeContext';
+import { usePreference } from '../../src/hooks/useUserPreferences';
+import { ThemePreferenceSync } from '../../src/components/ThemePreferenceSync';
+import { useTheme } from '../../src/contexts/ThemeContext';
 
 let stored: Record<string, unknown>;
 let patches: Array<Record<string, unknown>>;

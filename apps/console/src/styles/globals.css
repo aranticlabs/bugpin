@@ -2,10 +2,10 @@
 @import 'tw-animate-css';
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
-@import '../../shared-ui/styles/tokens.css';
-@import '../../shared-ui/styles/base.css';
+@import '../../../../packages/shared-ui/src/styles/tokens.css';
+@import '../../../../packages/shared-ui/src/styles/base.css';
 
-@source '../../shared-ui';
+@source '../../../../packages/shared-ui/src';
 
 /* Same fade as the widget's launcher tooltip, so the preview appears with the same timing */
 @keyframes bugpin-tooltip-fade-in {

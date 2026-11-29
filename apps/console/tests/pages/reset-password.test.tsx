@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { renderWithProviders, screen, userEvent, waitFor } from '../utils';
-import { ResetPassword } from '../../pages/ResetPassword';
+import { ResetPassword } from '../../src/pages/ResetPassword';
 
 function renderPage(search: string) {
   return renderWithProviders(

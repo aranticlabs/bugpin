@@ -24,7 +24,7 @@ import {
   type ProjectSettingsSection,
 } from '../../components/project/ProjectSettingsPanel';
 import { Reports } from './Reports';
-import { Webhooks } from '../console/Webhooks';
+import { Webhooks } from '../settings/Webhooks';
 import type { PinnedProject, ProjectSummary } from '@shared/types';
 
 type ApiError = Error & { response?: { data?: { message?: string } } };

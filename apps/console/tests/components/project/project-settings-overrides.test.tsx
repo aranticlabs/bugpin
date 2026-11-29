@@ -5,7 +5,7 @@ import { renderWithQueryAndRouter, screen, userEvent, waitFor, within } from '..
 import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
-} from '../../../components/project/ProjectSettingsPanel';
+} from '../../../src/components/project/ProjectSettingsPanel';
 import type { Project, ProjectNotificationDefaults, ProjectSettings } from '@shared/types';
 
 const overrides: ProjectSettings = {

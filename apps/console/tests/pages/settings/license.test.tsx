@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
-import { License } from '../../../pages/console/License';
-import { licenseApi, type LicenseStatus } from '../../../api/license';
+import { License } from '../../../src/pages/settings/License';
+import { licenseApi, type LicenseStatus } from '../../../src/api/license';
 import { ENTERPRISE_AGREEMENT_VERSION, ENTERPRISE_AGREEMENT_URL } from '@shared/enterprise-license';
 
 afterEach(() => vi.restoreAllMocks());
@@ -22,7 +22,7 @@ it('shows a retryable error instead of an activation form when license status ca
 });
 
 it('recovers the activated card after a failed status refresh without requiring reactivation', async () => {
-  const { api } = await import('../../../api/client');
+  const { api } = await import('../../../src/api/client');
   vi.spyOn(api, 'get').mockResolvedValue({
     data: { projects: [{ id: 'proj_one', name: 'Project One' }] },
   });
@@ -88,7 +88,7 @@ it('waits for the updated status after activation instead of displaying an empty
 });
 
 it('shows a synced inactive license with its details and allows sync to restore it', async () => {
-  const { api } = await import('../../../api/client');
+  const { api } = await import('../../../src/api/client');
   vi.spyOn(api, 'get').mockResolvedValue({ data: { projects: [] } });
   const active: LicenseStatus = {
     eeAvailable: true,
@@ -147,7 +147,7 @@ it.each([
 );
 
 it('treats a project selection that was changed back as unchanged', async () => {
-  const { api } = await import('../../../api/client');
+  const { api } = await import('../../../src/api/client');
   vi.spyOn(api, 'get').mockResolvedValue({
     data: {
       projects: [
@@ -309,7 +309,7 @@ it('keeps project selection and agreement acceptance in the dialog through an ac
     usedProjects: licensed ? 1 : undefined,
     licensedProjectIds: licensed ? ['proj_one'] : undefined,
   }));
-  const { api } = await import('../../../api/client');
+  const { api } = await import('../../../src/api/client');
   vi.spyOn(api, 'get').mockResolvedValue({ data: { projects } });
   const activate = vi
     .spyOn(licenseApi, 'activate')
@@ -357,7 +357,7 @@ it('keeps project selection and agreement acceptance in the dialog through an ac
 });
 
 it('syncs an increased allowance without reactivation and lets the admin allocate the new slot', async () => {
-  const { api } = await import('../../../api/client');
+  const { api } = await import('../../../src/api/client');
   const projects = [
     { id: 'proj_one', name: 'Project One' },
     { id: 'proj_two', name: 'Project Two' },

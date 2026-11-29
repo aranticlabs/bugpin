@@ -4,7 +4,7 @@ import { DEFAULT_WORKFLOW_SETTINGS, EMPTY_WORKFLOW_LAYOUT } from '@shared/workfl
 import type { WorkflowSettings } from '@shared/workflow';
 import { server } from '../../mocks/server';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { ProjectWorkflow } from '../../../components/project/ProjectWorkflow';
+import { ProjectWorkflow } from '../../../src/components/project/ProjectWorkflow';
 
 function mockProjectWorkflow(initialCustom: boolean) {
   const calls = { puts: [] as WorkflowSettings[], deletes: 0 };

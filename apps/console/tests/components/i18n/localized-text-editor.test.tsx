@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { renderWithQuery as render } from '../../utils';
 import userEvent from '@testing-library/user-event';
-import { LocalizedTextEditor } from '../../../components/i18n/LocalizedTextEditor';
+import { LocalizedTextEditor } from '../../../src/components/i18n/LocalizedTextEditor';
 
 describe('LocalizedTextEditor', () => {
   it('renders the override switch off when project value is undefined', () => {

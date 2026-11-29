@@ -5,10 +5,10 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { mockUsers } from '../../mocks/handlers';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
-import { mockSettingsServer } from '../console/settingsServer';
-import { useAuth } from '../../../contexts/AuthContext';
-import { SettingsRouter } from '../../../pages/settings/SettingsRouter';
-import { api } from '../../../api/client';
+import { mockSettingsServer } from './settingsServer';
+import { useAuth } from '../../../src/contexts/AuthContext';
+import { SettingsRouter } from '../../../src/pages/settings/SettingsRouter';
+import { api } from '../../../src/api/client';
 import type { User } from '@shared/types';
 
 function CurrentPath() {

@@ -11,7 +11,7 @@ interface BrandingContextType {
 
 const BrandingContext = createContext<BrandingContextType | undefined>(undefined);
 
-export const ADMIN_THEME_STYLE_ID = 'bugpin-admin-theme';
+export const CONSOLE_THEME_STYLE_ID = 'bugpin-console-theme';
 
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -40,7 +40,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     }
 
     if (config.adminThemeColors) {
-      applyButtonColors(ADMIN_THEME_STYLE_ID, config.adminThemeColors);
+      applyButtonColors(CONSOLE_THEME_STYLE_ID, config.adminThemeColors);
     }
   }, [config]);
 

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderWithQueryAndRouter, screen, userEvent, waitFor, within } from '../../utils';
-import { Dialog } from '../../../pages/widget/Dialog';
-import { Button } from '../../../pages/widget/Button';
-import { api } from '../../../api/client';
+import { Dialog } from '../../../src/pages/widget/Dialog';
+import { Button } from '../../../src/pages/widget/Button';
+import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
 
 const brandingApiMocks = vi.hoisted(() => ({
@@ -10,12 +10,12 @@ const brandingApiMocks = vi.hoisted(() => ({
   updateWidgetPrimaryColors: vi.fn(),
 }));
 
-vi.mock('../../../api/branding', () => ({
+vi.mock('../../../src/api/branding', () => ({
   brandingApi: brandingApiMocks,
 }));
 
-vi.mock('../../../components/WidgetDialogSettingsForm', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../components/WidgetDialogSettingsForm')>()),
+vi.mock('../../../src/components/WidgetDialogSettingsForm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/components/WidgetDialogSettingsForm')>()),
   WidgetDialogSettingsForm: ({
     onChange,
     colorMode,
@@ -37,9 +37,9 @@ vi.mock('../../../components/WidgetDialogSettingsForm', async (importOriginal) =
   ),
 }));
 
-vi.mock('../../../components/WidgetLauncherButtonSettingsForm', async (importOriginal) => ({
+vi.mock('../../../src/components/WidgetLauncherButtonSettingsForm', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('../../../components/WidgetLauncherButtonSettingsForm')
+    typeof import('../../../src/components/WidgetLauncherButtonSettingsForm')
   >()),
   WidgetLauncherButtonSettingsForm: ({
     onChange,

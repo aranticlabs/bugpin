@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ReportHistoryTimeline } from '../../components/report/ReportHistoryTimeline';
-import { workflowKeys, type WorkflowBundle } from '../../hooks/useWorkflow';
+import { ReportHistoryTimeline } from '../../src/components/report/ReportHistoryTimeline';
+import { workflowKeys, type WorkflowBundle } from '../../src/hooks/useWorkflow';
 import type { ReportHistoryEntry } from '@shared/types';
 import { EMPTY_WORKFLOW_LAYOUT, cloneDefaultWorkflowSettings } from '@shared/workflow';
 

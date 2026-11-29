@@ -7,10 +7,10 @@ import {
   type MemoryRouterProps,
 } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthProvider } from '../contexts/AuthContext';
-import { BrandingProvider } from '../contexts/BrandingContext';
-import { ThemeProvider } from '../contexts/ThemeContext';
-import { UnsavedChangesBar, UnsavedChangesProvider } from '../components/UnsavedChangesGuard';
+import { AuthProvider } from '../src/contexts/AuthContext';
+import { BrandingProvider } from '../src/contexts/BrandingContext';
+import { ThemeProvider } from '../src/contexts/ThemeContext';
+import { UnsavedChangesBar, UnsavedChangesProvider } from '../src/components/UnsavedChangesGuard';
 
 // Create a new QueryClient for each test
 export function createTestQueryClient() {

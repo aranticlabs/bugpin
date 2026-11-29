@@ -15,7 +15,7 @@ import {
   useFetchGitHubLabels,
   useFetchGitHubAssignees,
   useSetSyncMode,
-} from '../../hooks/useIntegrations';
+} from '../../src/hooks/useIntegrations';
 
 vi.mock('sonner', () => ({
   toast: {

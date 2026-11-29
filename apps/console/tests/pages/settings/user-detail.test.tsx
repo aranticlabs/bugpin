@@ -6,8 +6,8 @@ import { toast } from 'sonner';
 import { server } from '../../mocks/server';
 import { mockUsers } from '../../mocks/handlers';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
-import { useAuth } from '../../../contexts/AuthContext';
-import { UserDetail } from '../../../pages/settings/UserDetail';
+import { useAuth } from '../../../src/contexts/AuthContext';
+import { UserDetail } from '../../../src/pages/settings/UserDetail';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

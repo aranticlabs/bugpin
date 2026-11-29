@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { ProjectReporterPortalSection } from '../../../components/project/settings/ProjectReporterPortalSection';
-import { projectSettingsToForm } from '../../../components/project/settings/projectSettingsForm';
+import { ProjectReporterPortalSection } from '../../../src/components/project/settings/ProjectReporterPortalSection';
+import { projectSettingsToForm } from '../../../src/components/project/settings/projectSettingsForm';
 import { toast } from 'sonner';
 import type { ProjectSettings } from '@shared/types';
 

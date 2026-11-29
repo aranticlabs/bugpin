@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { renderWithProviders } from '../../utils';
-import { Dashboard } from '../../../pages/workspace/Dashboard';
+import { Dashboard } from '../../../src/pages/workspace/Dashboard';
 import { server } from '../../mocks/server';
 import { mockDashboardOverview, mockDashboardPersonal, mockUsers } from '../../mocks/handlers';
 import { cloneDefaultPrioritySettings } from '@shared/priorities';

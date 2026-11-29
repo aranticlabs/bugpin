@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { Language } from '../../../pages/widget/Language';
-import { api } from '../../../api/client';
+import { Language } from '../../../src/pages/widget/Language';
+import { api } from '../../../src/api/client';
 
 vi.mock('sonner', () => ({
   toast: {

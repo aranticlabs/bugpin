@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { EmailTemplates } from '../../../pages/console/EmailTemplates';
-import { api } from '../../../api/client';
+import { EmailTemplates } from '../../../src/pages/settings/EmailTemplates';
+import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
 
 const licenseApiMocks = vi.hoisted(() => ({
   getFeatures: vi.fn(),
 }));
 
-vi.mock('../../../api/license', () => ({
+vi.mock('../../../src/api/license', () => ({
   licenseApi: licenseApiMocks,
 }));
 
@@ -20,7 +20,7 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('../../../components/email/TemplateEditor', () => ({
+vi.mock('../../../src/components/email/TemplateEditor', () => ({
   TemplateEditor: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => (
     <textarea
       aria-label="Email Body"
@@ -30,15 +30,15 @@ vi.mock('../../../components/email/TemplateEditor', () => ({
   ),
 }));
 
-vi.mock('../../../components/email/TemplatePreview', () => ({
+vi.mock('../../../src/components/email/TemplatePreview', () => ({
   TemplatePreview: () => <div data-testid="template-preview" />,
 }));
 
-vi.mock('../../../components/email/VariablesReference', () => ({
+vi.mock('../../../src/components/email/VariablesReference', () => ({
   VariablesReference: () => <div data-testid="variables-reference" />,
 }));
 
-vi.mock('../../../contexts/AuthContext', async () => {
+vi.mock('../../../src/contexts/AuthContext', async () => {
   const React = await import('react');
   return {
     useAuth: () => ({

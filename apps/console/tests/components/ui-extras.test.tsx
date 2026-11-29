@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, userEvent } from '../utils';
-import { Textarea } from '../../components/ui/textarea';
-import { Separator } from '../../components/ui/separator';
+import { Textarea } from '../../src/components/ui/textarea';
+import { Separator } from '../../src/components/ui/separator';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '../../components/ui/collapsible';
+} from '../../src/components/ui/collapsible';
 
 describe('ui primitives', () => {
   it('renders textarea and separator variants', () => {

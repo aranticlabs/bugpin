@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Slider } from '../../../components/ui/slider';
+import { Slider } from '../../../src/components/ui/slider';
 
 function ZoomSlider() {
   const [zoom, setZoom] = useState(1);

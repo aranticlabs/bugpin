@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { api } from '../../../api/client';
-import type { ProxyTokenStatus } from '../../../api/proxy-token';
-import { ProxyTokenCard } from '../../../pages/console/Security';
+import { api } from '../../../src/api/client';
+import type { ProxyTokenStatus } from '../../../src/api/proxy-token';
+import { ProxyTokenCard } from '../../../src/pages/settings/Security';
 import { renderWithQuery, screen, userEvent, waitFor, within } from '../../utils';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ProjectWhitelistForm } from '../../../components/project/ProjectWhitelistForm';
+import { ProjectWhitelistForm } from '../../../src/components/project/ProjectWhitelistForm';
 import { render, screen, userEvent } from '../../utils';
 import { toast } from 'sonner';
 

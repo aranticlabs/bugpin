@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { waitFor } from '@testing-library/react';
-import { IntegrationDialog } from '../../components/IntegrationDialog';
+import { IntegrationDialog } from '../../src/components/IntegrationDialog';
 import { render, screen, userEvent } from '../utils';
 import type { Integration } from '@shared/types';
 
@@ -12,7 +12,7 @@ const mockFetchLabels = vi.fn();
 const mockFetchAssignees = vi.fn();
 const mockSetSyncMode = vi.fn();
 
-vi.mock('../../hooks/useIntegrations', () => ({
+vi.mock('../../src/hooks/useIntegrations', () => ({
   useCreateIntegration: () => ({ mutateAsync: mockCreateIntegration, isPending: false }),
   useUpdateIntegration: () => ({ mutateAsync: mockUpdateIntegration, isPending: false }),
   useTestIntegration: () => ({ mutateAsync: mockTestIntegration, isPending: false }),
@@ -22,7 +22,7 @@ vi.mock('../../hooks/useIntegrations', () => ({
   useSetSyncMode: () => ({ mutateAsync: mockSetSyncMode, isPending: false }),
 }));
 
-vi.mock('../../components/SyncExistingReportsDialog', () => ({
+vi.mock('../../src/components/SyncExistingReportsDialog', () => ({
   SyncExistingReportsDialog: () => null,
 }));
 

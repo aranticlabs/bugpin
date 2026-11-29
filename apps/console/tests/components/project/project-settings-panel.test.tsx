@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
 import { renderWithQuery, screen, userEvent, waitFor } from '../../utils';
-import { UnsavedChangesBar, UnsavedChangesProvider } from '../../../components/UnsavedChangesGuard';
+import {
+  UnsavedChangesBar,
+  UnsavedChangesProvider,
+} from '../../../src/components/UnsavedChangesGuard';
 import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
-} from '../../../components/project/ProjectSettingsPanel';
+} from '../../../src/components/project/ProjectSettingsPanel';
 import type { Project, ProjectNotificationDefaults } from '@shared/types';
 import { toast } from 'sonner';
 
@@ -17,7 +20,7 @@ const { mockGet, mockPatch, mockDelete, mockGetConfig } = vi.hoisted(() => ({
   mockGetConfig: vi.fn(),
 }));
 
-vi.mock('../../../api/client', () => ({
+vi.mock('../../../src/api/client', () => ({
   api: {
     get: mockGet,
     patch: mockPatch,
@@ -25,49 +28,49 @@ vi.mock('../../../api/client', () => ({
   },
 }));
 
-vi.mock('../../../api/branding', () => ({
+vi.mock('../../../src/api/branding', () => ({
   brandingApi: {
     getConfig: mockGetConfig,
   },
 }));
 
-vi.mock('../../../components/WidgetDialogSettingsForm', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../components/WidgetDialogSettingsForm')>()),
+vi.mock('../../../src/components/WidgetDialogSettingsForm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/components/WidgetDialogSettingsForm')>()),
   WidgetDialogSettingsForm: ({ disabled }: { disabled?: boolean }) => (
     <p data-disabled={disabled ? 'true' : 'false'}>Widget dialog fields</p>
   ),
 }));
 
-vi.mock('../../../components/WidgetLauncherButtonSettingsForm', async (importOriginal) => ({
+vi.mock('../../../src/components/WidgetLauncherButtonSettingsForm', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('../../../components/WidgetLauncherButtonSettingsForm')
+    typeof import('../../../src/components/WidgetLauncherButtonSettingsForm')
   >()),
   WidgetLauncherButtonSettingsForm: ({ disabled }: { disabled?: boolean }) => (
     <p data-disabled={disabled ? 'true' : 'false'}>Launcher button fields</p>
   ),
 }));
 
-vi.mock('../../../components/ScreenshotSettingsForm', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../components/ScreenshotSettingsForm')>()),
+vi.mock('../../../src/components/ScreenshotSettingsForm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/components/ScreenshotSettingsForm')>()),
   ScreenshotSettingsForm: ({ disabled }: { disabled?: boolean }) => (
     <p data-disabled={disabled ? 'true' : 'false'}>Screenshot fields</p>
   ),
 }));
 
-vi.mock('../../../components/RecordingSettingsForm', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../components/RecordingSettingsForm')>()),
+vi.mock('../../../src/components/RecordingSettingsForm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/components/RecordingSettingsForm')>()),
   RecordingSettingsForm: ({ disabled }: { disabled?: boolean }) => (
     <p data-disabled={disabled ? 'true' : 'false'}>Recording fields</p>
   ),
 }));
 
-vi.mock('../../../components/NotificationSettingsForm', () => ({
+vi.mock('../../../src/components/NotificationSettingsForm', () => ({
   NotificationSettingsForm: ({ disabled }: { disabled?: boolean }) => (
     <p data-disabled={disabled ? 'true' : 'false'}>Team notification fields</p>
   ),
 }));
 
-vi.mock('../../../components/project/ProjectWhitelistForm', () => ({
+vi.mock('../../../src/components/project/ProjectWhitelistForm', () => ({
   ProjectWhitelistForm: ({ disabled }: { disabled?: boolean }) => (
     <p data-disabled={disabled ? 'true' : 'false'}>Allowed domain fields</p>
   ),

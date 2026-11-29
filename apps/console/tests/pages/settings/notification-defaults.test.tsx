@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http } from 'msw';
 import { server } from '../../mocks/server';
 import { renderWithProviders } from '../../utils';
-import { NotificationDefaults } from '../../../pages/console/NotificationDefaults';
+import { NotificationDefaults } from '../../../src/pages/settings/NotificationDefaults';
 import { mockSettingsServer } from './settingsServer';
 
 describe('NotificationDefaults', () => {

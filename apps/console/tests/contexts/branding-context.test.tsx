@@ -1,16 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
-import { brandingApi } from '../../api/branding';
+import { brandingApi } from '../../src/api/branding';
 import { renderWithQuery, screen, userEvent, waitFor } from '../utils';
 import { buildButtonColorsCss } from '@shared-ui/theme/button-colors';
 import {
-  ADMIN_THEME_STYLE_ID,
+  CONSOLE_THEME_STYLE_ID,
   BrandingProvider,
   useBranding,
-} from '../../contexts/BrandingContext';
+} from '../../src/contexts/BrandingContext';
 import { mockBrandingConfig } from '../mocks/handlers';
 
 function themeCss(): string {
-  return document.getElementById(ADMIN_THEME_STYLE_ID)?.textContent ?? '';
+  return document.getElementById(CONSOLE_THEME_STYLE_ID)?.textContent ?? '';
 }
 
 function BrandingConsumer() {

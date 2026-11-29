@@ -3,7 +3,7 @@ import {
   toPngFileName,
   validateImageFile,
   type ImageFileRules,
-} from '../../../components/branding/imageFile';
+} from '../../../src/components/branding/imageFile';
 
 const rules: ImageFileRules = {
   types: ['image/png', 'image/jpeg'],

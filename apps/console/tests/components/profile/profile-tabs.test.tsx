@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { renderWithProviders } from '../../utils';
 import { server } from '../../mocks/server';
 import { mockDashboardPersonal } from '../../mocks/handlers';
-import { ProfileTabs } from '../../../components/profile/ProfileTabs';
+import { ProfileTabs } from '../../../src/components/profile/ProfileTabs';
 import type { GamificationSelf } from '@shared/types';
 
 function gamificationFor(self: GamificationSelf) {

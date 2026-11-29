@@ -26,7 +26,7 @@ import {
   SidebarSeparator,
   SidebarTrigger,
   useSidebar,
-} from '../../components/ui/sidebar';
+} from '../../src/components/ui/sidebar';
 
 function SidebarDemo({
   width,

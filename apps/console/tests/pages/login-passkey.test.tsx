@@ -5,8 +5,8 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthProvider } from '../../contexts/AuthContext';
-import { Login } from '../../pages/Login';
+import { AuthProvider } from '../../src/contexts/AuthContext';
+import { Login } from '../../src/pages/Login';
 import type { User } from '@shared/types';
 
 const signedInUser: User = {
@@ -24,8 +24,8 @@ const passkeys = vi.hoisted(() => ({
   verifyPasskeySecondFactor: vi.fn(),
 }));
 
-vi.mock('../../lib/passkeys', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/passkeys')>();
+vi.mock('../../src/lib/passkeys', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/lib/passkeys')>();
   return {
     ...actual,
     passkeysSupported: () => true,

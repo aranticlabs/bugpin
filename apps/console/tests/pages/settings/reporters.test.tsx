@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
-import { Reporters } from '../../../pages/console/Reporters';
+import { Reporters } from '../../../src/pages/settings/Reporters';
 import type { ReporterSummary } from '@shared/reporter-types';
 
 const reporter: ReporterSummary = {

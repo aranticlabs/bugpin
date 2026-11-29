@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../src/components/ui/tabs';
 
 it('opts into line tabs while keeping nested lists segmented by default', () => {
   render(

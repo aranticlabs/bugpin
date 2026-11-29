@@ -2,8 +2,11 @@ import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
 import { render, screen, userEvent, waitFor } from '../utils';
-import { UnsavedChangesGuard, UnsavedChangesProvider } from '../../components/UnsavedChangesGuard';
-import { useConfirmUnsavedChanges } from '../../hooks/useConfirmUnsavedChanges';
+import {
+  UnsavedChangesGuard,
+  UnsavedChangesProvider,
+} from '../../src/components/UnsavedChangesGuard';
+import { useConfirmUnsavedChanges } from '../../src/hooks/useConfirmUnsavedChanges';
 
 function DirtyForm({ name, onSave }: { name: string; onSave: () => Promise<unknown> }) {
   const [dirty, setDirty] = useState(false);

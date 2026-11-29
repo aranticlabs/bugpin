@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, userEvent } from '../../utils';
-import { ProjectIntegrations } from '../../../components/project/ProjectIntegrations';
+import { ProjectIntegrations } from '../../../src/components/project/ProjectIntegrations';
 import type { Integration } from '@shared/types';
 
 const mockDeleteIntegration = vi.fn();
@@ -10,15 +10,15 @@ const mockTestIntegration = vi.fn();
 let integrationsData: Integration[] = [];
 let integrationsLoading = false;
 
-vi.mock('../../../hooks/useIntegrations', () => ({
+vi.mock('../../../src/hooks/useIntegrations', () => ({
   useIntegrations: () => ({ data: integrationsData, isLoading: integrationsLoading }),
   useDeleteIntegration: () => ({ mutateAsync: mockDeleteIntegration, isPending: false }),
   useUpdateIntegration: () => ({ mutateAsync: mockUpdateIntegration, isPending: false }),
   useTestIntegration: () => ({ mutateAsync: mockTestIntegration, isPending: false }),
 }));
 
-vi.mock('../../../lib/integration-types', async () => {
-  const { Github } = await import('../../../components/icons/Github');
+vi.mock('../../../src/lib/integration-types', async () => {
+  const { Github } = await import('../../../src/components/icons/Github');
   return {
     CE_INTEGRATION_TYPES: [
       {

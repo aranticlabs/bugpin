@@ -5,8 +5,8 @@ import {
   pathVertices,
   routeAroundNodes,
   type RoutePoint,
-} from '../../components/workflow/edgeRouting';
-import type { Rect } from '../../components/workflow/workflowGraph';
+} from '../../src/components/workflow/edgeRouting';
+import type { Rect } from '../../src/components/workflow/workflowGraph';
 
 // Statuses side by side in one row, 150 wide and 50 high, 160 apart.
 const LEFT: Rect = { x: 0, y: 0, width: 150, height: 50 };

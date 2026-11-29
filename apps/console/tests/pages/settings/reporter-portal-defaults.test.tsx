@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { toast } from 'sonner';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
 import { server } from '../../mocks/server';
-import { ReporterPortalDefaults } from '../../../pages/console/ReporterPortalDefaults';
+import { ReporterPortalDefaults } from '../../../src/pages/settings/ReporterPortalDefaults';
 import { mockSettingsServer } from './settingsServer';
 
 vi.mock('sonner', () => ({

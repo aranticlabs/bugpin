@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
-import { Capture } from '../../../pages/widget/Capture';
+import { Capture } from '../../../src/pages/widget/Capture';
 import { mockSettingsServer } from './settingsServer';
 
 vi.mock('sonner', () => ({

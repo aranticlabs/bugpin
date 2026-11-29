@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
-import { Storage } from '../../../pages/console/Storage';
+import { Storage } from '../../../src/pages/settings/Storage';
 import { server } from '../../mocks/server';
 import { http, HttpResponse } from 'msw';
-import { api } from '../../../api/client';
+import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
 import { mockSettingsServer } from './settingsServer';
 
@@ -19,7 +19,7 @@ const licenseApiMocks = vi.hoisted(() => ({
   getFeatures: vi.fn(),
 }));
 
-vi.mock('../../../api/license', () => ({
+vi.mock('../../../src/api/license', () => ({
   licenseApi: licenseApiMocks,
 }));
 

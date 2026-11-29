@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { createTestQueryClient } from '../utils';
-import { useUpdateSettings } from '../../hooks/useSettings';
+import { useUpdateSettings } from '../../src/hooks/useSettings';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

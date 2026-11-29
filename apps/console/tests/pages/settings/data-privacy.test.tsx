@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
-import { DataPrivacy } from '../../../pages/console/DataPrivacy';
+import { DataPrivacy } from '../../../src/pages/settings/DataPrivacy';
 import { toast } from 'sonner';
 import { mockSettingsServer } from './settingsServer';
 

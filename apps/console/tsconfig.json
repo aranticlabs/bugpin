@@ -22,10 +22,10 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "paths": {
-      "@shared/*": ["../shared/*"],
-      "@shared-ui/*": ["../shared-ui/*"]
+      "@shared/*": ["../../packages/shared/src/*"],
+      "@shared-ui/*": ["../../packages/shared-ui/src/*"]
     }
   },
-  "include": ["./**/*.ts", "./**/*.tsx"],
-  "exclude": ["node_modules", "prototypes"]
+  "include": ["src", "tests", "vite.config.ts"],
+  "exclude": ["node_modules"]
 }

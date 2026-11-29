@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { MyNotificationsCard } from '../../../components/profile/MyNotificationsCard';
+import { MyNotificationsCard } from '../../../src/components/profile/MyNotificationsCard';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

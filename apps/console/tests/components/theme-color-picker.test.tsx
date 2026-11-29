@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ThemeColorPicker } from '../../components/ThemeColorPicker';
-import { ColorPicker } from '../../components/ui/color-picker';
+import { ThemeColorPicker } from '../../src/components/ThemeColorPicker';
+import { ColorPicker } from '../../src/components/ui/color-picker';
 
 vi.mock('react-colorful', () => ({
   HexColorPicker: ({ onChange }: { onChange: (value: string) => void }) => (

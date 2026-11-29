@@ -3,8 +3,8 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { mockUsers } from '../../mocks/handlers';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
-import { Users } from '../../../pages/console/Users';
-import { api } from '../../../api/client';
+import { Users } from '../../../src/pages/settings/Users';
+import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
 
 vi.mock('sonner', () => ({

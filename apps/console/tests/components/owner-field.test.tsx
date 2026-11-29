@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { renderWithQuery, screen, userEvent, waitFor, within } from '../utils';
-import { OwnerField } from '../../components/report/OwnerField';
+import { OwnerField } from '../../src/components/report/OwnerField';
 
 describe('OwnerField', () => {
   it('offers an optional invitation only when making a report claimable and sends its message', async () => {

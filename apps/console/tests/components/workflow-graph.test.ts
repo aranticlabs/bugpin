@@ -21,7 +21,7 @@ import {
   setTransitionSides,
   sidesFromHandles,
   toggleStatusArchived,
-} from '../../components/workflow/workflowGraph';
+} from '../../src/components/workflow/workflowGraph';
 
 function workflowWith(changes: Partial<WorkflowSettings> = {}): WorkflowSettings {
   return { ...cloneDefaultWorkflowSettings(), ...changes };

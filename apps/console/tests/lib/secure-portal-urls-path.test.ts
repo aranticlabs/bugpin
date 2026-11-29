@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { securePortalUrlsPath } from '../../lib/securePortalUrlsPath';
+import { securePortalUrlsPath } from '../../src/lib/securePortalUrlsPath';
 
 describe('securePortalUrlsPath', () => {
   it.each([

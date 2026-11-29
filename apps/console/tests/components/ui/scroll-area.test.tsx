@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ScrollArea } from '../../../components/ui/scroll-area';
+import { ScrollArea } from '../../../src/components/ui/scroll-area';
 import {
   Dialog,
   DialogBody,
@@ -9,8 +9,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '../../../components/ui/dialog';
-import { Table, TableBody, TableCell, TableRow } from '../../../components/ui/table';
+} from '../../../src/components/ui/dialog';
+import { Table, TableBody, TableCell, TableRow } from '../../../src/components/ui/table';
 
 const observers: TestResizeObserver[] = [];
 

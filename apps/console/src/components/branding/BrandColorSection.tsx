@@ -13,7 +13,7 @@ import { Spinner } from '../ui/spinner';
 import type { ThemeColors } from '@shared/types';
 
 // Neutral gray theme - matching globals.css --primary colors
-const DEFAULT_ADMIN_COLORS: ThemeColors = {
+const DEFAULT_CONSOLE_COLORS: ThemeColors = {
   lightButtonColor: '#02658D',
   lightTextColor: '#ffffff',
   lightButtonHoverColor: '#024F6F',
@@ -31,7 +31,7 @@ export function BrandColorSection() {
     queryFn: brandingApi.getConfig,
   });
   const draft = useDraft<ThemeColors>(config?.adminThemeColors);
-  const displayColors = draft.value ?? DEFAULT_ADMIN_COLORS;
+  const displayColors = draft.value ?? DEFAULT_CONSOLE_COLORS;
 
   const mutation = useMutation({
     mutationFn: brandingApi.updateAdminThemeColors,
@@ -81,7 +81,7 @@ export function BrandColorSection() {
           <Button
             type="button"
             variant="outline"
-            onClick={() => draft.patch(DEFAULT_ADMIN_COLORS)}
+            onClick={() => draft.patch(DEFAULT_CONSOLE_COLORS)}
             disabled={mutation.isPending}
           >
             <RotateCcw className="h-4 w-4 mr-2" />

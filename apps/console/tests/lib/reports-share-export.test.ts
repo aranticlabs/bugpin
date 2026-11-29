@@ -6,8 +6,8 @@ import {
   downloadReportsAsExcel,
   downloadReportsShare,
   reportsShareFilename,
-} from '../../lib/reportsShareExport';
-import { downloadBlob, downloadTextFile } from '../../lib/reportDownload';
+} from '../../src/lib/reportsShareExport';
+import { downloadBlob, downloadTextFile } from '../../src/lib/reportDownload';
 
 const jsonToSheet = vi.fn<(rows: unknown) => object>(() => ({}));
 const write = vi.fn<() => ArrayBuffer>(() => new Uint8Array([1, 2, 3]).buffer);

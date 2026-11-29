@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, userEvent, waitFor } from '../utils';
-import { ErrorBoundary, useErrorHandler, withErrorBoundary } from '../../components/ErrorBoundary';
+import {
+  ErrorBoundary,
+  useErrorHandler,
+  withErrorBoundary,
+} from '../../src/components/ErrorBoundary';
 
 function ThrowOnce({ shouldThrow }: { shouldThrow: boolean }) {
   if (shouldThrow) {

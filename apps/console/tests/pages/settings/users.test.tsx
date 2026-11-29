@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '../../utils';
-import { Users } from '../../../pages/console/Users';
+import { Users } from '../../../src/pages/settings/Users';
 
 describe('Users Page', () => {
   it('renders users page heading', async () => {

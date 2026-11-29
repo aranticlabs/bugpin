@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
-import { WhiteLabel } from '../../../pages/console/WhiteLabelSettings';
-import { api } from '../../../api/client';
+import { WhiteLabel } from '../../../src/pages/settings/WhiteLabelSettings';
+import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
 
 const licenseApiMocks = vi.hoisted(() => ({ getFeatures: vi.fn() }));
 const brandingApiMocks = vi.hoisted(() => ({ getConfig: vi.fn() }));
 
-vi.mock('../../../api/license', () => ({ licenseApi: licenseApiMocks }));
-vi.mock('../../../api/branding', () => ({ brandingApi: brandingApiMocks }));
+vi.mock('../../../src/api/license', () => ({ licenseApi: licenseApiMocks }));
+vi.mock('../../../src/api/branding', () => ({ brandingApi: brandingApiMocks }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 let hidePoweredBy = false;

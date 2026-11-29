@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatClockTime, usesTwelveHourClock } from '../../lib/clock';
+import { formatClockTime, usesTwelveHourClock } from '../../src/lib/clock';
 
 describe('usesTwelveHourClock', () => {
   it('follows the time zone, not the browser language', () => {

@@ -1,10 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithQuery, screen } from '../../utils';
-import { Webhooks } from '../../../pages/console/Webhooks';
-import { api } from '../../../api/client';
-import { licenseApi } from '../../../api/license';
+import { Webhooks } from '../../../src/pages/settings/Webhooks';
+import { api } from '../../../src/api/client';
+import { licenseApi } from '../../../src/api/license';
 
-vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }));
+vi.mock('../../../src/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { role: 'admin' } }),
+}));
 afterEach(() => vi.restoreAllMocks());
 
 it('does not load webhook configuration without the feature', async () => {

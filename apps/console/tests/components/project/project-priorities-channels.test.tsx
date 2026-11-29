@@ -4,7 +4,7 @@ import { DEFAULT_CHANNEL_SETTINGS, type ChannelSettings } from '@shared/channels
 import { DEFAULT_PRIORITY_SETTINGS, type PrioritySettings } from '@shared/priorities';
 import { server } from '../../mocks/server';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { ProjectPrioritiesChannels } from '../../../components/project/ProjectPrioritiesChannels';
+import { ProjectPrioritiesChannels } from '../../../src/components/project/ProjectPrioritiesChannels';
 
 function mockProjectPrioritiesChannels({
   customPriorities = false,

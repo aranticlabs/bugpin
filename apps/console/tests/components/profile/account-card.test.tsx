@@ -5,9 +5,9 @@ import { toast } from 'sonner';
 import { server } from '../../mocks/server';
 import { mockUsers } from '../../mocks/handlers';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { useAuth } from '../../../contexts/AuthContext';
-import { AccountCard } from '../../../components/profile/AccountCard';
-import { api } from '../../../api/client';
+import { useAuth } from '../../../src/contexts/AuthContext';
+import { AccountCard } from '../../../src/components/profile/AccountCard';
+import { api } from '../../../src/api/client';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

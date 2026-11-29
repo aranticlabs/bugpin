@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
-import { api } from '../../api/client';
+import { api } from '../../src/api/client';
 
 function respondWith(statuses: number[], headers: Record<string, string> = {}) {
   let calls = 0;

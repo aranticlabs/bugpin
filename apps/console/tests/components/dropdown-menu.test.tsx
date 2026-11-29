@@ -16,7 +16,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from '../../components/ui/dropdown-menu';
+} from '../../src/components/ui/dropdown-menu';
 
 describe('DropdownMenu', () => {
   it('renders items, checkboxes, radios, and sub content', async () => {

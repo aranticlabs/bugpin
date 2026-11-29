@@ -8,7 +8,7 @@ import {
   useSetSyncMode,
   useSyncStatus,
   useSyncExistingReports,
-} from '../../hooks/useIntegrations';
+} from '../../src/hooks/useIntegrations';
 
 function createWrapper() {
   const queryClient = new QueryClient({

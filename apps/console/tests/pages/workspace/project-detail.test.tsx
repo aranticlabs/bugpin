@@ -5,11 +5,11 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { mockUsers } from '../../mocks/handlers';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { useAuth } from '../../../contexts/AuthContext';
-import { ProjectDetail } from '../../../pages/workspace/ProjectDetail';
+import { useAuth } from '../../../src/contexts/AuthContext';
+import { ProjectDetail } from '../../../src/pages/workspace/ProjectDetail';
 import type { User } from '@shared/types';
 
-vi.mock('../../../pages/workspace/Reports', () => ({
+vi.mock('../../../src/pages/workspace/Reports', () => ({
   Reports: ({ projectId, headerStart }: { projectId?: string; headerStart?: ReactNode }) => (
     <>
       {headerStart}
@@ -18,17 +18,17 @@ vi.mock('../../../pages/workspace/Reports', () => ({
   ),
 }));
 
-vi.mock('../../../pages/console/Webhooks', () => ({
+vi.mock('../../../src/pages/settings/Webhooks', () => ({
   Webhooks: ({ projectId }: { projectId?: string }) => <p>Webhooks for {projectId}</p>,
 }));
 
-vi.mock('../../../components/project/ProjectIntegrations', () => ({
+vi.mock('../../../src/components/project/ProjectIntegrations', () => ({
   ProjectIntegrations: ({ projectId }: { projectId: string }) => (
     <p>Integrations for {projectId}</p>
   ),
 }));
 
-vi.mock('../../../components/project/ProjectSettingsPanel', () => ({
+vi.mock('../../../src/components/project/ProjectSettingsPanel', () => ({
   ProjectSettingsPanel: ({ section }: { section: string }) => <p>Settings section {section}</p>,
 }));
 

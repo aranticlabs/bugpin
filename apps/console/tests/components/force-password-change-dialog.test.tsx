@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, userEvent } from '../utils';
-import { AuthProvider } from '../../contexts/AuthContext';
-import { ForcePasswordChangeDialog } from '../../components/ForcePasswordChangeDialog';
-import { api } from '../../api/client';
+import { AuthProvider } from '../../src/contexts/AuthContext';
+import { ForcePasswordChangeDialog } from '../../src/components/ForcePasswordChangeDialog';
+import { api } from '../../src/api/client';
 
-vi.mock('../../api/client', () => ({
+vi.mock('../../src/api/client', () => ({
   api: {
     get: vi.fn(),
     post: vi.fn(),

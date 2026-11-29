@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
-import { Branding } from '../../../pages/console/Branding';
+import { Branding } from '../../../src/pages/settings/Branding';
 import { toast } from 'sonner';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
-import { api } from '../../../api/client';
-import { cropImageToPng } from '../../../components/branding/cropImage';
+import { api } from '../../../src/api/client';
+import { cropImageToPng } from '../../../src/components/branding/cropImage';
 
 const brandingApiMocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
@@ -22,11 +22,11 @@ const licenseApiMocks = vi.hoisted(() => ({
   getFeatures: vi.fn(),
 }));
 
-vi.mock('../../../api/branding', () => ({
+vi.mock('../../../src/api/branding', () => ({
   brandingApi: brandingApiMocks,
 }));
 
-vi.mock('../../../api/license', () => ({
+vi.mock('../../../src/api/license', () => ({
   licenseApi: licenseApiMocks,
 }));
 
@@ -38,7 +38,7 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('../../../components/ThemeColorPicker', () => ({
+vi.mock('../../../src/components/ThemeColorPicker', () => ({
   ThemeColorPicker: ({ onChange }: { onChange: (value: Record<string, string>) => void }) => (
     <button type="button" onClick={() => onChange({ lightButtonColor: '#123456' })}>
       Change Colors
@@ -46,7 +46,7 @@ vi.mock('../../../components/ThemeColorPicker', () => ({
   ),
 }));
 
-vi.mock('../../../components/branding/cropImage', () => ({
+vi.mock('../../../src/components/branding/cropImage', () => ({
   cropImageToPng: vi.fn(),
 }));
 

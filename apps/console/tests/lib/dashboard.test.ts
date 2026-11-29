@@ -5,7 +5,7 @@ import {
   formatTimeAgo,
   levelProgressPercent,
   unlockedCount,
-} from '../../lib/dashboard';
+} from '../../src/lib/dashboard';
 import type { GamificationProgress } from '@shared/types';
 
 describe('dayPartFor', () => {

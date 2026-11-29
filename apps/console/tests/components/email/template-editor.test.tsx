@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
-import { TemplateEditor } from '../../../components/email/TemplateEditor';
+import { TemplateEditor } from '../../../src/components/email/TemplateEditor';
 
 const options = { availableVariables: ['app.name'], placeholder: 'Template HTML' };
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi, beforeAll, afterAll } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { FileDropzone } from '../../components/FileDropzone';
+import { FileDropzone } from '../../src/components/FileDropzone';
 
 const ACCEPT = 'image/*,application/pdf,.txt';
 

@@ -7,7 +7,7 @@ import {
   isSettingsPath,
   searchSettingsNavigation,
   settingsNavigationFor,
-} from '../../lib/settingsNavigation';
+} from '../../src/lib/settingsNavigation';
 
 describe('settings navigation', () => {
   it('shows every group to admins', () => {

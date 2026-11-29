@@ -4,9 +4,9 @@ import { server } from '../mocks/server';
 import { mockUsers } from '../mocks/handlers';
 import { Routes, Route } from 'react-router-dom';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../utils';
-import { Layout } from '../../components/Layout';
-import { BrandingProvider } from '../../contexts/BrandingContext';
-import { useUsers } from '../../components/users/useUsers';
+import { Layout } from '../../src/components/Layout';
+import { BrandingProvider } from '../../src/contexts/BrandingContext';
+import { useUsers } from '../../src/components/users/useUsers';
 
 function UserDetailStub() {
   const { data } = useUsers();

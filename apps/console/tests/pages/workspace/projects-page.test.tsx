@@ -5,9 +5,9 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { mockUsers } from '../../mocks/handlers';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
-import { useAuth } from '../../../contexts/AuthContext';
-import { licenseApi } from '../../../api/license';
-import { ProjectsPage } from '../../../pages/workspace/ProjectsPage';
+import { useAuth } from '../../../src/contexts/AuthContext';
+import { licenseApi } from '../../../src/api/license';
+import { ProjectsPage } from '../../../src/pages/workspace/ProjectsPage';
 import type { PinnedProject, ProjectSummary, User } from '@shared/types';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));

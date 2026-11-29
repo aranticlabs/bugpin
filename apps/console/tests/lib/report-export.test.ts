@@ -19,7 +19,7 @@ import {
   type ExportOptions,
   type ExportRedactionToggles,
   type ExportSectionToggles,
-} from '../../lib/reportExport';
+} from '../../src/lib/reportExport';
 
 function makeReport(overrides: Partial<Report> = {}): Report {
   return {

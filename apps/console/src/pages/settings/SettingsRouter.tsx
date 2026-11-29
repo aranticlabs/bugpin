@@ -21,53 +21,45 @@ const MyNotificationsCard = lazyWithRetry(() =>
   }))
 );
 const ApiTokens = lazyWithRetry(() =>
-  import('../console/ApiTokens').then((m) => ({ default: m.ApiTokens }))
+  import('./ApiTokens').then((m) => ({ default: m.ApiTokens }))
 );
-const General = lazyWithRetry(() =>
-  import('../console/Settings').then((m) => ({ default: m.Settings }))
-);
-const Workflow = lazyWithRetry(() =>
-  import('../console/Workflow').then((m) => ({ default: m.Workflow }))
-);
+const General = lazyWithRetry(() => import('./Settings').then((m) => ({ default: m.Settings })));
+const Workflow = lazyWithRetry(() => import('./Workflow').then((m) => ({ default: m.Workflow })));
 const PrioritiesChannels = lazyWithRetry(() =>
-  import('../console/PrioritiesChannels').then((m) => ({ default: m.PrioritiesChannels }))
+  import('./PrioritiesChannels').then((m) => ({ default: m.PrioritiesChannels }))
 );
 const DataPrivacy = lazyWithRetry(() =>
-  import('../console/DataPrivacy').then((m) => ({ default: m.DataPrivacy }))
+  import('./DataPrivacy').then((m) => ({ default: m.DataPrivacy }))
 );
-const Storage = lazyWithRetry(() =>
-  import('../console/Storage').then((m) => ({ default: m.Storage }))
-);
+const Storage = lazyWithRetry(() => import('./Storage').then((m) => ({ default: m.Storage })));
 const EmailSettings = lazyWithRetry(() =>
-  import('../console/EmailSettings').then((m) => ({ default: m.EmailSettings }))
+  import('./EmailSettings').then((m) => ({ default: m.EmailSettings }))
 );
 const Gamification = lazyWithRetry(() =>
-  import('../console/Gamification').then((m) => ({ default: m.Gamification }))
+  import('./Gamification').then((m) => ({ default: m.Gamification }))
 );
-const License = lazyWithRetry(() =>
-  import('../console/License').then((m) => ({ default: m.License }))
-);
-const Users = lazyWithRetry(() => import('../console/Users').then((m) => ({ default: m.Users })));
+const License = lazyWithRetry(() => import('./License').then((m) => ({ default: m.License })));
+const Users = lazyWithRetry(() => import('./Users').then((m) => ({ default: m.Users })));
 const UserDetail = lazyWithRetry(() =>
   import('./UserDetail').then((m) => ({ default: m.UserDetail }))
 );
 const InvitationSettings = lazyWithRetry(() =>
-  import('../console/Security').then((m) => ({ default: m.InvitationSettingsCard }))
+  import('./Security').then((m) => ({ default: m.InvitationSettingsCard }))
 );
 const SessionSettings = lazyWithRetry(() =>
-  import('../console/Security').then((m) => ({ default: m.SessionSettingsCard }))
+  import('./Security').then((m) => ({ default: m.SessionSettingsCard }))
 );
 const TwoFactorPolicy = lazyWithRetry(() =>
-  import('../console/Security').then((m) => ({ default: m.TwoFactorPolicyCard }))
+  import('./Security').then((m) => ({ default: m.TwoFactorPolicyCard }))
 );
 const PasswordPolicy = lazyWithRetry(() =>
-  import('../console/Security').then((m) => ({ default: m.PasswordPolicyCard }))
+  import('./Security').then((m) => ({ default: m.PasswordPolicyCard }))
 );
 const NetworkSettings = lazyWithRetry(() =>
-  import('../console/Security').then((m) => ({ default: m.NetworkSettingsCard }))
+  import('./Security').then((m) => ({ default: m.NetworkSettingsCard }))
 );
 const ProxyToken = lazyWithRetry(() =>
-  import('../console/Security').then((m) => ({ default: m.ProxyTokenCard }))
+  import('./Security').then((m) => ({ default: m.ProxyTokenCard }))
 );
 const WidgetButton = lazyWithRetry(() =>
   import('../widget/Button').then((m) => ({ default: m.Button }))
@@ -82,13 +74,13 @@ const Capture = lazyWithRetry(() =>
   import('../widget/Capture').then((m) => ({ default: m.Capture }))
 );
 const NotificationDefaults = lazyWithRetry(() =>
-  import('../console/NotificationDefaults').then((m) => ({ default: m.NotificationDefaults }))
+  import('./NotificationDefaults').then((m) => ({ default: m.NotificationDefaults }))
 );
 const ReporterPortal = lazyWithRetry(() =>
-  import('../console/ReporterPortal').then((m) => ({ default: m.ReporterPortal }))
+  import('./ReporterPortal').then((m) => ({ default: m.ReporterPortal }))
 );
 const BrandingSettings = lazyWithRetry(() =>
-  import('../console/BrandingSettings').then((m) => ({ default: m.BrandingSettings }))
+  import('./BrandingSettings').then((m) => ({ default: m.BrandingSettings }))
 );
 
 function SectionFallback() {

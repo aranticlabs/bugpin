@@ -6,7 +6,7 @@ import {
   PasswordPolicyCard,
   SessionSettingsCard,
   TwoFactorPolicyCard,
-} from '../../../pages/console/Security';
+} from '../../../src/pages/settings/Security';
 import { toast } from 'sonner';
 import { mockSettingsServer } from './settingsServer';
 

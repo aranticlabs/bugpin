@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, renderWithProviders, screen, userEvent, waitFor } from '../../utils';
-import { SMTP } from '../../../pages/console/SMTP';
-import { EmailSettings } from '../../../pages/console/EmailSettings';
-import { api } from '../../../api/client';
+import { SMTP } from '../../../src/pages/settings/SMTP';
+import { EmailSettings } from '../../../src/pages/settings/EmailSettings';
+import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
 import { mockSettingsServer } from './settingsServer';
 

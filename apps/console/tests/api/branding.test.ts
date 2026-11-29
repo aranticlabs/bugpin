@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { brandingApi, type BrandingConfig } from '../../api/branding';
-import { api } from '../../api/client';
+import { brandingApi, type BrandingConfig } from '../../src/api/branding';
+import { api } from '../../src/api/client';
 
 const themeColors = {
   lightButtonColor: '#ffffff',

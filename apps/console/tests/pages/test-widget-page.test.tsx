@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ThemeProvider } from '../../contexts/ThemeContext';
-import { TestWidgetPage } from '../../pages/TestWidgetPage';
+import { ThemeProvider } from '../../src/contexts/ThemeContext';
+import { TestWidgetPage } from '../../src/pages/TestWidgetPage';
 
 describe('TestWidgetPage', () => {
   beforeEach(() => {

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { IntegrationTypeCard } from '../../components/integrations/IntegrationTypeCard';
+import { IntegrationTypeCard } from '../../src/components/integrations/IntegrationTypeCard';
 import { render, screen, userEvent } from '../utils';
 import type { Integration } from '@shared/types';
-import type { IntegrationTypeDefinition } from '../../lib/integration-types';
-import { Github } from '../../components/icons/Github';
+import type { IntegrationTypeDefinition } from '../../src/lib/integration-types';
+import { Github } from '../../src/components/icons/Github';
 
 const definition: IntegrationTypeDefinition = {
   type: 'github',

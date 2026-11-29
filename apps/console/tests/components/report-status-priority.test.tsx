@@ -4,7 +4,7 @@ import {
   ReportPriorityIcon,
   ReportPriorityLabel,
   ReportStatusLabel,
-} from '../../components/report/ReportStatusPriority';
+} from '../../src/components/report/ReportStatusPriority';
 
 describe('report status and priority labels', () => {
   it('shows the status name next to a decorative icon', () => {

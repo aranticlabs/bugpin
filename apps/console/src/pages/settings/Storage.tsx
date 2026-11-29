@@ -557,9 +557,7 @@ function MigrationSection() {
         {/* CLI Alternative */}
         <div className="rounded-lg border bg-muted p-4 text-sm">
           <strong>Alternative:</strong> You can also migrate files using the CLI:
-          <pre className="mt-2 p-2 bg-background rounded text-xs">
-            cd src/server && bun run scripts/migrate-to-s3.ts
-          </pre>
+          <pre className="mt-2 p-2 bg-background rounded text-xs">bun run migrate-to-s3</pre>
         </div>
       </div>
     </SettingsCard>

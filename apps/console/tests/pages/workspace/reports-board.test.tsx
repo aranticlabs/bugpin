@@ -10,8 +10,8 @@ import { DEFAULT_WORKFLOW_SETTINGS, type WorkflowSettings } from '@shared/workfl
 import { server } from '../../mocks/server';
 import { mockReports as untypedReports } from '../../mocks/handlers';
 import { renderWithProviders } from '../../utils';
-import { Reports } from '../../../pages/workspace/Reports';
-import type { DraggableReportBoard as DraggableReportBoardType } from '../../../components/report-board/DraggableReportBoard';
+import { Reports } from '../../../src/pages/workspace/Reports';
+import type { DraggableReportBoard as DraggableReportBoardType } from '../../../src/components/report-board/DraggableReportBoard';
 
 type DraggableProps = ComponentProps<typeof DraggableReportBoardType<Report>>;
 
@@ -21,9 +21,11 @@ const mockReports = untypedReports as unknown as Report[];
 // jsdom has no layout, so the drag sensors cannot run; the board's drop callback is driven directly.
 const board: { props: DraggableProps | null } = { props: null };
 
-vi.mock('../../../components/report-board/DraggableReportBoard', async (importOriginal) => {
+vi.mock('../../../src/components/report-board/DraggableReportBoard', async (importOriginal) => {
   const original =
-    await importOriginal<typeof import('../../../components/report-board/DraggableReportBoard')>();
+    await importOriginal<
+      typeof import('../../../src/components/report-board/DraggableReportBoard')
+    >();
   const { ReportBoard } = await import('@shared-ui/components/report-board/ReportBoard');
   return {
     ...original,

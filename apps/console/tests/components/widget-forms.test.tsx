@@ -5,18 +5,18 @@ import userEvent from '@testing-library/user-event';
 import {
   RecordingSettingsForm,
   resolveRecordingSettings,
-} from '../../components/RecordingSettingsForm';
-import { ScreenshotSettingsForm } from '../../components/ScreenshotSettingsForm';
+} from '../../src/components/RecordingSettingsForm';
+import { ScreenshotSettingsForm } from '../../src/components/ScreenshotSettingsForm';
 import {
   WidgetDialogSettingsForm,
   resolveDialogColors,
-} from '../../components/WidgetDialogSettingsForm';
+} from '../../src/components/WidgetDialogSettingsForm';
 import {
   WidgetLauncherButtonSettingsForm,
   WidgetLauncherPreview,
-} from '../../components/WidgetLauncherButtonSettingsForm';
+} from '../../src/components/WidgetLauncherButtonSettingsForm';
 
-vi.mock('../../components/ThemeColorPicker', () => ({
+vi.mock('../../src/components/ThemeColorPicker', () => ({
   ThemeColorPicker: ({
     onChange,
     disabled,

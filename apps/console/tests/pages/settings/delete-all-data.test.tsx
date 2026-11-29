@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderWithQuery, screen, userEvent, waitFor, within } from '../../utils';
-import { DeleteAllData } from '../../../pages/console/DeleteAllData';
-import { api } from '../../../api/client';
+import { DeleteAllData } from '../../../src/pages/settings/DeleteAllData';
+import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
 
 vi.mock('sonner', () => ({

@@ -6,8 +6,8 @@ import {
   type WorkflowSettings,
 } from '@shared/workflow';
 import { fireEvent, renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
-import { Workflow } from '../../../pages/console/Workflow';
-import { WorkflowEditor } from '../../../components/workflow/WorkflowEditor';
+import { Workflow } from '../../../src/pages/settings/Workflow';
+import { WorkflowEditor } from '../../../src/components/workflow/WorkflowEditor';
 import { server } from '../../mocks/server';
 import { mockSettingsServer } from './settingsServer';
 import { mockWorkflowServer } from './workflowServer';

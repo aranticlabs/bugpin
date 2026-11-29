@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithQuery, screen, userEvent, waitFor, within } from '../../utils';
-import { Webhooks } from '../../../pages/console/Webhooks';
-import { api } from '../../../api/client';
-import { licenseApi } from '../../../api/license';
+import { Webhooks } from '../../../src/pages/settings/Webhooks';
+import { api } from '../../../src/api/client';
+import { licenseApi } from '../../../src/api/license';
 import type { WebhookResponse as Webhook } from '@shared/types';
 
 afterEach(() => vi.restoreAllMocks());

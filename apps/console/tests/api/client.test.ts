@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { api, getApiErrorMessage, isApiError, onSetupRequired } from '../../api/client';
+import { api, getApiErrorMessage, isApiError, onSetupRequired } from '../../src/api/client';
 
 type ResponseHandler = (error: unknown) => Promise<unknown>;
 type RequestHandler = (config: Record<string, unknown>) => Record<string, unknown>;

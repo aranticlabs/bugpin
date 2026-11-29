@@ -7,10 +7,10 @@ import {
   waitFor,
   fireEvent,
 } from '../../utils';
-import { PortalSetup } from '../../../pages/console/PortalSetup';
-import { DataRetention, Settings } from '../../../pages/console/Settings';
-import { Recording } from '../../../pages/widget/Recording';
-import { Screenshot } from '../../../pages/widget/Screenshot';
+import { PortalSetup } from '../../../src/pages/settings/PortalSetup';
+import { DataRetention, Settings } from '../../../src/pages/settings/Settings';
+import { Recording } from '../../../src/pages/widget/Recording';
+import { Screenshot } from '../../../src/pages/widget/Screenshot';
 import {
   InvitationSettingsCard,
   NetworkSettingsCard,
@@ -18,10 +18,10 @@ import {
   PasswordPolicyCard,
   SessionSettingsCard,
   TwoFactorPolicyCard,
-} from '../../../pages/console/Security';
-import { Privacy } from '../../../pages/console/Privacy';
-import { SMTP } from '../../../pages/console/SMTP';
-import { api } from '../../../api/client';
+} from '../../../src/pages/settings/Security';
+import { Privacy } from '../../../src/pages/settings/Privacy';
+import { SMTP } from '../../../src/pages/settings/SMTP';
+import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
 import { mockSettingsServer } from './settingsServer';
 

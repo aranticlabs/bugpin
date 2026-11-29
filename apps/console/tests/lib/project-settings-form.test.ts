@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildProjectSettingsUpdate,
   projectSettingsToForm,
-} from '../../components/project/settings/projectSettingsForm';
+} from '../../src/components/project/settings/projectSettingsForm';
 import type { ProjectSettings } from '@shared/types';
 
 describe('project portal settings updates', () => {

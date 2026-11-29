@@ -15,7 +15,7 @@ import {
   moveInOrder,
   placementOf,
   type BoardOrder,
-} from '../../components/report-board/DraggableReportBoard';
+} from '../../src/components/report-board/DraggableReportBoard';
 import { ReportViewSwitcher } from '@shared-ui/components/report-board/ReportViewSwitcher';
 
 interface Item {

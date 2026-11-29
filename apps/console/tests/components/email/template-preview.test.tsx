@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { TemplatePreview } from '../../../components/email/TemplatePreview';
-import { ThemeProvider, useTheme } from '../../../contexts/ThemeContext';
+import { TemplatePreview } from '../../../src/components/email/TemplatePreview';
+import { ThemeProvider, useTheme } from '../../../src/contexts/ThemeContext';
 
 function Preview({ html }: { html: string }) {
   const { setTheme } = useTheme();

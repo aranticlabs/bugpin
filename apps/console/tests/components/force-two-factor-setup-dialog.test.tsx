@@ -4,17 +4,17 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ForceTwoFactorSetupDialog } from '../../components/ForceTwoFactorSetupDialog';
+import { ForceTwoFactorSetupDialog } from '../../src/components/ForceTwoFactorSetupDialog';
 import type { TwoFactorStatus } from '@shared/types';
 
 const auth = vi.hoisted(() => ({ logout: vi.fn(), refreshUser: vi.fn() }));
 
-vi.mock('../../contexts/AuthContext', () => ({
+vi.mock('../../src/contexts/AuthContext', () => ({
   useAuth: () => auth,
 }));
 
-vi.mock('../../lib/passkeys', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../lib/passkeys')>()),
+vi.mock('../../src/lib/passkeys', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/passkeys')>()),
   passkeysSupported: () => true,
 }));
 

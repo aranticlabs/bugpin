@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../utils';
-import { AddressNotice } from '../../components/AddressNotice';
+import { AddressNotice } from '../../src/components/AddressNotice';
 import { server } from '../mocks/server';
 import { mockUsers } from '../mocks/handlers';
 

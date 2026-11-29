@@ -3,7 +3,7 @@ import { fireEvent } from '@testing-library/react';
 import { http, HttpResponse, delay } from 'msw';
 import { Link, Routes, Route } from 'react-router-dom';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
-import { ReportDetail } from '../../../pages/workspace/ReportDetail';
+import { ReportDetail } from '../../../src/pages/workspace/ReportDetail';
 import { server } from '../../mocks/server';
 import {
   mockConversationMessages,

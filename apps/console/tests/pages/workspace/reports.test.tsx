@@ -6,9 +6,9 @@ import { server } from '../../mocks/server';
 import { mockReports, mockUsers } from '../../mocks/handlers';
 import { Route, Routes } from 'react-router-dom';
 import { createTestQueryClient, renderWithProviders } from '../../utils';
-import { ReportDetail } from '../../../pages/workspace/ReportDetail';
-import { Reports } from '../../../pages/workspace/Reports';
-import { api } from '../../../api/client';
+import { ReportDetail } from '../../../src/pages/workspace/ReportDetail';
+import { Reports } from '../../../src/pages/workspace/Reports';
+import { api } from '../../../src/api/client';
 
 describe('Reports Page', () => {
   it.each(['list', 'board'])(

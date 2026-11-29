@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act } from '@testing-library/react';
-import { useStaffEvents } from '../../hooks/useStaffEvents';
+import { useStaffEvents } from '../../src/hooks/useStaffEvents';
 import { createTestQueryClient, renderWithQuery } from '../utils';
 
 class TestEventSource extends EventTarget {

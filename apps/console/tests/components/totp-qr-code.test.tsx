@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { TotpQrCode } from '../../components/profile/TotpQrCode';
+import { TotpQrCode } from '../../src/components/profile/TotpQrCode';
 
 describe('TotpQrCode', () => {
   it('draws the otpauth URI as an SVG QR code', () => {

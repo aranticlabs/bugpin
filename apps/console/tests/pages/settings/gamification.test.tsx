@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders } from '../../utils';
 import { server } from '../../mocks/server';
-import { Gamification } from '../../../pages/console/Gamification';
+import { Gamification } from '../../../src/pages/settings/Gamification';
 
 describe('Gamification settings', () => {
   it('summarizes who takes part and links to Users instead of listing people', async () => {

@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, renderWithQuery, screen, userEvent, waitFor, within } from '../../utils';
-import { ApiTokens } from '../../../pages/console/ApiTokens';
-import { api } from '../../../api/client';
-import { licenseApi } from '../../../api/license';
+import { ApiTokens } from '../../../src/pages/settings/ApiTokens';
+import { api } from '../../../src/api/client';
+import { licenseApi } from '../../../src/api/license';
 import type { ApiToken } from '@shared/types';
 
-vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }));
+vi.mock('../../../src/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { role: 'admin' } }),
+}));
 afterEach(() => vi.restoreAllMocks());
 
 const token: ApiToken = {

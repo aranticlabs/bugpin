@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
 import { renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
-import { Diagnostics } from '../../../pages/widget/Diagnostics';
-import { api } from '../../../api/client';
+import { Diagnostics } from '../../../src/pages/widget/Diagnostics';
+import { api } from '../../../src/api/client';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },

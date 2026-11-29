@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderWithRouter, screen } from './utils';
-import { App } from '../App';
-import { useAuth } from '../contexts/AuthContext';
+import { App } from '../src/App';
+import { useAuth } from '../src/contexts/AuthContext';
 
-vi.mock('../contexts/AuthContext', () => ({
+vi.mock('../src/contexts/AuthContext', () => ({
   useAuth: vi.fn(),
 }));
 
-vi.mock('../components/Layout', async () => {
+vi.mock('../src/components/Layout', async () => {
   const React = await import('react');
   const { Outlet } = await import('react-router-dom');
   return {
@@ -16,27 +16,27 @@ vi.mock('../components/Layout', async () => {
   };
 });
 
-vi.mock('../pages/Login', () => ({
+vi.mock('../src/pages/Login', () => ({
   Login: () => <div>Login Page</div>,
 }));
 
-vi.mock('../pages/workspace/Dashboard', () => ({
+vi.mock('../src/pages/workspace/Dashboard', () => ({
   Dashboard: () => <div>Dashboard Page</div>,
 }));
 
-vi.mock('../pages/workspace/Reports', () => ({
+vi.mock('../src/pages/workspace/Reports', () => ({
   Reports: () => <div>Reports Page</div>,
 }));
 
-vi.mock('../pages/workspace/ReportDetail', () => ({
+vi.mock('../src/pages/workspace/ReportDetail', () => ({
   ReportDetail: () => <div>Report Detail Page</div>,
 }));
 
-vi.mock('../pages/workspace/ProjectsPage', () => ({
+vi.mock('../src/pages/workspace/ProjectsPage', () => ({
   ProjectsPage: () => <div>Projects Page</div>,
 }));
 
-vi.mock('../pages/settings/SettingsRouter', async () => {
+vi.mock('../src/pages/settings/SettingsRouter', async () => {
   const { useLocation } = await import('react-router-dom');
   return {
     SettingsRouter: () => {

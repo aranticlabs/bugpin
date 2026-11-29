@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LEGACY_PATHS, legacySettingsPath } from '../../lib/legacyRoutes';
+import { LEGACY_PATHS, legacySettingsPath } from '../../src/lib/legacyRoutes';
 
 describe('legacySettingsPath', () => {
   it.each([

@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, userEvent } from '../utils';
-import { AuthProvider, useAuth } from '../../contexts/AuthContext';
-import { api } from '../../api/client';
+import { AuthProvider, useAuth } from '../../src/contexts/AuthContext';
+import { api } from '../../src/api/client';
 import type { User } from '@shared/types';
 
 const setupRequiredListeners = vi.hoisted(() => new Set<() => void>());
 
-vi.mock('../../api/client', () => ({
+vi.mock('../../src/api/client', () => ({
   api: {
     get: vi.fn(),
     post: vi.fn(),

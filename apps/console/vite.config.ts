@@ -35,12 +35,12 @@ export default defineConfig({
   publicDir: 'public',
   resolve: {
     alias: {
-      '@shared': path.resolve(import.meta.dirname, '../shared'),
-      '@shared-ui': path.resolve(import.meta.dirname, '../shared-ui'),
+      '@shared': path.resolve(import.meta.dirname, '../../packages/shared/src'),
+      '@shared-ui': path.resolve(import.meta.dirname, '../../packages/shared-ui/src'),
     },
   },
   build: {
-    outDir: '../../dist/admin',
+    outDir: '../../dist/console',
     emptyOutDir: true,
     sourcemap: false,
     rolldownOptions: {

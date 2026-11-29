@@ -5,8 +5,8 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthProvider } from '../../contexts/AuthContext';
-import { Login } from '../../pages/Login';
+import { AuthProvider } from '../../src/contexts/AuthContext';
+import { Login } from '../../src/pages/Login';
 
 function renderLogin() {
   const queryClient = new QueryClient({
