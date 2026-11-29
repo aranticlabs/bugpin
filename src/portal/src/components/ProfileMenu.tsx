@@ -39,6 +39,7 @@ export const languages = {
   it: 'Italiano',
   ja: '日本語',
   nl: 'Nederlands',
+  'pt-BR': 'Português (BR)',
   zh: '中文',
 };
 

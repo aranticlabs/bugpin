@@ -35,7 +35,7 @@ Capture screenshots, record the screen, and annotate issues from any page on you
 - Offline-safe: reports are cached locally and synced when the connection returns
 - Annotation tools: pen, shapes, arrows, text, privacy blur
 - Screen recording with a pen, laser pointer, click effects, and optional microphone audio; recordings survive a crash or reload
-- Translated into 8 languages (English, German, French, Dutch, Spanish, Italian, Japanese, Simplified Chinese) with automatic detection
+- Translated into 9 languages (English, German, French, Dutch, Spanish, Italian, Japanese, Brazilian Portuguese, Simplified Chinese) with automatic detection
 
 # Features
 
@@ -47,7 +47,7 @@ Capture screenshots, record the screen, and annotate issues from any page on you
 - **Self-Hosted** - Your data stays on your servers
 - **Reporter Portal** - Email sign-in, private feedback history, conversations and progress tracking; see the [setup and deployment guide](https://docs.bugpin.io/configuration/reporter-portal)
 - **Multi-Project** - Manage multiple projects with separate API keys
-- **Multilingual Widget** - Widget and reporter emails translated into 8 languages, with per-project language settings
+- **Multilingual Widget** - Widget and reporter emails translated into 9 languages, with per-project language settings
 - **Export Diagnostics** - Export a report's full context as Markdown, plain text, an AI prompt, or JSON, with section toggles and redactions
 - **Enhanced Security Features** - Domain whitelists, configurable rate limiting, HSTS, and secure headers
 - **GitHub Integration** - Forward reports to GitHub Issues, with optional public links to attached videos

@@ -10,9 +10,10 @@ import fr from './locales/fr';
 import it from './locales/it';
 import ja from './locales/ja';
 import nl from './locales/nl';
+import ptBR from './locales/pt-BR';
 import zh from './locales/zh';
 
-const catalogs: Record<Locale, Catalog> = { en, de, es, fr, it, ja, nl, zh };
+const catalogs: Record<Locale, Catalog> = { en, de, es, fr, it, ja, nl, 'pt-BR': ptBR, zh };
 
 const DEFAULT_STATUS_LABELS = new Map<string, string>(
   DEFAULT_WORKFLOW_STATUSES.map((status) => [status.id, status.label])

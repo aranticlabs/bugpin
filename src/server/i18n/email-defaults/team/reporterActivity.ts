@@ -37,6 +37,11 @@ const copy: Record<LocaleCode, { title: string; intro: string; action: string }>
     intro: 'Een melder heeft geantwoord of een melding ingediend in {{project.name}}.',
     action: 'Bekijken in de Admin Console',
   },
+  'pt-BR': {
+    title: 'Nova atividade em um relato',
+    intro: 'Um relator respondeu ou enviou um relato em {{project.name}}.',
+    action: 'Ver no Admin Console',
+  },
   zh: {
     title: '报告者的新动态',
     intro: '报告者在 {{project.name}} 中回复或提交了报告。',
@@ -65,5 +70,6 @@ export const reporterActivity: TeamTemplateDefaults = {
   it: template('it'),
   ja: template('ja'),
   nl: template('nl'),
+  'pt-BR': template('pt-BR'),
   zh: template('zh'),
 };

@@ -263,7 +263,7 @@ it('keeps the closing sentence only in the reporter confirmation', () => {
 });
 
 it('words reporter update subjects for the reporter, without the staff project prefix', () => {
-  const locales: LocaleCode[] = ['en', 'de', 'es', 'fr', 'it', 'ja', 'nl', 'zh'];
+  const locales: LocaleCode[] = ['en', 'de', 'es', 'fr', 'it', 'ja', 'nl', 'pt-BR', 'zh'];
   for (const locale of locales) {
     for (const type of [
       'reporterConfirmation',

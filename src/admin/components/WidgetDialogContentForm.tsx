@@ -27,6 +27,7 @@ const DIALOG_TEXT_BUILTIN: Record<DialogTextKey, BuiltinTexts> = {
     es: 'Informar de un error',
     it: 'Segnala un bug',
     ja: 'バグを報告',
+    'pt-BR': 'Relatar um problema',
     zh: '缺陷报告',
   },
   titlePlaceholder: {
@@ -37,6 +38,7 @@ const DIALOG_TEXT_BUILTIN: Record<DialogTextKey, BuiltinTexts> = {
     es: 'Breve descripción del problema',
     it: 'Breve descrizione del problema',
     ja: '問題の概要を簡潔に',
+    'pt-BR': 'Descrição breve do problema',
     zh: '简要描述问题',
   },
   descriptionPlaceholder: {
@@ -47,6 +49,7 @@ const DIALOG_TEXT_BUILTIN: Record<DialogTextKey, BuiltinTexts> = {
     es: 'Pasos para reproducirlo, comportamiento esperado, etc.',
     it: 'Passaggi per riprodurre, comportamento atteso, ecc.',
     ja: '再現手順、期待される動作など',
+    'pt-BR': 'Passos para reproduzir, comportamento esperado etc.',
     zh: '复现步骤、预期行为等',
   },
   submitButtonText: {
@@ -57,6 +60,7 @@ const DIALOG_TEXT_BUILTIN: Record<DialogTextKey, BuiltinTexts> = {
     es: 'Enviar informe',
     it: 'Invia segnalazione',
     ja: 'レポートを送信',
+    'pt-BR': 'Enviar relato',
     zh: '提交缺陷报告',
   },
 };

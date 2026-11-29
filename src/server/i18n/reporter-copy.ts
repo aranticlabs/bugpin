@@ -143,6 +143,24 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
       'Geen updates meer ontvangen op dit adres? Inlogmails worden nog steeds bezorgd.',
     unsubscribed: 'Je bent afgemeld voor update-e-mails.',
   },
+  'pt-BR': {
+    invalidUnsubscribe: 'Este link de cancelamento não é válido',
+    fileUnavailable:
+      'Fale com a equipe para ter acesso aos arquivos. Eles são privados e não vão anexados a este e-mail.',
+    login: 'Entre para ver os seus relatos',
+    loginIntro: 'Use este link para acompanhar os seus relatos e conversar com a equipe.',
+    loginExpiry: 'Este link expira em 15 minutos e só pode ser usado uma vez.',
+    track: 'Acompanhar este relato',
+    reply: 'Responder no portal',
+    view: 'Ver atualização',
+    fileOnly: 'A equipe compartilhou arquivos com você.',
+    fileHint:
+      'Entre no portal para ver os arquivos. Eles são privados e não vão anexados a este e-mail.',
+    unsubscribe: 'Cancelar e-mails de atualização',
+    unsubscribeIntro:
+      'Parar de receber e-mails de atualização neste endereço? Os e-mails de acesso continuarão chegando.',
+    unsubscribed: 'Você cancelou os e-mails de atualização.',
+  },
   zh: {
     invalidUnsubscribe: '此取消订阅链接无效',
     fileUnavailable: '请联系团队以访问文件。文件为私密内容，未附加到此邮件中。',
