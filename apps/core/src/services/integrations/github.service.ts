@@ -3,6 +3,7 @@ import { logger } from '../../utils/logger.js';
 import { settingsRepo } from '../../database/repositories/settings.repo.js';
 import { readStoredFile } from '../../storage/files.js';
 import { isDoneStatus, type Report, type FileRecord, type WorkflowSettings } from '@shared/types';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 
 const MAX_GITHUB_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -309,7 +310,7 @@ async function buildIssueBody(
   const settings = await settingsRepo.getAll();
   const appName = settings.appName || 'BugPin';
   const appUrl = settings.appUrl || '';
-  const reportUrl = appUrl ? `${appUrl}/admin/reports/${report.id}` : '';
+  const reportUrl = appUrl ? `${appUrl}${CONSOLE_BASE_PATH}/reports/${report.id}` : '';
 
   const reporterInfo = report.reporterName
     ? `${report.reporterName}${report.reporterEmail ? ` (${report.reporterEmail})` : ''}`

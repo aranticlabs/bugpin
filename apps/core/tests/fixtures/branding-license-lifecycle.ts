@@ -75,7 +75,7 @@ async function run() {
         assert.equal(result.value.logoLightUrl, enabled ? stored.branding.logoLightUrl : null);
         assert.deepEqual(result.value.widgetPrimaryColors, stored.widgetDialog);
       }
-      for (const prefix of ['/branding', '/admin/branding']) {
+      for (const prefix of ['/branding', '/console/branding']) {
         const response = await app.request(prefix + '/light/logo.svg');
         assert.equal(response.status, 200);
         assert.equal(await response.text(), enabled ? 'custom logo' : 'default logo');

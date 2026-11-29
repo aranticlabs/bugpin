@@ -14,6 +14,7 @@ import type { ReporterEmailOptions } from './email.service.js';
 import { emailService } from './email.service.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 import type {
   NotificationDefaultSettings,
   NotificationPreferences,
@@ -361,7 +362,7 @@ export const notificationsService = {
       }
 
       const settings = await settingsCacheService.getAll();
-      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}/admin/reports/${report.id}`;
+      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}${CONSOLE_BASE_PATH}/reports/${report.id}`;
 
       const result = await emailService.sendNewReportNotification(recipients, {
         report,
@@ -451,7 +452,7 @@ export const notificationsService = {
       }
 
       const settings = await settingsCacheService.getAll();
-      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}/admin/reports/${report.id}`;
+      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}${CONSOLE_BASE_PATH}/reports/${report.id}`;
 
       const result = await emailService.sendStatusChangeNotification(recipients, {
         report,
@@ -531,7 +532,7 @@ export const notificationsService = {
       }
 
       const settings = await settingsCacheService.getAll();
-      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}/admin/reports/${report.id}`;
+      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}${CONSOLE_BASE_PATH}/reports/${report.id}`;
 
       const result = await emailService.sendAssignmentNotification(
         [{ email: user.email, name: user.name }],
@@ -625,7 +626,7 @@ export const notificationsService = {
       }
 
       const settings = await settingsCacheService.getAll();
-      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}/admin/reports/${report.id}`;
+      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}${CONSOLE_BASE_PATH}/reports/${report.id}`;
 
       const result = await emailService.sendPriorityChangeNotification(recipients, {
         report,
@@ -907,7 +908,7 @@ export const notificationsService = {
       }
 
       const settings = await settingsCacheService.getAll();
-      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}/admin/reports/${report.id}`;
+      const reportUrl = `${settings.appUrl || 'http://localhost:3000'}${CONSOLE_BASE_PATH}/reports/${report.id}`;
 
       const result = await emailService.sendReportDeletedNotification(recipients, {
         report,

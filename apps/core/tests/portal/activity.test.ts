@@ -480,7 +480,7 @@ it('renders localized editable staff activity emails with their own footer type 
     'Project'
   );
   expect(sent.at(-1)!.html).toContain('lang="en"');
-  expect(sent.at(-1)!.html).toContain('http://localhost:3000/admin/reports/report');
+  expect(sent.at(-1)!.html).toContain('http://localhost:3000/console/reports/report');
   expect(frame).toHaveBeenLastCalledWith(expect.any(String), 'reporterActivity', expect.anything());
   await settingsRepo.updateAll({ appUrl: settings.appUrl + '/nested/' });
   settingsCacheService.invalidate();
@@ -500,7 +500,7 @@ it('renders localized editable staff activity emails with their own footer type 
     'Project'
   );
   expect(sent.at(-1)!.subject).toBe('Custom: Reporter activity');
-  expect(sent.at(-1)!.html).toContain('https://bugpin.example.test/admin/reports/report');
+  expect(sent.at(-1)!.html).toContain('https://bugpin.example.test/console/reports/report');
   expect(sent.at(-1)!.html).not.toContain('/nested/');
 });
 

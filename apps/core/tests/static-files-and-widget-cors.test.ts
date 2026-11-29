@@ -17,9 +17,9 @@ function rawRequest(path: string): Request {
 function createStaticApp() {
   const app = new Hono();
   app.get('/branding/*', serveBranding);
-  app.get('/admin/branding/*', serveBranding);
-  app.all('/admin', serveConsole);
-  app.all('/admin/*', serveConsole);
+  app.get('/console/branding/*', serveBranding);
+  app.all('/console', serveConsole);
+  app.all('/console/*', serveConsole);
   return app;
 }
 
@@ -29,9 +29,9 @@ describe('static file handlers', () => {
   it.each([
     '/branding/../../../../package.json',
     '/branding/%2e%2e/%2e%2e/%2e%2e/%2e%2e/package.json',
-    '/admin/branding/../../../../package.json',
-    '/admin/../../package.json',
-    '/admin/%2e%2e/%2e%2e/package.json',
+    '/console/branding/../../../../package.json',
+    '/console/../../package.json',
+    '/console/%2e%2e/%2e%2e/package.json',
   ])('does not serve files outside the asset directories for %s', async (path) => {
     const response = await app.fetch(rawRequest(path));
     const body = await response.text();
@@ -42,6 +42,13 @@ describe('static file handlers', () => {
 
   it('still serves default branding assets', async () => {
     const response = await app.fetch(rawRequest('/branding/light/icon-light.svg'));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('image/svg+xml');
+  });
+
+  it('serves the same branding assets below the console base path', async () => {
+    const response = await app.fetch(rawRequest('/console/branding/light/icon-light.svg'));
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Type')).toBe('image/svg+xml');

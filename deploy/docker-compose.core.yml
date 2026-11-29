@@ -1,5 +1,5 @@
 # Use next to docker-compose.yml (docker compose -f docker-compose.yml -f docker-compose.core.yml up -d), binding the server to its private network or VPN interface.
 services:
-  bugpin-server:
+  bugpin-core:
     ports:
-      - '${BUGPIN_SERVER_PRIVATE_IP:-10.0.0.10}:4300:4300'
+      - '${BUGPIN_CORE_PRIVATE_IP:-10.0.0.10}:4300:4300'

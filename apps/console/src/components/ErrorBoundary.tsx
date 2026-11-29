@@ -12,6 +12,7 @@ import {
 } from './ui/alert-dialog';
 import { Button } from './ui/button';
 import { ScrollArea } from './ui/scroll-area';
+import { consolePath } from '../lib/consolePath';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -62,7 +63,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   };
 
   handleGoHome = (): void => {
-    window.location.href = '/admin';
+    window.location.href = consolePath('/');
   };
 
   handleRetry = (): void => {

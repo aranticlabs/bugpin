@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { applyButtonColors } from '@shared-ui/theme/button-colors';
 import { brandingApi, type BrandingConfig } from '../api/branding';
+import { consolePath } from '../lib/consolePath';
 
 interface BrandingContextType {
   config: BrandingConfig | undefined;
@@ -13,6 +14,9 @@ const BrandingContext = createContext<BrandingContextType | undefined>(undefined
 
 export const CONSOLE_THEME_STYLE_ID = 'bugpin-console-theme';
 
+// The build serves the favicons below the console base path, the web manifest from the root.
+const BRANDING_PATH_PREFIXES = ['/branding/', consolePath('/branding/')];
+
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
@@ -23,7 +27,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     refetchInterval: 30_000,
   });
 
-  // Apply admin colors when config changes or theme changes
+  // Apply Admin Console colors when config changes or theme changes
   useEffect(() => {
     if (!config) return;
 
@@ -31,7 +35,11 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       'link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]'
     )) {
       const url = new URL(link.href);
-      if (url.origin !== location.origin || !url.pathname.startsWith('/branding/')) continue;
+      if (
+        url.origin !== location.origin ||
+        !BRANDING_PATH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
+      )
+        continue;
       const version = url.pathname.includes('/light/')
         ? config.faviconLightVersion
         : config.faviconDarkVersion;

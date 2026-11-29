@@ -7,9 +7,9 @@ import { join } from 'node:path';
 const nginx = process.env.NGINX_BINARY ?? Bun.which('nginx') ?? '';
 
 for (const [frontend, scheme] of [
-  ['admin', 'http'],
+  ['console', 'http'],
   ['portal', 'http'],
-  ['admin', 'https'],
+  ['console', 'https'],
   ['portal', 'https'],
 ] as const) {
   it.skipIf(!existsSync(nginx) || (scheme === 'https' && !Bun.which('openssl')))(
@@ -54,6 +54,13 @@ for (const [frontend, scheme] of [
         fetch(request) {
           const path = new URL(request.url).pathname;
           seen.push({ path, headers: request.headers });
+          if (path === '/') {
+            const portal = request.headers.get('X-BugPin-Frontend') === 'portal';
+            return new Response(null, {
+              status: 302,
+              headers: { Location: portal ? '/reporter-portal/' : '/console/' },
+            });
+          }
           if (path === '/internal/frontend-gate') {
             const original = request.headers.get('X-BugPin-Original-URI') ?? '';
             if (original.includes('stale-token')) return new Response(null, { status: 421 });
@@ -86,8 +93,8 @@ for (const [frontend, scheme] of [
         const html = join(directory, 'html');
         await mkdir(shared);
         await mkdir(join(directory, 'logs'));
-        for (const bundle of frontend === 'admin'
-          ? ['admin', 'reporter-portal']
+        for (const bundle of frontend === 'console'
+          ? ['console', 'reporter-portal']
           : ['reporter-portal']) {
           await mkdir(join(html, bundle, 'assets'), { recursive: true });
           await mkdir(join(html, bundle, 'nested'), { recursive: true });
@@ -102,10 +109,10 @@ for (const [frontend, scheme] of [
           await Bun.write(join(html, bundle, 'index.html'), '<html>entry</html>');
         }
         const substitutions: Record<string, string> = {
-          BUGPIN_SERVER_SCHEME: scheme,
-          BUGPIN_SERVER_ADDRESS: `127.0.0.1:${backend.port}`,
-          BUGPIN_SERVER_HOST: 'localhost',
-          BUGPIN_SERVER_CA_FILE:
+          BUGPIN_CORE_SCHEME: scheme,
+          BUGPIN_CORE_ADDRESS: `127.0.0.1:${backend.port}`,
+          BUGPIN_CORE_HOST: 'localhost',
+          BUGPIN_CORE_CA_FILE:
             scheme === 'https'
               ? join(directory, 'ca.pem')
               : existsSync('/etc/ssl/certs/ca-certificates.crt')
@@ -228,8 +235,8 @@ for (const [frontend, scheme] of [
         expect((await request('/api/portal/config?value=%2F')).status).toBe(200);
         expect(seen.at(-1)?.headers.get('X-BugPin-Proxy-Token')).toBe('deployment-token');
         expect(seen.at(-1)?.headers.get('X-BugPin-Frontend')).toBe(frontend);
-        for (const bundle of frontend === 'admin'
-          ? ['/admin/', '/reporter-portal/']
+        for (const bundle of frontend === 'console'
+          ? ['/console/', '/reporter-portal/']
           : ['/reporter-portal/']) {
           for (const file of ['extra.html', 'nested/extra.HTML', 'assets/extra.html']) {
             const count = seen.length;
@@ -248,7 +255,7 @@ for (const [frontend, scheme] of [
             if (entry === 'index.html') expect(seen.length).toBe(count + 1);
           }
         }
-        const bundle = frontend === 'admin' ? '/admin/' : '/reporter-portal/';
+        const bundle = frontend === 'console' ? '/console/' : '/reporter-portal/';
         const allowed = await request(`${bundle}route`);
         expect(allowed.status).toBe(200);
         expect(allowed.headers).not.toContain('Strict-Transport-Security');
@@ -265,23 +272,58 @@ for (const [frontend, scheme] of [
             expect(denied.headers).toContain(`Location: https://public.test${bundle}deny301`);
         }
         if (frontend === 'portal') {
-          for (const path of ['/admin/', '/api/settings', '/widget.js'])
-            expect((await request(path)).status).toBe(404);
+          for (const path of [
+            '/admin',
+            '/admin/',
+            '/admin/report',
+            '/console',
+            '/console/',
+            '/api/settings',
+            '/widget.js',
+          ]) {
+            const response = await request(path);
+            expect(response.status, path).toBe(404);
+            expect(response.headers).not.toContain('Location:');
+          }
         } else {
+          for (const [path, target] of [
+            ['/', '/console/'],
+            ['/console', '/console/'],
+            ['/console?tab=reports', '/console/?tab=reports'],
+            ['/admin', '/console/'],
+            ['/admin?tab=reports', '/console/?tab=reports'],
+            ['/admin/', '/console/'],
+            ['/admin/x?y=1', '/console/x?y=1'],
+            ['/admin/branding/logo.svg', '/console/branding/logo.svg'],
+            ['/admin/accept-invitation?token=x', '/console/accept-invitation?token=x'],
+            ['/admin/reset-password?token=x', '/console/reset-password?token=x'],
+            ['/admin/a%20b?value=%2F', '/console/a%20b?value=%2F'],
+          ] as const) {
+            const response = await request(path);
+            expect(response.status, path).toBe(302);
+            expect(response.headers.split('\r\n')).toContain(`Location: ${target}`);
+          }
+          expect((await request('/console/')).status).toBe(200);
+          expect((await request('/console/branding/logo.svg')).status).toBe(200);
+          expect(seen.at(-1)?.path).toBe('/console/branding/logo.svg');
+          const unknown = await request('/adminfoo');
+          expect(unknown.status).toBe(404);
+          expect(unknown.headers).not.toContain('Location:');
+          expect((await request('/admin/a%2fb')).status).toBe(400);
           const widget = await request('/widget.js');
           expect(widget.status).toBe(200);
           expect(widget.headers).toContain('Cross-Origin-Resource-Policy: cross-origin');
           await request('/reporter-portal/login');
-          expect(seen.at(-1)?.headers.get('X-BugPin-Frontend')).toBe('admin');
+          expect(seen.at(-1)?.headers.get('X-BugPin-Frontend')).toBe('console');
           expect(seen.at(-1)?.headers.get('X-BugPin-Gated-Frontend')).toBe('portal');
         }
         if (scheme === 'https') {
           for (const [overrides, expected] of [
-            [{ BUGPIN_SERVER_HOST: 'wrong.example.test' }, 502],
-            [{ BUGPIN_SERVER_HOST: 'localhost' }, 200],
+            [{ BUGPIN_CORE_HOST: 'wrong.example.test' }, 502],
+            [{ BUGPIN_CORE_HOST: 'localhost' }, 200],
             [
               {
-                BUGPIN_SERVER_CA_FILE: existsSync('/etc/ssl/certs/ca-certificates.crt')
+                BUGPIN_CORE_CA_FILE: existsSync('/etc/ssl/certs/ca-certificates.crt')
                   ? '/etc/ssl/certs/ca-certificates.crt'
                   : '/etc/ssl/cert.pem',
               },

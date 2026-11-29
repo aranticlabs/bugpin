@@ -266,10 +266,10 @@ describe('github service', () => {
         expect(issueBody).not.toContain('Video attached:');
       } else {
         expect(issueBody).toContain(
-          `[Video attached: recording.mp4](https://app.example.com/admin/reports/${baseReport.id})`
+          `[Video attached: recording.mp4](https://app.example.com/console/reports/${baseReport.id})`
         );
         expect(issueBody).toContain(
-          `[Video attached: upload.webm](https://app.example.com/admin/reports/${baseReport.id})`
+          `[Video attached: upload.webm](https://app.example.com/console/reports/${baseReport.id})`
         );
         expect(issueBody).not.toContain('/api/public/files/');
       }
@@ -303,7 +303,7 @@ describe('github service', () => {
     await createGitHubIssue({ ...baseReport, files }, storedConfig);
 
     expect(issueBody).toContain(
-      `[Video attached: recording.mp4](https://app.example.com/admin/reports/${baseReport.id})`
+      `[Video attached: recording.mp4](https://app.example.com/console/reports/${baseReport.id})`
     );
     expect(issueBody).not.toContain('/api/public/files/');
   });

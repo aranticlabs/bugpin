@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import { readFileSync } from 'fs';
 import { defineConfig } from 'vitest/config';
+import { CONSOLE_BASE_PATH } from '../../packages/shared/src/console-base-path.ts';
 
 const packageJson = JSON.parse(
   readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf-8')
@@ -15,6 +16,25 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    {
+      // Production redirects these paths, while the Vite dev server would answer them with 404.
+      name: 'console-base-redirect',
+      configureServer(server) {
+        server.middlewares.use((request, response, next) => {
+          const [pathname, query] = (request.url ?? '').split(/\?(.*)/s);
+          const target =
+            pathname === '/' || pathname === CONSOLE_BASE_PATH
+              ? `${CONSOLE_BASE_PATH}/`
+              : pathname === '/admin' || pathname.startsWith('/admin/')
+                ? `${CONSOLE_BASE_PATH}${pathname.slice('/admin'.length) || '/'}`
+                : null;
+          if (!target) return next();
+          response.statusCode = 302;
+          response.setHeader('Location', `${target}${query ? `?${query}` : ''}`);
+          response.end();
+        });
+      },
+    },
     {
       name: 'bugpin-notice',
       apply: 'build',
@@ -31,7 +51,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(packageJson.version),
   },
   root: '.',
-  base: '/admin',
+  base: CONSOLE_BASE_PATH,
   publicDir: 'public',
   resolve: {
     alias: {
@@ -94,11 +114,11 @@ export default defineConfig({
         changeOrigin: false,
         xfwd: false,
       },
-      '/admin/branding': {
+      [`${CONSOLE_BASE_PATH}/branding`]: {
         target: apiProxyTarget,
         changeOrigin: false,
         xfwd: false,
-        rewrite: (path) => path.replace(/^\/admin/, ''),
+        rewrite: (path) => path.slice(CONSOLE_BASE_PATH.length),
       },
       '/widget.js': {
         target: apiProxyTarget,
@@ -113,6 +133,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // Vitest serves from `/`, so tests see the same `import.meta.env.BASE_URL` as the built app.
+    env: { BASE_URL: CONSOLE_BASE_PATH },
     // Keep Node's process-wide Web Storage from shadowing jsdom's browser-scoped storage.
     execArgv:
       Number.parseInt(process.versions.node, 10) >= 25 ? ['--no-experimental-webstorage'] : [],

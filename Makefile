@@ -37,7 +37,7 @@ DATA_DIR ?= data
 
 dev:
 	@echo "Server: http://localhost:4300"
-	@echo "Admin Console HMR: http://localhost:7300/admin/"
+	@echo "Admin Console HMR: http://localhost:7300/console/"
 	@echo "Reporter Portal HMR: http://localhost:7300/reporter-portal/"
 	@echo "  (separate origin: set Portal Base URL to http://127.0.0.1:7310)"
 	@echo "Do not run make local at the same time."
@@ -73,7 +73,7 @@ build-local:
 
 local:
 	@$(LOCAL_COMPOSE) up -d -V
-	@echo "Admin Console HMR: http://localhost:7300/admin/"
+	@echo "Admin Console HMR: http://localhost:7300/console/"
 	@echo "Reporter Portal HMR: http://localhost:7300/reporter-portal/"
 	@echo "  (separate origin: set Portal Base URL to http://127.0.0.1:7310)"
 	@echo "Logs: make logs-local  Stop: make down-local"
@@ -94,13 +94,13 @@ down-local:
 # ==============================================================================
 
 build-prod:
-	@for target in server admin portal; do \
+	@for target in core console portal; do \
 		docker build --target $$target -t $(REGISTRY)/bugpin-$$target:$(BUGPIN_TAG) . || exit 1; \
 	done
 
 prod:
 	@BUGPIN_TAG=$(BUGPIN_TAG) $(PROD_COMPOSE) --profile separate-portal up -d --pull never
-	@echo "Admin Console: http://localhost:7300/admin/"
+	@echo "Admin Console: http://localhost:7300/console/"
 	@echo "Reporter Portal: http://localhost:7300/reporter-portal/"
 	@echo "  (separate origin: set Portal Base URL to http://127.0.0.1:7310)"
 	@echo "Logs: make logs-prod  Stop: make down-prod"
@@ -142,10 +142,10 @@ format:
 	@bun run format
 
 # ==============================================================================
-# Seed Data (runs inside bugpin-server-local while it is up, otherwise on the host)
+# Seed Data (runs inside bugpin-core-local while it is up, otherwise on the host)
 # ==============================================================================
 
-SEED_CONTAINER := bugpin-server-local
+SEED_CONTAINER := bugpin-core-local
 SEED_CONTAINER_RUNNING = $(shell docker ps -q --filter name=^$(SEED_CONTAINER)$$ --filter status=running --filter "label=com.docker.compose.project.working_dir=$(CURDIR)/deploy" 2>/dev/null)
 # The image holds a build-time copy of scripts/seed, so the current one is copied in before each run.
 SEED = $(if $(SEED_CONTAINER_RUNNING),docker exec $(SEED_CONTAINER) mkdir -p /app/scripts/seed && docker cp -q scripts/seed/. $(SEED_CONTAINER):/app/scripts/seed/ && docker exec $(SEED_CONTAINER) bun scripts/seed/seed.ts,bun scripts/seed/seed.ts)
@@ -409,7 +409,7 @@ help:
 	row 'make logs-local' 'Follow local container logs'; \
 	row 'make down-local' 'Remove local containers and keep ./data'; \
 	section 'Production containers'; \
-	row 'make build-prod' 'Build the server, admin, and portal images (BUGPIN_TAG, default latest)'; \
+	row 'make build-prod' 'Build the core, console, and portal images (BUGPIN_TAG, default latest)'; \
 	row 'make prod' 'Start deploy/docker-compose.yml with those images, portal included'; \
 	ports ':7300 Admin Console    :7310 Reporter Portal'; \
 	row 'make deploy-prod' 'Build, then start production containers'; \

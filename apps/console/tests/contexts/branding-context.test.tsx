@@ -74,7 +74,10 @@ it('updates colors and favicon links when customization is suspended and restore
   const link = document.createElement('link');
   link.rel = 'icon';
   link.href = '/branding/light/favicon-light.ico';
-  document.head.append(link);
+  const builtLink = document.createElement('link');
+  builtLink.rel = 'apple-touch-icon';
+  builtLink.href = '/console/branding/light/apple-touch-icon.png';
+  document.head.append(link, builtLink);
   let active = true;
   const defaults = {
     ...mockBrandingConfig,
@@ -100,13 +103,16 @@ it('updates colors and favicon links when customization is suspended and restore
         expect(themeCss()).toContain(
           `--primary: ${enabled ? mockBrandingConfig.adminThemeColors.lightButtonColor : '#02658D'};`
         );
-        expect(new URL(link.href).searchParams.get('v')).toBe(
-          enabled ? mockBrandingConfig.faviconLightVersion : 'default'
-        );
+        for (const favicon of [link, builtLink]) {
+          expect(new URL(favicon.href).searchParams.get('v')).toBe(
+            enabled ? mockBrandingConfig.faviconLightVersion : 'default'
+          );
+        }
       });
     }
   } finally {
     getter.mockRestore();
     link.remove();
+    builtLink.remove();
   }
 });

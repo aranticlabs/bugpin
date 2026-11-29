@@ -22,6 +22,7 @@ import { emailService } from '../src/services/email.service';
 import { userAccessService } from '../src/services/user-access.service';
 import { usersService } from '../src/services/users.service';
 import { passwordResetService } from '../src/services/password-reset.service';
+import { invitationsService } from '../src/services/invitations.service';
 import { twoFactorService } from '../src/services/two-factor.service';
 import { usersRoutes } from '../src/routes/api/users';
 import { hasApiAccess, requireApiAccessToCreateTokens } from '../src/middleware/api-access';
@@ -223,7 +224,9 @@ describe('password reset flow', () => {
 
     expect((await passwordResetService.sendResetEmail(user.id)).success).toBe(true);
     expect(sentResetUrls).toHaveLength(1);
-    expect(sentResetUrls[0]).toStartWith('https://bugpin.example.test/admin/reset-password?token=');
+    expect(sentResetUrls[0]).toStartWith(
+      'https://bugpin.example.test/console/reset-password?token='
+    );
     const token = tokenFrom(sentResetUrls[0]);
 
     const target = await passwordResetService.validateToken(token);
@@ -289,6 +292,41 @@ describe('password reset flow', () => {
   it('rejects unknown links', async () => {
     const result = await passwordResetService.validateToken('not-a-real-token');
     expect(!result.success && result.code).toBe('INVALID_TOKEN');
+  });
+});
+
+describe('invitation links', () => {
+  const originalSendInvitationEmail = emailService.sendInvitationEmail;
+  let sentInviteUrls: string[] = [];
+
+  beforeEach(() => {
+    sentInviteUrls = [];
+    emailService.sendInvitationEmail = async (_recipient, data) => {
+      sentInviteUrls.push(data.inviteUrl);
+      return { success: true };
+    };
+  });
+
+  afterEach(() => {
+    emailService.sendInvitationEmail = originalSendInvitationEmail;
+  });
+
+  it('point to the Admin Console when an invitation is sent and resent', async () => {
+    const invited = await invitationsService.inviteUser(
+      { email: `invite-${crypto.randomUUID()}@example.test`, name: 'Invited User', role: 'viewer' },
+      'Admin'
+    );
+    expect(invited.success).toBe(true);
+    if (!invited.success) return;
+    expect((await invitationsService.resendInvitation(invited.value.id, 'Admin')).success).toBe(
+      true
+    );
+
+    expect(sentInviteUrls).toHaveLength(2);
+    for (const url of sentInviteUrls) {
+      expect(url).toStartWith('https://bugpin.example.test/console/accept-invitation?token=');
+      expect(tokenFrom(url)).not.toBe('');
+    }
   });
 });
 

@@ -7,6 +7,7 @@ import { usersService } from './users.service.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { sha256Hex } from '../utils/crypto.js';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 
 const PASSWORD_RESET_EXPIRY_HOURS = 24;
 
@@ -43,7 +44,7 @@ export const passwordResetService = {
     const sent = await emailService.sendPasswordResetEmail(
       { email: user.email, name: user.name },
       {
-        resetUrl: `${settings.appUrl}/admin/reset-password?token=${token}`,
+        resetUrl: `${settings.appUrl}${CONSOLE_BASE_PATH}/reset-password?token=${token}`,
         expiresInHours: PASSWORD_RESET_EXPIRY_HOURS,
       }
     );

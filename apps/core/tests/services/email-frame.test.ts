@@ -34,7 +34,7 @@ import {
 
 const TYPES = Object.keys(defaultEmailTemplates) as EmailTemplateType[];
 const UNSUBSCRIBE = `${portalOrigin}/api/portal/unsubscribe?t=signed`;
-const ACCOUNT_NOTIFICATIONS = `${portalOrigin}/admin/settings/account/notifications`;
+const ACCOUNT_NOTIFICATIONS = `${portalOrigin}/console/settings/account/notifications`;
 const DEFAULT_LOGO = `${portalOrigin}/branding/light/logo-light.png`;
 
 const frame: EmailFrame = {
@@ -498,6 +498,18 @@ describe('email markup variables', () => {
     expect(markHtml('status', undefined, 'gone', 'https://example.com')).toBe(
       '<span class="mark">gone</span>'
     );
+  });
+
+  it('links the team email samples to the Admin Console', () => {
+    const app = 'https://bugpin.example.test';
+    const report = getSampleDataForTemplate('newReport', 'BugPin', app).report;
+    const invite = getSampleDataForTemplate('invitation', 'BugPin', app).invite;
+    const reset = getSampleDataForTemplate('passwordReset', 'BugPin', app).reset;
+    expect(report?.url).toBe(`${app}/console/reports/sample-123`);
+    expect(invite).toMatchObject({
+      url: `${app}/console/accept-invitation?token=sample-token-123`,
+    });
+    expect(reset).toMatchObject({ url: `${app}/console/reset-password?token=sample-token-123` });
   });
 
   it('has a sample value for every variable of the default templates', () => {

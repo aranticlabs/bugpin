@@ -13,12 +13,33 @@ import { config } from './config.js';
 import { logger } from './utils/logger.js';
 import { widgetCors } from './middleware/cors.js';
 import { serveConsole, serveBranding, serveEmailIcon, servePortal } from './routes/static.js';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 
 // Extend Hono context with request ID
 declare module 'hono' {
   interface ContextVariableMap {
     requestId: string;
   }
+}
+
+const LEGACY_CONSOLE_PATH = '/admin';
+
+/**
+ * Redirects the legacy console path to the console, keeping the rest of the path and the query.
+ * The still-encoded pathname of the raw URL is used, so decoded characters never reach Location.
+ * Routing matches the decoded path, so a percent-encoded prefix such as /%61dmin goes to the
+ * console root instead of being cut at the wrong length.
+ */
+function redirectLegacyConsolePath(c: Context): Response {
+  const { pathname, search } = new URL(c.req.url);
+  const hasRawPrefix =
+    pathname === LEGACY_CONSOLE_PATH || pathname.startsWith(`${LEGACY_CONSOLE_PATH}/`);
+  const rest = hasRawPrefix ? pathname.slice(LEGACY_CONSOLE_PATH.length) || '/' : '/';
+  return c.redirect(`${CONSOLE_BASE_PATH}${rest}${search}`, 302);
+}
+
+function redirectToConsoleRoot(c: Context): Response {
+  return c.redirect(`${CONSOLE_BASE_PATH}/${new URL(c.req.url).search}`, 302);
 }
 
 /* Images that webmail clients without an image proxy load from the instance cross-origin */
@@ -97,9 +118,12 @@ export function createApp(): Hono {
   // Admin Console and branding assets (static files)
   app.get('/branding/email/:file', serveEmailIcon);
   app.get('/branding/*', serveBranding);
-  app.get('/admin/branding/*', serveBranding);
-  app.all('/admin', serveConsole);
-  app.all('/admin/*', serveConsole);
+  app.get(`${CONSOLE_BASE_PATH}/branding/*`, serveBranding);
+  // Registered before the wildcard, which in Hono also matches the bare base path
+  app.get(CONSOLE_BASE_PATH, redirectToConsoleRoot);
+  app.all(`${CONSOLE_BASE_PATH}/*`, serveConsole);
+  app.get(LEGACY_CONSOLE_PATH, redirectLegacyConsolePath);
+  app.get(`${LEGACY_CONSOLE_PATH}/*`, redirectLegacyConsolePath);
   app.use('/reporter-portal', portalCsp);
   app.use('/reporter-portal/*', portalCsp);
   app.get('/reporter-portal', servePortal);
@@ -132,7 +156,7 @@ export function createApp(): Hono {
   app.get('/', (c) => {
     if (c.get('portalHost')) return c.redirect('/reporter-portal/');
     if (config.isProd) {
-      return c.redirect('/admin/');
+      return c.redirect(`${CONSOLE_BASE_PATH}/`);
     }
     return c.json({
       success: true,

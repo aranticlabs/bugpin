@@ -71,7 +71,7 @@ describe('buildReportShareRows', () => {
       {
         Title: 'Checkout broken',
         Description: 'Button does not respond',
-        URL: 'http://localhost:7300/admin/reports/rpt_1',
+        URL: 'http://localhost:7300/console/reports/rpt_1',
       },
     ]);
   });
@@ -83,7 +83,7 @@ describe('buildReportShareRows', () => {
       {
         Title: 'Checkout broken',
         Description: '',
-        URL: 'http://localhost:7300/admin/reports/rpt_1',
+        URL: 'http://localhost:7300/console/reports/rpt_1',
       },
     ]);
   });
@@ -104,7 +104,7 @@ describe('buildReportsCsv', () => {
     expect(csv).toBe(
       [
         'Title,Description,URL',
-        '"Needs, quotes","Line 1\nLine 2",http://localhost:7300/admin/reports/rpt_1',
+        '"Needs, quotes","Line 1\nLine 2",http://localhost:7300/console/reports/rpt_1',
       ].join('\n')
     );
   });

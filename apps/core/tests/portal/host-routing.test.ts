@@ -45,6 +45,8 @@ afterEach(() => close());
 
 it('separates every portal surface from staff, widget, integrations, and public files', async () => {
   for (const path of [
+    '/console',
+    '/console/reports/123',
     '/admin',
     '/admin/reports/123',
     '/api/reports',
@@ -80,20 +82,20 @@ it('rejects unknown and malformed hosts before redirects while keeping loopback 
   await settingsRepo.updateAll({ enforceHttps: true });
   settingsCacheService.invalidate();
   for (const host of ['unknown.example.test', 'portal.example.test:9999']) {
-    const response = await app.request(`http://${host}/admin`);
+    const response = await app.request(`http://${host}/console`);
     expect(response.status).toBe(421);
     expect(response.headers.get('Location')).toBeNull();
   }
   expect(
     (
-      await app.request('https://staff.example.test/admin', {
+      await app.request('https://staff.example.test/console', {
         headers: { Host: 'unknown.example.test' },
       })
     ).status
   ).toBe(421);
   expect(
     (
-      await app.request('https://staff.example.test/admin', {
+      await app.request('https://staff.example.test/console', {
         headers: { Host: 'staff.example.test,unknown.example.test' },
       })
     ).status
@@ -117,7 +119,9 @@ it('routes on Host and trusts the forwarded protocol only under the proxy policy
   const headers = { Host: 'portal.example.test', 'X-Forwarded-Proto': 'https' };
   const proxy = { requestIP: () => ({ address: '127.0.0.1' }) };
   const publicPeer = { requestIP: () => ({ address: '203.0.113.1' }) };
-  expect((await app.request('http://internal.example/admin', { headers }, proxy)).status).toBe(404);
+  expect((await app.request('http://internal.example/console', { headers }, proxy)).status).toBe(
+    404
+  );
   expect(
     (await app.request('http://internal.example/reporter-portal/', { headers }, proxy)).status
   ).toBe(200);
@@ -212,7 +216,7 @@ it('redirects only a recognized effective host and emits HSTS for portal HTTPS',
   config.trustProxy = 'auto';
   const peer = { requestIP: () => ({ address: '127.0.0.1' }) };
   const response = await app.request(
-    'http://internal.example/admin',
+    'http://internal.example/console',
     { headers: { Host: 'portal.example.test', 'X-Forwarded-Proto': 'http' } },
     peer
   );
@@ -269,7 +273,7 @@ it('preserves arbitrary hosts and both route trees in same-origin mode', async (
   await settingsRepo.updateAll({ portalBaseUrl: '' });
   settingsCacheService.invalidate();
   for (const path of [
-    '/admin',
+    '/console',
     '/reporter-portal',
     '/api/widget/submit',
     '/api/reports',
@@ -283,11 +287,11 @@ it('rejects clearing the staff origin and restores Admin Console routing through
     success: false,
     code: 'INVALID_APP_URL',
   });
-  expect((await app.request('https://staff.example.test/admin')).status).toBe(200);
-  expect((await app.request('https://portal.example.test/admin')).status).toBe(404);
+  expect((await app.request('https://staff.example.test/console')).status).toBe(200);
+  expect((await app.request('https://portal.example.test/console')).status).toBe(404);
   await settingsRepo.updateAll({ appUrl: '', appName: 'Recovery fixture' });
   settingsCacheService.invalidate();
-  expect((await app.request('https://staff.example.test/admin')).status).toBe(421);
+  expect((await app.request('https://staff.example.test/console')).status).toBe(421);
   const before = await settingsRepo.getAll();
   closeDatabase();
   const recovered = Bun.spawnSync([process.execPath, 'run', 'reset-portal-origin'], {
@@ -303,7 +307,7 @@ it('rejects clearing the staff origin and restores Admin Console routing through
     portalTeamSignIn: true,
   });
   settingsCacheService.invalidate();
-  expect((await app.request('https://staff.example.test/admin')).status).toBe(200);
+  expect((await app.request('https://staff.example.test/console')).status).toBe(200);
   expect(
     (
       await settingsService.update({
@@ -312,8 +316,8 @@ it('rejects clearing the staff origin and restores Admin Console routing through
       })
     ).success
   ).toBe(true);
-  expect((await app.request('https://portal.example.test/admin')).status).toBe(404);
-  expect((await app.request('https://unknown.example.test/admin')).status).toBe(421);
+  expect((await app.request('https://portal.example.test/console')).status).toBe(404);
+  expect((await app.request('https://unknown.example.test/console')).status).toBe(421);
 });
 
 it('never treats loopback Host headers as a portal or Admin Console routing exemption', async () => {
@@ -322,8 +326,8 @@ it('never treats loopback Host headers as a portal or Admin Console routing exem
     const peer = { requestIP: () => ({ address }) };
     for (const host of ['localhost', '127.0.0.1', '127.0.0.2', '[::1]']) {
       for (const path of [
-        '/admin',
-        '/admin/test-widget',
+        '/console',
+        '/console/test-widget',
         '/test-widget',
         '/api/reports',
         '/api/portal/me',
@@ -339,7 +343,7 @@ it('never treats loopback Host headers as a portal or Admin Console routing exem
   expect(
     (
       await app.request(
-        'http://localhost/admin',
+        'http://localhost/console',
         { headers: { 'X-Forwarded-Host': 'localhost' } },
         { requestIP: () => ({ address: '127.0.0.1' }) }
       )

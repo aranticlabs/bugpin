@@ -120,11 +120,11 @@ let defaultsByProject: ProjectNotificationDefaults | null = baseDefaults;
 let notificationSettings: NotificationDefaultSettings = globalNotifications;
 let lastGlobalDefaults: unknown = null;
 
-const sendNewReportNotification = mock(async () => ({ success: true }));
-const sendStatusChangeNotification = mock(async () => ({ success: true }));
-const sendAssignmentNotification = mock(async () => ({ success: true }));
-const sendPriorityChangeNotification = mock(async () => ({ success: true }));
-const sendReportDeletedNotification = mock(async () => ({ success: true }));
+const sendNewReportNotification = mock(async (..._args: unknown[]) => ({ success: true }));
+const sendStatusChangeNotification = mock(async (..._args: unknown[]) => ({ success: true }));
+const sendAssignmentNotification = mock(async (..._args: unknown[]) => ({ success: true }));
+const sendPriorityChangeNotification = mock(async (..._args: unknown[]) => ({ success: true }));
+const sendReportDeletedNotification = mock(async (..._args: unknown[]) => ({ success: true }));
 const sendEmail = mock(async () => ({ success: true }));
 
 beforeEach(() => {
@@ -255,6 +255,24 @@ describe('notificationsService notifications', () => {
   it('sends report deleted notifications', async () => {
     await notificationsService.notifyReportDeleted(baseReport);
     expect(sendReportDeletedNotification).toHaveBeenCalled();
+  });
+
+  it('links every team notification to the report in the Admin Console', async () => {
+    await notificationsService.notifyNewReport(baseReport);
+    await notificationsService.notifyStatusChange(baseReport, 'open', 'resolved');
+    await notificationsService.notifyAssignment(baseReport, 'usr_1');
+    await notificationsService.notifyPriorityChange(baseReport, 'low', 'high');
+    await notificationsService.notifyReportDeleted(baseReport);
+    for (const send of [
+      sendNewReportNotification,
+      sendStatusChangeNotification,
+      sendAssignmentNotification,
+      sendPriorityChangeNotification,
+      sendReportDeletedNotification,
+    ]) {
+      const data = send.mock.calls[0]?.[1] as { reportUrl: string };
+      expect(data.reportUrl).toBe(`https://app.example.com/console/reports/${baseReport.id}`);
+    }
   });
 
   it('skips report deleted notifications when no recipients', async () => {

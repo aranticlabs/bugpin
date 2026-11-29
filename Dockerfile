@@ -32,7 +32,7 @@ COPY . .
 FROM dev AS builder
 
 # Stamp version from build arg (set by CI from git tag) into package.json
-# so both the admin build and server runtime pick it up automatically
+# so both the Admin Console build and server runtime pick it up automatically
 ARG APP_VERSION
 RUN if [ -n "$APP_VERSION" ]; then \
     bun -e "const fs=require('fs');const p='./package.json';const j=JSON.parse(fs.readFileSync(p));j.version='$APP_VERSION';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"; \
@@ -110,7 +110,7 @@ ENTRYPOINT ["/sbin/tini", "--"]
 # Start server
 CMD ["bun", "run", "apps/core/src/index.ts"]
 
-FROM runtime AS server
+FROM runtime AS core
 ENV PORT=4300 TRUST_PROXY=token PROXY_TOKEN_FILE=/run/bugpin/proxy-token
 EXPOSE 4300
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
@@ -123,8 +123,8 @@ RUN apk upgrade --no-cache && apk add --no-cache curl ca-certificates && \
     mkdir -p /etc/nginx/conf.d/shared && chown -R nginx:nginx /etc/nginx/conf.d
 COPY deploy/nginx/shared/ /etc/nginx/templates/shared/
 COPY --chmod=755 deploy/nginx/15-bugpin.envsh /docker-entrypoint.d/15-bugpin.envsh
-ENV BUGPIN_SERVER_URL=http://bugpin-server:4300 \
-    BUGPIN_SERVER_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
+ENV BUGPIN_CORE_URL=http://bugpin-core:4300 \
+    BUGPIN_CORE_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
     BUGPIN_RESOLVER=127.0.0.11 \
     BUGPIN_PUBLIC_SCHEME=http \
     BUGPIN_TRUSTED_PROXIES= \
@@ -132,13 +132,13 @@ ENV BUGPIN_SERVER_URL=http://bugpin-server:4300 \
     NGINX_ENVSUBST_FILTER=^BUGPIN_
 USER nginx
 
-FROM frontend AS admin
-COPY deploy/nginx/admin.conf.template /etc/nginx/templates/default.conf.template
-COPY --from=builder /app/dist/console /usr/share/nginx/html/admin
+FROM frontend AS console
+COPY deploy/nginx/console.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=builder /app/dist/console /usr/share/nginx/html/console
 COPY --from=builder /app/dist/portal /usr/share/nginx/html/reporter-portal
 EXPOSE 7300
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD curl --fail --silent http://127.0.0.1:7300/admin-health > /dev/null || exit 1
+  CMD curl --fail --silent http://127.0.0.1:7300/console-health > /dev/null || exit 1
 
 FROM frontend AS portal
 COPY deploy/nginx/portal.conf.template /etc/nginx/templates/default.conf.template

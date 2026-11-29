@@ -7,6 +7,7 @@ import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { isValidEmail } from '../utils/validators.js';
 import type { User, UserRole, Session } from '@shared/types';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 import { passwordPolicyService } from './password-policy.service.js';
 import { applyNewUserDefaultOrRemove } from './users.service.js';
 
@@ -95,7 +96,7 @@ export const invitationsService = {
         'Application URL is not configured. Invitation links will not work. Please set the Application URL in the settings..'
       );
     }
-    const inviteUrl = `${appUrl}/admin/accept-invitation?token=${token}`;
+    const inviteUrl = `${appUrl}${CONSOLE_BASE_PATH}/accept-invitation?token=${token}`;
 
     const emailResult = await emailService.sendInvitationEmail(
       { email: user.email, name: user.name },
@@ -161,7 +162,7 @@ export const invitationsService = {
 
     // Send invitation email
     const appUrl = settings.appUrl || '';
-    const inviteUrl = `${appUrl}/admin/accept-invitation?token=${token}`;
+    const inviteUrl = `${appUrl}${CONSOLE_BASE_PATH}/accept-invitation?token=${token}`;
 
     const emailResult = await emailService.sendInvitationEmail(
       { email: updatedUser.email, name: updatedUser.name },

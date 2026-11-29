@@ -256,17 +256,46 @@ it('preserves browser origins, ignores spoofed forwarding, and routes both real 
         forwarded: null,
       });
     }
-    await request(admin.port, '/admin/branding/missing.png', adminOrigin);
+    await request(admin.port, '/console/branding/missing.png', adminOrigin);
     expect(seen.at(-1)).toMatchObject({
       path: '/branding/missing.png',
       host: new URL(adminOrigin).host,
     });
+    const beforeRedirects = seen.length;
+    for (const [path, location] of [
+      ['/', '/console/'],
+      ['/?next=1', '/console/?next=1'],
+      ['/console', '/console/'],
+      ['/console?next=1', '/console/?next=1'],
+      ['/admin', '/console/'],
+      ['/admin/', '/console/'],
+      ['/admin?next=1', '/console/?next=1'],
+      ['/admin/notifications?tab=1', '/console/notifications?tab=1'],
+      ['/admin/accept-invitation?token=x', '/console/accept-invitation?token=x'],
+      ['/admin/reset-password?token=x', '/console/reset-password?token=x'],
+      ['/admin/branding/missing.png', '/console/branding/missing.png'],
+    ] as const) {
+      const response = await request(admin.port, path, adminOrigin);
+      expect(response.status).toBe(302);
+      expect(response.headers.get('location')).toBe(location);
+    }
+    for (const path of ['/adminfoo', '/consolefoo']) {
+      const response = await request(admin.port, path, adminOrigin);
+      expect(response.status).toBe(404);
+      expect(response.headers.get('location')).toBeNull();
+    }
+    for (const path of ['/admin', '/admin/', '/console', '/console/']) {
+      const response = await request(portal.port, path, portalOrigin);
+      expect(response.status).toBe(404);
+      expect(response.headers.get('location')).toBeNull();
+    }
+    expect(seen).toHaveLength(beforeRedirects);
     await request(admin.port, '/widget.js', adminOrigin);
     expect(seen.at(-1)).toMatchObject({ path: '/widget.js', host: new URL(adminOrigin).host });
     const beforePage = seen.length;
-    const page = await request(admin.port, '/admin/test-widget', adminOrigin);
+    const page = await request(admin.port, '/console/test-widget', adminOrigin);
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain('/admin/@vite/client');
+    expect(await page.text()).toContain('/console/@vite/client');
     expect(seen).toHaveLength(beforePage);
     expect(admin.server.config.server.proxy).not.toHaveProperty('/test-widget');
 
@@ -293,12 +322,12 @@ it('preserves browser origins, ignores spoofed forwarding, and routes both real 
     ).toBe(200);
 
     for (const [port, path] of [
-      [admin.port, '/admin/'],
+      [admin.port, '/console/'],
       [portal.port, '/reporter-portal/'],
       [admin.port, '/reporter-portal/'],
     ] as const) {
       const token =
-        path === '/admin/'
+        path === '/console/'
           ? admin.server.config.webSocketToken
           : portal.server.config.webSocketToken;
       const socket = new WebSocket(`ws://127.0.0.1:${port}${path}?token=${token}`, 'vite-hmr');

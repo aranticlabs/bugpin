@@ -8,7 +8,7 @@
 #      docker compose down --remove-orphans in the same Compose project.
 #   2. Back up ./data while the old container is stopped.
 #   3. With this file, run docker compose pull && docker compose up -d to start
-#      bugpin-server and bugpin-admin. The optional bugpin-portal uses the profile below.
+#      bugpin-core and bugpin-console. The optional bugpin-portal uses the profile below.
 # Optional settings such as the image tag: copy .env.example to .env.
 # Enable the dedicated portal frontend: docker compose --profile separate-portal up -d
 # Set Portal Base URL to its HTTPS origin in the Admin Console.
@@ -22,14 +22,14 @@ x-frontend: &frontend
   volumes:
     - bugpin-proxy:/run/bugpin:ro
   depends_on:
-    bugpin-server:
+    bugpin-core:
       condition: service_healthy
       restart: true
 
 services:
-  bugpin-server:
-    container_name: bugpin-server
-    image: registry.arantic.cloud/bugpin/bugpin-server:${BUGPIN_TAG:-latest}
+  bugpin-core:
+    container_name: bugpin-core
+    image: registry.arantic.cloud/bugpin/bugpin-core:${BUGPIN_TAG:-latest}
     restart: unless-stopped
     environment:
       # Set to debug for verbose logging (default: info).
@@ -59,10 +59,10 @@ services:
       retries: 3
       start_period: 10s
 
-  bugpin-admin:
+  bugpin-console:
     <<: *frontend
-    container_name: bugpin-admin
-    image: registry.arantic.cloud/bugpin/bugpin-admin:${BUGPIN_TAG:-latest}
+    container_name: bugpin-console
+    image: registry.arantic.cloud/bugpin/bugpin-console:${BUGPIN_TAG:-latest}
     ports:
       - '7300:7300'
     # Traefik: route to this frontend, keeping the server port private.
@@ -78,7 +78,7 @@ services:
     #   - default
     #   - traefik
     healthcheck:
-      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:7300/admin-health']
+      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:7300/console-health']
       interval: 30s
       timeout: 3s
       retries: 3

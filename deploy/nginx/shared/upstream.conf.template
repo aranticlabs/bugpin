@@ -2,7 +2,7 @@ resolver ${BUGPIN_RESOLVER} valid=10s;
 
 upstream bugpin_backend {
     zone bugpin_backend 256k;
-    server ${BUGPIN_SERVER_ADDRESS} resolve;
+    server ${BUGPIN_CORE_ADDRESS} resolve;
 }
 
 map $request_uri $unsafe_path {

@@ -1,4 +1,5 @@
 import { defaultEmailTemplates as defaultsByLocale } from '../i18n/email-defaults/index.js';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 import { reporterCopy } from '../i18n/reporter-copy.js';
 import { formatReportDate, getPriorityLabel, getStatusLabel } from '../i18n/labels.js';
 import { fileRowsHtml, markHtml, REPORTER_TEMPLATE_TYPES } from '../services/email-assets.js';
@@ -95,7 +96,7 @@ export function getSampleDataForTemplate(
           statusFormatted: 'Open',
           priority: 'high',
           priorityFormatted: 'High',
-          url: `${appUrl}/admin/reports/sample-123`,
+          url: `${appUrl}${CONSOLE_BASE_PATH}/reports/sample-123`,
           pageUrl: 'https://example.com/checkout',
           createdAt: teamDate,
         },
@@ -126,7 +127,7 @@ export function getSampleDataForTemplate(
           name: 'Jane Smith',
         },
         invite: {
-          url: `${appUrl}/admin/accept-invitation?token=sample-token-123`,
+          url: `${appUrl}${CONSOLE_BASE_PATH}/accept-invitation?token=sample-token-123`,
           expiresInDays: 7,
         },
       };
@@ -138,7 +139,7 @@ export function getSampleDataForTemplate(
           name: 'Jane Smith',
         },
         reset: {
-          url: `${appUrl}/admin/reset-password?token=sample-token-123`,
+          url: `${appUrl}${CONSOLE_BASE_PATH}/reset-password?token=sample-token-123`,
           expiresInHours: 24,
         },
       };

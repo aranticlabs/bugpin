@@ -6,6 +6,7 @@ import { proxyTokenService } from '../services/proxy-token.service.js';
 import { settingsCacheService } from '../services/settings-cache.service.js';
 import { getEffectiveOrigin, getSocketAddress } from '../utils/client-ip.js';
 import { Result } from '../utils/result.js';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 
 export const internalRoutes = new Hono();
 
@@ -31,7 +32,7 @@ internalRoutes.get('/frontend-gate', async (c) => {
   const frontend = c.req.header('X-BugPin-Gated-Frontend');
   const uri = c.req.header('X-BugPin-Original-URI');
   if (
-    (frontend !== 'admin' && frontend !== 'portal') ||
+    (frontend !== 'console' && frontend !== 'portal') ||
     !uri ||
     !uri.startsWith('/') ||
     uri.startsWith('//') ||
@@ -43,7 +44,7 @@ internalRoutes.get('/frontend-gate', async (c) => {
   const origin = getEffectiveOrigin(c);
   const settings = await settingsCacheService.getAll();
   const peer = getSocketAddress(c);
-  const path = frontend === 'admin' ? '/admin/' : '/reporter-portal/';
+  const path = frontend === 'console' ? `${CONSOLE_BASE_PATH}/` : '/reporter-portal/';
   const host = decideHostRouting(origin, path, settings, peer);
   if (host.status !== 204) {
     c.header('X-BugPin-Gate-Status', String(host.status));

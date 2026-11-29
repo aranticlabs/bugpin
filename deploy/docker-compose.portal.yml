@@ -9,8 +9,8 @@ services:
     ports:
       - '127.0.0.1:7310:7310'
     environment:
-      BUGPIN_SERVER_URL: ${BUGPIN_SERVER_URL:-http://10.0.0.10:4300}
-      BUGPIN_SERVER_CA_FILE: ${BUGPIN_SERVER_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
+      BUGPIN_CORE_URL: ${BUGPIN_CORE_URL:-http://10.0.0.10:4300}
+      BUGPIN_CORE_CA_FILE: ${BUGPIN_CORE_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
       # Copy the current proxy token from the Admin Console.
       BUGPIN_PROXY_TOKEN: ${BUGPIN_PROXY_TOKEN:-}
       BUGPIN_RESOLVER: ${BUGPIN_RESOLVER:-127.0.0.11}

@@ -1,11 +1,16 @@
 include /etc/nginx/conf.d/shared/upstream.conf;
 
+map $request_uri $console_redirect {
+    default /console/;
+    ~^/admin(?<admin_rest>/.*)$ /console$admin_rest;
+}
+
 server {
     listen 7300;
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
-    set $bugpin_frontend admin;
+    set $bugpin_frontend console;
     if ($unsafe_path) { return 400; }
     absolute_redirect off;
     client_max_body_size 512m;
@@ -14,7 +19,7 @@ server {
     include /etc/nginx/conf.d/shared/frontend-gate.conf;
     include /etc/nginx/conf.d/shared/portal-locations.conf;
 
-    location = /admin-health {
+    location = /console-health {
         if ($remote_addr != 127.0.0.1) { return 404; }
         access_log off;
         return 200 "ok\n";
@@ -28,26 +33,28 @@ server {
     }
     location /api/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
     location /branding/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
-    location /admin/branding/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
+    location /console/branding/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
     location = /widget.js { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
-    location = /admin { return 301 /admin/; }
+    location = /admin { return 302 /console/$is_args$args; }
+    location /admin/ { return 302 $console_redirect; }
+    location = /console { return 302 /console/$is_args$args; }
 
-    location /admin/assets/ {
+    location /console/assets/ {
         include /etc/nginx/conf.d/shared/security-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable" always;
         try_files $uri =404;
     }
-    location = /admin/index.html {
-        set $gated_frontend admin;
+    location = /console/index.html {
+        set $gated_frontend console;
         auth_request /internal/frontend-gate;
         include /etc/nginx/conf.d/shared/security-headers.conf;
         add_header Strict-Transport-Security $gate_hsts always;
         add_header Cache-Control no-cache always;
     }
-    location ~* ^/admin/.*\.html$ { return 404; }
-    location /admin/ {
+    location ~* ^/console/.*\.html$ { return 404; }
+    location /console/ {
         include /etc/nginx/conf.d/shared/security-headers.conf;
-        try_files $uri $uri/ /admin/index.html;
+        try_files $uri $uri/ /console/index.html;
     }
     location / { return 404; }
 }

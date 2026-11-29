@@ -50,6 +50,7 @@ import { Spinner } from './ui/spinner';
 import { toast } from 'sonner';
 import { Checkbox } from './ui/checkbox';
 import { Switch } from './ui/switch';
+import { consolePath } from '../lib/consolePath';
 
 interface IntegrationDialogProps {
   open: boolean;
@@ -860,7 +861,7 @@ export function IntegrationDialog({
             <AlertDialogAction
               onClick={() => {
                 setShowConfigDialog(false);
-                window.location.href = '/admin/settings/general';
+                window.location.href = consolePath('/settings/general');
               }}
             >
               Go to Settings

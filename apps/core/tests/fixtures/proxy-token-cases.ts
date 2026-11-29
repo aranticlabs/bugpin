@@ -57,7 +57,7 @@ beforeEach(() => {
   app.get('/ip', (c) =>
     c.json({ ip: getClientIp(c), origin: getEffectiveOrigin(c), required: requiredTrustProxy(c) })
   );
-  app.get('/admin/', (c) => c.text('allowed'));
+  app.get('/console/', (c) => c.text('allowed'));
 });
 
 afterEach(() => {
@@ -74,8 +74,8 @@ function gate(uri: string, host = 'staff.example.test', proto = 'https', supplie
       headers: {
         Host: 'server:4300',
         'X-BugPin-Original-URI': uri,
-        'X-BugPin-Frontend': 'admin',
-        'X-BugPin-Gated-Frontend': uri.startsWith('/reporter-portal') ? 'portal' : 'admin',
+        'X-BugPin-Frontend': 'console',
+        'X-BugPin-Gated-Frontend': uri.startsWith('/reporter-portal') ? 'portal' : 'console',
         'X-Forwarded-Host': host,
         'X-Forwarded-Proto': proto,
         'X-BugPin-Proxy-Token': suppliedToken,
@@ -235,7 +235,7 @@ describe('frontend gate', () => {
 
   it('allows valid frontend paths and returns HSTS only when enforcement applies', async () => {
     for (const [uri, host] of [
-      ['/admin/', 'staff.example.test'],
+      ['/console/', 'staff.example.test'],
       ['/reporter-portal/login', 'portal.example.test'],
     ]) {
       let response = await gate(uri, host);
@@ -259,7 +259,7 @@ describe('frontend gate', () => {
   it('maps HTTPS redirects to gate headers and preserves the original path and query', async () => {
     settings.enforceHttps = true;
     for (const [uri, host] of [
-      ['/admin/reports?sort=new', 'staff.example.test'],
+      ['/console/reports?sort=new', 'staff.example.test'],
       ['/reporter-portal/login?x=1', 'portal.example.test'],
     ]) {
       const response = await gate(uri, host, 'http');
@@ -273,8 +273,8 @@ describe('frontend gate', () => {
   it('maps unknown hosts and wrong frontend origins before considering redirects', async () => {
     settings.enforceHttps = true;
     for (const [uri, host, status] of [
-      ['/admin/', 'unknown.example.test', '421'],
-      ['/admin/', 'portal.example.test', '404'],
+      ['/console/', 'unknown.example.test', '421'],
+      ['/console/', 'portal.example.test', '404'],
       ['/reporter-portal/', 'staff.example.test', '404'],
     ]) {
       const response = await gate(uri, host, 'http');
@@ -297,9 +297,9 @@ describe('frontend gate', () => {
     const response = await app.request('http://server:4300/internal/frontend-gate', {
       headers: {
         'X-BugPin-Proxy-Token': token,
-        'X-BugPin-Frontend': 'admin',
-        'X-BugPin-Gated-Frontend': 'admin',
-        'X-BugPin-Original-URI': '/reporter-portal/../admin/',
+        'X-BugPin-Frontend': 'console',
+        'X-BugPin-Gated-Frontend': 'console',
+        'X-BugPin-Original-URI': '/reporter-portal/../console/',
         'X-Forwarded-Host': 'portal.example.test',
         'X-Forwarded-Proto': 'https',
       },
@@ -308,13 +308,31 @@ describe('frontend gate', () => {
     expect(response.headers.get('X-BugPin-Gate-Status')).toBe('404');
   });
 
+  it('accepts only the console and portal gate values', async () => {
+    for (const frontend of ['admin', 'server', '']) {
+      const response = await app.request('http://server:4300/internal/frontend-gate', {
+        headers: {
+          Host: 'server:4300',
+          'X-BugPin-Original-URI': '/console/',
+          'X-BugPin-Frontend': 'console',
+          'X-BugPin-Gated-Frontend': frontend,
+          'X-Forwarded-Host': 'staff.example.test',
+          'X-Forwarded-Proto': 'https',
+          'X-BugPin-Proxy-Token': token,
+        },
+      });
+      expect(response.status).toBe(403);
+      expect(response.headers.get('X-BugPin-Gate-Status')).toBe('404');
+    }
+  });
+
   it('rejects missing or invalid original URIs', async () => {
     for (const uri of [
       '',
-      'https://evil.test/admin/',
-      '//evil.test/admin/',
+      'https://evil.test/console/',
+      '//evil.test/console/',
       '/\\evil.test',
-      '/admin/#fragment',
+      '/console/#fragment',
     ]) {
       const response = await gate(uri);
       expect(response.status).toBe(403);
@@ -384,14 +402,14 @@ describe('token proxy trust', () => {
 
   it('limits portal proxies and internal requests even in same-origin mode', async () => {
     settings.portalBaseUrl = '';
-    for (const frontend of ['admin', 'portal']) {
+    for (const frontend of ['console', 'portal']) {
       const headers = { 'X-BugPin-Proxy-Token': token, 'X-BugPin-Frontend': frontend };
       for (const path of ['/internal/private', '/internal/other/path']) {
         expect((await app.request(`http://server:4300${path}`, { headers })).status).toBe(404);
       }
       if (frontend === 'portal') {
         for (const path of [
-          '/admin/',
+          '/console/',
           '/api/settings',
           '/widget.js',
           '/health',
@@ -487,11 +505,11 @@ describe('token proxy trust', () => {
         'X-Forwarded-Proto': 'https',
         'X-BugPin-Proxy-Token': supplied,
       };
-      expect((await app.request('http://server:4300/admin/', { headers })).status).toBe(421);
-      const response = await gate('/admin/', 'staff.example.test', 'https', supplied);
+      expect((await app.request('http://server:4300/console/', { headers })).status).toBe(421);
+      const response = await gate('/console/', 'staff.example.test', 'https', supplied);
       expect(response.status).toBe(421);
     }
-    expect((await gate('/admin/')).status).toBe(204);
+    expect((await gate('/console/')).status).toBe(204);
   });
 
   it('proxy-check bypasses host and HTTPS routing and rejects the previous token after regeneration', async () => {

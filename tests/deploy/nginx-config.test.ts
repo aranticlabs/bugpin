@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { MAX_REQUEST_BODY_SIZE } from '../../apps/core/src/utils/request-limits';
 
 it('allows the largest server request through both Nginx configurations', async () => {
-  for (const frontend of ['admin', 'portal']) {
+  for (const frontend of ['console', 'portal']) {
     const config = await Bun.file(`deploy/nginx/${frontend}.conf.template`).text();
     const match = config.match(/client_max_body_size\s+(\d+)([kmg]?)\s*;/i);
     expect(match).not.toBeNull();
@@ -36,7 +36,7 @@ it('validates frontend startup, proxy trust, token loading, and connection failu
         [
           'sh',
           '-c',
-          '. "$1"; printf "token=%s\\nupstream=%s://%s;host=%s;resolver=%s" "$BUGPIN_PROXY_TOKEN" "$BUGPIN_SERVER_SCHEME" "$BUGPIN_SERVER_ADDRESS" "$BUGPIN_SERVER_HOST" "$BUGPIN_RESOLVER"',
+          '. "$1"; printf "token=%s\\nupstream=%s://%s;host=%s;resolver=%s" "$BUGPIN_PROXY_TOKEN" "$BUGPIN_CORE_SCHEME" "$BUGPIN_CORE_ADDRESS" "$BUGPIN_CORE_HOST" "$BUGPIN_RESOLVER"',
           'sh',
           `${directory}/prepare.envsh`,
         ],
@@ -44,8 +44,8 @@ it('validates frontend startup, proxy trust, token loading, and connection failu
           env: {
             ...process.env,
             PATH: `${directory}/bin:${process.env.PATH}`,
-            BUGPIN_SERVER_URL: 'http://bugpin-server:4300',
-            BUGPIN_SERVER_CA_FILE: existsSync('/etc/ssl/certs/ca-certificates.crt')
+            BUGPIN_CORE_URL: 'http://bugpin-core:4300',
+            BUGPIN_CORE_CA_FILE: existsSync('/etc/ssl/certs/ca-certificates.crt')
               ? '/etc/ssl/certs/ca-certificates.crt'
               : '/etc/ssl/cert.pem',
             TEST_CURL_ARGS: `${directory}/curl-args`,
@@ -69,7 +69,7 @@ it('validates frontend startup, proxy trust, token loading, and connection failu
     expect(await run()).toMatchObject({
       status: 0,
       stdout:
-        'token=file-token\nupstream=http://bugpin-server:4300;host=bugpin-server;resolver=127.0.0.11',
+        'token=file-token\nupstream=http://bugpin-core:4300;host=bugpin-core;resolver=127.0.0.11',
     });
     expect(
       await run({
@@ -80,7 +80,7 @@ it('validates frontend startup, proxy trust, token loading, and connection failu
     ).toMatchObject({
       status: 0,
       stdout:
-        'token=explicit-token\nupstream=http://bugpin-server:4300;host=bugpin-server;resolver=127.0.0.11',
+        'token=explicit-token\nupstream=http://bugpin-core:4300;host=bugpin-core;resolver=127.0.0.11',
     });
     const realIp = await readFile(`${directory}/conf.d/shared/real-ip.conf`, 'utf8');
     for (const network of [
@@ -114,7 +114,7 @@ it('validates frontend startup, proxy trust, token loading, and connection failu
     }
     expect((await run({ BUGPIN_PUBLIC_SCHEME: 'ftp' })).status).toBe(1);
     expect((await run({ BUGPIN_PROXY_TOKEN: 'bad;token' })).status).toBe(1);
-    expect((await run({ BUGPIN_SERVER_URL: 'http://server;unsafe' })).status).toBe(1);
+    expect((await run({ BUGPIN_CORE_URL: 'http://server;unsafe' })).status).toBe(1);
     for (const resolver of [
       '8.8.8.8; include /tmp/unsafe',
       '999.0.0.1',
@@ -140,7 +140,7 @@ it('validates frontend startup, proxy trust, token loading, and connection failu
       ['http://[::1]:4300', '[::1]:4300', '::1'],
       ['https://[::1]', '[::1]:443', '::1'],
     ]) {
-      const result = await run({ BUGPIN_SERVER_URL: url!, BUGPIN_RESOLVER: '[::1]:5353' });
+      const result = await run({ BUGPIN_CORE_URL: url!, BUGPIN_RESOLVER: '[::1]:5353' });
       expect(result.status).toBe(0);
       expect(result.stdout).toContain(`://${address};host=${host};resolver=[::1]:5353`);
     }
@@ -158,13 +158,13 @@ it('validates frontend startup, proxy trust, token loading, and connection failu
     const ca = `${directory}/ca.pem`;
     await Bun.write(ca, 'test bundle');
     expect(
-      (await run({ BUGPIN_SERVER_URL: 'https://server.test', BUGPIN_SERVER_CA_FILE: ca })).status
+      (await run({ BUGPIN_CORE_URL: 'https://server.test', BUGPIN_CORE_CA_FILE: ca })).status
     ).toBe(0);
     expect(await readFile(`${directory}/curl-args`, 'utf8')).toContain(`--cacert\n${ca}\n`);
     for (const path of [`${directory}/missing`, '/tmp/ca;unsafe', 'relative.pem']) {
-      const rejected = await run({ BUGPIN_SERVER_CA_FILE: path });
+      const rejected = await run({ BUGPIN_CORE_CA_FILE: path });
       expect(rejected.status).toBe(1);
-      expect(rejected.stderr).toContain('BUGPIN_SERVER_CA_FILE');
+      expect(rejected.stderr).toContain('BUGPIN_CORE_CA_FILE');
     }
     for (const token of ['wrong-token', '']) {
       const rejected = await run({
@@ -186,7 +186,7 @@ it('validates frontend startup, proxy trust, token loading, and connection failu
       const unreachable = await run({ TEST_STATUS: status });
       expect(unreachable.status).toBe(1);
       expect(unreachable.stderr).toContain(
-        `BUGPIN_SERVER_URL=http://bugpin-server:4300 after 60 seconds (last HTTP status: ${status})`
+        `BUGPIN_CORE_URL=http://bugpin-core:4300 after 60 seconds (last HTTP status: ${status})`
       );
     }
   } finally {

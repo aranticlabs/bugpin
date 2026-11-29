@@ -39,7 +39,7 @@ function AppShell() {
 // A data router enables navigation blocking. App keeps declaring its routes with <Routes>, so a
 // single catch-all route hands every path to it.
 const router = createBrowserRouter([{ path: '*', element: <AppShell /> }], {
-  basename: '/admin',
+  basename: import.meta.env.BASE_URL,
 });
 
 // Render app

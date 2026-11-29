@@ -6,6 +6,7 @@ import type {
   StorageKeys,
   UserActivity,
 } from '@shared/types';
+import { consolePath } from './consolePath';
 
 export type { ExportFormat };
 
@@ -75,7 +76,7 @@ export function defaultExportOptions(permalink: string): ExportOptions {
 
 export function buildPermalink(reportId: string, origin?: string): string {
   const base = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
-  return `${base}/admin/reports/${reportId}`;
+  return `${base}${consolePath(`/reports/${reportId}`)}`;
 }
 
 interface NormalizedReport {

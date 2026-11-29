@@ -1,4 +1,5 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { consolePath } from '../lib/consolePath';
 
 const RETRY_COUNT = 3;
 const RETRY_DELAY_MS = 1000;
@@ -109,7 +110,7 @@ api.interceptors.response.use(
         typeof window !== 'undefined' &&
         !window.location.pathname.includes('/login')
       ) {
-        window.location.href = '/admin/login';
+        window.location.href = consolePath('/login');
       }
       return Promise.reject(error);
     }

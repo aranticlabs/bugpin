@@ -6,7 +6,7 @@ import { TestWidgetPage } from '../../src/pages/TestWidgetPage';
 describe('TestWidgetPage', () => {
   beforeEach(() => {
     localStorage.clear();
-    window.history.replaceState(null, '', '/admin/test-widget');
+    window.history.replaceState(null, '', '/console/test-widget');
   });
 
   afterEach(() => {
@@ -56,7 +56,7 @@ describe('TestWidgetPage', () => {
       window.history.replaceState(
         null,
         '',
-        `/admin/test-widget?keep=1${source === 'url' ? '&apiKey=proj_old' : ''}#demo`
+        `/console/test-widget?keep=1${source === 'url' ? '&apiKey=proj_old' : ''}#demo`
       );
       if (source === 'stored') {
         localStorage.setItem('bugpin_test_api_key', 'proj_old');

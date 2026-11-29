@@ -11,9 +11,9 @@ x-dev: &dev
     NODE_ENV: development
 
 services:
-  bugpin-server:
+  bugpin-core:
     <<: *dev
-    container_name: bugpin-server-local
+    container_name: bugpin-core-local
     command: bun run dev:core
     environment:
       <<: *environment
@@ -59,14 +59,14 @@ services:
       - /app/apps/widget/node_modules
       - /app/packages/shared/node_modules
 
-  bugpin-admin:
+  bugpin-console:
     <<: *dev
-    container_name: bugpin-admin-local
+    container_name: bugpin-console-local
     command: bun run dev:console
     environment:
       <<: *environment
       BUGPIN_DEV_HOST: 0.0.0.0
-      BUGPIN_API_PROXY_TARGET: http://bugpin-server:4300
+      BUGPIN_API_PROXY_TARGET: http://bugpin-core:4300
       BUGPIN_PORTAL_DEV_TARGET: http://bugpin-portal:7310
     ports:
       - '127.0.0.1:7300:7300'
@@ -78,7 +78,7 @@ services:
       - /app/packages/shared/node_modules
       - /app/packages/shared-ui/node_modules
     depends_on:
-      bugpin-server:
+      bugpin-core:
         condition: service_healthy
       bugpin-portal:
         condition: service_started
@@ -90,7 +90,7 @@ services:
     environment:
       <<: *environment
       BUGPIN_DEV_HOST: 0.0.0.0
-      BUGPIN_API_PROXY_TARGET: http://bugpin-server:4300
+      BUGPIN_API_PROXY_TARGET: http://bugpin-core:4300
     ports:
       - '127.0.0.1:7310:7310'
     volumes:
@@ -101,5 +101,5 @@ services:
       - /app/packages/shared/node_modules
       - /app/packages/shared-ui/node_modules
     depends_on:
-      bugpin-server:
+      bugpin-core:
         condition: service_healthy

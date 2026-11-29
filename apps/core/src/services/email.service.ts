@@ -18,6 +18,7 @@ import {
   markHtml,
 } from './email-assets.js';
 import { isDocumentTemplate } from '@shared/email-content';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 import { normalizeEmail } from '../utils/email-normalize.js';
 import { reporterCopy } from '../i18n/reporter-copy.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
@@ -192,7 +193,7 @@ function notificationLink(
   unsubscribeUrl: string | undefined
 ): { label: string; url: string } | undefined {
   if (TEAM_NOTIFICATION_TYPES.has(type)) {
-    const url = emailUrl('/admin/settings/account/notifications', settings.appUrl);
+    const url = emailUrl(`${CONSOLE_BASE_PATH}/settings/account/notifications`, settings.appUrl);
     return url ? { label: 'Manage your notifications', url } : undefined;
   }
   if (REPORTER_TEMPLATE_TYPES.has(type) && type !== 'reporterLogin' && unsubscribeUrl) {
@@ -743,7 +744,7 @@ export const emailService = {
       report: {
         title: report.title,
         url: new URL(
-          `/admin/reports/${encodeURIComponent(report.id)}`,
+          `${CONSOLE_BASE_PATH}/reports/${encodeURIComponent(report.id)}`,
           settings.appUrl || 'http://localhost:3000'
         ).href,
       },

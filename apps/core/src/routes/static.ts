@@ -4,6 +4,9 @@ import { emailIconService } from '../services/email-icon.service.js';
 import { hasEEFeature } from '../utils/ee.js';
 import { settingsRepo } from '../database/repositories/settings.repo.js';
 import { resolvePathInside, resolveStaticPath } from '../utils/safe-path.js';
+import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
+
+const CONSOLE_BRANDING_PATH = `${CONSOLE_BASE_PATH}/branding/`;
 
 export const servePortal = async (c: Context) => {
   const path = c.req.path.substring('/reporter-portal'.length) || '/';
@@ -19,9 +22,9 @@ export const servePortal = async (c: Context) => {
   return c.json({ success: false, error: 'NOT_FOUND', message: 'File not found' }, 404);
 };
 
-// Serve Admin Console static files for both /admin and /admin/*.
+// Serve Admin Console static files below the console base path.
 export const serveConsole = async (c: Context) => {
-  let path = c.req.path.substring('/admin'.length);
+  let path = c.req.path.substring(CONSOLE_BASE_PATH.length);
   if (path === '' || path === '/') {
     path = '/index.html';
   }
@@ -97,10 +100,10 @@ export const serveEmailIcon = async (c: Context) => {
 // Serve branding files (favicons, manifest, etc.)
 // Checks custom uploads first, then falls back to default branding assets
 export const serveBranding = async (c: Context) => {
-  // Handle both /branding/* and /admin/branding/* paths
+  // Handle both /branding/* and the same files below the console base path
   let filePath = c.req.path;
-  if (filePath.startsWith('/admin/branding/')) {
-    filePath = filePath.substring('/admin/branding/'.length);
+  if (filePath.startsWith(CONSOLE_BRANDING_PATH)) {
+    filePath = filePath.substring(CONSOLE_BRANDING_PATH.length);
   } else {
     filePath = filePath.substring('/branding/'.length);
   }

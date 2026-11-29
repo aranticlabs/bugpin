@@ -85,4 +85,30 @@ describe('ErrorBoundary', () => {
     render(<Wrapped />);
     expect(await screen.findByText('Fallback')).toBeInTheDocument();
   });
+
+  it('sends Go to Dashboard to the Admin Console home', async () => {
+    const user = userEvent.setup();
+    render(
+      <ErrorBoundary>
+        <ThrowOnce shouldThrow={true} />
+      </ErrorBoundary>
+    );
+    await screen.findByText('Something went wrong');
+
+    const mockLocation = { href: window.location.href };
+    vi.stubGlobal(
+      'window',
+      new Proxy(window, {
+        get: (target, property) =>
+          property === 'location' ? mockLocation : Reflect.get(target, property),
+      })
+    );
+    try {
+      await user.click(screen.getByRole('button', { name: /go to dashboard/i }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(mockLocation.href).toBe('/console/');
+  });
 });
