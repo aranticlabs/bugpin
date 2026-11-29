@@ -2,13 +2,13 @@ import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { applyButtonColors } from '@shared-ui/theme/button-colors';
 import { portalFetch } from '../api/client';
-import type { AdminButtonColors } from '@shared/types';
+import type { ConsoleButtonColors } from '@shared/types';
 import type { Locale } from '../i18n/catalog';
 
 interface PortalConfig {
   appName: string;
   branding: {
-    buttonColors: AdminButtonColors;
+    buttonColors: ConsoleButtonColors;
     logoLightUrl: string | null;
     logoDarkUrl: string | null;
     faviconLightVersion: string;

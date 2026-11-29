@@ -22,8 +22,8 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "paths": {
-      "@shared/*": ["../shared/*"],
-      "@shared-ui/*": ["../shared-ui/*"]
+      "@shared/*": ["../../packages/shared/src/*"],
+      "@shared-ui/*": ["../../packages/shared-ui/src/*"]
     }
   },
   "include": ["src", "tests", "vite.config.ts"],

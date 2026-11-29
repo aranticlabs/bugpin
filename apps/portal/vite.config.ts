@@ -28,7 +28,7 @@ export default defineConfig({
         for (const output of Object.values(bundle)) {
           if (output.type !== 'chunk') continue;
           for (const id of Object.keys(output.modules)) {
-            if (/[\\/]src[\\/]admin[\\/]|[\\/]@dnd-kit[\\/]/.test(id)) {
+            if (/[\\/]apps[\\/]console[\\/]|[\\/]@dnd-kit[\\/]/.test(id)) {
               this.error(
                 'The reporter portal cannot include Admin Console or drag-and-drop modules'
               );
@@ -41,8 +41,8 @@ export default defineConfig({
   base: '/reporter-portal/',
   resolve: {
     alias: {
-      '@shared': path.resolve(import.meta.dirname, '../shared'),
-      '@shared-ui': path.resolve(import.meta.dirname, '../shared-ui'),
+      '@shared': path.resolve(import.meta.dirname, '../../packages/shared/src'),
+      '@shared-ui': path.resolve(import.meta.dirname, '../../packages/shared-ui/src'),
     },
   },
   build: { outDir: '../../dist/portal', emptyOutDir: true, sourcemap: false },
