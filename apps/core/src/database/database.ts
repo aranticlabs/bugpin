@@ -73,7 +73,7 @@ export async function initDatabase(): Promise<void> {
  * by this one. Development continues with a warning so branches can share a data directory.
  */
 function assertNoUnknownMigrations(database: Database): void {
-  const migrationsDir = path.join(import.meta.dir, 'migrations');
+  const migrationsDir = config.migrationsDir;
   if (!fs.existsSync(migrationsDir)) return;
 
   const hasMigrationsTable = database

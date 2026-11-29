@@ -2,8 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { filesRepo } from '../../src/server/database/repositories/files.repo';
-import { config } from '../../src/server/config';
+import { filesRepo } from '../src/database/repositories/files.repo';
+import { config } from '../src/config';
 import {
   saveFile,
   readFile,
@@ -21,10 +21,10 @@ import {
   createStoredFileHandle,
   readStoredFile,
   resolveLocalFilePath,
-} from '../../src/server/storage/files';
-import { getEEHooks, registerEEHooks } from '../../src/server/utils/ee-hooks';
-import { Result } from '../../src/server/utils/result';
-import type { StorageProvider } from '../../src/server/types/ee-plugin';
+} from '../src/storage/files';
+import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
+import { Result } from '../src/utils/result';
+import type { StorageProvider } from '../src/types/ee-plugin';
 
 const originalFindFiles = filesRepo.findByReportId;
 const originalConfig = { ...config };
@@ -433,7 +433,7 @@ describe('validateFile', () => {
   ]) {
     it(`accepts the recorded video signature in ${filename}`, async () => {
       const data = await Bun.file(
-        path.join(import.meta.dir, '../fixtures/video-remux', filename)
+        path.join(import.meta.dir, './fixtures/video-remux', filename)
       ).bytes();
       expect(validateFileContent({ data, mimeType: 'video/mp4', type: 'video' }).success).toBe(
         true

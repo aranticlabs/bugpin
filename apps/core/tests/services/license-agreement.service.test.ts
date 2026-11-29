@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { createLicenseAgreementAcceptance } from '../../../src/server/services/license-agreement.service';
+import { createLicenseAgreementAcceptance } from '../../src/services/license-agreement.service';
 import {
   ENTERPRISE_AGREEMENT_VERSION,
   ENTERPRISE_AGREEMENT_URL,
-} from '../../../src/shared/enterprise-license';
+} from '../../../../packages/shared/src/enterprise-license';
 
 test('only explicit acceptance of the current agreement is allowed', () => {
   for (const value of [

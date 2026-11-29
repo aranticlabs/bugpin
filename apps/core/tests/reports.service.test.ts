@@ -2,29 +2,34 @@ import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, spyOn
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { reportsService } from '../../src/server/services/reports.service';
-import * as videoRemuxService from '../../src/server/services/video-remux.service';
-import { reporterOwnershipRepo } from '../../src/server/database/repositories/reporter-ownership.repo';
-import { getDb } from '../../src/server/database/database';
+import { reportsService } from '../src/services/reports.service';
+import * as videoRemuxService from '../src/services/video-remux.service';
+import { reporterOwnershipRepo } from '../src/database/repositories/reporter-ownership.repo';
+import { getDb } from '../src/database/database';
 import { openPortalDatabase } from './portal/helpers';
-import { reportHistoryRepo } from '../../src/server/database/repositories/report-history.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { filesRepo } from '../../src/server/database/repositories/files.repo';
-import { registerEEHooks, resetEEHooks } from '../../src/server/utils/ee-hooks';
-import { notificationsService } from '../../src/server/services/notifications.service';
-import { githubSyncService } from '../../src/server/services/integrations/github-sync.service';
-import { syncQueueService } from '../../src/server/services/integrations/sync-queue.service';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { usersService } from '../../src/server/services/users.service';
-import { reportHistoryService } from '../../src/server/services/report-history.service';
-import { Result } from '../../src/server/utils/result';
-import { config } from '../../src/server/config';
-import { resolveLocalFilePath } from '../../src/server/storage/files';
-import { logger } from '../../src/server/utils/logger';
-import type { Report, ReportMetadata, Project, AppSettings } from '../../src/shared/types';
-import { createDefaultHooks } from '../../src/server/types/ee-plugin';
-import type { CreateFileData } from '../../src/server/database/repositories/interfaces';
+import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { filesRepo } from '../src/database/repositories/files.repo';
+import { registerEEHooks, resetEEHooks } from '../src/utils/ee-hooks';
+import { notificationsService } from '../src/services/notifications.service';
+import { githubSyncService } from '../src/services/integrations/github-sync.service';
+import { syncQueueService } from '../src/services/integrations/sync-queue.service';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { usersService } from '../src/services/users.service';
+import { reportHistoryService } from '../src/services/report-history.service';
+import { Result } from '../src/utils/result';
+import { config } from '../src/config';
+import { resolveLocalFilePath } from '../src/storage/files';
+import { logger } from '../src/utils/logger';
+import type {
+  Report,
+  ReportMetadata,
+  Project,
+  AppSettings,
+} from '../../../packages/shared/src/types';
+import { createDefaultHooks } from '../src/types/ee-plugin';
+import type { CreateFileData } from '../src/database/repositories/interfaces';
 
 // Valid file buffers with correct magic bytes for validation
 const validPngBuffer = Buffer.from(
@@ -496,7 +501,7 @@ describe('reportsService.create', () => {
 
   it('stores a remuxed recording with MP4 metadata first', async () => {
     const recording = await Bun.file(
-      path.join(import.meta.dir, '../fixtures/video-remux/chrome-with-audio.mp4')
+      path.join(import.meta.dir, './fixtures/video-remux/chrome-with-audio.mp4')
     ).bytes();
 
     const result = await reportsService.create({
@@ -524,7 +529,7 @@ describe('reportsService.create', () => {
 
   it('stores a remuxed WebM recording', async () => {
     const recording = await Bun.file(
-      path.join(import.meta.dir, '../fixtures/video-remux/firefox-with-audio.webm')
+      path.join(import.meta.dir, './fixtures/video-remux/firefox-with-audio.webm')
     ).bytes();
 
     const result = await reportsService.create({
@@ -549,7 +554,7 @@ describe('reportsService.create', () => {
 
   it('stores an uploaded video byte-identically when it is not a recording', async () => {
     const video = await Bun.file(
-      path.join(import.meta.dir, '../fixtures/video-remux/chrome-with-audio.mp4')
+      path.join(import.meta.dir, './fixtures/video-remux/chrome-with-audio.mp4')
     ).bytes();
 
     const result = await reportsService.create({
@@ -565,7 +570,7 @@ describe('reportsService.create', () => {
 
   it('falls back one failed recording without affecting another recording', async () => {
     const recording = await Bun.file(
-      path.join(import.meta.dir, '../fixtures/video-remux/chrome-with-audio.mp4')
+      path.join(import.meta.dir, './fixtures/video-remux/chrome-with-audio.mp4')
     ).bytes();
 
     const result = await reportsService.create({
@@ -602,7 +607,7 @@ describe('reportsService.create', () => {
 
   async function submitRecording(filename: string, mimeType: string) {
     const recording = await Bun.file(
-      path.join(import.meta.dir, '../fixtures/video-remux', filename)
+      path.join(import.meta.dir, './fixtures/video-remux', filename)
     ).bytes();
     return reportsService.create({
       apiKey: 'proj_key',
@@ -706,7 +711,7 @@ describe('reportsService.create', () => {
     settingsCacheService.getAll = async () =>
       ({ screenshot: { allowRecordingMicrophone: false } }) as AppSettings;
     const video = await Bun.file(
-      path.join(import.meta.dir, '../fixtures/video-remux/chrome-with-audio.mp4')
+      path.join(import.meta.dir, './fixtures/video-remux/chrome-with-audio.mp4')
     ).bytes();
 
     const result = await reportsService.create({

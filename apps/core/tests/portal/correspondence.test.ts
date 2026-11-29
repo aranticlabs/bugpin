@@ -1,29 +1,29 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
-import { getDb } from '../../../src/server/database/database';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
-import { reportersRepo } from '../../../src/server/database/repositories/reporters.repo';
-import { reporterAuthTokensRepo } from '../../../src/server/database/repositories/reporter-auth-tokens.repo';
-import { reporterSuppressionsRepo } from '../../../src/server/database/repositories/reporter-suppressions.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { reporterCorrespondenceService } from '../../../src/server/services/reporter-correspondence.service';
-import { reporterSuppressionService } from '../../../src/server/services/reporter-suppression.service';
-import { reporterAuthService } from '../../../src/server/services/reporter-auth.service';
-import { notificationsService } from '../../../src/server/services/notifications.service';
-import { emailService } from '../../../src/server/services/email.service';
-import { templateService } from '../../../src/server/services/template.service';
+import { getDb } from '../../src/database/database';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { projectsRepo } from '../../src/database/repositories/projects.repo';
+import { reportersRepo } from '../../src/database/repositories/reporters.repo';
+import { reporterAuthTokensRepo } from '../../src/database/repositories/reporter-auth-tokens.repo';
+import { reporterSuppressionsRepo } from '../../src/database/repositories/reporter-suppressions.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { reporterCorrespondenceService } from '../../src/services/reporter-correspondence.service';
+import { reporterSuppressionService } from '../../src/services/reporter-suppression.service';
+import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { notificationsService } from '../../src/services/notifications.service';
+import { emailService } from '../../src/services/email.service';
+import { templateService } from '../../src/services/template.service';
 import {
   getSampleDataForTemplate,
   defaultEmailTemplates,
-} from '../../../src/server/constants/email-templates';
-import { reporterCopy } from '../../../src/server/i18n/reporter-copy';
-import { hashToken } from '../../../src/server/utils/secure-token';
-import { logger } from '../../../src/server/utils/logger';
-import { Result } from '../../../src/server/utils/result';
-import { SUPPORTED_LOCALES } from '../../../src/shared/types';
+} from '../../src/constants/email-templates';
+import { reporterCopy } from '../../src/i18n/reporter-copy';
+import { hashToken } from '../../src/utils/secure-token';
+import { logger } from '../../src/utils/logger';
+import { Result } from '../../src/utils/result';
+import { SUPPORTED_LOCALES } from '../../../../packages/shared/src/types';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
-import type { SendEmailOptions } from '../../../src/server/services/email.service';
+import type { SendEmailOptions } from '../../src/services/email.service';
 
 let close: () => void;
 let sent: SendEmailOptions[];

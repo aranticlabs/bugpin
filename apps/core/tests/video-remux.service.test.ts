@@ -5,10 +5,10 @@ import {
   BufferSource,
   Conversion,
   Input,
-} from '../../src/server/node_modules/mediabunny/dist/modules/src/index.js';
-import { inspectRecording, remuxRecording } from '../../src/server/services/video-remux.service';
+} from '../node_modules/mediabunny/dist/modules/src/index.js';
+import { inspectRecording, remuxRecording } from '../src/services/video-remux.service';
 
-const fixturesDir = join(import.meta.dir, '../fixtures/video-remux');
+const fixturesDir = join(import.meta.dir, './fixtures/video-remux');
 
 interface TrackSummary {
   type: string;

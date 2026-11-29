@@ -1,15 +1,15 @@
-import { getEELicenseService } from '../../src/server/utils/ee';
+import { getEELicenseService } from '../src/utils/ee';
 const licenseService = getEELicenseService()!;
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
 import {
   settingsRepo,
   DEFAULT_BRANDING,
-  DEFAULT_ADMIN_BUTTON,
-} from '../../src/server/database/repositories/settings.repo';
-import { logger } from '../../src/server/utils/logger';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
+  DEFAULT_CONSOLE_BUTTON,
+} from '../src/database/repositories/settings.repo';
+import { logger } from '../src/utils/logger';
+import { settingsCacheService } from '../src/services/settings-cache.service';
 
-let brandingService: typeof import('../../src/server/services/branding.service').brandingService;
+let brandingService: typeof import('../src/services/branding.service').brandingService;
 
 const originalSettingsRepo = { ...settingsRepo };
 const originalLogger = { ...logger };
@@ -18,7 +18,7 @@ const originalHasFeature = licenseService.hasFeature;
 let updateNestedCalls: Array<{ key: string; payload: unknown }> = [];
 
 beforeAll(async () => {
-  const mod = await import('../../src/server/services/branding.service');
+  const mod = await import('../src/services/branding.service');
   brandingService = mod.brandingService;
 });
 
@@ -92,7 +92,7 @@ describe('brandingService.getBrandingConfig', () => {
     if (result.success) {
       expect(result.value.primaryColor).toBe(DEFAULT_BRANDING.primaryColor);
       expect(result.value.logoLightUrl).toBeNull();
-      expect(result.value.adminThemeColors).toEqual(DEFAULT_ADMIN_BUTTON);
+      expect(result.value.adminThemeColors).toEqual(DEFAULT_CONSOLE_BUTTON);
       expect(result.value.widgetPrimaryColors).toEqual(settings.widgetDialog);
     }
     expect(settings).toEqual(snapshot);

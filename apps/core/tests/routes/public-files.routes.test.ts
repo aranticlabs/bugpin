@@ -2,18 +2,18 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { filesRepo } from '../../../src/server/database/repositories/files.repo';
-import { integrationsRepo } from '../../../src/server/database/repositories/integrations.repo';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { publicFilesRoutes } from '../../../src/server/routes/api/public-files';
+import { Hono } from '../../node_modules/hono';
+import { filesRepo } from '../../src/database/repositories/files.repo';
+import { integrationsRepo } from '../../src/database/repositories/integrations.repo';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { publicFilesRoutes } from '../../src/routes/api/public-files';
 import type {
   FileRecord,
   FileType,
   GitHubIntegrationConfig,
   Integration,
   Report,
-} from '../../../src/shared/types';
+} from '../../../../packages/shared/src/types';
 
 const originalFilesRepo = { ...filesRepo };
 const originalIntegrationsRepo = { ...integrationsRepo };

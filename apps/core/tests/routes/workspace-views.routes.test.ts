@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { reportsRoutes } from '../../../src/server/routes/api/reports';
-import { projectsRoutes } from '../../../src/server/routes/api/projects';
-import { authService } from '../../../src/server/services/auth.service';
-import { reportsService } from '../../../src/server/services/reports.service';
-import { workspaceViewsService } from '../../../src/server/services/workspace-views.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
-import type { ReportFilter, Session, User } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { reportsRoutes } from '../../src/routes/api/reports';
+import { projectsRoutes } from '../../src/routes/api/projects';
+import { authService } from '../../src/services/auth.service';
+import { reportsService } from '../../src/services/reports.service';
+import { workspaceViewsService } from '../../src/services/workspace-views.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
+import type { ReportFilter, Session, User } from '../../../../packages/shared/src/types';
 
 const viewer: User = {
   id: 'usr_viewer',

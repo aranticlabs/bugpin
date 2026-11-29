@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { authRoutes } from '../../../src/server/routes/api/auth';
-import { authService } from '../../../src/server/services/auth.service';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings, Session, User } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { authRoutes } from '../../src/routes/api/auth';
+import { authService } from '../../src/services/auth.service';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { Result } from '../../src/utils/result';
+import type { AppSettings, Session, User } from '../../../../packages/shared/src/types';
 
 const baseUser: User = {
   id: 'usr_1',

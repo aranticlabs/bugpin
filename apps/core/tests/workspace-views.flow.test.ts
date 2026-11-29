@@ -2,19 +2,14 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test'
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
-import {
-  closeDatabase,
-  initDatabase,
-  initSchema,
-  runMigrations,
-} from '../../src/server/database/database';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { workspaceViewsService } from '../../src/server/services/workspace-views.service';
-import { logger } from '../../src/server/utils/logger';
-import type { Project, ReportStatus, User } from '../../src/shared/types';
+import { config } from '../src/config';
+import { closeDatabase, initDatabase, initSchema, runMigrations } from '../src/database/database';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { workspaceViewsService } from '../src/services/workspace-views.service';
+import { logger } from '../src/utils/logger';
+import type { Project, ReportStatus, User } from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };

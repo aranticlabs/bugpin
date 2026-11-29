@@ -1,5 +1,5 @@
-import { getEEHooks, registerEEHooks } from '../../src/server/utils/ee-hooks';
-import { Result } from '../../src/server/utils/result';
+import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
+import { Result } from '../src/utils/result';
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import {
   createGitHubIssue,
@@ -11,15 +11,15 @@ import {
   getGitHubIssue,
   createGitHubWebhook,
   deleteGitHubWebhook,
-} from '../../src/server/services/integrations/github.service';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { logger } from '../../src/server/utils/logger';
+} from '../src/services/integrations/github.service';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { logger } from '../src/utils/logger';
 import {
   DEFAULT_WORKFLOW_SETTINGS,
   type FileRecord,
   type Report,
   type WorkflowSettings,
-} from '../../src/shared/types';
+} from '../../../packages/shared/src/types';
 
 const originalHooks = getEEHooks();
 const originalFetch = globalThis.fetch;

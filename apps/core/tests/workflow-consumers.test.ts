@@ -3,26 +3,26 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
-import { config } from '../../src/server/config';
+import { config } from '../src/config';
 import {
   initDatabase,
   initSchema,
   runMigrations,
   closeDatabase,
   getDb,
-} from '../../src/server/database/database';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { gamificationRepo } from '../../src/server/database/repositories/gamification.repo';
-import { dashboardService } from '../../src/server/services/dashboard.service';
-import { buildProgress, xpForPriority } from '../../src/server/services/gamification.service';
-import { emailService } from '../../src/server/services/email.service';
-import { prioritiesService } from '../../src/server/services/priorities.service';
-import { reportsService } from '../../src/server/services/reports.service';
-import { workspaceViewsService } from '../../src/server/services/workspace-views.service';
-import { workflowService } from '../../src/server/services/workflow.service';
-import { getPriorityLabel, getStatusLabel } from '../../src/server/i18n/labels';
+} from '../src/database/database';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { gamificationRepo } from '../src/database/repositories/gamification.repo';
+import { dashboardService } from '../src/services/dashboard.service';
+import { buildProgress, xpForPriority } from '../src/services/gamification.service';
+import { emailService } from '../src/services/email.service';
+import { prioritiesService } from '../src/services/priorities.service';
+import { reportsService } from '../src/services/reports.service';
+import { workspaceViewsService } from '../src/services/workspace-views.service';
+import { workflowService } from '../src/services/workflow.service';
+import { getPriorityLabel, getStatusLabel } from '../src/i18n/labels';
 import {
   DEFAULT_PRIORITY_SETTINGS,
   DEFAULT_WORKFLOW_SETTINGS,
@@ -32,7 +32,7 @@ import {
   type User,
   type WorkflowSettings,
   type WorkflowStatus,
-} from '../../src/shared/types';
+} from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 let tempDir = '';

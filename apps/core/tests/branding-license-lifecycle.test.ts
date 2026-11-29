@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { isEEAvailable } from '../../src/server/utils/ee';
+import { isEEAvailable } from '../src/utils/ee';
 
 test('inactive branding uses defaults and renewal restores saved customization across assets and emails', async () => {
   const child = Bun.spawn(
-    [process.execPath, resolve(import.meta.dir, '../fixtures/branding-license-lifecycle.ts')],
+    [process.execPath, resolve(import.meta.dir, './fixtures/branding-license-lifecycle.ts')],
     {
       env: { ...process.env, NODE_ENV: 'test' },
       stdout: 'pipe',

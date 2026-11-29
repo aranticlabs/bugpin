@@ -2,7 +2,7 @@ import { config } from '../config.js';
 import { settingsRepo } from '../database/repositories/settings.repo.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
-import { isNewer } from '../utils/version-compare.js';
+import { isNewer } from '@shared/version-compare';
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 const FAILURE_COOLDOWN_MS = 60 * 60 * 1000;

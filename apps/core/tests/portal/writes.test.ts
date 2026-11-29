@@ -1,27 +1,30 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { readdirSync } from 'node:fs';
-import { getDb } from '../../../src/server/database/database';
-import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { filesRepo } from '../../../src/server/database/repositories/files.repo';
-import { reportHistoryRepo } from '../../../src/server/database/repositories/report-history.repo';
-import { reporterOwnershipRepo } from '../../../src/server/database/repositories/reporter-ownership.repo';
-import { reporterAuthService } from '../../../src/server/services/reporter-auth.service';
-import { portalSubmissionsService } from '../../../src/server/services/portal-submissions.service';
-import { reportMessagesService } from '../../../src/server/services/report-messages.service';
-import { notificationsService } from '../../../src/server/services/notifications.service';
-import { githubSyncService } from '../../../src/server/services/integrations/github-sync.service';
-import { syncQueueService } from '../../../src/server/services/integrations/sync-queue.service';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { clearAllRateLimits } from '../../../src/server/middleware/rate-limit';
-import { acquireUploadSlot, resetUploadSlots } from '../../../src/server/utils/upload-concurrency';
-import { getEEHooks } from '../../../src/server/utils/ee-hooks';
-import { config } from '../../../src/server/config';
-import { Result } from '../../../src/server/utils/result';
-import type { PortalMessage, PortalReportDetail } from '../../../src/shared/portal-types';
-import type { ReporterPortalLimits, ProjectSettings } from '../../../src/shared/types';
-import { cloneDefaultWorkflowSettings } from '../../../src/shared/workflow';
+import { getDb } from '../../src/database/database';
+import { projectsRepo } from '../../src/database/repositories/projects.repo';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { filesRepo } from '../../src/database/repositories/files.repo';
+import { reportHistoryRepo } from '../../src/database/repositories/report-history.repo';
+import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
+import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { portalSubmissionsService } from '../../src/services/portal-submissions.service';
+import { reportMessagesService } from '../../src/services/report-messages.service';
+import { notificationsService } from '../../src/services/notifications.service';
+import { githubSyncService } from '../../src/services/integrations/github-sync.service';
+import { syncQueueService } from '../../src/services/integrations/sync-queue.service';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { clearAllRateLimits } from '../../src/middleware/rate-limit';
+import { acquireUploadSlot, resetUploadSlots } from '../../src/utils/upload-concurrency';
+import { getEEHooks } from '../../src/utils/ee-hooks';
+import { config } from '../../src/config';
+import { Result } from '../../src/utils/result';
+import type {
+  PortalMessage,
+  PortalReportDetail,
+} from '../../../../packages/shared/src/portal-types';
+import type { ReporterPortalLimits, ProjectSettings } from '../../../../packages/shared/src/types';
+import { cloneDefaultWorkflowSettings } from '../../../../packages/shared/src/workflow';
 import { createPortalTestApp, openPortalDatabase, portalOrigin, portalPost } from './helpers';
 
 let close: () => void;
@@ -200,7 +203,7 @@ it('uses the portal title limit without expanding the existing staff creation li
   expect((await submit({ title: 'x'.repeat(500) })).status).toBe(201);
   expect((await submit({ title: 'four' })).status).toBe(201);
   expect((await submit({ description: 'x'.repeat(10001) })).status).toBe(400);
-  const { reportsService } = await import('../../../src/server/services/reports.service');
+  const { reportsService } = await import('../../src/services/reports.service');
   expect(
     (await reportsService.createManual({ projectId, title: 'x'.repeat(201) }, 'staff')).success
   ).toBe(false);

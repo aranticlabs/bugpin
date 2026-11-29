@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { eventsRoutes } from '../../../src/server/routes/api/events';
-import { realtimeService } from '../../../src/server/services/realtime.service';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { sessionsRepo } from '../../../src/server/database/repositories/sessions.repo';
-import { getDb } from '../../../src/server/database/database';
+import { Hono } from '../../node_modules/hono';
+import { eventsRoutes } from '../../src/routes/api/events';
+import { realtimeService } from '../../src/services/realtime.service';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { sessionsRepo } from '../../src/database/repositories/sessions.repo';
+import { getDb } from '../../src/database/database';
 import { openPortalDatabase, portalOrigin } from './helpers';
 
 let close: () => void;

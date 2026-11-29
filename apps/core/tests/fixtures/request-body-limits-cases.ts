@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
-import { createApp } from '../../src/server/app';
-import { projectsService } from '../../src/server/services/projects.service';
-import { authService } from '../../src/server/services/auth.service';
-import { reportMessagesService } from '../../src/server/services/report-messages.service';
-import { reporterAuthService } from '../../src/server/services/reporter-auth.service';
-import { portalReportsService } from '../../src/server/services/portal-reports.service';
-import { portalSubmissionsService } from '../../src/server/services/portal-submissions.service';
-import { clearAllRateLimits } from '../../src/server/middleware/rate-limit';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
+import { createApp } from '../../src/app';
+import { projectsService } from '../../src/services/projects.service';
+import { authService } from '../../src/services/auth.service';
+import { reportMessagesService } from '../../src/services/report-messages.service';
+import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { portalReportsService } from '../../src/services/portal-reports.service';
+import { portalSubmissionsService } from '../../src/services/portal-submissions.service';
+import { clearAllRateLimits } from '../../src/middleware/rate-limit';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
 import {
   MAX_REQUEST_BODY_SIZE,
   MAX_SUBMISSION_REQUEST_BODY_SIZE,
-} from '../../src/server/utils/request-limits';
-import { Result } from '../../src/server/utils/result';
-import type { AppSettings, Project } from '../../src/shared/types';
-import { DEFAULT_REPORTER_PORTAL_LIMITS } from '../../src/shared/types';
+} from '../../src/utils/request-limits';
+import { Result } from '../../src/utils/result';
+import type { AppSettings, Project } from '../../../../packages/shared/src/types';
+import { DEFAULT_REPORTER_PORTAL_LIMITS } from '../../../../packages/shared/src/types';
 
 const originalSettings = settingsCacheService.getAll;
 const originalAuth = authService.validateSession;

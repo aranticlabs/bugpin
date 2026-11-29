@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { brandingService } from '../../../src/server/services/branding.service';
-import { authService } from '../../../src/server/services/auth.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
-import type { Session, User } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { brandingService } from '../../src/services/branding.service';
+import { authService } from '../../src/services/auth.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
+import type { Session, User } from '../../../../packages/shared/src/types';
 
 // Mock EE module to ensure requireEEFeature returns 402 for admin branding routes
-const eeUrl = new URL('../../../src/server/utils/ee.js', import.meta.url).href;
+const eeUrl = new URL('../../src/utils/ee.js', import.meta.url).href;
 mock.module(eeUrl, () => ({
   isEEAvailable: () => false,
   hasEEFeature: () => false,
@@ -26,7 +26,7 @@ mock.module(eeUrl, () => ({
 }));
 
 // Import routes after mocking
-const brandingRoutes = (await import('../../../src/server/routes/api/branding')).default;
+const brandingRoutes = (await import('../../src/routes/api/branding')).default;
 
 const baseUser: User = {
   id: 'usr_1',

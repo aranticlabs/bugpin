@@ -3,31 +3,31 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
-import { config } from '../../src/server/config';
+import { config } from '../src/config';
 import {
   initDatabase,
   initSchema,
   runMigrations,
   closeDatabase,
   getDb,
-} from '../../src/server/database/database';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { dashboardService, median } from '../../src/server/services/dashboard.service';
+} from '../src/database/database';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { dashboardService, median } from '../src/services/dashboard.service';
 import type {
   ReporterMessageRow,
   UserResolutionRow,
-} from '../../src/server/database/repositories/gamification.repo';
-import { userPreferencesService } from '../../src/server/services/user-preferences.service';
-import { Result } from '../../src/server/utils/result';
+} from '../src/database/repositories/gamification.repo';
+import { userPreferencesService } from '../src/services/user-preferences.service';
+import { Result } from '../src/utils/result';
 import {
   buildProgress,
   gamificationService,
   levelFor,
   resolvedEarly,
   xpFor,
-} from '../../src/server/services/gamification.service';
+} from '../src/services/gamification.service';
 import {
   ACHIEVEMENT_IDS,
   ACHIEVEMENT_TARGETS,
@@ -39,7 +39,7 @@ import {
   type ReportStatus,
   type User,
   type UserRole,
-} from '../../src/shared/types';
+} from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 let tempDir = '';

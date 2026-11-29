@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { VideoQuotaService } from '../../src/server/services/video-quota.service';
+import { VideoQuotaService } from '../src/services/video-quota.service';
 
 describe('VideoQuotaService', () => {
   it('allows the exact limit and counts concurrent reservations', () => {

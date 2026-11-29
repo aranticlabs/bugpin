@@ -1,15 +1,15 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
-import { authService } from '../../src/server/services/auth.service';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { sessionsRepo } from '../../src/server/database/repositories/sessions.repo';
-import { portalOperatorsRepo } from '../../src/server/database/repositories/portal-operators.repo';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { logger } from '../../src/server/utils/logger';
-import { config } from '../../src/server/config';
-import type { Session, User } from '../../src/shared/types';
-import { twoFactorRepo } from '../../src/server/database/repositories/two-factor.repo';
-import { DEFAULT_PASSWORD_POLICY } from '../../src/shared/password-policy';
+import { authService } from '../src/services/auth.service';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { sessionsRepo } from '../src/database/repositories/sessions.repo';
+import { portalOperatorsRepo } from '../src/database/repositories/portal-operators.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { logger } from '../src/utils/logger';
+import { config } from '../src/config';
+import type { Session, User } from '../../../packages/shared/src/types';
+import { twoFactorRepo } from '../src/database/repositories/two-factor.repo';
+import { DEFAULT_PASSWORD_POLICY } from '../../../packages/shared/src/password-policy';
 
 const originalUsersRepo = { ...usersRepo };
 const originalSessionsRepo = { ...sessionsRepo };

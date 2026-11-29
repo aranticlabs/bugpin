@@ -25,7 +25,7 @@ function snapshot(directory: string) {
 
 function recover(directory: string, target: string | undefined) {
   return Bun.spawnSync(
-    [process.execPath, resolve(import.meta.dir, '../../src/server/scripts/reset-portal-origin.ts')],
+    [process.execPath, resolve(import.meta.dir, '../src/scripts/reset-portal-origin.ts')],
     {
       cwd: directory,
       env: { ...process.env, NODE_ENV: 'production', DATA_DIR: target },

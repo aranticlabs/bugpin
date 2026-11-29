@@ -2,34 +2,34 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
+import { config } from '../src/config';
 import {
   initDatabase,
   initSchema,
   runMigrations,
   closeDatabase,
   getDb,
-} from '../../src/server/database/database';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { sessionsRepo } from '../../src/server/database/repositories/sessions.repo';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { integrationsRepo } from '../../src/server/database/repositories/integrations.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { reportHistoryRepo } from '../../src/server/database/repositories/report-history.repo';
-import { filesRepo } from '../../src/server/database/repositories/files.repo';
+} from '../src/database/database';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { sessionsRepo } from '../src/database/repositories/sessions.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { integrationsRepo } from '../src/database/repositories/integrations.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
+import { filesRepo } from '../src/database/repositories/files.repo';
 import {
   UNASSIGNED_FILTER,
   type NotificationDefaultSettings,
   type ReportSortKey,
-} from '../../src/shared/types';
-import { webhooksRepo } from '../../src/server/database/repositories/webhooks.repo';
+} from '../../../packages/shared/src/types';
+import { webhooksRepo } from '../src/database/repositories/webhooks.repo';
 import {
   notificationPreferencesRepo,
   projectNotificationDefaultsRepo,
-} from '../../src/server/database/repositories/notification-preferences.repo';
-import { widgetVersionObservationsRepo } from '../../src/server/database/repositories/widget-version-observations.repo';
-import type { ReportMetadata } from '../../src/shared/types';
+} from '../src/database/repositories/notification-preferences.repo';
+import { widgetVersionObservationsRepo } from '../src/database/repositories/widget-version-observations.repo';
+import type { ReportMetadata } from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 let tempDir = '';

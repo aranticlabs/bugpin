@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { versionRoutes } from '../../../src/server/routes/api/version';
-import { authService } from '../../../src/server/services/auth.service';
-import { updateCheckService } from '../../../src/server/services/update-check.service';
-import { widgetPackageCompatibilityService } from '../../../src/server/services/widget-package-compatibility.service';
-import { Result } from '../../../src/server/utils/result';
-import type { Session, User, UserRole } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { versionRoutes } from '../../src/routes/api/version';
+import { authService } from '../../src/services/auth.service';
+import { updateCheckService } from '../../src/services/update-check.service';
+import { widgetPackageCompatibilityService } from '../../src/services/widget-package-compatibility.service';
+import { Result } from '../../src/utils/result';
+import type { Session, User, UserRole } from '../../../../packages/shared/src/types';
 
 function makeUser(role: UserRole, overrides: Partial<User> = {}): User {
   return {

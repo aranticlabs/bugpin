@@ -21,20 +21,12 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "noEmit": true,
-    "typeRoots": ["../../src/server/node_modules/@types", "../../src/server/node_modules"],
+    "typeRoots": ["../node_modules/@types", "../node_modules"],
     "types": ["bun"],
     "paths": {
-      "@shared/*": ["../../src/shared/*"]
+      "@shared/*": ["../../../packages/shared/src/*"]
     }
   },
-  "include": [
-    "./**/*.ts",
-    "../fixtures/dev-proxy.test.ts",
-    "../fixtures/proxy-token-cases.ts",
-    "../fixtures/nginx-config.test.ts",
-    "../fixtures/nginx-live.test.ts",
-    "../fixtures/request-body-limits.test.ts",
-    "../../src/shared/**/*.ts"
-  ],
+  "include": ["./**/*.ts", "../../../packages/shared/src/**/*.ts"],
   "exclude": ["node_modules"]
 }

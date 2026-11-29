@@ -5,9 +5,13 @@ import {
   statusLabels,
   priorityLabels,
   formatReportDate,
-} from '../../../src/server/i18n/labels';
-import { SUPPORTED_LOCALES } from '../../../src/shared/types';
-import type { LocaleCode, ReportStatus, ReportPriority } from '../../../src/shared/types';
+} from '../../src/i18n/labels';
+import { SUPPORTED_LOCALES } from '../../../../packages/shared/src/types';
+import type {
+  LocaleCode,
+  ReportStatus,
+  ReportPriority,
+} from '../../../../packages/shared/src/types';
 
 const STATUSES: ReportStatus[] = ['open', 'in_progress', 'resolved', 'closed'];
 const PRIORITIES: ReportPriority[] = ['lowest', 'low', 'medium', 'high', 'highest'];

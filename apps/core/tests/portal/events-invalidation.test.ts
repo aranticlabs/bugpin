@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
-import { getDb } from '../../../src/server/database/database';
+import { getDb } from '../../src/database/database';
 import {
   portalEventsService,
   type PortalEventCheck,
-} from '../../../src/server/services/portal-events.service';
-import { reporterAuthService } from '../../../src/server/services/reporter-auth.service';
-import { projectsService } from '../../../src/server/services/projects.service';
-import { settingsService } from '../../../src/server/services/settings.service';
-import { Result } from '../../../src/server/utils/result';
+} from '../../src/services/portal-events.service';
+import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { projectsService } from '../../src/services/projects.service';
+import { settingsService } from '../../src/services/settings.service';
+import { Result } from '../../src/utils/result';
 import { openPortalDatabase } from './helpers';
 
 let close: () => void;

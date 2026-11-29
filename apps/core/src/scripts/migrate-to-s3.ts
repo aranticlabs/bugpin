@@ -1,7 +1,13 @@
 const paths =
   process.env.NODE_ENV === 'development'
-    ? ['../../../ee/src/scripts/migrate-to-s3.ts', '../../../ee/dist/scripts/migrate-to-s3.js']
-    : ['../../../ee/dist/scripts/migrate-to-s3.js', '../../../ee/src/scripts/migrate-to-s3.ts'];
+    ? [
+        '../../../../ee/src/scripts/migrate-to-s3.ts',
+        '../../../../ee/dist/scripts/migrate-to-s3.js',
+      ]
+    : [
+        '../../../../ee/dist/scripts/migrate-to-s3.js',
+        '../../../../ee/src/scripts/migrate-to-s3.ts',
+      ];
 const entry = paths.map((path) => new URL(path, import.meta.url));
 let loaded = false;
 for (const path of entry) {

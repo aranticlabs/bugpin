@@ -2,17 +2,12 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test'
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
-import {
-  closeDatabase,
-  initDatabase,
-  initSchema,
-  runMigrations,
-} from '../../src/server/database/database';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { userPreferencesService } from '../../src/server/services/user-preferences.service';
-import { logger } from '../../src/server/utils/logger';
-import type { User } from '../../src/shared/types';
+import { config } from '../src/config';
+import { closeDatabase, initDatabase, initSchema, runMigrations } from '../src/database/database';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { userPreferencesService } from '../src/services/user-preferences.service';
+import { logger } from '../src/utils/logger';
+import type { User } from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };

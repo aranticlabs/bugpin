@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import type { Hono } from 'hono';
-import { getEELicenseService } from '../../../src/server/utils/ee';
+import { getEELicenseService } from '../../src/utils/ee';
 import {
-  DEFAULT_ADMIN_BUTTON,
+  DEFAULT_CONSOLE_BUTTON,
   settingsRepo,
-} from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import type { AdminButtonColors } from '../../../src/shared/types';
+} from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import type { ConsoleButtonColors } from '../../../../packages/shared/src/types';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
 
 const licenseService = getEELicenseService()!;
 const originalHasFeature = licenseService.hasFeature;
-const custom: AdminButtonColors = {
+const custom: ConsoleButtonColors = {
   lightButtonColor: '#7c3aed',
   lightTextColor: '#ffffff',
   lightButtonHoverColor: '#6d28d9',
@@ -37,11 +37,11 @@ afterEach(() => {
   close();
 });
 
-async function buttonColors(): Promise<AdminButtonColors> {
+async function buttonColors(): Promise<ConsoleButtonColors> {
   const response = await app.request(`${portalOrigin}/api/portal/config`);
   expect(response.status).toBe(200);
   const body = (await response.json()) as {
-    config: { branding: { buttonColors: AdminButtonColors } };
+    config: { branding: { buttonColors: ConsoleButtonColors } };
   };
   return body.config.branding.buttonColors;
 }
@@ -53,5 +53,5 @@ it('uses the Admin Console button colors with custom branding', async () => {
 
 it('uses the default button colors without custom branding', async () => {
   licenseService.hasFeature = () => false;
-  expect(await buttonColors()).toEqual(DEFAULT_ADMIN_BUTTON);
+  expect(await buttonColors()).toEqual(DEFAULT_CONSOLE_BUTTON);
 });

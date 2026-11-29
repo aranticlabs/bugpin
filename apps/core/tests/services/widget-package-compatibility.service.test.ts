@@ -3,11 +3,11 @@ import {
   widgetVersionObservationsRepo,
   type RecentWidgetVersionObservation,
   type WidgetVersionObservation,
-} from '../../../src/server/database/repositories/widget-version-observations.repo';
+} from '../../src/database/repositories/widget-version-observations.repo';
 import {
   MIN_SUPPORTED_WIDGET_VERSION,
   widgetPackageCompatibilityService,
-} from '../../../src/server/services/widget-package-compatibility.service';
+} from '../../src/services/widget-package-compatibility.service';
 
 const originalRepo = { ...widgetVersionObservationsRepo };
 

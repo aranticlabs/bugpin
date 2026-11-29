@@ -2,22 +2,22 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { config } from '../../../src/server/config';
+import { Hono } from '../../node_modules/hono';
+import { config } from '../../src/config';
 import {
   closeDatabase,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../../src/server/database/database';
-import { usersRepo } from '../../../src/server/database/repositories/users.repo';
-import { sessionsRepo } from '../../../src/server/database/repositories/sessions.repo';
-import { invitationsRoutes } from '../../../src/server/routes/api/invitations';
-import { passwordPolicyService } from '../../../src/server/services/password-policy.service';
-import { authService } from '../../../src/server/services/auth.service';
-import { logger } from '../../../src/server/utils/logger';
-import { DEFAULT_PASSWORD_POLICY } from '../../../src/shared/password-policy';
-import type { User } from '../../../src/shared/types';
+} from '../../src/database/database';
+import { usersRepo } from '../../src/database/repositories/users.repo';
+import { sessionsRepo } from '../../src/database/repositories/sessions.repo';
+import { invitationsRoutes } from '../../src/routes/api/invitations';
+import { passwordPolicyService } from '../../src/services/password-policy.service';
+import { authService } from '../../src/services/auth.service';
+import { logger } from '../../src/utils/logger';
+import { DEFAULT_PASSWORD_POLICY } from '../../../../packages/shared/src/password-policy';
+import type { User } from '../../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };

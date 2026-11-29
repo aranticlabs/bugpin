@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { privacyPolicyService } from '../../src/server/services/privacy-policy.service';
-import type { PrivacySettings, ProjectSettings, ReportMetadata } from '../../src/shared/types';
+import { privacyPolicyService } from '../src/services/privacy-policy.service';
+import type {
+  PrivacySettings,
+  ProjectSettings,
+  ReportMetadata,
+} from '../../../packages/shared/src/types';
 
 const standardPrivacy: PrivacySettings = { euPrivacyMode: false };
 const euPrivacy: PrivacySettings = { euPrivacyMode: true };

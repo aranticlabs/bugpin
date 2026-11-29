@@ -3,12 +3,12 @@ import { Database } from 'bun:sqlite';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { MigrationRunner } from '../../../src/server/database/migration-runner';
+import { MigrationRunner } from '../../src/database/migration-runner';
 
-import { config } from '../../../src/server/config';
+import { config } from '../../src/config';
 
 const migration = '021_store_relative_file_paths.sql';
-const source = resolve(import.meta.dir, '../../../src/server/database/migrations', migration);
+const source = resolve(import.meta.dir, '../../src/database/migrations', migration);
 
 let directory: string;
 let db: Database;

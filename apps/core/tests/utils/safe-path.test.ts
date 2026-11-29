@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test';
 import * as path from 'path';
-import { resolvePathInside } from '../../../src/server/utils/safe-path';
+import { resolvePathInside } from '../../src/utils/safe-path';
 
 describe('resolvePathInside', () => {
   const base = path.resolve('/tmp/bugpin-avatars');

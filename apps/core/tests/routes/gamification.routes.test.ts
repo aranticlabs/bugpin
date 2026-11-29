@@ -1,20 +1,20 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { gamificationRoutes } from '../../../src/server/routes/api/gamification';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { gamificationRoutes } from '../../src/routes/api/gamification';
 import {
   gamificationService,
   type UpdateGamificationInput,
-} from '../../../src/server/services/gamification.service';
-import { authService } from '../../../src/server/services/auth.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
+} from '../../src/services/gamification.service';
+import { authService } from '../../src/services/auth.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
 import type {
   GamificationSelf,
   GamificationSettings,
   Session,
   User,
-} from '../../../src/shared/types';
+} from '../../../../packages/shared/src/types';
 
 const baseUser: User = {
   id: 'usr_1',

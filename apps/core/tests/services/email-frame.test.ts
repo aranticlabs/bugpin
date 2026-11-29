@@ -1,39 +1,36 @@
 import { describe, expect, it, spyOn, beforeEach, afterEach, mock } from 'bun:test';
 import { resolve } from 'node:path';
-import * as ee from '../../../src/server/utils/ee';
+import * as ee from '../../src/utils/ee';
 import { openPortalDatabase, portalOrigin } from '../portal/helpers';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { serveEmailIcon } from '../../../src/server/routes/static';
-import { decideHostRouting } from '../../../src/server/middleware/host-routing';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { settingsService } from '../../../src/server/services/settings.service';
-import { emailService, resolveTemplate } from '../../../src/server/services/email.service';
-import {
-  renderEmailFrame,
-  type EmailFrame,
-} from '../../../src/server/services/email-frame.service';
-import { markHtml, fileRowsHtml } from '../../../src/server/services/email-assets';
-import { templateService } from '../../../src/server/services/template.service';
+import { Hono } from '../../node_modules/hono';
+import { serveEmailIcon } from '../../src/routes/static';
+import { decideHostRouting } from '../../src/middleware/host-routing';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { settingsService } from '../../src/services/settings.service';
+import { emailService, resolveTemplate } from '../../src/services/email.service';
+import { renderEmailFrame, type EmailFrame } from '../../src/services/email-frame.service';
+import { markHtml, fileRowsHtml } from '../../src/services/email-assets';
+import { templateService } from '../../src/services/template.service';
 import {
   defaultEmailTemplates,
   getSampleDataForTemplate,
   getSampleMarkupForTemplate,
-} from '../../../src/server/constants/email-templates';
-import { schemas } from '../../../src/server/middleware/validate';
-import { createDefaultHooks, type WhiteLabelConfig } from '../../../src/server/types/ee-plugin';
-import { registerEEHooks, resetEEHooks } from '../../../src/server/utils/ee-hooks';
+} from '../../src/constants/email-templates';
+import { schemas } from '../../src/middleware/validate';
+import { createDefaultHooks, type WhiteLabelConfig } from '../../src/types/ee-plugin';
+import { registerEEHooks, resetEEHooks } from '../../src/utils/ee-hooks';
 import {
   isDocumentTemplate,
   EMAIL_LEGAL_FOOTER_MAX_LENGTH,
-} from '../../../src/shared/email-content';
+} from '../../../../packages/shared/src/email-content';
 import {
   SUPPORTED_LOCALES,
   WORKFLOW_COLORS,
   WORKFLOW_STATUS_ICONS,
   PRIORITY_ICONS,
   type EmailTemplateType,
-} from '../../../src/shared/types';
+} from '../../../../packages/shared/src/types';
 
 const TYPES = Object.keys(defaultEmailTemplates) as EmailTemplateType[];
 const UNSUBSCRIBE = `${portalOrigin}/api/portal/unsubscribe?t=signed`;
@@ -413,7 +410,7 @@ describe('framing with instance settings', () => {
 
   it('serves email images through the app, readable from another origin', async () => {
     // A child process, because other test files replace modules for the whole run
-    const source = resolve(import.meta.dir, '../../../src/server');
+    const source = resolve(import.meta.dir, '../../src');
     const child = Bun.spawn(
       [
         process.execPath,

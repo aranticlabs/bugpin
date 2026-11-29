@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, mock } from 'bun
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
+import { config } from '../src/config';
 
 let metadataWidth = 512;
 let metadataHeight = 512;
@@ -50,7 +50,7 @@ beforeEach(() => {
 
 describe('branding storage', () => {
   it('saves branding logo and icon', async () => {
-    const { saveBrandingLogo } = await import('../../src/server/storage/files');
+    const { saveBrandingLogo } = await import('../src/storage/files');
 
     const icon = await saveBrandingLogo({
       mode: 'light',
@@ -75,7 +75,7 @@ describe('branding storage', () => {
   });
 
   it('generates favicon set when image is large enough', async () => {
-    const { saveBrandingFavicon } = await import('../../src/server/storage/files');
+    const { saveBrandingFavicon } = await import('../src/storage/files');
 
     const faviconSet = await saveBrandingFavicon('dark', Buffer.from('favicon'));
 
@@ -89,7 +89,7 @@ describe('branding storage', () => {
   it('rejects favicon sources smaller than 512x512', async () => {
     metadataWidth = 256;
     metadataHeight = 256;
-    const { saveBrandingFavicon } = await import('../../src/server/storage/files');
+    const { saveBrandingFavicon } = await import('../src/storage/files');
 
     await expect(saveBrandingFavicon('light', Buffer.from('favicon'))).rejects.toThrow(
       'Favicon source must be at least 512x512px'
@@ -97,7 +97,7 @@ describe('branding storage', () => {
   });
 
   it('deletes branding assets by type', async () => {
-    const { deleteBrandingAsset } = await import('../../src/server/storage/files');
+    const { deleteBrandingAsset } = await import('../src/storage/files');
     const modeDir = path.join(config.brandingDir, 'light');
     fs.mkdirSync(modeDir, { recursive: true });
 

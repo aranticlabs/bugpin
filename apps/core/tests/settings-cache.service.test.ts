@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
-import { SettingsCacheService } from '../../src/server/services/settings-cache.service';
-import type { ISettingsRepository } from '../../src/server/database/repositories/interfaces';
-import type { AppSettings } from '../../src/shared/types';
+import { SettingsCacheService } from '../src/services/settings-cache.service';
+import type { ISettingsRepository } from '../src/database/repositories/interfaces';
+import type { AppSettings } from '../../../packages/shared/src/types';
 
 // Mock settings data
 const mockSettings = {

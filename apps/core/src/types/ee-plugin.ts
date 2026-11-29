@@ -81,9 +81,9 @@ export interface CustomEmailTemplate {
 }
 
 /**
- * Branding service interface for admin branding features
+ * Branding service interface for Admin Console branding features
  */
-export interface AdminBrandingService {
+export interface ConsoleBrandingService {
   uploadLogo(mode: 'light' | 'dark', file: BrandingFileData): Promise<Result<string>>;
   uploadFavicon(mode: 'light' | 'dark', file: BrandingFileData): Promise<Result<FaviconSet>>;
   uploadIcon(mode: 'light' | 'dark', file: BrandingFileData): Promise<Result<string>>;
@@ -179,8 +179,8 @@ export interface EEHooks {
   // API token hooks
   getApiTokenService(): ApiTokenService | null;
 
-  // Admin branding hooks
-  getAdminBrandingService(): AdminBrandingService | null;
+  // Admin Console branding hooks
+  getConsoleBrandingService(): ConsoleBrandingService | null;
 
   // White-label hooks
   getWhiteLabelService(): WhiteLabelService | null;
@@ -264,8 +264,8 @@ export function createDefaultHooks(): EEHooks {
     // API token service - not available
     getApiTokenService: () => null,
 
-    // Admin branding service - not available
-    getAdminBrandingService: () => null,
+    // Admin Console branding service - not available
+    getConsoleBrandingService: () => null,
 
     // White-label service - not available
     getWhiteLabelService: () => null,

@@ -16,7 +16,7 @@ import { videoQuotaService } from '../../services/video-quota.service.js';
 import { resolveSubmitLocale } from '../../utils/locale.js';
 import { tooltipLauncherDefaults } from '../../i18n/tooltip-defaults.js';
 import { widgetPackageCompatibilityService } from '../../services/widget-package-compatibility.service.js';
-import { parseVersion } from '../../utils/version-compare.js';
+import { parseVersion } from '@shared/version-compare';
 import {
   WORKFLOW_ID_PATTERN,
   getDefaultPriorityId,

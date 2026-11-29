@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { reporterPortalSettingsService } from '../../src/server/services/reporter-portal-settings.service';
-import { projectsService } from '../../src/server/services/projects.service';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { webhooksRepo } from '../../src/server/database/repositories/webhooks.repo';
-import { integrationsRepo } from '../../src/server/database/repositories/integrations.repo';
-import { usersService } from '../../src/server/services/users.service';
-import { workflowService } from '../../src/server/services/workflow.service';
-import { Result } from '../../src/server/utils/result';
-import type { Project } from '../../src/shared/types';
+import { reporterPortalSettingsService } from '../src/services/reporter-portal-settings.service';
+import { projectsService } from '../src/services/projects.service';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { webhooksRepo } from '../src/database/repositories/webhooks.repo';
+import { integrationsRepo } from '../src/database/repositories/integrations.repo';
+import { usersService } from '../src/services/users.service';
+import { workflowService } from '../src/services/workflow.service';
+import { Result } from '../src/utils/result';
+import type { Project } from '../../../packages/shared/src/types';
 
 const baseProject: Project = {
   id: 'prj_1',

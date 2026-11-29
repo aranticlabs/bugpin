@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { openPortalDatabase } from './helpers';
-import { getDb } from '../../../src/server/database/database';
-import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { reportersRepo } from '../../../src/server/database/repositories/reporters.repo';
-import { reporterOwnershipRepo } from '../../../src/server/database/repositories/reporter-ownership.repo';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { notificationsService } from '../../../src/server/services/notifications.service';
-import { reportMessagesService } from '../../../src/server/services/report-messages.service';
-import type { Project, Report, ReporterPortalProjectSettings } from '../../../src/shared/types';
+import { getDb } from '../../src/database/database';
+import { projectsRepo } from '../../src/database/repositories/projects.repo';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { reportersRepo } from '../../src/database/repositories/reporters.repo';
+import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { notificationsService } from '../../src/services/notifications.service';
+import { reportMessagesService } from '../../src/services/report-messages.service';
+import type {
+  Project,
+  Report,
+  ReporterPortalProjectSettings,
+} from '../../../../packages/shared/src/types';
 
 const ON: ReporterPortalProjectSettings = { enabled: true, allowNewReports: false };
 const OFF: ReporterPortalProjectSettings = { enabled: false, allowNewReports: false };

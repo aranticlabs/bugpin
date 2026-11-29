@@ -1,8 +1,10 @@
+import { join } from 'path';
 import type { Context, MiddlewareHandler, Next } from 'hono';
 import type { EEPlugin, EEFeature, ProjectLicenseService } from '../types/ee-plugin.js';
 import { registerEEHooks, resetEEHooks } from './ee-hooks.js';
 import { logger } from './logger.js';
 import { settingsRepo } from '../database/repositories/settings.repo.js';
+import { config } from '../config.js';
 
 /**
  * Enterprise Edition utilities
@@ -23,6 +25,8 @@ let eePlugin: EEPlugin | null = null;
 // Flag to track if EE has been initialized
 let eeInitialized = false;
 
+let bundledCoreWarningLogged = false;
+
 /**
  * Resolve the EE module path.
  * Prefers source in development and compiled modules in production.
@@ -30,10 +34,22 @@ let eeInitialized = false;
 function resolveEEPath(): string | null {
   if (eeModulePath) return eeModulePath;
 
+  // EE imports core modules from source. A bundled core holds its own copies of them,
+  // so EE would see uninitialized state (no database, no hooks) and is not loaded.
+  if (!import.meta.path.startsWith(join(config.projectRoot, 'apps/core/src'))) {
+    if (!bundledCoreWarningLogged) {
+      logger.warn(
+        'Enterprise Edition is not loaded from a bundled core; run apps/core/src/index.ts'
+      );
+      bundledCoreWarningLogged = true;
+    }
+    return null;
+  }
+
   const paths =
     process.env.NODE_ENV === 'development'
-      ? ['../../../ee/src', '../../../ee/dist']
-      : ['../../../ee/dist', '../../../ee/src'];
+      ? [join(config.projectRoot, 'ee/src'), join(config.projectRoot, 'ee/dist')]
+      : [join(config.projectRoot, 'ee/dist'), join(config.projectRoot, 'ee/src')];
   for (const path of paths) {
     try {
       require.resolve(path);

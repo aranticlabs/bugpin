@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, spyOn, mock } from 'bun:test';
-import { getDb } from '../../../src/server/database/database';
-import { reporterAuthService } from '../../../src/server/services/reporter-auth.service';
-import { portalProfileService } from '../../../src/server/services/portal-profile.service';
-import { reporterSuppressionsRepo } from '../../../src/server/database/repositories/reporter-suppressions.repo';
-import { reportersRepo } from '../../../src/server/database/repositories/reporters.repo';
-import { Result } from '../../../src/server/utils/result';
-import { SUPPORTED_LOCALES } from '../../../src/shared/types';
-import type { PortalMe } from '../../../src/shared/portal-types';
+import { getDb } from '../../src/database/database';
+import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { portalProfileService } from '../../src/services/portal-profile.service';
+import { reporterSuppressionsRepo } from '../../src/database/repositories/reporter-suppressions.repo';
+import { reportersRepo } from '../../src/database/repositories/reporters.repo';
+import { Result } from '../../src/utils/result';
+import { SUPPORTED_LOCALES } from '../../../../packages/shared/src/types';
+import type { PortalMe } from '../../../../packages/shared/src/portal-types';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
 
 let close: () => void;

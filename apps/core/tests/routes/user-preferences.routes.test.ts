@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { userPreferencesRoutes } from '../../../src/server/routes/api/user-preferences';
-import { authService } from '../../../src/server/services/auth.service';
-import { userPreferencesService } from '../../../src/server/services/user-preferences.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
-import type { Session, User, UserPreferences } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { userPreferencesRoutes } from '../../src/routes/api/user-preferences';
+import { authService } from '../../src/services/auth.service';
+import { userPreferencesService } from '../../src/services/user-preferences.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
+import type { Session, User, UserPreferences } from '../../../../packages/shared/src/types';
 
 const viewer: User = {
   id: 'usr_viewer',

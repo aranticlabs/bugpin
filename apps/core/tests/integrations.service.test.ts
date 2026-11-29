@@ -1,11 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { integrationsService } from '../../src/server/services/integrations.service';
-import { integrationsRepo } from '../../src/server/database/repositories/integrations.repo';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { filesRepo } from '../../src/server/database/repositories/files.repo';
-import { githubService } from '../../src/server/services/integrations/github.service';
-import type { Integration, IntegrationConfig, Project, Report } from '../../src/shared/types';
+import { integrationsService } from '../src/services/integrations.service';
+import { integrationsRepo } from '../src/database/repositories/integrations.repo';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { filesRepo } from '../src/database/repositories/files.repo';
+import { githubService } from '../src/services/integrations/github.service';
+import type {
+  Integration,
+  IntegrationConfig,
+  Project,
+  Report,
+} from '../../../packages/shared/src/types';
 
 const baseProject: Project = {
   id: 'prj_1',

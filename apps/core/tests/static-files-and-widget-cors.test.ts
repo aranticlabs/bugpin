@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test';
-import { Hono } from '../../src/server/node_modules/hono';
-import { serveAdmin, serveBranding } from '../../src/server/routes/static';
-import { widgetCors } from '../../src/server/middleware/cors';
+import { Hono } from '../node_modules/hono';
+import { serveConsole, serveBranding } from '../src/routes/static';
+import { widgetCors } from '../src/middleware/cors';
 
 // `new Request()` normalizes dot segments, so these requests carry a raw URL the way a
 // non-normalizing HTTP client can deliver it to the server.
@@ -18,8 +18,8 @@ function createStaticApp() {
   const app = new Hono();
   app.get('/branding/*', serveBranding);
   app.get('/admin/branding/*', serveBranding);
-  app.all('/admin', serveAdmin);
-  app.all('/admin/*', serveAdmin);
+  app.all('/admin', serveConsole);
+  app.all('/admin/*', serveConsole);
   return app;
 }
 

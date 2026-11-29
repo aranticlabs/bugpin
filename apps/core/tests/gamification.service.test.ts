@@ -2,18 +2,18 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test'
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
+import { config } from '../src/config';
 import {
   closeDatabase,
   getDb,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../src/server/database/database';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { gamificationService } from '../../src/server/services/gamification.service';
-import { logger } from '../../src/server/utils/logger';
-import type { User } from '../../src/shared/types';
+} from '../src/database/database';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { gamificationService } from '../src/services/gamification.service';
+import { logger } from '../src/utils/logger';
+import type { User } from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };

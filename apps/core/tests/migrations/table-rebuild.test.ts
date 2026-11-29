@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { rebuildTable } from '../../../src/server/database/table-rebuild';
+import { rebuildTable } from '../../src/database/table-rebuild';
 
 let db: Database;
 const columnDefinitions =

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 it('verifies proxy tokens and the full application gate in an isolated process', async () => {
   const child = Bun.spawn(
-    [process.execPath, 'test', resolve(import.meta.dir, '../fixtures/proxy-token-cases.ts')],
+    [process.execPath, 'test', resolve(import.meta.dir, './fixtures/proxy-token-cases.ts')],
     {
       env: { ...process.env, NODE_ENV: 'test' },
       stdout: 'pipe',

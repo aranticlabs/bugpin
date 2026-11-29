@@ -11,27 +11,27 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { config } from '../../../src/server/config';
+import { Hono } from '../../node_modules/hono';
+import { config } from '../../src/config';
 import {
   closeDatabase,
   getDb,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../../src/server/database/database';
-import { MigrationRunner } from '../../../src/server/database/migration-runner';
-import { filesRepo } from '../../../src/server/database/repositories/files.repo';
-import { gamificationRepo } from '../../../src/server/database/repositories/gamification.repo';
-import { reportMessagesRepo } from '../../../src/server/database/repositories/report-messages.repo';
-import { usersRepo } from '../../../src/server/database/repositories/users.repo';
-import { reporterMessagesRoutes } from '../../../src/server/routes/api/reporter-messages';
-import { authService } from '../../../src/server/services/auth.service';
-import { reportMessagesService } from '../../../src/server/services/report-messages.service';
-import { notificationsService } from '../../../src/server/services/notifications.service';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { Result } from '../../../src/server/utils/result';
-import type { ReporterMessage } from '../../../src/shared/types';
+} from '../../src/database/database';
+import { MigrationRunner } from '../../src/database/migration-runner';
+import { filesRepo } from '../../src/database/repositories/files.repo';
+import { gamificationRepo } from '../../src/database/repositories/gamification.repo';
+import { reportMessagesRepo } from '../../src/database/repositories/report-messages.repo';
+import { usersRepo } from '../../src/database/repositories/users.repo';
+import { reporterMessagesRoutes } from '../../src/routes/api/reporter-messages';
+import { authService } from '../../src/services/auth.service';
+import { reportMessagesService } from '../../src/services/report-messages.service';
+import { notificationsService } from '../../src/services/notifications.service';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { Result } from '../../src/utils/result';
+import type { ReporterMessage } from '../../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 let directory: string;
@@ -68,7 +68,7 @@ function seedReport(): void {
 
 it('migrates authoritative sent times and preserves the legacy JSON API and staff XP', async () => {
   const db = getDb();
-  db.exec(readFileSync(resolve(import.meta.dir, '../../fixtures/pre-portal-schema.sql'), 'utf8'));
+  db.exec(readFileSync(resolve(import.meta.dir, '../fixtures/pre-portal-schema.sql'), 'utf8'));
   seedReport();
   db.exec(`
     INSERT INTO reporter_messages (id, report_id, user_id, message, sent_at, created_at)

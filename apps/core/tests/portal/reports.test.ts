@@ -1,30 +1,30 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { getDb } from '../../../src/server/database/database';
-import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { filesRepo } from '../../../src/server/database/repositories/files.repo';
-import { reportMessagesRepo } from '../../../src/server/database/repositories/report-messages.repo';
-import { reporterOwnershipRepo } from '../../../src/server/database/repositories/reporter-ownership.repo';
-import { reporterAuthService } from '../../../src/server/services/reporter-auth.service';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { config } from '../../../src/server/config';
-import { Result } from '../../../src/server/utils/result';
+import { getDb } from '../../src/database/database';
+import { projectsRepo } from '../../src/database/repositories/projects.repo';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { filesRepo } from '../../src/database/repositories/files.repo';
+import { reportMessagesRepo } from '../../src/database/repositories/report-messages.repo';
+import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
+import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { config } from '../../src/config';
+import { Result } from '../../src/utils/result';
 import {
   type ReportStatus,
   type WorkflowSettings,
   type WorkflowStatus,
-} from '../../../src/shared/types';
-import { cloneDefaultWorkflowSettings } from '../../../src/shared/workflow';
+} from '../../../../packages/shared/src/types';
+import { cloneDefaultWorkflowSettings } from '../../../../packages/shared/src/workflow';
 import type {
   PortalProject,
   PortalReportBoard,
   PortalReportDetail,
   PortalReportList,
   PortalStatusInfo,
-} from '../../../src/shared/portal-types';
+} from '../../../../packages/shared/src/portal-types';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
 
 let close: () => void;

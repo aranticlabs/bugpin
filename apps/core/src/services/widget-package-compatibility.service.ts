@@ -1,6 +1,6 @@
 import { widgetVersionObservationsRepo } from '../database/repositories/widget-version-observations.repo.js';
 import { Result } from '../utils/result.js';
-import { compareVersions, isNewer } from '../utils/version-compare.js';
+import { compareVersions, isNewer } from '@shared/version-compare';
 
 // Raise only when a server release intentionally stops supporting older widget packages.
 export const MIN_SUPPORTED_WIDGET_VERSION = '1.1.3';

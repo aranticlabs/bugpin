@@ -1,18 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { settingsService } from '../../src/server/services/settings.service';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { emailService, type SMTPConfig } from '../../src/server/services/email.service';
-import { cleanupService } from '../../src/server/services/cleanup.service';
-import { getEELicenseService } from '../../src/server/utils/ee';
-import { DEFAULT_PASSWORD_POLICY } from '../../src/shared/password-policy';
-import type { AppSettings } from '../../src/shared/types';
+import { settingsService } from '../src/services/settings.service';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { emailService, type SMTPConfig } from '../src/services/email.service';
+import { cleanupService } from '../src/services/cleanup.service';
+import { getEELicenseService } from '../src/utils/ee';
+import { DEFAULT_PASSWORD_POLICY } from '../../../packages/shared/src/password-policy';
+import type { AppSettings } from '../../../packages/shared/src/types';
 import {
   DEFAULT_CHANNEL_SETTINGS,
   DEFAULT_PRIORITY_SETTINGS,
   DEFAULT_REPORTER_PORTAL_LIMITS,
   DEFAULT_WORKFLOW_SETTINGS,
-} from '../../src/shared/types';
+} from '../../../packages/shared/src/types';
 
 function createBaseSettings(): AppSettings {
   const baseColors = {

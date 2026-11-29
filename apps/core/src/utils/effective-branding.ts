@@ -1,5 +1,8 @@
 import type { AppSettings } from '@shared/types';
-import { DEFAULT_BRANDING, DEFAULT_ADMIN_BUTTON } from '../database/repositories/settings.repo.js';
+import {
+  DEFAULT_BRANDING,
+  DEFAULT_CONSOLE_BUTTON,
+} from '../database/repositories/settings.repo.js';
 import { hasEEFeature } from './ee.js';
 
 export function withEffectiveBranding(settings: AppSettings): AppSettings {
@@ -7,6 +10,6 @@ export function withEffectiveBranding(settings: AppSettings): AppSettings {
   return {
     ...settings,
     branding: { ...DEFAULT_BRANDING },
-    adminButton: { ...DEFAULT_ADMIN_BUTTON },
+    adminButton: { ...DEFAULT_CONSOLE_BUTTON },
   };
 }

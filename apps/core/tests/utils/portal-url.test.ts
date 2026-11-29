@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { projectPortalUrl, securePortalBaseUrl } from '../../../src/server/utils/portal-url';
+import { projectPortalUrl, securePortalBaseUrl } from '../../src/utils/portal-url';
 
 it.each([
   [false, 'https://app.example.com', '', null],

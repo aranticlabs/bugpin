@@ -2,20 +2,20 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
-import { config } from '../../../src/server/config';
+import { config } from '../../src/config';
 import {
   closeDatabase,
   getDb,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../../src/server/database/database';
-import { MigrationRunner } from '../../../src/server/database/migration-runner';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { settingsService } from '../../../src/server/services/settings.service';
-import { prioritiesService } from '../../../src/server/services/priorities.service';
-import { channelsService } from '../../../src/server/services/channels.service';
-import { cloneDefaultWorkflowSettings } from '../../../src/shared/workflow';
+} from '../../src/database/database';
+import { MigrationRunner } from '../../src/database/migration-runner';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { settingsService } from '../../src/services/settings.service';
+import { prioritiesService } from '../../src/services/priorities.service';
+import { channelsService } from '../../src/services/channels.service';
+import { cloneDefaultWorkflowSettings } from '../../../../packages/shared/src/workflow';
 
 const originalConfig = { ...config };
 const MIGRATION_NAME = '023_split_priorities_channels.sql';

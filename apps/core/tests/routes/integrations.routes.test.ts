@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { integrationsRoutes } from '../../../src/server/routes/api/integrations';
-import { integrationsService } from '../../../src/server/services/integrations.service';
-import { githubService } from '../../../src/server/services/integrations/github.service';
-import { githubSyncService } from '../../../src/server/services/integrations/github-sync.service';
-import { syncQueueService } from '../../../src/server/services/integrations/sync-queue.service';
-import { integrationsRepo } from '../../../src/server/database/repositories/integrations.repo';
-import { authService } from '../../../src/server/services/auth.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
-import type { Integration, Session, User } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { integrationsRoutes } from '../../src/routes/api/integrations';
+import { integrationsService } from '../../src/services/integrations.service';
+import { githubService } from '../../src/services/integrations/github.service';
+import { githubSyncService } from '../../src/services/integrations/github-sync.service';
+import { syncQueueService } from '../../src/services/integrations/sync-queue.service';
+import { integrationsRepo } from '../../src/database/repositories/integrations.repo';
+import { authService } from '../../src/services/auth.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
+import type { Integration, Session, User } from '../../../../packages/shared/src/types';
 
 const baseUser: User = {
   id: 'usr_1',

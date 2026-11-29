@@ -22,7 +22,7 @@ import type {
   GlobalScreenshotSettings,
   NotificationDefaultSettings,
   BrandingSettings,
-  AdminButtonColors,
+  ConsoleButtonColors,
   ReporterNotificationSettings,
   ProjectLanguageSettings,
   ThemeColors,
@@ -95,7 +95,7 @@ export interface UpdateSettingsInput {
   // Branding settings
   branding?: Partial<BrandingSettings>;
   // Admin Console settings
-  adminButton?: Partial<AdminButtonColors>;
+  adminButton?: Partial<ConsoleButtonColors>;
   // Workflow settings
   workflow?: Partial<WorkflowSettings>;
   // Priority settings

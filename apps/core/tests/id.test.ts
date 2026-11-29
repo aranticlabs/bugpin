@@ -7,7 +7,7 @@ import {
   generateUserId,
   generateReportId,
   generateWebhookId,
-} from '../../src/server/utils/id';
+} from '../src/utils/id';
 
 describe('ID Generation', () => {
   describe('generateId', () => {

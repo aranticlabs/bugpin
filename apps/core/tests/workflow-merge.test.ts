@@ -7,7 +7,7 @@ import {
   mergeWorkflows,
   slugifyWorkflowId,
   statusIdsByCategory,
-} from '../../src/shared/workflow';
+} from '../../../packages/shared/src/workflow';
 
 describe('workflow helpers', () => {
   it('never generates the ID that stands for any status in transitions', () => {

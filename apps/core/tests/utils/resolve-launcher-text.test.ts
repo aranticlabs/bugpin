@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { resolveLauncherText } from '../../../src/server/utils/resolve-launcher-text';
+import { resolveLauncherText } from '../../src/utils/resolve-launcher-text';
 
 describe('resolveLauncherText', () => {
   const builtinTooltip = 'Built-in tooltip';

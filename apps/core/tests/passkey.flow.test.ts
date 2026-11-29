@@ -3,23 +3,18 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'crypto';
-import { config } from '../../src/server/config';
-import {
-  closeDatabase,
-  initDatabase,
-  initSchema,
-  runMigrations,
-} from '../../src/server/database/database';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { twoFactorRepo } from '../../src/server/database/repositories/two-factor.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { authService } from '../../src/server/services/auth.service';
-import { passkeyService } from '../../src/server/services/passkey.service';
-import { loginChallengeService } from '../../src/server/services/login-challenge.service';
-import { logger } from '../../src/server/utils/logger';
-import type { RelyingParty } from '../../src/server/utils/relying-party';
-import type { User } from '../../src/shared/types';
+import { config } from '../src/config';
+import { closeDatabase, initDatabase, initSchema, runMigrations } from '../src/database/database';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { twoFactorRepo } from '../src/database/repositories/two-factor.repo';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { authService } from '../src/services/auth.service';
+import { passkeyService } from '../src/services/passkey.service';
+import { loginChallengeService } from '../src/services/login-challenge.service';
+import { logger } from '../src/utils/logger';
+import type { RelyingParty } from '../src/utils/relying-party';
+import type { User } from '../../../packages/shared/src/types';
 
 // Minimal CBOR encoder for the structures an authenticator emits
 

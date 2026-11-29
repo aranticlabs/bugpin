@@ -1,10 +1,10 @@
-import { defaultEmailTemplates } from '../../src/server/constants/email-templates';
+import { defaultEmailTemplates } from '../src/constants/email-templates';
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
-import { emailService, resolveTemplate } from '../../src/server/services/email.service';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { logger } from '../../src/server/utils/logger';
-import type { CustomEmailTemplates, Report } from '../../src/shared/types';
+import { emailService, resolveTemplate } from '../src/services/email.service';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { logger } from '../src/utils/logger';
+import type { CustomEmailTemplates, Report } from '../../../packages/shared/src/types';
 
 const sendMail = mock(async () => undefined);
 const verify = mock(async () => undefined);

@@ -1,24 +1,24 @@
-import { getEEProjectLicenseService } from '../../src/server/utils/ee';
+import { getEEProjectLicenseService } from '../src/utils/ee';
 const projectLicenseService = getEEProjectLicenseService()!;
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { githubSyncService } from '../../src/server/services/integrations/github-sync.service';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { integrationsRepo } from '../../src/server/database/repositories/integrations.repo';
-import { filesRepo } from '../../src/server/database/repositories/files.repo';
-import { reportHistoryRepo } from '../../src/server/database/repositories/report-history.repo';
-import { githubService } from '../../src/server/services/integrations/github.service';
-import { realtimeService } from '../../src/server/services/realtime.service';
-import { settingsService } from '../../src/server/services/settings.service';
-import { workflowService } from '../../src/server/services/workflow.service';
-import { logger } from '../../src/server/utils/logger';
-import { Result } from '../../src/server/utils/result';
+import { githubSyncService } from '../src/services/integrations/github-sync.service';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { integrationsRepo } from '../src/database/repositories/integrations.repo';
+import { filesRepo } from '../src/database/repositories/files.repo';
+import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
+import { githubService } from '../src/services/integrations/github.service';
+import { realtimeService } from '../src/services/realtime.service';
+import { settingsService } from '../src/services/settings.service';
+import { workflowService } from '../src/services/workflow.service';
+import { logger } from '../src/utils/logger';
+import { Result } from '../src/utils/result';
 import {
   DEFAULT_WORKFLOW_SETTINGS,
   type Integration,
   type Report,
   type StatusCategory,
   type WorkflowSettings,
-} from '../../src/shared/types';
+} from '../../../packages/shared/src/types';
 
 function immediateTimeout(original: typeof setTimeout): typeof setTimeout {
   const immediate = (handler: () => void) => {

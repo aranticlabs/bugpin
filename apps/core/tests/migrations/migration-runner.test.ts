@@ -3,14 +3,14 @@ import { Database } from 'bun:sqlite';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
-import { MigrationRunner } from '../../../src/server/database/migration-runner';
+import { MigrationRunner } from '../../src/database/migration-runner';
 
 let directory: string;
 let sqlDirectory: string;
 let databasePath: string;
 let db: Database;
 let runner: MigrationRunner;
-const sourceDirectory = path.resolve(import.meta.dir, '../../../src/server/database/migrations');
+const sourceDirectory = path.resolve(import.meta.dir, '../../src/database/migrations');
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(tmpdir(), 'bugpin-migrations-'));

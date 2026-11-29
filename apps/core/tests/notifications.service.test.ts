@@ -1,17 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
-import { notificationsService } from '../../src/server/services/notifications.service';
+import { notificationsService } from '../src/services/notifications.service';
 import {
   notificationPreferencesRepo,
   projectNotificationDefaultsRepo,
-} from '../../src/server/database/repositories/notification-preferences.repo';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { emailService } from '../../src/server/services/email.service';
-import { reportersRepo } from '../../src/server/database/repositories/reporters.repo';
-import { reporterSuppressionsRepo } from '../../src/server/database/repositories/reporter-suppressions.repo';
-import { logger } from '../../src/server/utils/logger';
+} from '../src/database/repositories/notification-preferences.repo';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { emailService } from '../src/services/email.service';
+import { reportersRepo } from '../src/database/repositories/reporters.repo';
+import { reporterSuppressionsRepo } from '../src/database/repositories/reporter-suppressions.repo';
+import { logger } from '../src/utils/logger';
 import type {
   NotificationDefaultSettings,
   NotificationPreferences,
@@ -19,7 +19,7 @@ import type {
   Project,
   Report,
   User,
-} from '../../src/shared/types';
+} from '../../../packages/shared/src/types';
 
 const originalNotificationPreferencesRepo = { ...notificationPreferencesRepo };
 const originalProjectDefaultsRepo = { ...projectNotificationDefaultsRepo };

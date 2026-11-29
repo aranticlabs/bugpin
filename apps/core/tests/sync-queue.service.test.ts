@@ -1,12 +1,12 @@
-import { integrationsRepo } from '../../src/server/database/repositories/integrations.repo';
-import * as projectLicense from '../../src/server/utils/project-license';
-import type { Report, Integration } from '../../src/shared/types';
+import { integrationsRepo } from '../src/database/repositories/integrations.repo';
+import * as projectLicense from '../src/utils/project-license';
+import type { Report, Integration } from '../../../packages/shared/src/types';
 import { describe, it, expect, beforeEach, afterEach, spyOn, type Mock } from 'bun:test';
-import { syncQueueService } from '../../src/server/services/integrations/sync-queue.service';
-import { githubSyncService } from '../../src/server/services/integrations/github-sync.service';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { Result } from '../../src/server/utils/result';
-import { logger } from '../../src/server/utils/logger';
+import { syncQueueService } from '../src/services/integrations/sync-queue.service';
+import { githubSyncService } from '../src/services/integrations/github-sync.service';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { Result } from '../src/utils/result';
+import { logger } from '../src/utils/logger';
 
 const originalGithubSyncService = { ...githubSyncService };
 const originalReportsRepo = { ...reportsRepo };

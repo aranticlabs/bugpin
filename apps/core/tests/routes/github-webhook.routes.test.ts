@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { githubWebhookRoutes } from '../../../src/server/routes/api/github-webhook';
+import { Hono } from '../../node_modules/hono';
+import { githubWebhookRoutes } from '../../src/routes/api/github-webhook';
 import { openPortalDatabase } from '../portal/helpers';
-import { getDb } from '../../../src/server/database/database';
-import { realtimeService } from '../../../src/server/services/realtime.service';
-import { integrationsRepo } from '../../../src/server/database/repositories/integrations.repo';
-import { githubSyncService } from '../../../src/server/services/integrations/github-sync.service';
-import { Result } from '../../../src/server/utils/result';
-import { logger } from '../../../src/server/utils/logger';
-import type { Integration, GitHubIntegrationConfig } from '../../../src/shared/types';
+import { getDb } from '../../src/database/database';
+import { realtimeService } from '../../src/services/realtime.service';
+import { integrationsRepo } from '../../src/database/repositories/integrations.repo';
+import { githubSyncService } from '../../src/services/integrations/github-sync.service';
+import { Result } from '../../src/utils/result';
+import { logger } from '../../src/utils/logger';
+import type { Integration, GitHubIntegrationConfig } from '../../../../packages/shared/src/types';
 
 const baseIntegration: Integration = {
   id: 'int_1',
@@ -387,7 +387,7 @@ describe('github-webhook routes', () => {
 
   describe('API router mount order', () => {
     it('reaches the GitHub handler when mounted before authenticated /webhooks', async () => {
-      const { webhooksRoutes } = await import('../../../src/server/routes/api/webhooks');
+      const { webhooksRoutes } = await import('../../src/routes/api/webhooks');
       const app = new Hono();
       app.route('/webhooks/github', githubWebhookRoutes);
       app.route('/webhooks', webhooksRoutes);

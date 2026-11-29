@@ -1,20 +1,19 @@
 {
-  "name": "@bugpin/server",
-  "description": "BugPin server - Bun + Hono backend",
+  "name": "@bugpin/core",
+  "description": "BugPin core - Bun + Hono backend",
   "version": "2.0.0",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "main": "index.ts",
+  "main": "src/index.ts",
   "scripts": {
-    "dev": "NODE_ENV=development bun --watch index.ts",
-    "build": "bun build index.ts --outdir ../../dist/server --target bun",
-    "start": "bun run index.ts",
+    "dev": "NODE_ENV=development bun --watch src/index.ts",
+    "build": "bun build src/index.ts --outdir ../../dist/core --target bun",
+    "start": "bun run src/index.ts",
     "typecheck": "tsc --noEmit",
-    "migrate": "bun run storage/migrations/index.ts",
-    "migrate-to-s3": "bun run scripts/migrate-to-s3.ts",
-    "reset-password": "bun run scripts/reset-password.ts",
-    "reset-two-factor": "bun run scripts/reset-two-factor.ts",
-    "reset-portal-origin": "bun run scripts/reset-portal-origin.ts"
+    "migrate-to-s3": "bun run src/scripts/migrate-to-s3.ts",
+    "reset-password": "bun run src/scripts/reset-password.ts",
+    "reset-two-factor": "bun run src/scripts/reset-two-factor.ts",
+    "reset-portal-origin": "bun run src/scripts/reset-portal-origin.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",

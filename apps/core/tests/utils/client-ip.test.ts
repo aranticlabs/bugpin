@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, spyOn } from 'bun:test';
-import { config } from '../../../src/server/config';
+import { config } from '../../src/config';
 import {
   getClientIp,
   getEffectiveOrigin,
@@ -7,9 +7,9 @@ import {
   isPrivateAddress,
   rateLimitAddress,
   type TrustProxyMode,
-} from '../../../src/server/utils/client-ip';
-import { proxyTokenService } from '../../../src/server/services/proxy-token.service';
-import { Result } from '../../../src/server/utils/result';
+} from '../../src/utils/client-ip';
+import { proxyTokenService } from '../../src/services/proxy-token.service';
+import { Result } from '../../src/utils/result';
 
 function createContext({
   peer,

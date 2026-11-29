@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from 'bun:test';
-import { config } from '../../../src/server/config';
-import { normalizeEmail } from '../../../src/server/utils/email-normalize';
-import { maskEmail } from '../../../src/server/utils/mask-email';
-import { generateSecureToken, hashToken } from '../../../src/server/utils/secure-token';
-import { signToken, verifySignedToken } from '../../../src/server/utils/signed-token';
-import { isSecurePortalUrl } from '../../../src/server/utils/portal-url';
+import { config } from '../../src/config';
+import { normalizeEmail } from '../../src/utils/email-normalize';
+import { maskEmail } from '../../src/utils/mask-email';
+import { generateSecureToken, hashToken } from '../../src/utils/secure-token';
+import { signToken, verifySignedToken } from '../../src/utils/signed-token';
+import { isSecurePortalUrl } from '../../src/utils/portal-url';
 
 const original = { ...config };
 afterEach(() => Object.assign(config, original));

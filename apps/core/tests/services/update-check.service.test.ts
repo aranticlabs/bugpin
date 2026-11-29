@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { config } from '../../../src/server/config';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { config } from '../../src/config';
 
 const CACHE_KEY = 'update_check_cache';
 const SETTING_KEY = 'update_check_enabled';
@@ -77,9 +77,7 @@ function makeReleasePayload(overrides: Partial<Record<string, unknown>> = {}) {
 }
 
 async function loadService() {
-  const mod = await import(
-    `../../../src/server/services/update-check.service?cachebust=${Math.random()}`
-  );
+  const mod = await import(`../../src/services/update-check.service?cachebust=${Math.random()}`);
   return mod.updateCheckService;
 }
 

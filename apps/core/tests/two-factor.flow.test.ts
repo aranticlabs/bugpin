@@ -2,25 +2,20 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test'
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
-import {
-  closeDatabase,
-  initDatabase,
-  initSchema,
-  runMigrations,
-} from '../../src/server/database/database';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { sessionsRepo } from '../../src/server/database/repositories/sessions.repo';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { twoFactorRepo } from '../../src/server/database/repositories/two-factor.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { authService } from '../../src/server/services/auth.service';
-import { twoFactorService } from '../../src/server/services/two-factor.service';
-import { loginChallengeService } from '../../src/server/services/login-challenge.service';
-import { invitationsService } from '../../src/server/services/invitations.service';
-import { generateTotpCode, timeStep } from '../../src/server/utils/totp';
-import { logger } from '../../src/server/utils/logger';
-import type { User } from '../../src/shared/types';
+import { config } from '../src/config';
+import { closeDatabase, initDatabase, initSchema, runMigrations } from '../src/database/database';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { sessionsRepo } from '../src/database/repositories/sessions.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { twoFactorRepo } from '../src/database/repositories/two-factor.repo';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { authService } from '../src/services/auth.service';
+import { twoFactorService } from '../src/services/two-factor.service';
+import { loginChallengeService } from '../src/services/login-challenge.service';
+import { invitationsService } from '../src/services/invitations.service';
+import { generateTotpCode, timeStep } from '../src/utils/totp';
+import { logger } from '../src/utils/logger';
+import type { User } from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };

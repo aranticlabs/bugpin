@@ -1,18 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { notificationPreferences } from '../../../src/server/routes/api/notification-preferences';
-import { notificationsService } from '../../../src/server/services/notifications.service';
-import { authService } from '../../../src/server/services/auth.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { notificationPreferences } from '../../src/routes/api/notification-preferences';
+import { notificationsService } from '../../src/services/notifications.service';
+import { authService } from '../../src/services/auth.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
 import type {
   NotificationDefaultSettings,
   NotificationPreferences as NotificationPreferencesType,
   ProjectNotificationDefaults,
   Session,
   User,
-} from '../../../src/shared/types';
+} from '../../../../packages/shared/src/types';
 
 const baseUser: User = {
   id: 'usr_1',

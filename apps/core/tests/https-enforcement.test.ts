@@ -2,14 +2,14 @@ import { describe, it, expect, beforeEach, afterEach, spyOn, type Mock } from 'b
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { Hono } from '../../src/server/node_modules/hono';
-import { config } from '../../src/server/config';
-import { httpsEnforcement } from '../../src/server/middleware/https-enforcement';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { logger } from '../../src/server/utils/logger';
-import { proxyTokenService } from '../../src/server/services/proxy-token.service';
-import { Result } from '../../src/server/utils/result';
-import type { AppSettings } from '../../src/shared/types';
+import { Hono } from '../node_modules/hono';
+import { config } from '../src/config';
+import { httpsEnforcement } from '../src/middleware/https-enforcement';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { logger } from '../src/utils/logger';
+import { proxyTokenService } from '../src/services/proxy-token.service';
+import { Result } from '../src/utils/result';
+import type { AppSettings } from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalGetAll = settingsCacheService.getAll;
@@ -315,7 +315,7 @@ describe('httpsEnforcement', () => {
   });
 });
 
-const configPath = path.resolve(import.meta.dir, '../../src/server/config.ts');
+const configPath = path.resolve(import.meta.dir, '../src/config.ts');
 
 // Config is evaluated at import time, so each case loads it in a fresh process.
 function loadDisableFlag(value: string | undefined): boolean {

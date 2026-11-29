@@ -2,7 +2,7 @@ import { describe, it, expect } from 'bun:test';
 import {
   wrapLegacyLocalizedString,
   wrapLegacyTooltipText,
-} from '../../../src/server/utils/wrap-legacy-localized-string';
+} from '../../src/utils/wrap-legacy-localized-string';
 
 describe('wrapLegacyLocalizedString', () => {
   it('returns undefined for undefined input', () => {

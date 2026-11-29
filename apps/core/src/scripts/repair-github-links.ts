@@ -23,7 +23,7 @@ async function main(): Promise<void> {
     return;
   }
   if (values.integration === '') throw new Error('Empty integration ID');
-  const dataDir = resolve(process.env.DATA_DIR || join(import.meta.dir, '../../../data'));
+  const dataDir = resolve(process.env.DATA_DIR || join(import.meta.dir, '../../../../data'));
   const targets = findGitHubRepairTargets(join(dataDir, 'bugpin.db'), values.integration);
   const backupDir = join(
     dataDir,

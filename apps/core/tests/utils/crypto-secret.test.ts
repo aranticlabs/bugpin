@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { decryptSecret, encryptSecret } from '../../../src/server/utils/crypto';
+import { decryptSecret, encryptSecret } from '../../src/utils/crypto';
 
 describe('encryptSecret', () => {
   it('round-trips and uses a fresh IV each time', () => {

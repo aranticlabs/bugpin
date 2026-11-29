@@ -2,19 +2,19 @@ import { strict as assert } from 'node:assert';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { config } from '../../src/server/config';
-import { createApp } from '../../src/server/app';
-import { brandingService } from '../../src/server/services/branding.service';
-import { emailService } from '../../src/server/services/email.service';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
+import { config } from '../../src/config';
+import { createApp } from '../../src/app';
+import { brandingService } from '../../src/services/branding.service';
+import { emailService } from '../../src/services/email.service';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
 import {
   settingsRepo,
   DEFAULT_BRANDING,
-  DEFAULT_ADMIN_BUTTON,
-} from '../../src/server/database/repositories/settings.repo';
-import { getEEPlugin, getEELicenseService } from '../../src/server/utils/ee';
+  DEFAULT_CONSOLE_BUTTON,
+} from '../../src/database/repositories/settings.repo';
+import { getEEPlugin, getEELicenseService } from '../../src/utils/ee';
 const licenseService = getEELicenseService()!;
-import type { AppSettings } from '../../src/shared/types';
+import type { AppSettings } from '../../../../packages/shared/src/types';
 
 async function run() {
   let active = true;
@@ -29,7 +29,7 @@ async function run() {
       primaryColor: '#123456',
       logoLightUrl: '/branding/light/logo.svg',
     },
-    adminButton: { ...DEFAULT_ADMIN_BUTTON, lightButtonColor: '#123456' },
+    adminButton: { ...DEFAULT_CONSOLE_BUTTON, lightButtonColor: '#123456' },
     widgetDialog: { lightButtonColor: '#abcdef' },
     smtpEnabled: true,
   } as AppSettings;
@@ -44,9 +44,9 @@ async function run() {
   const uploaded = join(config.brandingDir, 'light/logo.svg');
   await writeFile(uploaded, 'custom logo');
   await writeFile(join(config.defaultBrandingDir, 'light/logo.svg'), 'default logo');
-  const { authService } = await import('../../src/server/services/auth.service');
-  const { Result } = await import('../../src/server/utils/result');
-  const { emailService: sending } = await import('../../src/server/services/email.service');
+  const { authService } = await import('../../src/services/auth.service');
+  const { Result } = await import('../../src/utils/result');
+  const { emailService: sending } = await import('../../src/services/email.service');
   authService.validateSession = async () =>
     Result.ok({
       user: { id: 'admin', role: 'admin', isActive: true } as never,
@@ -70,7 +70,7 @@ async function run() {
         );
         assert.equal(
           result.value.adminThemeColors.lightButtonColor,
-          enabled ? '#123456' : DEFAULT_ADMIN_BUTTON.lightButtonColor
+          enabled ? '#123456' : DEFAULT_CONSOLE_BUTTON.lightButtonColor
         );
         assert.equal(result.value.logoLightUrl, enabled ? stored.branding.logoLightUrl : null);
         assert.deepEqual(result.value.widgetPrimaryColors, stored.widgetDialog);
@@ -96,7 +96,7 @@ async function run() {
           body: JSON.stringify(payload),
         });
         assert.equal(preview.status, 200);
-        const previewHtml = (await preview.json()).preview.html;
+        const previewHtml = ((await preview.json()) as { preview: { html: string } }).preview.html;
         assert.ok(previewHtml.includes(enabled ? '#123456' : DEFAULT_BRANDING.primaryColor));
         if (!enabled) assert.ok(!previewHtml.includes('#123456'));
         const sent = await app.request(prefix + '/send-test', {

@@ -7,9 +7,9 @@ import {
   resetRateLimit,
   userKeyGenerator,
   widgetSubmitKeyGenerator,
-} from '../../src/server/middleware/rate-limit';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
+} from '../src/middleware/rate-limit';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../src/services/settings-cache.service';
 
 type TestContext = {
   env?: { requestIP: () => { address: string } };

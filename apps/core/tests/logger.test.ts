@@ -1,5 +1,5 @@
 import { describe, it, expect, mock, beforeEach, afterEach } from 'bun:test';
-import { logger } from '../../src/server/utils/logger';
+import { logger } from '../src/utils/logger';
 
 describe('Logger', () => {
   // Store original console methods

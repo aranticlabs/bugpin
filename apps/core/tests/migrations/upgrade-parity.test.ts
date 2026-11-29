@@ -3,27 +3,27 @@ import { Database } from 'bun:sqlite';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
-import { config } from '../../../src/server/config';
+import { config } from '../../src/config';
 import {
   closeDatabase,
   getDb,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../../src/server/database/database';
-import { MigrationRunner } from '../../../src/server/database/migration-runner';
-import { REPORTERS_SCHEMA } from '../../../src/server/database/portal-schema';
-import { gamificationRepo } from '../../../src/server/database/repositories/gamification.repo';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { usersRepo } from '../../../src/server/database/repositories/users.repo';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { gamificationService } from '../../../src/server/services/gamification.service';
-import { DEFAULT_REPORTER_PORTAL_LIMITS } from '../../../src/shared/types';
+} from '../../src/database/database';
+import { MigrationRunner } from '../../src/database/migration-runner';
+import { REPORTERS_SCHEMA } from '../../src/database/portal-schema';
+import { gamificationRepo } from '../../src/database/repositories/gamification.repo';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { usersRepo } from '../../src/database/repositories/users.repo';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { gamificationService } from '../../src/services/gamification.service';
+import { DEFAULT_REPORTER_PORTAL_LIMITS } from '../../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 let directory: string;
 const fixture = fs.readFileSync(
-  path.resolve(import.meta.dir, '../../fixtures/pre-portal-schema.sql'),
+  path.resolve(import.meta.dir, '../fixtures/pre-portal-schema.sql'),
   'utf8'
 );
 

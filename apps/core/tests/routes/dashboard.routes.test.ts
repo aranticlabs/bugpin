@@ -1,19 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { dashboardRoutes } from '../../../src/server/routes/api/dashboard';
-import { gamificationRoutes } from '../../../src/server/routes/api/gamification';
-import { authService } from '../../../src/server/services/auth.service';
-import {
-  dashboardService,
-  type OverviewQuery,
-} from '../../../src/server/services/dashboard.service';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { dashboardRoutes } from '../../src/routes/api/dashboard';
+import { gamificationRoutes } from '../../src/routes/api/gamification';
+import { authService } from '../../src/services/auth.service';
+import { dashboardService, type OverviewQuery } from '../../src/services/dashboard.service';
 import {
   gamificationService,
   type UpdateGamificationInput,
-} from '../../../src/server/services/gamification.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
+} from '../../src/services/gamification.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
 import type {
   DashboardOverview,
   DashboardPersonal,
@@ -21,7 +18,7 @@ import type {
   Session,
   User,
   UserRole,
-} from '../../../src/shared/types';
+} from '../../../../packages/shared/src/types';
 
 function userWithRole(role: UserRole): User {
   return {

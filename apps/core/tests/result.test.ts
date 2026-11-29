@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { Result } from '../../src/server/utils/result';
+import { Result } from '../src/utils/result';
 
 describe('Result', () => {
   describe('ok', () => {

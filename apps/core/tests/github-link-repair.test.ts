@@ -6,11 +6,11 @@ import { join } from 'path';
 import {
   findGitHubRepairTargets,
   type GitHubRepairRow,
-} from '../../src/server/database/repositories/github-link-repair.repo';
+} from '../src/database/repositories/github-link-repair.repo';
 import {
   repairGitHubLinks,
   type RepairBackup,
-} from '../../src/server/services/integrations/github-link-repair.service';
+} from '../src/services/integrations/github-link-repair.service';
 
 const target: GitHubRepairRow = {
   integrationId: 'int_1',
@@ -244,7 +244,7 @@ describe('GitHub link repair', () => {
         };
       `
       );
-      const script = join(import.meta.dir, '../../src/server/scripts/repair-github-links.ts');
+      const script = join(import.meta.dir, '../src/scripts/repair-github-links.ts');
       for (const apply of [false, true]) {
         const child = Bun.spawn(
           [process.execPath, '--preload', preload, script, ...(apply ? ['--apply'] : [])],

@@ -2,8 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test'
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
-import { filesRepo } from '../../src/server/database/repositories/files.repo';
+import { config } from '../src/config';
+import { filesRepo } from '../src/database/repositories/files.repo';
 import {
   closeDatabase,
   getDb,
@@ -11,11 +11,11 @@ import {
   initSchema,
   runMigrations,
   transaction,
-} from '../../src/server/database/database';
+} from '../src/database/database';
 
 const originalConfig = { ...config };
 let tempDir = '';
-const migrationsDir = path.resolve(import.meta.dir, '../../src/server/database/migrations');
+const migrationsDir = path.resolve(import.meta.dir, '../src/database/migrations');
 
 beforeAll(async () => {
   tempDir = fs.mkdtempSync(path.join(tmpdir(), 'bugpin-db-'));
@@ -338,7 +338,7 @@ describe('database lifecycle', () => {
       await initDatabase();
       const db = getDb();
       db.exec(
-        fs.readFileSync(path.resolve(import.meta.dir, '../fixtures/pre-portal-schema.sql'), 'utf8')
+        fs.readFileSync(path.resolve(import.meta.dir, './fixtures/pre-portal-schema.sql'), 'utf8')
       );
       db.exec(
         "DROP TABLE widget_version_observations; DELETE FROM migrations WHERE name = '005_add_widget_version_observations.sql';"
@@ -372,7 +372,7 @@ describe('database lifecycle', () => {
       await initDatabase();
       const db = getDb();
       db.exec(
-        fs.readFileSync(path.resolve(import.meta.dir, '../fixtures/pre-portal-schema.sql'), 'utf8')
+        fs.readFileSync(path.resolve(import.meta.dir, './fixtures/pre-portal-schema.sql'), 'utf8')
       );
       db.exec(`ALTER TABLE users DROP COLUMN must_change_password;
         ALTER TABLE users DROP COLUMN password_changed_at;

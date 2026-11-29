@@ -2,19 +2,19 @@ import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { reportsRoutes } from '../../../src/server/routes/api/reports';
-import { authService } from '../../../src/server/services/auth.service';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { reportsRoutes } from '../../src/routes/api/reports';
+import { authService } from '../../src/services/auth.service';
 import {
   integrationsService,
   type ForwardReportResult,
-} from '../../../src/server/services/integrations.service';
-import { filesRepo } from '../../../src/server/database/repositories/files.repo';
-import { syncQueueService } from '../../../src/server/services/integrations/sync-queue.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
-import type { Report, Session, User, Integration } from '../../../src/shared/types';
+} from '../../src/services/integrations.service';
+import { filesRepo } from '../../src/database/repositories/files.repo';
+import { syncQueueService } from '../../src/services/integrations/sync-queue.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
+import type { Report, Session, User, Integration } from '../../../../packages/shared/src/types';
 
 const baseUser: User = {
   id: 'usr_1',

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 const sharedPath = Bun.resolveSync(
   'nodemailer/lib/shared',
-  new URL('../../src/server/', import.meta.url).pathname
+  new URL('../src/', import.meta.url).pathname
 );
 const { dnsCache, resolveHostname } = (await import(sharedPath)) as {
   dnsCache: Map<string, { value: { addresses: string[]; servername?: string }; expires: number }>;

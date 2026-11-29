@@ -1,17 +1,18 @@
 import { describe, it, expect, spyOn } from 'bun:test';
-import * as ee from '../../../src/server/utils/ee';
+import * as ee from '../../src/utils/ee';
 import { openPortalDatabase } from '../portal/helpers';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { emailService, resolveTemplate } from '../../../src/server/services/email.service';
-import { templateService } from '../../../src/server/services/template.service';
-import { renderEmailFrame } from '../../../src/server/services/email-frame.service';
-import {
-  getStatusLabel,
-  getPriorityLabel,
-  formatReportDate,
-} from '../../../src/server/i18n/labels';
-import type { ReportPriority, ReportStatus, Report, LocaleCode } from '../../../src/shared/types';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { emailService, resolveTemplate } from '../../src/services/email.service';
+import { templateService } from '../../src/services/template.service';
+import { renderEmailFrame } from '../../src/services/email-frame.service';
+import { getStatusLabel, getPriorityLabel, formatReportDate } from '../../src/i18n/labels';
+import type {
+  ReportPriority,
+  ReportStatus,
+  Report,
+  LocaleCode,
+} from '../../../../packages/shared/src/types';
 
 const BRAND_COLOR = '#02658D';
 

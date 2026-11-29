@@ -1,18 +1,13 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { portalRoutes } from '../../../src/server/routes/portal';
-import { config } from '../../../src/server/config';
-import {
-  closeDatabase,
-  getDb,
-  initDatabase,
-  initSchema,
-} from '../../../src/server/database/database';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { clearAllRateLimits } from '../../../src/server/middleware/rate-limit';
+import { Hono } from '../../node_modules/hono';
+import { portalRoutes } from '../../src/routes/portal';
+import { config } from '../../src/config';
+import { closeDatabase, getDb, initDatabase, initSchema } from '../../src/database/database';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { clearAllRateLimits } from '../../src/middleware/rate-limit';
 
 export const portalOrigin = 'https://bugpin.example.test';
 
@@ -39,10 +34,7 @@ export async function openPortalDatabase(): Promise<() => void> {
   await initSchema();
   getDb().exec(
     readFileSync(
-      join(
-        import.meta.dir,
-        '../../../src/server/database/migrations/020_add_portal_operator_access.sql'
-      ),
+      join(import.meta.dir, '../../src/database/migrations/020_add_portal_operator_access.sql'),
       'utf8'
     )
   );

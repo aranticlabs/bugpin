@@ -2,19 +2,19 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
+import { config } from '../src/config';
 import {
   initDatabase,
   initSchema,
   runMigrations,
   closeDatabase,
   getDb,
-} from '../../src/server/database/database';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { reportHistoryService } from '../../src/server/services/report-history.service';
-import type { ReportMetadata } from '../../src/shared/types';
+} from '../src/database/database';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { reportHistoryService } from '../src/services/report-history.service';
+import type { ReportMetadata } from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 let tempDir = '';

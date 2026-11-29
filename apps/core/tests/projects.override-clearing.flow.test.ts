@@ -2,18 +2,13 @@ import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { Hono } from '../../src/server/node_modules/hono';
-import { config } from '../../src/server/config';
-import {
-  closeDatabase,
-  initDatabase,
-  initSchema,
-  runMigrations,
-} from '../../src/server/database/database';
-import { projectsService } from '../../src/server/services/projects.service';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { widgetRoutes } from '../../src/server/routes/widget/submit';
-import { logger } from '../../src/server/utils/logger';
+import { Hono } from '../node_modules/hono';
+import { config } from '../src/config';
+import { closeDatabase, initDatabase, initSchema, runMigrations } from '../src/database/database';
+import { projectsService } from '../src/services/projects.service';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { widgetRoutes } from '../src/routes/widget/submit';
+import { logger } from '../src/utils/logger';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };

@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
-import { emailService } from '../../src/server/services/email.service';
-import type { SendEmailOptions } from '../../src/server/services/email.service';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { logger } from '../../src/server/utils/logger';
-import type { Report } from '../../src/shared/types';
+import { emailService } from '../src/services/email.service';
+import type { SendEmailOptions } from '../src/services/email.service';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { logger } from '../src/utils/logger';
+import type { Report } from '../../../packages/shared/src/types';
 
 const originalSettingsRepo = { ...settingsRepo };
 const originalLogger = { ...logger };

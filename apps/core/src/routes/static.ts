@@ -20,13 +20,13 @@ export const servePortal = async (c: Context) => {
 };
 
 // Serve Admin Console static files for both /admin and /admin/*.
-export const serveAdmin = async (c: Context) => {
+export const serveConsole = async (c: Context) => {
   let path = c.req.path.substring('/admin'.length);
   if (path === '' || path === '/') {
     path = '/index.html';
   }
 
-  const filePath = resolveStaticPath(config.adminDir, path);
+  const filePath = resolveStaticPath(config.consoleDir, path);
   if (!filePath) {
     return c.json({ success: false, error: 'NOT_FOUND', message: 'File not found' }, 404);
   }
@@ -56,7 +56,7 @@ export const serveAdmin = async (c: Context) => {
 
     // For non-asset paths, fallback to index.html for SPA routing
     if (!path.includes('.')) {
-      const indexFile = Bun.file(`${config.adminDir}/index.html`);
+      const indexFile = Bun.file(`${config.consoleDir}/index.html`);
       if (await indexFile.exists()) {
         return new Response(indexFile, {
           headers: { 'Content-Type': 'text/html' },
@@ -67,14 +67,14 @@ export const serveAdmin = async (c: Context) => {
     // File not found
   }
 
-  // In development, suggest running the admin dev server
+  // In development, suggest running the Admin Console dev server
   if (config.isDev) {
     return c.json(
       {
         success: false,
         error: 'NOT_FOUND',
         message:
-          'Admin not built. Run "bun run build:admin" or "bun run dev:admin" for development.',
+          'Admin Console not built. Run "bun run build:console" or "bun run dev:console" for development.',
       },
       404
     );

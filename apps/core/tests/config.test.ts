@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 async function importConfig(tag: string) {
-  return import(`../../src/server/config.js?test=${tag}`);
+  return import(`../src/config.js?test=${tag}`);
 }
 
 describe('config', () => {
@@ -75,6 +75,28 @@ describe('config', () => {
     const { config } = await importConfig('test-env');
     expect(config.secretKey).toBe('development-secret-key-for-local-testing-only');
     expect(config.isTest).toBe(true);
+  });
+
+  it('resolves the project root and its derived paths to the repository root', async () => {
+    process.env.NODE_ENV = 'test';
+    delete process.env.DATA_DIR;
+    const repositoryRoot = path.resolve(import.meta.dir, '../../..');
+    const rootPackage = JSON.parse(
+      fs.readFileSync(path.join(repositoryRoot, 'package.json'), 'utf-8')
+    ) as { version: string; workspaces?: string[] };
+
+    const { config } = await importConfig('project-root');
+
+    expect(rootPackage.workspaces).toBeDefined();
+    expect(config.projectRoot).toBe(repositoryRoot);
+    expect(config.version).toBe(rootPackage.version);
+    expect(config.dataDir).toBe(path.join(repositoryRoot, 'data'));
+    expect(config.dbPath).toBe(path.join(repositoryRoot, 'data', 'bugpin.db'));
+    expect(config.consoleDir).toBe(path.join(repositoryRoot, 'dist', 'console'));
+    expect(config.portalDir).toBe(path.join(repositoryRoot, 'dist', 'portal'));
+    expect(config.widgetDir).toBe(path.join(repositoryRoot, 'apps', 'widget', 'dist'));
+    expect(fs.existsSync(config.defaultBrandingDir)).toBe(true);
+    expect(fs.readdirSync(config.migrationsDir).some((file) => file.endsWith('.sql'))).toBe(true);
   });
 
   it('reads secret key from existing file in production', async () => {

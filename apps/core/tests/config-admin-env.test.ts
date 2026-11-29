@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
 
-const configPath = path.resolve(import.meta.dir, '../../src/server/config.ts');
+const configPath = path.resolve(import.meta.dir, '../src/config.ts');
 
 // Config is evaluated at import time, so each case loads it in a fresh process.
 function loadAdminConfig(env: Record<string, string>) {

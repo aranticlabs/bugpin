@@ -1,34 +1,34 @@
-import { createDefaultHooks } from '../../src/server/types/ee-plugin';
-import { registerEEHooks, resetEEHooks } from '../../src/server/utils/ee-hooks';
+import { createDefaultHooks } from '../src/types/ee-plugin';
+import { registerEEHooks, resetEEHooks } from '../src/utils/ee-hooks';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import * as fs from 'node:fs';
-import { integrationsService } from '../../src/server/services/integrations.service';
-import { githubSyncService } from '../../src/server/services/integrations/github-sync.service';
-import { githubService } from '../../src/server/services/integrations/github.service';
-import { reportsService } from '../../src/server/services/reports.service';
+import { integrationsService } from '../src/services/integrations.service';
+import { githubSyncService } from '../src/services/integrations/github-sync.service';
+import { githubService } from '../src/services/integrations/github.service';
+import { reportsService } from '../src/services/reports.service';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { config } from '../../src/server/config';
+import { config } from '../src/config';
 import {
   closeDatabase,
   getDb,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../src/server/database/database';
-import { reportHistoryService } from '../../src/server/services/report-history.service';
-import { reportHistoryRepo } from '../../src/server/database/repositories/report-history.repo';
-import { portalReportsRepo } from '../../src/server/database/repositories/portal-reports.repo';
-import { portalSubmissionsService } from '../../src/server/services/portal-submissions.service';
-import { reportMessagesRepo } from '../../src/server/database/repositories/report-messages.repo';
-import { filesRepo } from '../../src/server/database/repositories/files.repo';
-import { reportMessagesService } from '../../src/server/services/report-messages.service';
-import { notificationsService } from '../../src/server/services/notifications.service';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import * as storage from '../../src/server/storage/files';
-import { logger } from '../../src/server/utils/logger';
-import type { MediaFile } from '../../src/server/services/reports.service';
+} from '../src/database/database';
+import { reportHistoryService } from '../src/services/report-history.service';
+import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
+import { portalReportsRepo } from '../src/database/repositories/portal-reports.repo';
+import { portalSubmissionsService } from '../src/services/portal-submissions.service';
+import { reportMessagesRepo } from '../src/database/repositories/report-messages.repo';
+import { filesRepo } from '../src/database/repositories/files.repo';
+import { reportMessagesService } from '../src/services/report-messages.service';
+import { notificationsService } from '../src/services/notifications.service';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import * as storage from '../src/storage/files';
+import { logger } from '../src/utils/logger';
+import type { MediaFile } from '../src/services/reports.service';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };

@@ -12,19 +12,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Hono } from '../../src/server/node_modules/hono';
-import { config } from '../../src/server/config';
-import { createApp } from '../../src/server/app';
-import { authService } from '../../src/server/services/auth.service';
-import { proxyTokenService } from '../../src/server/services/proxy-token.service';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import {
-  getClientIp,
-  getEffectiveOrigin,
-  requiredTrustProxy,
-} from '../../src/server/utils/client-ip';
-import { Result } from '../../src/server/utils/result';
-import type { AppSettings, Session, User } from '../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { config } from '../../src/config';
+import { createApp } from '../../src/app';
+import { authService } from '../../src/services/auth.service';
+import { proxyTokenService } from '../../src/services/proxy-token.service';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { getClientIp, getEffectiveOrigin, requiredTrustProxy } from '../../src/utils/client-ip';
+import { Result } from '../../src/utils/result';
+import type { AppSettings, Session, User } from '../../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalGetAll = settingsCacheService.getAll;

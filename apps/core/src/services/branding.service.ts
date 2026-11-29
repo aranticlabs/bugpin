@@ -6,7 +6,7 @@ import { settingsCacheService } from './settings-cache.service.js';
 import { isValidHexColor } from '../utils/validators.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
-import type { ThemeColors, AdminButtonColors } from '@shared/types';
+import type { ThemeColors, ConsoleButtonColors } from '@shared/types';
 
 /**
  * CE Branding Service
@@ -30,7 +30,7 @@ export interface BrandingConfig {
   iconDarkUrl: string | null;
   faviconLightVersion: string;
   faviconDarkVersion: string;
-  adminThemeColors: AdminButtonColors;
+  adminThemeColors: ConsoleButtonColors;
   widgetPrimaryColors: ThemeColors;
 }
 

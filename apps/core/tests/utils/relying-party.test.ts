@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { resolveRelyingParty } from '../../../src/server/utils/relying-party';
+import { resolveRelyingParty } from '../../src/utils/relying-party';
 
 const settings = { appName: 'Acme Bugs', appUrl: 'https://bugs.acme.test' };
 

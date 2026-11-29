@@ -12,7 +12,7 @@ import { portalCsp } from './middleware/portal-csp.js';
 import { config } from './config.js';
 import { logger } from './utils/logger.js';
 import { widgetCors } from './middleware/cors.js';
-import { serveAdmin, serveBranding, serveEmailIcon, servePortal } from './routes/static.js';
+import { serveConsole, serveBranding, serveEmailIcon, servePortal } from './routes/static.js';
 
 // Extend Hono context with request ID
 declare module 'hono' {
@@ -98,8 +98,8 @@ export function createApp(): Hono {
   app.get('/branding/email/:file', serveEmailIcon);
   app.get('/branding/*', serveBranding);
   app.get('/admin/branding/*', serveBranding);
-  app.all('/admin', serveAdmin);
-  app.all('/admin/*', serveAdmin);
+  app.all('/admin', serveConsole);
+  app.all('/admin/*', serveConsole);
   app.use('/reporter-portal', portalCsp);
   app.use('/reporter-portal/*', portalCsp);
   app.get('/reporter-portal', servePortal);

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { openPortalDatabase } from './helpers';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { settingsService } from '../../../src/server/services/settings.service';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { settingsService } from '../../src/services/settings.service';
 
 let close: () => void;
 

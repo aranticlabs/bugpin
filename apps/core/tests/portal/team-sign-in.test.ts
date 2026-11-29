@@ -1,38 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { authRoutes } from '../../../src/server/routes/api/auth';
-import { getDb } from '../../../src/server/database/database';
-import { config } from '../../../src/server/config';
-import { usersRepo } from '../../../src/server/database/repositories/users.repo';
-import { sessionsRepo } from '../../../src/server/database/repositories/sessions.repo';
-import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { filesRepo } from '../../../src/server/database/repositories/files.repo';
-import { reportMessagesRepo } from '../../../src/server/database/repositories/report-messages.repo';
-import { reporterOwnershipRepo } from '../../../src/server/database/repositories/reporter-ownership.repo';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { emailService } from '../../../src/server/services/email.service';
-import { authService } from '../../../src/server/services/auth.service';
-import { twoFactorService } from '../../../src/server/services/two-factor.service';
-import { loginChallengeService } from '../../../src/server/services/login-challenge.service';
-import { reporterAuthService } from '../../../src/server/services/reporter-auth.service';
-import { portalOperatorAuthService } from '../../../src/server/services/portal-operator-auth.service';
-import { settingsService } from '../../../src/server/services/settings.service';
-import { usersService } from '../../../src/server/services/users.service';
-import { userAccessService } from '../../../src/server/services/user-access.service';
-import { clearAllRateLimits } from '../../../src/server/middleware/rate-limit';
-import { reporterCopy } from '../../../src/server/i18n/reporter-copy';
-import { generateTotpCode, timeStep } from '../../../src/server/utils/totp';
-import { logger } from '../../../src/server/utils/logger';
-import { Result } from '../../../src/server/utils/result';
-import type { User } from '../../../src/shared/types';
+import { authRoutes } from '../../src/routes/api/auth';
+import { getDb } from '../../src/database/database';
+import { config } from '../../src/config';
+import { usersRepo } from '../../src/database/repositories/users.repo';
+import { sessionsRepo } from '../../src/database/repositories/sessions.repo';
+import { projectsRepo } from '../../src/database/repositories/projects.repo';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { filesRepo } from '../../src/database/repositories/files.repo';
+import { reportMessagesRepo } from '../../src/database/repositories/report-messages.repo';
+import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { emailService } from '../../src/services/email.service';
+import { authService } from '../../src/services/auth.service';
+import { twoFactorService } from '../../src/services/two-factor.service';
+import { loginChallengeService } from '../../src/services/login-challenge.service';
+import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { portalOperatorAuthService } from '../../src/services/portal-operator-auth.service';
+import { settingsService } from '../../src/services/settings.service';
+import { usersService } from '../../src/services/users.service';
+import { userAccessService } from '../../src/services/user-access.service';
+import { clearAllRateLimits } from '../../src/middleware/rate-limit';
+import { reporterCopy } from '../../src/i18n/reporter-copy';
+import { generateTotpCode, timeStep } from '../../src/utils/totp';
+import { logger } from '../../src/utils/logger';
+import { Result } from '../../src/utils/result';
+import type { User } from '../../../../packages/shared/src/types';
 import type {
   PortalProject,
   PortalReportDetail,
   PortalReportList,
-} from '../../../src/shared/portal-types';
+} from '../../../../packages/shared/src/portal-types';
 import { createPortalTestApp, openPortalDatabase, portalOrigin, portalPost } from './helpers';
 
 const OPERATOR_COOKIE = '__Host-bugpin_portal_operator_session';

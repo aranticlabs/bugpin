@@ -1,16 +1,11 @@
 import { describe, it, expect, afterEach } from 'bun:test';
-import {
-  adminOnly,
-  authMiddleware,
-  authorize,
-  optionalAuth,
-} from '../../src/server/middleware/auth';
-import { authService } from '../../src/server/services/auth.service';
-import { twoFactorService } from '../../src/server/services/two-factor.service';
-import { registerEEHooks, resetEEHooks } from '../../src/server/utils/ee-hooks';
-import { createDefaultHooks } from '../../src/server/types/ee-plugin';
-import { Result } from '../../src/server/utils/result';
-import type { Session, User } from '../../src/shared/types';
+import { adminOnly, authMiddleware, authorize, optionalAuth } from '../src/middleware/auth';
+import { authService } from '../src/services/auth.service';
+import { twoFactorService } from '../src/services/two-factor.service';
+import { registerEEHooks, resetEEHooks } from '../src/utils/ee-hooks';
+import { createDefaultHooks } from '../src/types/ee-plugin';
+import { Result } from '../src/utils/result';
+import type { Session, User } from '../../../packages/shared/src/types';
 
 type TestContext = {
   req: {

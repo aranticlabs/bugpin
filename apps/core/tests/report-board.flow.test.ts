@@ -2,30 +2,30 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { config } from '../../src/server/config';
+import { config } from '../src/config';
 import {
   closeDatabase,
   getDb,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../src/server/database/database';
-import { projectsRepo } from '../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { reportHistoryRepo } from '../../src/server/database/repositories/report-history.repo';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { positionBetween, reportsService } from '../../src/server/services/reports.service';
-import { notificationsService } from '../../src/server/services/notifications.service';
-import { getEEProjectLicenseService } from '../../src/server/utils/ee';
-import { logger } from '../../src/server/utils/logger';
-import { Result } from '../../src/server/utils/result';
+} from '../src/database/database';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { positionBetween, reportsService } from '../src/services/reports.service';
+import { notificationsService } from '../src/services/notifications.service';
+import { getEEProjectLicenseService } from '../src/utils/ee';
+import { logger } from '../src/utils/logger';
+import { Result } from '../src/utils/result';
 import {
   REPORT_SORT_KEYS,
   type Project,
   type Report,
   type ReportPriority,
   type ReportStatus,
-} from '../../src/shared/types';
+} from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };
@@ -434,10 +434,7 @@ describe('board positions', () => {
     getDb().run('UPDATE reports SET board_position = 0 WHERE project_id = ?', [project.id]);
 
     const migration = fs.readFileSync(
-      path.join(
-        import.meta.dir,
-        '../../src/server/database/migrations/012_add_report_board_position.sql'
-      ),
+      path.join(import.meta.dir, '../src/database/migrations/012_add_report_board_position.sql'),
       'utf8'
     );
     const backfill = migration.slice(

@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { cleanupService } from '../../src/server/services/cleanup.service';
-import { reporterOwnershipRepo } from '../../src/server/database/repositories/reporter-ownership.repo';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
-import { filesRepo } from '../../src/server/database/repositories/files.repo';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { logger } from '../../src/server/utils/logger';
-import type { AppSettings } from '../../src/shared/types';
+import { cleanupService } from '../src/services/cleanup.service';
+import { reporterOwnershipRepo } from '../src/database/repositories/reporter-ownership.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { filesRepo } from '../src/database/repositories/files.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { logger } from '../src/utils/logger';
+import type { AppSettings } from '../../../packages/shared/src/types';
 
 const originalOwnershipRepo = { ...reporterOwnershipRepo };
 const originalReportsRepo = { ...reportsRepo };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { createFileResponse, parseRangeHeader } from '../../src/server/utils/range';
-import type { StoredFileHandle } from '../../src/server/storage/files';
+import { createFileResponse, parseRangeHeader } from '../src/utils/range';
+import type { StoredFileHandle } from '../src/storage/files';
 
 describe('parseRangeHeader', () => {
   it('parses closed, open-ended, and suffix ranges', () => {

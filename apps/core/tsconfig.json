@@ -22,13 +22,13 @@
     "resolveJsonModule": true,
     "declaration": true,
     "declarationMap": true,
-    "outDir": "../../dist/server",
-    "rootDir": "..",
+    "outDir": "../../dist/core",
+    "rootDir": "../..",
     "types": ["bun-types"],
     "paths": {
-      "@shared/*": ["../shared/*"]
+      "@shared/*": ["../../packages/shared/src/*"]
     }
   },
-  "include": ["./**/*.ts", "../shared/**/*.ts"],
-  "exclude": ["node_modules", "../../dist"]
+  "include": ["src/**/*.ts", "../../packages/shared/src/**/*.ts"],
+  "exclude": ["node_modules", "tests", "../../dist"]
 }

@@ -2,15 +2,15 @@ import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { usersRoutes } from '../../../src/server/routes/api/users';
-import { usersService } from '../../../src/server/services/users.service';
-import { authService } from '../../../src/server/services/auth.service';
-import { Result } from '../../../src/server/utils/result';
-import { config } from '../../../src/server/config';
-import type { AppSettings } from '../../../src/shared/types';
-import type { Session, User } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { usersRoutes } from '../../src/routes/api/users';
+import { usersService } from '../../src/services/users.service';
+import { authService } from '../../src/services/auth.service';
+import { Result } from '../../src/utils/result';
+import { config } from '../../src/config';
+import type { AppSettings } from '../../../../packages/shared/src/types';
+import type { Session, User } from '../../../../packages/shared/src/types';
 
 const baseUser: User = {
   id: 'usr_1',

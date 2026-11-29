@@ -2,34 +2,34 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
-import { config } from '../../../src/server/config';
+import { config } from '../../src/config';
 import {
   closeDatabase,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../../src/server/database/database';
-import { settingsService } from '../../../src/server/services/settings.service';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { projectsService } from '../../../src/server/services/projects.service';
-import { reportsService } from '../../../src/server/services/reports.service';
-import { workflowService } from '../../../src/server/services/workflow.service';
-import { prioritiesService } from '../../../src/server/services/priorities.service';
-import { channelsService } from '../../../src/server/services/channels.service';
-import { realtimeService } from '../../../src/server/services/realtime.service';
-import { usersService } from '../../../src/server/services/users.service';
-import { usersRepo } from '../../../src/server/database/repositories/users.repo';
-import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
-import { runSettingsWrite } from '../../../src/server/utils/settings-write-queue';
-import { getEEProjectLicenseService } from '../../../src/server/utils/ee';
-import { Result } from '../../../src/server/utils/result';
-import type { StaffEventData, StaffEventType } from '../../../src/shared/staff-events';
+} from '../../src/database/database';
+import { settingsService } from '../../src/services/settings.service';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { projectsService } from '../../src/services/projects.service';
+import { reportsService } from '../../src/services/reports.service';
+import { workflowService } from '../../src/services/workflow.service';
+import { prioritiesService } from '../../src/services/priorities.service';
+import { channelsService } from '../../src/services/channels.service';
+import { realtimeService } from '../../src/services/realtime.service';
+import { usersService } from '../../src/services/users.service';
+import { usersRepo } from '../../src/database/repositories/users.repo';
+import { projectsRepo } from '../../src/database/repositories/projects.repo';
+import { runSettingsWrite } from '../../src/utils/settings-write-queue';
+import { getEEProjectLicenseService } from '../../src/utils/ee';
+import { Result } from '../../src/utils/result';
+import type { StaffEventData, StaffEventType } from '../../../../packages/shared/src/staff-events';
 import {
   cloneDefaultChannelSettings,
   cloneDefaultPrioritySettings,
   cloneDefaultWorkflowSettings,
   type WorkflowSettings,
-} from '../../../src/shared/types';
+} from '../../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 

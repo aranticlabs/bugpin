@@ -10,7 +10,7 @@ import type {
   GlobalScreenshotSettings,
   NotificationDefaultSettings,
   BrandingSettings,
-  AdminButtonColors,
+  ConsoleButtonColors,
   ReporterNotificationSettings,
   ReporterPortalProjectSettings,
   LocalizedString,
@@ -160,7 +160,7 @@ const DEFAULT_PRIVACY: PrivacySettings = {
   euPrivacyMode: false,
 };
 
-export const DEFAULT_ADMIN_BUTTON: AdminButtonColors = {
+export const DEFAULT_CONSOLE_BUTTON: ConsoleButtonColors = {
   lightButtonColor: '#02658D',
   lightTextColor: '#ffffff',
   lightButtonHoverColor: '#024F6F',
@@ -442,8 +442,8 @@ function readAll(): AppSettings {
     },
     // Admin Console settings
     adminButton: {
-      ...DEFAULT_ADMIN_BUTTON,
-      ...(settings.adminButton as Partial<AdminButtonColors>),
+      ...DEFAULT_CONSOLE_BUTTON,
+      ...(settings.adminButton as Partial<ConsoleButtonColors>),
     },
     // Language defaults
     language: {

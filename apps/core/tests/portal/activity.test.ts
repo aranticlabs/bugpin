@@ -1,31 +1,31 @@
-import { settingsService } from '../../../src/server/services/settings.service';
-import { settingsRoutes } from '../../../src/server/routes/api/settings';
-import { reportersService } from '../../../src/server/services/reporters.service';
-import { SUPPORTED_LOCALES } from '../../../src/shared/types';
-import { reporterOwnershipService } from '../../../src/server/services/reporter-ownership.service';
-import { createDefaultHooks } from '../../../src/server/types/ee-plugin';
-import { registerEEHooks, resetEEHooks } from '../../../src/server/utils/ee-hooks';
+import { settingsService } from '../../src/services/settings.service';
+import { settingsRoutes } from '../../src/routes/api/settings';
+import { reportersService } from '../../src/services/reporters.service';
+import { SUPPORTED_LOCALES } from '../../../../packages/shared/src/types';
+import { reporterOwnershipService } from '../../src/services/reporter-ownership.service';
+import { createDefaultHooks } from '../../src/types/ee-plugin';
+import { registerEEHooks, resetEEHooks } from '../../src/utils/ee-hooks';
 import { afterEach, beforeEach, expect, it, mock, spyOn, setSystemTime } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
-import { getDb } from '../../../src/server/database/database';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
+import { getDb } from '../../src/database/database';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
 import {
   notificationPreferencesRepo,
   projectNotificationDefaultsRepo,
-} from '../../../src/server/database/repositories/notification-preferences.repo';
-import { sessionsRepo } from '../../../src/server/database/repositories/sessions.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { notificationsService } from '../../../src/server/services/notifications.service';
-import { emailService } from '../../../src/server/services/email.service';
-import { reportMessagesService } from '../../../src/server/services/report-messages.service';
-import { reportsService } from '../../../src/server/services/reports.service';
-import { realtimeService } from '../../../src/server/services/realtime.service';
-import { reportsRoutes } from '../../../src/server/routes/api/reports';
-import { Result } from '../../../src/server/utils/result';
+} from '../../src/database/repositories/notification-preferences.repo';
+import { sessionsRepo } from '../../src/database/repositories/sessions.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { notificationsService } from '../../src/services/notifications.service';
+import { emailService } from '../../src/services/email.service';
+import { reportMessagesService } from '../../src/services/report-messages.service';
+import { reportsService } from '../../src/services/reports.service';
+import { realtimeService } from '../../src/services/realtime.service';
+import { reportsRoutes } from '../../src/routes/api/reports';
+import { Result } from '../../src/utils/result';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
-import type { SendEmailOptions } from '../../../src/server/services/email.service';
+import type { SendEmailOptions } from '../../src/services/email.service';
 
 let close: () => void;
 let sent: SendEmailOptions[];
@@ -69,7 +69,7 @@ it('adds default-on reply preferences to existing rows without changing their ot
     db.exec(
       readFileSync(
         new URL(
-          '../../../src/server/database/migrations/019_add_reporter_reply_preferences.sql',
+          '../../src/database/migrations/019_add_reporter_reply_preferences.sql',
           import.meta.url
         ),
         'utf8'

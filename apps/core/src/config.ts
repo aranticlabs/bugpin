@@ -3,9 +3,23 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as crypto from 'crypto';
 
+// The source file (apps/core/src) and the build output (dist/core) sit at different depths,
+// so the repository root is the nearest ancestor that contains apps/core.
+function findProjectRoot(startDir: string): string {
+  let dir = startDir;
+  while (true) {
+    if (fs.existsSync(path.join(dir, 'apps', 'core'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) throw new Error(`No apps/core directory found above ${startDir}`);
+    dir = parent;
+  }
+}
+
+const projectRoot = findProjectRoot(import.meta.dir);
+
 // Read version from root package.json (single source of truth)
 // Uses synchronous read to avoid top-level await, which breaks require() in the EE loader
-const packageJsonPath = path.join(path.resolve(import.meta.dir, '../..'), 'package.json');
+const packageJsonPath = path.join(projectRoot, 'package.json');
 const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8'));
 const VERSION: string = packageJson.version;
 
@@ -84,10 +98,7 @@ function loadConfig() {
   const isDevelopment = nodeEnv === 'development';
   const isTest = nodeEnv === 'test';
 
-  // Project root is 2 directories up from src/server/config.ts
-  const projectRoot = path.resolve(import.meta.dir, '../..');
-
-  // Default data directory is at project root, not relative to server
+  // Default data directory is at project root, not relative to apps/core
   const dataDir = process.env.DATA_DIR || path.join(projectRoot, 'data');
 
   // Get or generate secret key
@@ -124,12 +135,12 @@ function loadConfig() {
     screenshotsDir: path.join(parsed.dataDir, 'uploads', 'screenshots'),
     attachmentsDir: path.join(parsed.dataDir, 'uploads', 'attachments'),
     brandingDir: path.join(parsed.dataDir, 'uploads', 'branding'),
-    defaultBrandingDir: path.join(projectRoot, 'src/admin/public/branding'),
+    defaultBrandingDir: path.join(projectRoot, 'apps/console/public/branding'),
     avatarsDir: path.join(parsed.dataDir, 'uploads', 'avatars'),
-    adminDir: path.join(projectRoot, 'dist/admin'),
+    consoleDir: path.join(projectRoot, 'dist/console'),
     portalDir: path.join(projectRoot, 'dist/portal'),
-    widgetDir: path.join(projectRoot, 'src/widget/dist'),
-    migrationsDir: path.join(projectRoot, 'src/server/database/migrations'),
+    widgetDir: path.join(projectRoot, 'apps/widget/dist'),
+    migrationsDir: path.join(projectRoot, 'apps/core/src/database/migrations'),
     isDev: parsed.nodeEnv === 'development',
     isProd: parsed.nodeEnv === 'production',
     isTest: parsed.nodeEnv === 'test',

@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { reportsRoutes } from '../../../src/server/routes/api/reports';
-import { reportsService } from '../../../src/server/services/reports.service';
-import { filesRepo } from '../../../src/server/database/repositories/files.repo';
-import { authService } from '../../../src/server/services/auth.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
-import type { Report, Session, User } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { reportsRoutes } from '../../src/routes/api/reports';
+import { reportsService } from '../../src/services/reports.service';
+import { filesRepo } from '../../src/database/repositories/files.repo';
+import { authService } from '../../src/services/auth.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
+import type { Report, Session, User } from '../../../../packages/shared/src/types';
 
 const baseUser: User = {
   id: 'usr_1',

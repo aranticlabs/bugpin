@@ -1,26 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { widgetRoutes } from '../../../src/server/routes/widget/submit';
-import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
-import { reportsRepo } from '../../../src/server/database/repositories/reports.repo';
-import { portalReportsRepo } from '../../../src/server/database/repositories/portal-reports.repo';
-import { reporterOwnershipRepo } from '../../../src/server/database/repositories/reporter-ownership.repo';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { settingsService } from '../../../src/server/services/settings.service';
-import { projectsService } from '../../../src/server/services/projects.service';
-import { reporterAuthService } from '../../../src/server/services/reporter-auth.service';
-import { notificationsService } from '../../../src/server/services/notifications.service';
-import { githubSyncService } from '../../../src/server/services/integrations/github-sync.service';
-import { projectPortalUrl } from '../../../src/server/utils/portal-url';
-import { Result } from '../../../src/server/utils/result';
+import { widgetRoutes } from '../../src/routes/widget/submit';
+import { projectsRepo } from '../../src/database/repositories/projects.repo';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { portalReportsRepo } from '../../src/database/repositories/portal-reports.repo';
+import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { settingsService } from '../../src/services/settings.service';
+import { projectsService } from '../../src/services/projects.service';
+import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { notificationsService } from '../../src/services/notifications.service';
+import { githubSyncService } from '../../src/services/integrations/github-sync.service';
+import { projectPortalUrl } from '../../src/utils/portal-url';
+import { Result } from '../../src/utils/result';
 import {
   DEFAULT_REPORTER_PORTAL,
   effectiveReporterPortal,
-} from '../../../src/shared/reporter-portal';
-import type { Project, ReporterPortalProjectSettings } from '../../../src/shared/types';
+} from '../../../../packages/shared/src/reporter-portal';
+import type { Project, ReporterPortalProjectSettings } from '../../../../packages/shared/src/types';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
-import { realtimeService } from '../../../src/server/services/realtime.service';
-import { reporterPortalSettingsService } from '../../../src/server/services/reporter-portal-settings.service';
+import { realtimeService } from '../../src/services/realtime.service';
+import { reporterPortalSettingsService } from '../../src/services/reporter-portal-settings.service';
 
 let close: () => void;
 const past = '2026-01-01T00:00:00.000Z';

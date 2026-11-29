@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { usersRoutes } from '../../../src/server/routes/api/users';
-import { passwordResetRoutes } from '../../../src/server/routes/api/password-reset';
-import { authService } from '../../../src/server/services/auth.service';
-import { userAccessService } from '../../../src/server/services/user-access.service';
-import { passwordResetService } from '../../../src/server/services/password-reset.service';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings } from '../../../src/shared/types';
-import type { Session, User } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { usersRoutes } from '../../src/routes/api/users';
+import { passwordResetRoutes } from '../../src/routes/api/password-reset';
+import { authService } from '../../src/services/auth.service';
+import { userAccessService } from '../../src/services/user-access.service';
+import { passwordResetService } from '../../src/services/password-reset.service';
+import { Result } from '../../src/utils/result';
+import type { AppSettings } from '../../../../packages/shared/src/types';
+import type { Session, User } from '../../../../packages/shared/src/types';
 
 const admin: User = {
   id: 'usr_admin',

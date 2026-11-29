@@ -3,34 +3,31 @@ import { Database } from 'bun:sqlite';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
-import { Hono } from '../../src/server/node_modules/hono';
-import { config } from '../../src/server/config';
+import { Hono } from '../node_modules/hono';
+import { config } from '../src/config';
 import {
   closeDatabase,
   getDb,
   initDatabase,
   initSchema,
   runMigrations,
-} from '../../src/server/database/database';
-import { usersRepo } from '../../src/server/database/repositories/users.repo';
-import { sessionsRepo } from '../../src/server/database/repositories/sessions.repo';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { apiTokensRepo } from '../../src/server/database/repositories/api-tokens.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { authService } from '../../src/server/services/auth.service';
-import { emailService } from '../../src/server/services/email.service';
-import { userAccessService } from '../../src/server/services/user-access.service';
-import { usersService } from '../../src/server/services/users.service';
-import { passwordResetService } from '../../src/server/services/password-reset.service';
-import { twoFactorService } from '../../src/server/services/two-factor.service';
-import { usersRoutes } from '../../src/server/routes/api/users';
-import {
-  hasApiAccess,
-  requireApiAccessToCreateTokens,
-} from '../../src/server/middleware/api-access';
-import { logger } from '../../src/server/utils/logger';
-import type { ApiTokenValidationResult } from '../../src/server/types/ee-plugin';
-import type { User } from '../../src/shared/types';
+} from '../src/database/database';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { sessionsRepo } from '../src/database/repositories/sessions.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
+import { apiTokensRepo } from '../src/database/repositories/api-tokens.repo';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { authService } from '../src/services/auth.service';
+import { emailService } from '../src/services/email.service';
+import { userAccessService } from '../src/services/user-access.service';
+import { usersService } from '../src/services/users.service';
+import { passwordResetService } from '../src/services/password-reset.service';
+import { twoFactorService } from '../src/services/two-factor.service';
+import { usersRoutes } from '../src/routes/api/users';
+import { hasApiAccess, requireApiAccessToCreateTokens } from '../src/middleware/api-access';
+import { logger } from '../src/utils/logger';
+import type { ApiTokenValidationResult } from '../src/types/ee-plugin';
+import type { User } from '../../../packages/shared/src/types';
 
 const originalConfig = { ...config };
 const originalLogger = { ...logger };
@@ -139,7 +136,7 @@ describe('API access migration', () => {
         ('t3', 'usr_expired', NULL, '2020-01-01T00:00:00.000Z');
     `);
     const sql = fs.readFileSync(
-      path.join(import.meta.dir, '../../src/server/database/migrations/009_add_account_access.sql'),
+      path.join(import.meta.dir, '../src/database/migrations/009_add_account_access.sql'),
       'utf8'
     );
     db.exec(sql);

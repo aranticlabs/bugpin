@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { schemas, validate } from '../../src/server/middleware/validate';
+import { schemas, validate } from '../src/middleware/validate';
 
 type TestContext = {
   req: {

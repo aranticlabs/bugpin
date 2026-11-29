@@ -1,17 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsRoutes } from '../../../src/server/routes/api/settings';
-import { reporterPortalSettingsService } from '../../../src/server/services/reporter-portal-settings.service';
-import { settingsService } from '../../../src/server/services/settings.service';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { prioritiesService } from '../../../src/server/services/priorities.service';
-import { channelsService } from '../../../src/server/services/channels.service';
-import { emailService } from '../../../src/server/services/email.service';
-import { authService } from '../../../src/server/services/auth.service';
-import { cleanupService } from '../../../src/server/services/cleanup.service';
-import { settingsRepo } from '../../../src/server/database/repositories/settings.repo';
-import { Result } from '../../../src/server/utils/result';
-import type { AppSettings, Session, User } from '../../../src/shared/types';
+import { Hono } from '../../node_modules/hono';
+import { settingsRoutes } from '../../src/routes/api/settings';
+import { reporterPortalSettingsService } from '../../src/services/reporter-portal-settings.service';
+import { settingsService } from '../../src/services/settings.service';
+import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { prioritiesService } from '../../src/services/priorities.service';
+import { channelsService } from '../../src/services/channels.service';
+import { emailService } from '../../src/services/email.service';
+import { authService } from '../../src/services/auth.service';
+import { cleanupService } from '../../src/services/cleanup.service';
+import { settingsRepo } from '../../src/database/repositories/settings.repo';
+import { Result } from '../../src/utils/result';
+import type { AppSettings, Session, User } from '../../../../packages/shared/src/types';
 
 const baseUser: User = {
   id: 'usr_1',
