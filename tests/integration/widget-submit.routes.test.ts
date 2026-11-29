@@ -1,24 +1,24 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { buildSubmitFormData } from '../../../src/widget/api/submit-form';
-import { Hono } from '../../../src/server/node_modules/hono';
-import { settingsCacheService } from '../../../src/server/services/settings-cache.service';
-import { widgetRoutes } from '../../../src/server/routes/widget/submit';
-import { projectsRepo } from '../../../src/server/database/repositories/projects.repo';
+import { buildSubmitFormData } from '../../apps/widget/src/api/submit-form';
+import { Hono } from '../../apps/core/node_modules/hono';
+import { settingsCacheService } from '../../apps/core/src/services/settings-cache.service';
+import { widgetRoutes } from '../../apps/core/src/routes/widget/submit';
+import { projectsRepo } from '../../apps/core/src/database/repositories/projects.repo';
 import {
   DEFAULT_BRANDING,
   settingsRepo,
-} from '../../../src/server/database/repositories/settings.repo';
-import { reportsService } from '../../../src/server/services/reports.service';
-import { settingsService } from '../../../src/server/services/settings.service';
-import { filesRepo } from '../../../src/server/database/repositories/files.repo';
+} from '../../apps/core/src/database/repositories/settings.repo';
+import { reportsService } from '../../apps/core/src/services/reports.service';
+import { settingsService } from '../../apps/core/src/services/settings.service';
+import { filesRepo } from '../../apps/core/src/database/repositories/files.repo';
 import {
   widgetPackageCompatibilityService,
   type WidgetVersionObservationInput,
-} from '../../../src/server/services/widget-package-compatibility.service';
-import { Result } from '../../../src/server/utils/result';
-import { logger } from '../../../src/server/utils/logger';
-import { MAX_REQUEST_BODY_SIZE } from '../../../src/server/utils/request-limits';
-import type { Project, Report, AppSettings } from '../../../src/shared/types';
+} from '../../apps/core/src/services/widget-package-compatibility.service';
+import { Result } from '../../apps/core/src/utils/result';
+import { logger } from '../../apps/core/src/utils/logger';
+import { MAX_REQUEST_BODY_SIZE } from '../../apps/core/src/utils/request-limits';
+import type { Project, Report, AppSettings } from '../../packages/shared/src/types';
 
 const baseProject: Project = {
   id: 'prj_1',

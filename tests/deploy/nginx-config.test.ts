@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { MAX_REQUEST_BODY_SIZE } from '../../src/server/utils/request-limits';
+import { MAX_REQUEST_BODY_SIZE } from '../../apps/core/src/utils/request-limits';
 
 it('allows the largest server request through both Nginx configurations', async () => {
   for (const frontend of ['admin', 'portal']) {

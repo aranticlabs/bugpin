@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { floatingTagsFor } from '../../src/server/scripts/floating-image-tags';
+import { floatingTagsFor } from '../floating-image-tags';
 
 const released = ['v1.2.5', 'v1.2.6', 'v1.3.0-beta.1', 'v1.3.0-dev', 'v1.3.0'];
 
@@ -56,11 +56,7 @@ describe('floatingTagsFor', () => {
     ['main', 'v1.3.0\n'],
   ])('fails without writing tag decisions for release %j and inventory %j', (release, input) => {
     const result = Bun.spawnSync(
-      [
-        process.execPath,
-        Bun.resolveSync('../../src/server/scripts/floating-image-tags.ts', import.meta.dir),
-        release,
-      ],
+      [process.execPath, Bun.resolveSync('../floating-image-tags.ts', import.meta.dir), release],
       { stdin: Buffer.from(input) }
     );
     expect(result.exitCode).toBe(1);

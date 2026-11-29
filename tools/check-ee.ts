@@ -1,10 +1,10 @@
 const command = process.argv[2] ?? 'check';
 if (command !== 'test' && command !== 'typecheck' && command !== 'check') {
-  console.error('Usage: bun run src/server/scripts/check-ee.ts [test|typecheck|check]');
+  console.error('Usage: bun run tools/check-ee.ts [test|typecheck|check]');
   process.exit(1);
 }
 
-const directory = new URL('../../../ee/', import.meta.url);
+const directory = new URL('../ee/', import.meta.url);
 if (!(await Bun.file(new URL('src/index.ts', directory)).exists())) {
   console.log('EE source is absent; skipping EE verification.');
   process.exit(0);

@@ -1,16 +1,16 @@
 import { expect, it } from 'bun:test';
 import { resolve } from 'node:path';
-import { createServer } from '../../src/admin/node_modules/vite/dist/node/index.js';
-import { createApp } from '../../src/server/app';
-import { config } from '../../src/server/config';
-import { getDb } from '../../src/server/database/database';
-import { settingsRepo } from '../../src/server/database/repositories/settings.repo';
-import { reportersRepo } from '../../src/server/database/repositories/reporters.repo';
-import { reporterSessionsRepo } from '../../src/server/database/repositories/reporter-sessions.repo';
-import { hashToken } from '../../src/server/utils/secure-token';
-import { sessionsRepo } from '../../src/server/database/repositories/sessions.repo';
-import { settingsCacheService } from '../../src/server/services/settings-cache.service';
-import { openPortalDatabase } from '../server/portal/helpers';
+import { createServer } from '../../apps/console/node_modules/vite/dist/node/index.js';
+import { createApp } from '../../apps/core/src/app';
+import { config } from '../../apps/core/src/config';
+import { getDb } from '../../apps/core/src/database/database';
+import { settingsRepo } from '../../apps/core/src/database/repositories/settings.repo';
+import { reportersRepo } from '../../apps/core/src/database/repositories/reporters.repo';
+import { reporterSessionsRepo } from '../../apps/core/src/database/repositories/reporter-sessions.repo';
+import { hashToken } from '../../apps/core/src/utils/secure-token';
+import { sessionsRepo } from '../../apps/core/src/database/repositories/sessions.repo';
+import { settingsCacheService } from '../../apps/core/src/services/settings-cache.service';
+import { openPortalDatabase } from '../../apps/core/tests/portal/helpers';
 
 it('bootstraps settings through the real Admin Console proxy without weakening configured-origin CSRF checks', async () => {
   const close = await openPortalDatabase();
@@ -22,8 +22,8 @@ it('bootstraps settings through the real Admin Console proxy without weakening c
   let proxy: Awaited<ReturnType<typeof createServer>> | undefined;
   try {
     proxy = await createServer({
-      configFile: resolve('src/admin/vite.config.ts'),
-      root: resolve('src/admin'),
+      configFile: resolve('apps/console/vite.config.ts'),
+      root: resolve('apps/console'),
       appType: 'custom',
       logLevel: 'silent',
       server: {
@@ -128,10 +128,10 @@ it('preserves browser origins, ignores spoofed forwarding, and routes both real 
   const frontends: Array<Awaited<ReturnType<typeof createServer>>> = [];
   try {
     process.env.BUGPIN_API_PROXY_TARGET = `http://127.0.0.1:${backend.port}`;
-    const start = async (frontend: 'admin' | 'portal') => {
+    const start = async (frontend: 'console' | 'portal') => {
       const server = await createServer({
-        configFile: resolve(`src/${frontend}/vite.config.ts`),
-        root: resolve(`src/${frontend}`),
+        configFile: resolve(`apps/${frontend}/vite.config.ts`),
+        root: resolve(`apps/${frontend}`),
         logLevel: 'silent',
         server: { host: '127.0.0.1', port: 0, watch: null, preTransformRequests: false },
       });
@@ -143,7 +143,7 @@ it('preserves browser origins, ignores spoofed forwarding, and routes both real 
     };
     const portal = await start('portal');
     process.env.BUGPIN_PORTAL_DEV_TARGET = `http://127.0.0.1:${portal.port}`;
-    const admin = await start('admin');
+    const admin = await start('console');
     const adminOrigin = `http://localhost:${admin.port}`;
     const portalOrigin = `http://127.0.0.1:${portal.port}`;
     config.trustProxy = 'never';

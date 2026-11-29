@@ -3,9 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const source = await Bun.file(
-  new URL('../../src/server/scripts/check-ee.ts', import.meta.url)
-).text();
+const source = await Bun.file(new URL('../check-ee.ts', import.meta.url)).text();
 const directories: string[] = [];
 
 afterEach(() => {
@@ -17,7 +15,7 @@ afterEach(() => {
 async function run(command: string, withEE: boolean, failedPhase = '') {
   const directory = mkdtempSync(join(tmpdir(), 'bugpin check ee-'));
   directories.push(directory);
-  const script = join(directory, 'src/server/scripts/check-ee.ts');
+  const script = join(directory, 'tools/check-ee.ts');
   await Bun.write(script, source);
   if (withEE) {
     await Bun.write(join(directory, 'ee/src/index.ts'), 'export {};');

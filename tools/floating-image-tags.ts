@@ -1,4 +1,4 @@
-import { compareVersions, parseVersion } from '../utils/version-compare.js';
+import { compareVersions, parseVersion } from '../packages/shared/src/version-compare.js';
 
 export interface FloatingTags {
   latest: boolean;

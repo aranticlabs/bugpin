@@ -8,7 +8,7 @@ import {
   checkReleaseTimes,
   dependencyAgeSummary,
   readLockedPackages,
-} from '../../src/server/scripts/check-dependency-age';
+} from '../check-dependency-age';
 
 const now = Date.parse('2026-10-24T12:00:00Z');
 const directories: string[] = [];
@@ -44,7 +44,7 @@ async function runAgeCLI(
     preload,
     registrySource ?? `globalThis.fetch = async () => Response.json(${JSON.stringify(metadata)});`
   );
-  const script = new URL('../../src/server/scripts/check-dependency-age.ts', import.meta.url);
+  const script = new URL('../check-dependency-age.ts', import.meta.url);
   const child = Bun.spawn(
     [
       process.execPath,
@@ -496,7 +496,7 @@ test('reads JSONC locks, deduplicates nested copies, and preserves scoped and pr
       "parent/example": ["example@1.0.0", "", {}],
       "other/example": ["example@1.1.0", "", {}],
       "alias": ["@scope/example@2.0.0-beta.1", "", {}],
-      "local": ["@bugpin/server@workspace:src/server"],
+      "local": ["@bugpin/core@workspace:apps/core"],
       "unscoped-local": ["local@workspace:packages/local"],
     },
   }`;
@@ -542,7 +542,7 @@ test('the default CLI requires the EE lockfile before querying the registry', as
   const directory = mkdtempSync(join(tmpdir(), 'bugpin dependency age cli-'));
   directories.push(directory);
   await Bun.write(join(directory, 'bun.lock'), lockfile('example@1.0.0'));
-  const script = new URL('../../src/server/scripts/check-dependency-age.ts', import.meta.url);
+  const script = new URL('../check-dependency-age.ts', import.meta.url);
   const child = Bun.spawn([process.execPath, decodeURIComponent(script.pathname)], {
     cwd: directory,
     stdout: 'pipe',
@@ -577,7 +577,7 @@ test('the full dependency check checks out EE at the recorded submodule revision
   const steps = workflow.jobs.validate.steps;
   const checkout = steps.findIndex((step) => step.with?.repository === 'aranticlabs/bugpin-ee');
   const check = steps.findIndex((step) =>
-    step.run?.includes('bun run src/server/scripts/check-dependency-age.ts')
+    step.run?.includes('bun run tools/check-dependency-age.ts')
   );
   expect(checkout).toBeGreaterThan(-1);
   expect(check).toBeGreaterThan(checkout);
@@ -676,7 +676,7 @@ exit "$MOCK_GIT_EXIT"
   for (const [event, changes, eeChanges, gitExit, expected] of [
     ['pull_request', '', '', '0', 'none'],
     ['pull_request', 'bun.lock', '', '0', 'ce'],
-    ['pull_request', 'src/admin/package.json', '', '0', 'ce'],
+    ['pull_request', 'apps/console/package.json', '', '0', 'ce'],
     ['pull_request', '.github/workflows/dependency-age-policy.yml', '', '0', 'ce'],
     ['pull_request', 'ee', 'ee', '0', 'all'],
     ['pull_request', '.gitmodules', '.gitmodules', '0', 'all'],
@@ -735,8 +735,8 @@ exit "$MOCK_GIT_EXIT"
         'ee',
         '.gitmodules',
         '.github/workflows',
-        'src/server/scripts/check-dependency-age.ts',
-        'tests/server/dependency-age.test.ts',
+        'tools/check-dependency-age.ts',
+        'tools/tests/dependency-age.test.ts',
       ])
         expect(args).toContain(path);
     } else expect(await Bun.file(argumentsFile).text()).toBe('');
@@ -755,7 +755,7 @@ test('CE-only workflow validation runs without an EE lockfile and still blocks i
   directories.push(directory);
   await Bun.write(join(directory, 'bun.lock'), lockfile('example@1.0.0'));
   const script = decodeURIComponent(
-    new URL('../../src/server/scripts/check-dependency-age.ts', import.meta.url).pathname
+    new URL('../check-dependency-age.ts', import.meta.url).pathname
   );
   const preload = join(directory, 'registry.ts');
   await Bun.write(
@@ -767,7 +767,7 @@ test('CE-only workflow validation runs without an EE lockfile and still blocks i
     `#!/bin/bash
 set -euo pipefail
 test "$1" = run
-test "$2" = src/server/scripts/check-dependency-age.ts
+test "$2" = tools/check-dependency-age.ts
 shift 2
 exec "$BUN_EXECUTABLE" --preload "$REGISTRY_PRELOAD" "$AGE_SCRIPT" "$@"
 `
