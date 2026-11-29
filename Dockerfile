@@ -16,11 +16,12 @@ WORKDIR /app
 # Install dependencies first (better layer caching)
 # Copy package manifests and the required lockfile
 COPY package.json bun.lock ./
-COPY src/server/package.json ./src/server/
-COPY src/admin/package.json ./src/admin/
-COPY src/widget/package.json ./src/widget/
-COPY src/portal/package.json ./src/portal/
-COPY src/shared-ui/package.json ./src/shared-ui/
+COPY apps/console/package.json ./apps/console/
+COPY apps/core/package.json ./apps/core/
+COPY apps/portal/package.json ./apps/portal/
+COPY apps/widget/package.json ./apps/widget/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/shared-ui/package.json ./packages/shared-ui/
 
 # Install the exact dependency graph from the committed lockfile
 RUN bun install --frozen-lockfile
@@ -38,7 +39,7 @@ RUN if [ -n "$APP_VERSION" ]; then \
   fi
 
 # Build Admin Console, reporter portal, and widget
-RUN bun run build:admin && bun run build:portal && bun run build:widget
+RUN bun run build:console && bun run build:portal && bun run build:widget
 
 # Build EE module (compile TypeScript to JavaScript) if submodule is present
 # Create stub files for CE-only builds so COPY commands don't fail
@@ -60,30 +61,32 @@ RUN apk update && apk upgrade --no-cache && apk add --no-cache tini wget
 
 # Copy the workspace manifests and lockfile before installing server dependencies
 COPY package.json bun.lock ./
-COPY src/server/package.json ./src/server/
-COPY src/admin/package.json ./src/admin/
-COPY src/widget/package.json ./src/widget/
-COPY src/portal/package.json ./src/portal/
-COPY src/shared-ui/package.json ./src/shared-ui/
-RUN bun install --production --frozen-lockfile --filter @bugpin/server
+COPY apps/console/package.json ./apps/console/
+COPY apps/core/package.json ./apps/core/
+COPY apps/portal/package.json ./apps/portal/
+COPY apps/widget/package.json ./apps/widget/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/shared-ui/package.json ./packages/shared-ui/
+RUN bun install --production --frozen-lockfile --filter @bugpin/core
 
 # The server reads its version from the root manifest, so use the stamped copy
 COPY --from=builder /app/package.json ./package.json
 
 # Copy server source (Bun runs TypeScript directly)
-COPY src/server ./src/server
-COPY src/shared ./src/shared
+COPY apps/core/src ./apps/core/src
+COPY apps/core/tsconfig.json ./apps/core/tsconfig.json
+COPY packages/shared ./packages/shared
 
 # Copy Enterprise Edition compiled output only (no TypeScript source)
 COPY --from=builder /app/ee/dist ./ee/dist
 COPY --from=builder /app/ee/package.json ./ee/package.json
 COPY --from=builder /app/ee/tsconfig.json ./ee/tsconfig.json
 
-# Copy entire widget source directory (includes dist/ and test-widget.html)
-COPY --from=builder /app/src/widget ./src/widget
+# The widget manifest is already present from the dependency install.
+COPY --from=builder /app/apps/widget/dist ./apps/widget/dist
 
 # Copy default branding assets (required for fallback when no custom branding uploaded)
-COPY --from=builder /app/src/admin/public/branding ./src/admin/public/branding
+COPY --from=builder /app/apps/console/public/branding ./apps/console/public/branding
 
 # Create data directory and fix permissions for bun user
 RUN mkdir -p /data/uploads /run/bugpin && chown -R bun:bun /data /app /run/bugpin
@@ -105,7 +108,7 @@ USER bun
 ENTRYPOINT ["/sbin/tini", "--"]
 
 # Start server
-CMD ["bun", "run", "src/server/index.ts"]
+CMD ["bun", "run", "apps/core/src/index.ts"]
 
 FROM runtime AS server
 ENV PORT=4300 TRUST_PROXY=token PROXY_TOKEN_FILE=/run/bugpin/proxy-token
@@ -131,7 +134,7 @@ USER nginx
 
 FROM frontend AS admin
 COPY deploy/nginx/admin.conf.template /etc/nginx/templates/default.conf.template
-COPY --from=builder /app/dist/admin /usr/share/nginx/html/admin
+COPY --from=builder /app/dist/console /usr/share/nginx/html/admin
 COPY --from=builder /app/dist/portal /usr/share/nginx/html/reporter-portal
 EXPOSE 7300
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
@@ -147,5 +150,5 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 # The final target preserves the default single-image build.
 FROM runtime AS production
 EXPOSE 7300
-COPY --from=builder /app/dist/admin ./dist/admin
+COPY --from=builder /app/dist/console ./dist/console
 COPY --from=builder /app/dist/portal ./dist/portal

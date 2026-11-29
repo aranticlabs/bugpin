@@ -118,11 +118,16 @@ Key principles:
 
 ### File Structure
 
-- Routes: `/src/server/routes/`
-- Services: `/src/server/services/`
-- Repositories: `/src/server/database/repositories/`
-- Admin Console: `/src/admin/`
-- Widget: `/src/widget/`
+- Routes: `apps/core/src/routes/`
+- Services: `apps/core/src/services/`
+- Repositories: `apps/core/src/database/repositories/`
+- Admin Console: `apps/console/`
+- Reporter Portal: `apps/portal/`
+- Widget: `apps/widget/`
+- Shared types and helpers: `packages/shared/src/`
+- Shared React components and styles: `packages/shared-ui/src/`
+- CI and release scripts: `tools/`
+- Cross-app integration, deployment and release tests: `tests/`
 
 ### Naming Conventions
 
@@ -161,7 +166,7 @@ CI checks that npm releases are at least 72 hours old for PRs targeting `dev` or
 `main` and pushes to those branches. PRs targeting other branches do not run this
 policy. Docker releases also use the same policy. Run
 `bun run check:dependency-age` with EE initialized, or
-`bun run src/server/scripts/check-dependency-age.ts bun.lock` for a CE-only check.
+`bun run tools/check-dependency-age.ts bun.lock` for a CE-only check.
 
 If release age is the only failure, wait until the reported eligibility time or
 ask a repository admin to approve that run through **Review deployments**.
@@ -194,7 +199,7 @@ bun run dev
 bun run dev:widget
 
 # Run all development services in Docker; renew anonymous node_modules volumes
-docker compose -f docker-compose.local.yml up --build -V
+docker compose -f deploy/docker-compose.local.yml up --build -V
 
 # Build for production
 bun run build
@@ -206,7 +211,7 @@ bun run typecheck
 bun run test
 
 # Clean build artifacts and node_modules
-rm -rf dist node_modules src/*/node_modules
+rm -rf dist node_modules apps/*/node_modules packages/*/node_modules
 ```
 
 ### Architecture Overview
@@ -256,17 +261,17 @@ Use your real name (sorry, no pseudonyms or anonymous contributions). You can si
 
 BugPin uses a multi-license approach:
 
-| Component              | License     |
-| ---------------------- | ----------- |
-| Server (`src/server/`) | AGPL-3.0    |
-| Admin (`src/admin/`)   | AGPL-3.0    |
-| Widget (`src/widget/`) | MIT         |
-| Enterprise (`ee/`)     | Proprietary |
+| Component                       | License     |
+| ------------------------------- | ----------- |
+| Server (`apps/core/`)           | AGPL-3.0    |
+| Admin Console (`apps/console/`) | AGPL-3.0    |
+| Widget (`apps/widget/`)         | MIT         |
+| Enterprise (`ee/`)              | Proprietary |
 
 By contributing to BugPin, you agree that:
 
-- Contributions to `src/server/` and `src/admin/` are licensed under AGPL-3.0
-- Contributions to `src/widget/` are licensed under MIT
+- Contributions to `apps/core/` and `apps/console/` are licensed under AGPL-3.0
+- Contributions to `apps/widget/` are licensed under MIT
 - You cannot contribute to `ee/` (proprietary, Arantic Digital only)
 
 The AGPL-3.0 and MIT licenses include:

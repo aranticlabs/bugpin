@@ -1,4 +1,4 @@
-# Use with the root docker-compose.yml (docker compose -f docker-compose.yml -f deploy/docker-compose.server-private.yml up -d), binding the server to its private network or VPN interface.
+# Use next to docker-compose.yml (docker compose -f docker-compose.yml -f docker-compose.core.yml up -d), binding the server to its private network or VPN interface.
 services:
   bugpin-server:
     ports:

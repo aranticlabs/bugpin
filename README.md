@@ -1,14 +1,14 @@
 <div align="center">
     <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="src/admin/public/branding/dark/logo-dark.svg" />
-        <img src="src/admin/public/branding/light/logo-light.svg" width="400" alt="BugPin" />
+        <source media="(prefers-color-scheme: dark)" srcset="apps/console/public/branding/dark/logo-dark.svg" />
+        <img src="apps/console/public/branding/light/logo-light.svg" width="400" alt="BugPin" />
     </picture><br /><br />
     <p><big><strong>The self-hosted, open-source visual bug reporting tool.</strong></big><br />
     Capture screenshots and screen recordings, annotate issues, and track bugs from your web applications.</p>
     <!-- <a target="_blank" href="https://github.com/aranticlabs/bugpin"><img src="https://img.shields.io/github/stars/aranticlabs/bugpin?style=flat" /></a> -->
     <a target="_blank" href="https://github.com/aranticlabs/bugpin"><img src="https://img.shields.io/github/last-commit/aranticlabs/bugpin" /></a>
     <a target="_blank" href="https://github.com/aranticlabs/bugpin/blob/main/LICENSE"><img src="https://img.shields.io/badge/Admin%20Console%20license-AGPL--3.0-blue.svg" alt="Admin Console license: AGPL-3.0" /></a>
-    <a target="_blank" href="https://github.com/aranticlabs/bugpin/blob/main/src/widget/LICENSE"><img src="https://img.shields.io/badge/Widget%20license-MIT-yellow.svg" alt="Widget license: MIT" /></a>
+    <a target="_blank" href="apps/widget/LICENSE"><img src="https://img.shields.io/badge/Widget%20license-MIT-yellow.svg" alt="Widget license: MIT" /></a>
 </div>
 <br />
 
@@ -18,17 +18,17 @@ Manage projects and triage reports. Light and dark mode out of the box.
 
 **Light Mode**
 
-<img src="./src/admin/public/images/bugpin-dashboard.png" width="800" alt="BugPin Admin Console: Light Mode" />
+<img src="./apps/console/public/images/bugpin-dashboard.png" width="800" alt="BugPin Admin Console: Light Mode" />
 
 **Dark Mode**
 
-<img src="./src/admin/public/images/bugpin-dashboard-dark.png" width="800" alt="BugPin Admin Console: Dark Mode" />
+<img src="./apps/console/public/images/bugpin-dashboard-dark.png" width="800" alt="BugPin Admin Console: Dark Mode" />
 
 ### Widget
 
 Capture screenshots, record the screen, and annotate issues from any page on your site.
 
-<img src="./src/admin/public/images/bugpin-widget-dialog.png" width="800" alt="BugPin Widget" />
+<img src="./apps/console/public/images/bugpin-widget-dialog.png" width="800" alt="BugPin Widget" />
 
 - Embeds with a single script tag. Works with React, Vue, Angular, Svelte, or vanilla JS
 - Shadow DOM isolation: widget styles never leak into your site, and your CSS never bleeds into the widget
@@ -61,10 +61,10 @@ Get BugPin up and running in under 5 minutes. This guide will walk you through t
 
 ### Docker Compose
 
-Download the repository's [Compose file](docker-compose.yml), then start it:
+Download the repository's [Compose file](deploy/docker-compose.yml), then start it:
 
 ```bash
-curl -O https://raw.githubusercontent.com/aranticlabs/bugpin/main/docker-compose.yml
+curl -O https://raw.githubusercontent.com/aranticlabs/bugpin/main/deploy/docker-compose.yml
 docker compose up -d
 ```
 
@@ -174,6 +174,6 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 BugPin uses a multi-license approach:
 
 - **Server & Admin Console**: [AGPL-3.0](LICENSE)
-- **Widget**: [MIT](https://github.com/aranticlabs/bugpin/blob/main/src/widget/LICENSE)
+- **Widget**: [MIT](apps/widget/LICENSE)
 
 Enterprise Edition features are proprietary and not open-source software. They are covered by the [BugPin Business License](LICENSE-EE).

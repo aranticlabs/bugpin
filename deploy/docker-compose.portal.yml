@@ -1,7 +1,7 @@
 # The connection to the server carries credentials and must use a private network or VPN.
-# Publish the server on its private interface with deploy/docker-compose.server-private.yml.
+# Publish the server on its private interface with docker-compose.core.yml.
 # Set Portal Base URL to this host's HTTPS origin in the Admin Console.
-# Configure it with .env, starting from deploy/.env.portal-host.example.
+# Configure it with .env, starting from deploy/.env.portal.example.
 services:
   bugpin-portal:
     image: registry.arantic.cloud/bugpin/bugpin-portal:${BUGPIN_TAG:-latest}

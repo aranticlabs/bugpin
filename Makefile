@@ -3,18 +3,18 @@
 # Run 'make' or 'make help' for available commands
 
 SHELL := /bin/bash
-LOCAL_COMPOSE := docker compose -f docker-compose.local.yml
-PROD_COMPOSE := docker compose -p bugpin -f docker-compose.yml
+LOCAL_COMPOSE := docker compose -f deploy/docker-compose.local.yml
+PROD_COMPOSE := docker compose -p bugpin -f deploy/docker-compose.yml --project-directory .
 REGISTRY := registry.arantic.cloud/bugpin
 BUGPIN_TAG ?= latest
 
 .PHONY: help \
-        dev dev-server dev-admin dev-portal dev-widget build-dev \
-        build build-server build-admin build-widget check-widget-size \
+        dev dev-core dev-console dev-portal dev-widget build-dev \
+        build build-core build-console build-widget check-widget-size \
         build-local local deploy-local logs-local down-local \
         build-prod prod deploy-prod logs-prod down-prod \
-        typecheck typecheck-server typecheck-admin typecheck-widget typecheck-tests \
-        test test-server test-admin test-widget test-portal test-widget-touch knip format \
+        typecheck typecheck-core typecheck-console typecheck-widget typecheck-shared typecheck-tests \
+        test test-core test-console test-widget test-portal test-packages test-tools test-widget-touch knip format \
         seed-all seed-projects seed-user seed-reports \
         seed-clean-all seed-clean-projects seed-clean-user seed-clean-reports \
         clean clean-db clean-uploads clean-data clean-deps clean-all clean-purge \
@@ -43,11 +43,11 @@ dev:
 	@echo "Do not run make local at the same time."
 	@APP_URL=$${APP_URL:-http://localhost:7300} bun run dev
 
-dev-server:
-	@APP_URL=$${APP_URL:-http://localhost:7300} bun run dev:server
+dev-core:
+	@APP_URL=$${APP_URL:-http://localhost:7300} bun run dev:core
 
-dev-admin:
-	@bun run dev:admin
+dev-console:
+	@bun run dev:console
 
 dev-portal:
 	@bun run dev:portal
@@ -58,14 +58,14 @@ dev-widget:
 build build-dev:
 	@bun run build
 
-build-server build-admin build-widget:
+build-core build-console build-widget:
 	@bun run $(subst -,:,$@)
 
 check-widget-size:
 	@bun run check:widget-size
 
 # ==============================================================================
-# Local containers (docker-compose.local.yml, with HMR)
+# Local containers (deploy/docker-compose.local.yml, with HMR)
 # ==============================================================================
 
 build-local:
@@ -90,7 +90,7 @@ down-local:
 	@echo "Local containers removed. ./data was kept."
 
 # ==============================================================================
-# Production containers (docker-compose.yml)
+# Production containers (deploy/docker-compose.yml)
 # ==============================================================================
 
 build-prod:
@@ -123,17 +123,17 @@ typecheck:
 	@bun run typecheck
 	@bun run typecheck:tests
 
-typecheck-server typecheck-admin typecheck-widget typecheck-tests:
+typecheck-core typecheck-console typecheck-widget typecheck-shared typecheck-tests:
 	@bun run $(subst -,:,$@)
 
 test:
 	@bun run test
 
-test-server test-admin test-widget test-portal:
+test-core test-console test-widget test-portal test-packages test-tools:
 	@bun run $(subst -,:,$@)
 
 test-widget-touch:
-	@bun run --cwd src/widget test:touch
+	@bun run --cwd apps/widget test:touch
 
 knip:
 	@bun run knip
@@ -146,7 +146,7 @@ format:
 # ==============================================================================
 
 SEED_CONTAINER := bugpin-server-local
-SEED_CONTAINER_RUNNING = $(shell docker ps -q --filter name=^$(SEED_CONTAINER)$$ --filter status=running --filter "label=com.docker.compose.project.working_dir=$(CURDIR)" 2>/dev/null)
+SEED_CONTAINER_RUNNING = $(shell docker ps -q --filter name=^$(SEED_CONTAINER)$$ --filter status=running --filter "label=com.docker.compose.project.working_dir=$(CURDIR)/deploy" 2>/dev/null)
 # The image holds a build-time copy of scripts/seed, so the current one is copied in before each run.
 SEED = $(if $(SEED_CONTAINER_RUNNING),docker exec $(SEED_CONTAINER) mkdir -p /app/scripts/seed && docker cp -q scripts/seed/. $(SEED_CONTAINER):/app/scripts/seed/ && docker exec $(SEED_CONTAINER) bun scripts/seed/seed.ts,bun scripts/seed/seed.ts)
 
@@ -187,10 +187,10 @@ seed-clean-reports:
 clean:
 	@echo "$(BLUE)[INFO]$(NC) Cleaning build artifacts..."
 	@rm -rf dist
-	@rm -rf src/server/dist
-	@rm -rf src/admin/dist
-	@rm -rf src/portal/dist
-	@rm -rf src/widget/dist
+	@rm -rf apps/core/dist
+	@rm -rf apps/console/dist
+	@rm -rf apps/portal/dist
+	@rm -rf apps/widget/dist
 	@echo "$(GREEN)[SUCCESS]$(NC) Build artifacts removed"
 
 clean-db:
@@ -221,11 +221,12 @@ clean-data:
 clean-deps:
 	@echo "$(BLUE)[INFO]$(NC) Removing node_modules..."
 	@rm -rf node_modules
-	@rm -rf src/server/node_modules
-	@rm -rf src/admin/node_modules
-	@rm -rf src/portal/node_modules
-	@rm -rf src/shared-ui/node_modules
-	@rm -rf src/widget/node_modules
+	@rm -rf apps/core/node_modules
+	@rm -rf apps/console/node_modules
+	@rm -rf apps/portal/node_modules
+	@rm -rf packages/shared/node_modules
+	@rm -rf packages/shared-ui/node_modules
+	@rm -rf apps/widget/node_modules
 	@rm -rf ee/node_modules
 	@echo "$(GREEN)[SUCCESS]$(NC) Dependencies removed"
 
@@ -252,18 +253,18 @@ version-check:
 	@echo "$(BLUE)[INFO]$(NC) Checking version consistency..."
 	@set -e; \
 	ROOT_V=$$(node -p "require('./package.json').version"); \
-	SERVER_V=$$(node -p "require('./src/server/package.json').version"); \
-	ADMIN_V=$$(node -p "require('./src/admin/package.json').version"); \
-	WIDGET_V=$$(node -p "require('./src/widget/package.json').version"); \
+	CORE_V=$$(node -p "require('./apps/core/package.json').version"); \
+	CONSOLE_V=$$(node -p "require('./apps/console/package.json').version"); \
+	WIDGET_V=$$(node -p "require('./apps/widget/package.json').version"); \
 	echo "  Root:     $$ROOT_V"; \
-	echo "  Server:   $$SERVER_V"; \
-	echo "  Admin:    $$ADMIN_V"; \
+	echo "  Core:     $$CORE_V"; \
+	echo "  Console:  $$CONSOLE_V"; \
 	echo "  Widget:   $$WIDGET_V (own versioning)"; \
 	echo ""; \
-	if [ "$$ROOT_V" = "$$SERVER_V" ] && [ "$$ROOT_V" = "$$ADMIN_V" ]; then \
-		echo "$(GREEN)[SUCCESS]$(NC) Root, server, and admin versions match: $$ROOT_V"; \
+	if [ "$$ROOT_V" = "$$CORE_V" ] && [ "$$ROOT_V" = "$$CONSOLE_V" ]; then \
+		echo "$(GREEN)[SUCCESS]$(NC) Root, core, and console versions match: $$ROOT_V"; \
 	else \
-		echo "$(RED)[ERROR]$(NC) Version mismatch between root, server, or admin!"; \
+		echo "$(RED)[ERROR]$(NC) Version mismatch between root, core, or console!"; \
 		exit 1; \
 	fi
 
@@ -273,8 +274,8 @@ bump-version:
 		exit 1; \
 	fi
 	@node -e "const fs=require('fs');const p='./package.json';const j=JSON.parse(fs.readFileSync(p));j.version='$(v)';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
-	@node -e "const fs=require('fs');const p='./src/server/package.json';const j=JSON.parse(fs.readFileSync(p));j.version='$(v)';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
-	@node -e "const fs=require('fs');const p='./src/admin/package.json';const j=JSON.parse(fs.readFileSync(p));j.version='$(v)';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
+	@node -e "const fs=require('fs');const p='./apps/core/package.json';const j=JSON.parse(fs.readFileSync(p));j.version='$(v)';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
+	@node -e "const fs=require('fs');const p='./apps/console/package.json';const j=JSON.parse(fs.readFileSync(p));j.version='$(v)';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
 
 bump-patch:
 	@echo "$(BLUE)[INFO]$(NC) Bumping patch version..."
@@ -350,8 +351,8 @@ release:
 		echo "$(BLUE)[INFO]$(NC) Bumping version to $(v)..."; \
 		$(MAKE) -s bump-version v=$(v); \
 		echo "$(BLUE)[INFO]$(NC) Committing changes..."; \
-		git diff --quiet HEAD -- package.json src/server/package.json src/admin/package.json && echo "$(YELLOW)[SKIP]$(NC) No changes to commit" || \
-		git commit -m "chore: bump version to $(v)" -- package.json src/server/package.json src/admin/package.json; \
+		git diff --quiet HEAD -- package.json apps/core/package.json apps/console/package.json && echo "$(YELLOW)[SKIP]$(NC) No changes to commit" || \
+		git commit -m "chore: bump version to $(v)" -- package.json apps/core/package.json apps/console/package.json; \
 		echo "$(BLUE)[INFO]$(NC) Pushing commit to $$BRANCH..."; \
 		git push origin $$BRANCH; \
 		echo "$(BLUE)[INFO]$(NC) Creating and pushing tag v$(v)..."; \
@@ -364,7 +365,7 @@ release:
 
 release-widget finalize-widget: export WIDGET_VERSION = $(v)
 release-widget finalize-widget:
-	@bash src/widget/scripts/release.sh "$@"
+	@bash apps/widget/scripts/release.sh "$@"
 
 retag: export RETAG_VERSION = $(v)
 retag:
@@ -397,7 +398,7 @@ help:
 	section 'Host development'; \
 	row 'make dev' 'Server, Admin Console HMR, and Reporter Portal HMR on the host'; \
 	ports ':4300 server    :7300 Admin Console    :7310 Reporter Portal'; \
-	row 'make dev-server|dev-admin|dev-portal' 'Start one of them on the host'; \
+	row 'make dev-core|dev-console|dev-portal' 'Start one of them on the host'; \
 	row 'make dev-widget' 'Build the widget in watch mode'; \
 	row 'make build-dev' 'Build server, Admin Console, portal, and widget into dist/'; \
 	section 'Local containers'; \
@@ -409,7 +410,7 @@ help:
 	row 'make down-local' 'Remove local containers and keep ./data'; \
 	section 'Production containers'; \
 	row 'make build-prod' 'Build the server, admin, and portal images (BUGPIN_TAG, default latest)'; \
-	row 'make prod' 'Start docker-compose.yml with those images, portal included'; \
+	row 'make prod' 'Start deploy/docker-compose.yml with those images, portal included'; \
 	ports ':7300 Admin Console    :7310 Reporter Portal'; \
 	row 'make deploy-prod' 'Build, then start production containers'; \
 	row 'make logs-prod' 'Follow production container logs'; \
@@ -435,7 +436,7 @@ help:
 	row 'make clean-purge' 'Remove build output, node_modules, and data/, asks first'; \
 	section 'Release'; \
 	row 'make version-check' 'Check package.json versions match'; \
-	row 'make bump-version v=1.2.3' 'Set the app version (root, server, Admin Console)'; \
+	row 'make bump-version v=1.2.3' 'Set the app version (root, core, Admin Console)'; \
 	row 'make bump-patch|bump-minor|bump-major' 'Increment that part of the app version'; \
 	row 'make release v=1.2.3' 'Tag a production release from main'; \
 	row 'make release v=1.2.3-dev' 'Tag a dev release from dev'; \

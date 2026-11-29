@@ -154,7 +154,7 @@ jobs:
         run: bash tests/release/widget.sh
 
       - name: Install Chromium system dependencies
-        run: bun run --cwd src/widget playwright-core install-deps chromium
+        run: bun run --cwd apps/widget playwright-core install-deps chromium
 
       - name: Test annotation touch cleanup in Chromium
         run: make test-widget-touch
@@ -182,7 +182,7 @@ jobs:
         run: bun run build
 
       - name: Check widget bundle size
-        run: bun run src/widget/scripts/check-bundle-size.ts
+        run: bun run apps/widget/scripts/check-bundle-size.ts
 
   nginx:
     name: Test live nginx frontends
@@ -202,4 +202,4 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nginx
 
       - name: Test live nginx frontends
-        run: bun test tests/fixtures/nginx-live.test.ts
+        run: bun test ./tests/deploy/nginx-live.test.ts
