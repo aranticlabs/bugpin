@@ -27,7 +27,7 @@ describe('brandingApi', () => {
       iconDarkUrl: '/icon-dark.svg',
       faviconLightVersion: '1',
       faviconDarkVersion: '2',
-      adminThemeColors: themeColors,
+      consoleThemeColors: themeColors,
       widgetPrimaryColors: themeColors,
     };
 
@@ -82,11 +82,11 @@ describe('brandingApi', () => {
     const putSpy = vi.spyOn(api, 'put').mockResolvedValue({ data: {} });
 
     await brandingApi.updatePrimaryColor('#ff0000');
-    await brandingApi.updateAdminThemeColors({ lightButtonColor: '#fafafa' });
+    await brandingApi.updateConsoleThemeColors({ lightButtonColor: '#fafafa' });
     await brandingApi.updateWidgetPrimaryColors({ darkTextColor: '#111111' });
 
     expect(putSpy).toHaveBeenCalledWith('/branding/primary-color', { color: '#ff0000' });
-    expect(putSpy).toHaveBeenCalledWith('/branding/admin-theme-colors', {
+    expect(putSpy).toHaveBeenCalledWith('/branding/console-theme-colors', {
       lightButtonColor: '#fafafa',
     });
     expect(putSpy).toHaveBeenCalledWith('/branding/widget-primary-colors', {

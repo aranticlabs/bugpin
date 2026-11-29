@@ -32,21 +32,21 @@ function BrandingConsumer() {
 
 describe('buildButtonColorsCss', () => {
   it('writes light and dark primary tokens as hex', () => {
-    const css = buildButtonColorsCss(mockBrandingConfig.adminThemeColors);
+    const css = buildButtonColorsCss(mockBrandingConfig.consoleThemeColors);
     expect(css).toContain(
-      `:root:not(.dark) { --primary: ${mockBrandingConfig.adminThemeColors.lightButtonColor};`
+      `:root:not(.dark) { --primary: ${mockBrandingConfig.consoleThemeColors.lightButtonColor};`
     );
     expect(css).toContain(
-      `:root.dark { --primary: ${mockBrandingConfig.adminThemeColors.darkButtonColor};`
+      `:root.dark { --primary: ${mockBrandingConfig.consoleThemeColors.darkButtonColor};`
     );
     expect(css).toContain(
-      `--primary-hover: ${mockBrandingConfig.adminThemeColors.lightButtonHoverColor};`
+      `--primary-hover: ${mockBrandingConfig.consoleThemeColors.lightButtonHoverColor};`
     );
   });
 
   it('drops values that are not six-digit hex colors', () => {
     const css = buildButtonColorsCss({
-      ...mockBrandingConfig.adminThemeColors,
+      ...mockBrandingConfig.consoleThemeColors,
       lightButtonColor: 'red; } body { display: none',
     });
     expect(css).not.toContain('display: none');
@@ -64,7 +64,7 @@ describe('BrandingProvider', () => {
     );
 
     expect(await screen.findByText(mockBrandingConfig.primaryColor)).toBeInTheDocument();
-    expect(themeCss()).toBe(buildButtonColorsCss(mockBrandingConfig.adminThemeColors));
+    expect(themeCss()).toBe(buildButtonColorsCss(mockBrandingConfig.consoleThemeColors));
 
     await user.click(screen.getByRole('button', { name: 'Refetch' }));
   });
@@ -83,7 +83,7 @@ it('updates colors and favicon links when customization is suspended and restore
     ...mockBrandingConfig,
     primaryColor: '#02658D',
     faviconLightVersion: 'default',
-    adminThemeColors: { ...mockBrandingConfig.adminThemeColors, lightButtonColor: '#02658D' },
+    consoleThemeColors: { ...mockBrandingConfig.consoleThemeColors, lightButtonColor: '#02658D' },
   };
   const getter = vi
     .spyOn(brandingApi, 'getConfig')
@@ -101,7 +101,7 @@ it('updates colors and favicon links when customization is suspended and restore
       await user.click(screen.getByRole('button', { name: 'Refetch' }));
       await waitFor(() => {
         expect(themeCss()).toContain(
-          `--primary: ${enabled ? mockBrandingConfig.adminThemeColors.lightButtonColor : '#02658D'};`
+          `--primary: ${enabled ? mockBrandingConfig.consoleThemeColors.lightButtonColor : '#02658D'};`
         );
         for (const favicon of [link, builtLink]) {
           expect(new URL(favicon.href).searchParams.get('v')).toBe(

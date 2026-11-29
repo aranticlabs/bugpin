@@ -383,6 +383,8 @@ const widgetLauncherButtonGlobalSchema = z
 
 interface ValidationOptions {
   body?: ZodSchema;
+  /** Rewrites the parsed request body before the body schema checks it */
+  prepareBody?: (body: unknown, c: Context) => unknown;
   query?: ZodSchema;
   params?: ZodSchema;
 }
@@ -434,6 +436,7 @@ export function validate(options: ValidationOptions): MiddlewareHandler {
           body = await c.req.text();
         }
 
+        if (options.prepareBody) body = options.prepareBody(body, c);
         const result = options.body.safeParse(body);
         if (!result.success) {
           for (const issue of result.error.issues) {
@@ -807,7 +810,7 @@ export const schemas = {
         })
         .strict()
         .optional(),
-      adminButton: z
+      consoleButton: z
         .object({
           lightButtonColor: z
             .string()

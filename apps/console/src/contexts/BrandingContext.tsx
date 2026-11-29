@@ -47,8 +47,8 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       if (link.href !== url.href) link.href = url.href;
     }
 
-    if (config.adminThemeColors) {
-      applyButtonColors(CONSOLE_THEME_STYLE_ID, config.adminThemeColors);
+    if (config.consoleThemeColors) {
+      applyButtonColors(CONSOLE_THEME_STYLE_ID, config.consoleThemeColors);
     }
   }, [config]);
 

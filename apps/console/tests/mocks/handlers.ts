@@ -168,7 +168,7 @@ export const mockBrandingConfig = {
   iconDarkUrl: '/branding/dark/icon-dark.svg',
   faviconLightVersion: 'v1',
   faviconDarkVersion: 'v1',
-  adminThemeColors: {
+  consoleThemeColors: {
     lightButtonColor: '#1d4ed8',
     lightTextColor: '#ffffff',
     lightButtonHoverColor: '#1e40af',
@@ -851,7 +851,7 @@ export const handlers = [
           faviconLightVersion: '/favicon-light.svg',
           faviconDarkVersion: '/favicon-dark.svg',
         },
-        adminButton: {
+        consoleButton: {
           lightButtonColor: '#02658D',
           lightTextColor: '#FFFFFF',
           lightButtonHoverColor: '#014A6B',

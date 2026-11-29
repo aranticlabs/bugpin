@@ -10,7 +10,7 @@ export const portalConfigService = {
     if (!branding.success) return branding;
     const settings = await settingsCacheService.getAll();
     const {
-      adminThemeColors,
+      consoleThemeColors,
       logoLightUrl,
       logoDarkUrl,
       faviconLightVersion,
@@ -20,7 +20,7 @@ export const portalConfigService = {
     return Result.ok({
       appName: settings.appName,
       branding: {
-        buttonColors: adminThemeColors,
+        buttonColors: consoleThemeColors,
         logoLightUrl,
         logoDarkUrl,
         faviconLightVersion,

@@ -10,6 +10,6 @@ export function withEffectiveBranding(settings: AppSettings): AppSettings {
   return {
     ...settings,
     branding: { ...DEFAULT_BRANDING },
-    adminButton: { ...DEFAULT_CONSOLE_BUTTON },
+    consoleButton: { ...DEFAULT_CONSOLE_BUTTON },
   };
 }

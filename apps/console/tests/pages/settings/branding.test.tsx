@@ -9,7 +9,7 @@ import { cropImageToPng } from '../../../src/components/branding/cropImage';
 
 const brandingApiMocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
-  updateAdminThemeColors: vi.fn(),
+  updateConsoleThemeColors: vi.fn(),
   uploadIcon: vi.fn(),
   resetIcon: vi.fn(),
   uploadLogo: vi.fn(),
@@ -117,7 +117,7 @@ describe('Branding', () => {
     });
 
     brandingApiMocks.getConfig.mockResolvedValue({
-      adminThemeColors: {
+      consoleThemeColors: {
         lightButtonColor: '#1d4ed8',
         lightTextColor: '#ffffff',
         lightButtonHoverColor: '#1e40af',
@@ -134,7 +134,7 @@ describe('Branding', () => {
       faviconLightVersion: 'v1',
       faviconDarkVersion: 'v1',
     });
-    brandingApiMocks.updateAdminThemeColors.mockResolvedValue(undefined);
+    brandingApiMocks.updateConsoleThemeColors.mockResolvedValue(undefined);
     brandingApiMocks.uploadIcon.mockResolvedValue('/icon.png');
     brandingApiMocks.uploadLogo.mockResolvedValue('/logo.png');
     brandingApiMocks.uploadFavicon.mockResolvedValue(undefined);
@@ -167,7 +167,7 @@ describe('Branding', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => {
-      expect(brandingApiMocks.updateAdminThemeColors.mock.calls[0]?.[0]).toEqual({
+      expect(brandingApiMocks.updateConsoleThemeColors.mock.calls[0]?.[0]).toEqual({
         lightButtonColor: '#123456',
       });
       expect(toast.success).toHaveBeenCalled();
@@ -184,12 +184,12 @@ describe('Branding', () => {
     await user.click(screen.getByRole('button', { name: /reset to default/i }));
 
     expect(await screen.findByRole('button', { name: 'Save changes' })).toBeInTheDocument();
-    expect(brandingApiMocks.updateAdminThemeColors).not.toHaveBeenCalled();
+    expect(brandingApiMocks.updateConsoleThemeColors).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() =>
-      expect(brandingApiMocks.updateAdminThemeColors.mock.calls[0]?.[0]).toEqual({
+      expect(brandingApiMocks.updateConsoleThemeColors.mock.calls[0]?.[0]).toEqual({
         lightButtonColor: '#02658D',
         lightButtonHoverColor: '#024F6F',
         darkButtonColor: '#02658D',

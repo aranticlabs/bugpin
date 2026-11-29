@@ -14,6 +14,10 @@ import { emailService } from '../../services/email.service.js';
 import { defaultEmailTemplates } from '../../constants/email-templates.js';
 import { authMiddleware, authorize } from '../../middleware/auth.js';
 import { validate, validatedBody, schemas } from '../../middleware/validate.js';
+import {
+  acceptLegacySettingsNames,
+  withLegacySettingsNames,
+} from '../../utils/legacy-api-names.js';
 import { requireEEFeature, hasEEFeature } from '../../utils/ee.js';
 import { errorStatus } from '../../utils/http-status.js';
 import { getEffectiveOrigin, requiredTrustProxy } from '../../utils/client-ip.js';
@@ -169,13 +173,18 @@ settings.get('/', authorize(['admin']), async (c) => {
 
   return c.json({
     success: true,
-    settings: result.value,
+    settings: withLegacySettingsNames(result.value),
   });
 });
 
 // Update Settings
 
-settings.put('/', authorize(['admin']), validate({ body: schemas.updateSettings }), async (c) => {
+const validateSettingsUpdate = validate({
+  body: schemas.updateSettings,
+  prepareBody: acceptLegacySettingsNames,
+});
+
+settings.put('/', authorize(['admin']), validateSettingsUpdate, async (c) => {
   const body = validatedBody(c, schemas.updateSettings);
 
   // Check if S3 storage is being enabled without EE license
@@ -195,7 +204,7 @@ settings.put('/', authorize(['admin']), validate({ body: schemas.updateSettings 
   }
 
   if (
-    (body.branding !== undefined || body.adminButton !== undefined) &&
+    (body.branding !== undefined || body.consoleButton !== undefined) &&
     !hasEEFeature('custom-branding')
   ) {
     return c.json(
@@ -218,7 +227,7 @@ settings.put('/', authorize(['admin']), validate({ body: schemas.updateSettings 
 
   return c.json({
     success: true,
-    settings: result.value,
+    settings: withLegacySettingsNames(result.value),
   });
 });
 

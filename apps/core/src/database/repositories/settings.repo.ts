@@ -210,7 +210,7 @@ const KEY_MAP: Record<string, string> = {
   branding: 'branding',
   reporterNotifications: 'reporter_notifications',
   reporterPortal: 'reporter_portal',
-  adminButton: 'admin_button',
+  consoleButton: 'console_button',
   emailTemplates: 'email_templates',
   language: 'language',
   workflow: 'workflow',
@@ -441,9 +441,9 @@ function readAll(): AppSettings {
       ...(settings.branding as Partial<BrandingSettings>),
     },
     // Admin Console settings
-    adminButton: {
+    consoleButton: {
       ...DEFAULT_CONSOLE_BUTTON,
-      ...(settings.adminButton as Partial<ConsoleButtonColors>),
+      ...(settings.consoleButton as Partial<ConsoleButtonColors>),
     },
     // Language defaults
     language: {

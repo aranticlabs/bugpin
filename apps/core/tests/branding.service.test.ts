@@ -41,7 +41,7 @@ beforeEach(() => {
         faviconLightVersion: 'v1',
         faviconDarkVersion: 'v2',
       },
-      adminButton: {
+      consoleButton: {
         lightButtonColor: '#111111',
         lightTextColor: '#ffffff',
         lightButtonHoverColor: '#222222',
@@ -92,7 +92,7 @@ describe('brandingService.getBrandingConfig', () => {
     if (result.success) {
       expect(result.value.primaryColor).toBe(DEFAULT_BRANDING.primaryColor);
       expect(result.value.logoLightUrl).toBeNull();
-      expect(result.value.adminThemeColors).toEqual(DEFAULT_CONSOLE_BUTTON);
+      expect(result.value.consoleThemeColors).toEqual(DEFAULT_CONSOLE_BUTTON);
       expect(result.value.widgetPrimaryColors).toEqual(settings.widgetDialog);
     }
     expect(settings).toEqual(snapshot);

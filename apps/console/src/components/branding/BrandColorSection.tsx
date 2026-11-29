@@ -30,15 +30,15 @@ export function BrandColorSection() {
     queryKey: ['branding-config'],
     queryFn: brandingApi.getConfig,
   });
-  const draft = useDraft<ThemeColors>(config?.adminThemeColors);
+  const draft = useDraft<ThemeColors>(config?.consoleThemeColors);
   const displayColors = draft.value ?? DEFAULT_CONSOLE_COLORS;
 
   const mutation = useMutation({
-    mutationFn: brandingApi.updateAdminThemeColors,
+    mutationFn: brandingApi.updateConsoleThemeColors,
     onSuccess: (_data, changes) => {
       queryClient.setQueryData<BrandingConfig>(['branding-config'], (current) =>
         current
-          ? { ...current, adminThemeColors: { ...current.adminThemeColors, ...changes } }
+          ? { ...current, consoleThemeColors: { ...current.consoleThemeColors, ...changes } }
           : current
       );
       queryClient.invalidateQueries({ queryKey: ['branding-config'] });
@@ -50,7 +50,7 @@ export function BrandColorSection() {
     },
   });
 
-  if (isLoading || !config?.adminThemeColors) {
+  if (isLoading || !config?.consoleThemeColors) {
     return (
       <Card>
         <CardContent className="py-12">

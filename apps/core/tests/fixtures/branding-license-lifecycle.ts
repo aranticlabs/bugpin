@@ -29,7 +29,7 @@ async function run() {
       primaryColor: '#123456',
       logoLightUrl: '/branding/light/logo.svg',
     },
-    adminButton: { ...DEFAULT_CONSOLE_BUTTON, lightButtonColor: '#123456' },
+    consoleButton: { ...DEFAULT_CONSOLE_BUTTON, lightButtonColor: '#123456' },
     widgetDialog: { lightButtonColor: '#abcdef' },
     smtpEnabled: true,
   } as AppSettings;
@@ -69,7 +69,7 @@ async function run() {
           enabled ? '#123456' : DEFAULT_BRANDING.primaryColor
         );
         assert.equal(
-          result.value.adminThemeColors.lightButtonColor,
+          result.value.consoleThemeColors.lightButtonColor,
           enabled ? '#123456' : DEFAULT_CONSOLE_BUTTON.lightButtonColor
         );
         assert.equal(result.value.logoLightUrl, enabled ? stored.branding.logoLightUrl : null);

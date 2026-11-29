@@ -88,7 +88,7 @@ export interface ConsoleBrandingService {
   uploadFavicon(mode: 'light' | 'dark', file: BrandingFileData): Promise<Result<FaviconSet>>;
   uploadIcon(mode: 'light' | 'dark', file: BrandingFileData): Promise<Result<string>>;
   updatePrimaryColor(color: string): Promise<Result<void>>;
-  updateAdminThemeColors(colors: Record<string, string>): Promise<Result<void>>;
+  updateConsoleThemeColors(colors: Record<string, string>): Promise<Result<void>>;
   resetToDefaults(
     type?: 'logo' | 'icon' | 'favicon' | 'color',
     mode?: 'light' | 'dark'

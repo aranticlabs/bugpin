@@ -28,7 +28,7 @@ let app: Hono;
 beforeEach(async () => {
   close = await openPortalDatabase();
   app = createPortalTestApp();
-  await settingsRepo.updateAll({ adminButton: custom });
+  await settingsRepo.updateAll({ consoleButton: custom });
   settingsCacheService.invalidate();
 });
 

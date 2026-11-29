@@ -15,8 +15,8 @@ import type { ThemeColors, ConsoleButtonColors } from '@shared/types';
  * - Reading branding configuration (public)
  * - Widget dialog colors (CE feature)
  *
- * Admin branding features (logos, icons, favicons, primary color, admin theme colors)
- * are handled by the EE Admin Branding Service.
+ * Admin Console branding features (logos, icons, favicons, primary color, console theme
+ * colors) are handled by the EE Console Branding Service.
  */
 
 // Types
@@ -30,7 +30,7 @@ export interface BrandingConfig {
   iconDarkUrl: string | null;
   faviconLightVersion: string;
   faviconDarkVersion: string;
-  adminThemeColors: ConsoleButtonColors;
+  consoleThemeColors: ConsoleButtonColors;
   widgetPrimaryColors: ThemeColors;
 }
 
@@ -54,7 +54,7 @@ export const brandingService = {
         iconDarkUrl: settings.branding.iconDarkUrl,
         faviconLightVersion: settings.branding.faviconLightVersion,
         faviconDarkVersion: settings.branding.faviconDarkVersion,
-        adminThemeColors: settings.adminButton,
+        consoleThemeColors: settings.consoleButton,
         widgetPrimaryColors: settings.widgetDialog,
       };
 

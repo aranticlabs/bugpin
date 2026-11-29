@@ -95,7 +95,7 @@ export interface UpdateSettingsInput {
   // Branding settings
   branding?: Partial<BrandingSettings>;
   // Admin Console settings
-  adminButton?: Partial<ConsoleButtonColors>;
+  consoleButton?: Partial<ConsoleButtonColors>;
   // Workflow settings
   workflow?: Partial<WorkflowSettings>;
   // Priority settings
@@ -313,7 +313,7 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
   }
 
   if (
-    (input.branding !== undefined || input.adminButton !== undefined) &&
+    (input.branding !== undefined || input.consoleButton !== undefined) &&
     !hasEEFeature('custom-branding')
   )
     return Result.fail('Custom branding requires Enterprise license', 'FEATURE_NOT_LICENSED');
@@ -459,8 +459,8 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
     updates.notifications = mergeDefined(current.notifications, input.notifications);
   if (input.branding !== undefined)
     updates.branding = mergeDefined(current.branding, input.branding);
-  if (input.adminButton !== undefined)
-    updates.adminButton = mergeDefined(current.adminButton, input.adminButton);
+  if (input.consoleButton !== undefined)
+    updates.consoleButton = mergeDefined(current.consoleButton, input.consoleButton);
   if (input.workflow !== undefined) {
     const mergedWorkflow = dropInheritedStartEdge(
       mergeDefined(current.workflow, input.workflow),

@@ -109,7 +109,7 @@ function createBaseSettings(): AppSettings {
       faviconLightVersion: 'default',
       faviconDarkVersion: 'default',
     },
-    adminButton: baseColors,
+    consoleButton: baseColors,
     reporterNotifications: {
       emailEnabled: true,
       notifyOnNewReport: true,

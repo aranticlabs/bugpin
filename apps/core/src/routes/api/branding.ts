@@ -4,6 +4,10 @@ import { validate, validatedBody, schemas } from '../../middleware/validate.js';
 import { brandingService } from '../../services/branding.service.js';
 import { errorStatus } from '../../utils/http-status.js';
 import { requireEEFeature } from '../../utils/ee.js';
+import {
+  LEGACY_CONSOLE_THEME_COLORS_PATH,
+  withLegacyBrandingConfigFields,
+} from '../../utils/legacy-api-names.js';
 
 const app = new Hono();
 
@@ -24,7 +28,7 @@ app.get('/config', async (c) => {
       return c.json({ success: false, error: result.error, message: result.error }, 500);
     }
 
-    return c.json({ success: true, config: result.value });
+    return c.json({ success: true, config: withLegacyBrandingConfigFields(result.value) });
   } catch (error) {
     return c.json(
       {
@@ -109,11 +113,18 @@ app.put('/primary-color', authMiddleware, authorize(['admin']), requireBranding,
 });
 
 /**
- * PUT /api/branding/admin-theme-colors - Update admin theme colors (admin only, EE required)
+ * PUT /api/branding/console-theme-colors - Update Admin Console theme colors (admin only, EE required)
  */
-app.put('/admin-theme-colors', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
-  return c.json({ success: true });
-});
+app.on(
+  'PUT',
+  ['/console-theme-colors', LEGACY_CONSOLE_THEME_COLORS_PATH],
+  authMiddleware,
+  authorize(['admin']),
+  requireBranding,
+  async (c) => {
+    return c.json({ success: true });
+  }
+);
 
 /**
  * DELETE /api/branding/logo/:mode - Reset logo to default (admin only, EE required)

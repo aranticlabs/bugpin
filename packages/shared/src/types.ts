@@ -916,7 +916,7 @@ export interface AppSettings {
   // Branding settings
   branding: BrandingSettings;
   // Admin Console settings
-  adminButton: ConsoleButtonColors;
+  consoleButton: ConsoleButtonColors;
   // Reporter notification settings
   reporterNotifications: ReporterNotificationSettings;
   // Reporter Portal defaults for projects without their own setting

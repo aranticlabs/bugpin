@@ -69,7 +69,7 @@ beforeEach(() => {
       iconDarkUrl: null,
       faviconLightVersion: 'v1',
       faviconDarkVersion: 'v1',
-      adminThemeColors: { primary: '#000000', hover: '#111111' } as never,
+      consoleThemeColors: { primary: '#000000', hover: '#111111' } as never,
       widgetPrimaryColors: { primary: '#000000', hover: '#111111' } as never,
     });
 });
@@ -92,6 +92,16 @@ describe('branding routes - CE features (should work)', () => {
       const app = createApp();
       const res = await app.request('http://localhost/branding/config');
       expect(res.status).toBe(200);
+    });
+
+    it('returns the console theme colors under both the current and the legacy field', async () => {
+      const app = createApp();
+      const res = await app.request('http://localhost/branding/config');
+      const body = (await res.json()) as {
+        config: { consoleThemeColors: unknown; adminThemeColors: unknown };
+      };
+      expect(body.config.consoleThemeColors).toEqual({ primary: '#000000', hover: '#111111' });
+      expect(body.config.adminThemeColors).toEqual(body.config.consoleThemeColors);
     });
 
     it('returns 500 when branding config fetch fails', async () => {
@@ -288,22 +298,24 @@ describe('branding routes - EE features (returns 402)', () => {
     });
   });
 
-  describe('PUT /branding/admin-theme-colors', () => {
-    it('returns 402 when EE not available', async () => {
-      const app = createApp();
-      const res = await app.request('http://localhost/branding/admin-theme-colors', {
-        method: 'PUT',
-        headers: {
-          cookie: 'session=sess_1',
-          origin: 'http://localhost',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ lightButtonColor: '#123456', darkButtonColor: '#654321' }),
+  describe('PUT /branding/console-theme-colors', () => {
+    for (const path of ['console-theme-colors', 'admin-theme-colors']) {
+      it(`returns 402 on /branding/${path} when EE not available`, async () => {
+        const app = createApp();
+        const res = await app.request(`http://localhost/branding/${path}`, {
+          method: 'PUT',
+          headers: {
+            cookie: 'session=sess_1',
+            origin: 'http://localhost',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ lightButtonColor: '#123456', darkButtonColor: '#654321' }),
+        });
+        expect(res.status).toBe(402);
+        const body = (await res.json()) as { code: string };
+        expect(body.code).toBe('EE_REQUIRED');
       });
-      expect(res.status).toBe(402);
-      const body = (await res.json()) as { code: string };
-      expect(body.code).toBe('EE_REQUIRED');
-    });
+    }
   });
 
   describe('DELETE /branding/logo/:mode', () => {
