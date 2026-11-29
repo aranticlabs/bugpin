@@ -5,7 +5,7 @@ import { copiedStyleProperties, recordCustomProperties } from './clone-styles';
 import { recordFrames } from './frames';
 import { recordScrollPositions, type ScrollState } from './scroll-positions';
 import { canRenderScrollPositions } from './scroll-support';
-import { recordScrollbars } from './scrollbars';
+import { isScrollOverflow, recordScrollbars } from './scrollbars';
 
 type ToCanvasOptions = NonNullable<Parameters<typeof toCanvas>[1]>;
 
@@ -209,6 +209,23 @@ async function renderToCanvas(
         filter: frames.observe(measured),
       })
   );
+}
+
+/**
+ * The first element of an unscrolled window that scrolls on its own, or null. A
+ * scrolled root or body scrolls the page, which is then captured as a whole.
+ */
+function findScrolledArea(): HTMLElement | null {
+  for (const el of document.querySelectorAll('*')) {
+    if (!(el instanceof HTMLElement)) continue;
+    const { overflowX, overflowY } = window.getComputedStyle(el);
+    if (!isScrollOverflow(overflowX) && !isScrollOverflow(overflowY)) continue;
+    const scrolledY = el.scrollHeight > el.clientHeight && el.scrollTop > 0;
+    const scrolledX = el.scrollWidth > el.clientWidth && el.scrollLeft > 0;
+    if (!scrolledY && !scrolledX) continue;
+    return el === document.documentElement || el === document.body ? null : el;
+  }
+  return null;
 }
 
 /**
@@ -491,15 +508,27 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
 
   // Snapshot scroll position and viewport size IMMEDIATELY at trigger time
   // This prevents race conditions if user scrolls during font/image loading
-  const scrollX = window.scrollX || window.pageXOffset || 0;
-  const scrollY = window.scrollY || window.pageYOffset || 0;
+  let scrollX = window.scrollX || window.pageXOffset || 0;
+  let scrollY = window.scrollY || window.pageYOffset || 0;
   // In quirks mode the body reports the viewport size and the root reports the page size.
   const viewportElement =
     document.compatMode === 'BackCompat' && document.body
       ? document.body
       : document.documentElement;
-  const viewportWidth = viewportElement.clientWidth;
-  const viewportHeight = viewportElement.clientHeight;
+  let viewportWidth = viewportElement.clientWidth;
+  let viewportHeight = viewportElement.clientHeight;
+
+  const scrollSupport = method === 'visible' && (await canRenderScrollPositions());
+  // Without scroll support, a scrolled area of an unscrolled window is captured by itself.
+  const scrolledArea =
+    method === 'visible' && !scrollSupport && !scrollX && !scrollY ? findScrolledArea() : null;
+  if (scrolledArea) {
+    element = scrolledArea;
+    scrollX = scrolledArea.scrollLeft;
+    scrollY = scrolledArea.scrollTop;
+    viewportWidth = scrolledArea.clientWidth;
+    viewportHeight = scrolledArea.clientHeight;
+  }
 
   // Hide all BugPin elements before capture (use visibility to avoid layout shift)
   const bugpinElements = document.querySelectorAll(`[${EXCLUDE_ATTRIBUTE}]`);
@@ -531,7 +560,7 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
         filter: shouldIncludeNode,
       };
 
-      if (await canRenderScrollPositions()) {
+      if (scrollSupport) {
         // The window measures in screen pixels, the clone in pixels scaled by the root's zoom.
         const zoom = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
         const canvas = await renderToCanvas(element, toCanvasOptions, {
@@ -543,7 +572,7 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
         return canvas.toDataURL('image/png');
       }
 
-      // Without scroll support, render from the origin of the page and crop to the viewport.
+      // Without scroll support, render from the origin and crop to the visible area.
       const fullCanvas = await renderToCanvas(element, {
         ...toCanvasOptions,
         width: scrollX + viewportWidth,

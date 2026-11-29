@@ -480,6 +480,95 @@ describe('captureScreenshot', () => {
     expect(stylesReadByFilter()).toBe(1);
   });
 
+  describe('scrolled area of an unscrolled window', () => {
+    /** An element scrolled 120px down inside the page, with the browser's probe result. */
+    function setupScrolledArea(supported: boolean) {
+      const { html } = setupDom();
+      const area = Object.assign(new FakeElement('div'), {
+        scrollTop: 120,
+        scrollLeft: 0,
+        clientWidth: 400,
+        clientHeight: 300,
+      });
+      const fakeDocument = globalThis.document as unknown as Record<string, unknown>;
+      const querySelectorAll = fakeDocument.querySelectorAll as (selector: string) => unknown[];
+      fakeDocument.querySelectorAll = (selector: string) =>
+        selector === '*' ? [area] : querySelectorAll(selector);
+      const createElement = fakeDocument.createElement as (tag: string) => object;
+      const drawn: number[][] = [];
+      fakeDocument.createElement = (tag: string) =>
+        Object.assign(createElement(tag), {
+          getContext: () => ({
+            fillRect: () => undefined,
+            drawImage: (_image: unknown, ...rectangles: number[]) => drawn.push(rectangles),
+            // The probe reads a black pixel when scrolling works.
+            getImageData: () => ({ data: supported ? [0, 0, 0, 255] : [255, 255, 255, 255] }),
+          }),
+        });
+      const getComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = ((element: Element) =>
+        (element as unknown) === area
+          ? { overflowX: 'visible', overflowY: 'auto' }
+          : getComputedStyle(element)) as typeof window.getComputedStyle;
+      globalThis.Image = class {
+        src = '';
+        decode = async () => {};
+      } as unknown as typeof Image;
+      resetScrollSupport();
+      return { html, area, drawn };
+    }
+
+    it('captures the area by itself without scroll support', async () => {
+      const { area, drawn } = setupScrolledArea(false);
+      const { captureScreenshot } = await import('../../capture/screenshot');
+
+      await captureScreenshot({ method: 'visible' });
+
+      expect(toCanvasSpy.mock.calls[0]?.[0]).toBe(area);
+      // Rendered from the area's origin down to the end of its visible rows.
+      expect([lastOptions?.width, lastOptions?.height]).toEqual([400, 420]);
+      // Cropped to the visible rows, in device pixels.
+      expect(drawn[drawn.length - 1]?.slice(0, 4)).toEqual([0, 240, 800, 600]);
+    });
+
+    it('captures the whole viewport with scroll support', async () => {
+      const { html } = setupScrolledArea(true);
+      const { captureScreenshot } = await import('../../capture/screenshot');
+
+      await captureScreenshot({ method: 'visible' });
+
+      expect(toCanvasSpy.mock.calls[0]?.[0]).toBe(html);
+      expect([lastOptions?.width, lastOptions?.height]).toEqual([800, 600]);
+    });
+
+    it('captures the page when the window is scrolled', async () => {
+      const { html } = setupScrolledArea(false);
+      Object.assign(globalThis.window, { scrollY: 50 });
+      const { captureScreenshot } = await import('../../capture/screenshot');
+
+      await captureScreenshot({ method: 'visible' });
+
+      expect(toCanvasSpy.mock.calls[0]?.[0]).toBe(html);
+    });
+
+    it('captures the page when the body is what scrolls', async () => {
+      const { html, area } = setupScrolledArea(false);
+      const fakeDocument = globalThis.document as unknown as Record<string, unknown>;
+      const body = Object.assign(fakeDocument.body as FakeElement, { scrollTop: 300 });
+      fakeDocument.querySelectorAll = (selector: string) => (selector === '*' ? [body, area] : []);
+      const getComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = ((element: Element) =>
+        (element as unknown) === body
+          ? { overflowX: 'visible', overflowY: 'auto' }
+          : getComputedStyle(element)) as typeof window.getComputedStyle;
+      const { captureScreenshot } = await import('../../capture/screenshot');
+
+      await captureScreenshot({ method: 'visible' });
+
+      expect(toCanvasSpy.mock.calls[0]?.[0]).toBe(html);
+    });
+  });
+
   it('reads the viewport size from the body in quirks mode', async () => {
     const { body } = setupDom();
     Object.assign(globalThis.document, { compatMode: 'BackCompat' });
