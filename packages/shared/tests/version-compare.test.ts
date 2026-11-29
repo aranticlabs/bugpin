@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { compareVersions, isNewer, parseVersion } from '../../../src/server/utils/version-compare';
+import { compareVersions, isNewer, parseVersion } from '../src/version-compare';
 
 describe('isNewer', () => {
   it('returns true when patch is greater', () => {

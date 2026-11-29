@@ -787,7 +787,7 @@ export interface ReporterNotificationSettings {
 }
 
 // Admin Console button colors
-export interface AdminButtonColors {
+export interface ConsoleButtonColors {
   lightButtonColor: string;
   lightTextColor: string;
   lightButtonHoverColor: string;
@@ -916,7 +916,7 @@ export interface AppSettings {
   // Branding settings
   branding: BrandingSettings;
   // Admin Console settings
-  adminButton: AdminButtonColors;
+  adminButton: ConsoleButtonColors;
   // Reporter notification settings
   reporterNotifications: ReporterNotificationSettings;
   // Reporter Portal defaults for projects without their own setting

@@ -4,7 +4,7 @@ import {
   checkPasswordRules,
   describePasswordPolicyViolation,
   normalizePasswordPolicy,
-} from '../../src/shared/password-policy';
+} from '../src/password-policy';
 
 const strict = {
   minLength: 12,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { redactSensitiveText, stripUrlQueryAndFragment } from '../../src/shared/privacy';
+import { redactSensitiveText, stripUrlQueryAndFragment } from '../src/privacy';
 
 describe('redactSensitiveText', () => {
   it('redacts email addresses', () => {

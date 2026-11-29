@@ -25,7 +25,7 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  /* Matches the default admin button colors served by the branding API */
+  /* Matches the default console button colors served by the branding API */
   --primary: var(--bugpin-primary-700);
   --primary-foreground: oklch(1 0 0);
   --primary-hover: var(--bugpin-primary-800);

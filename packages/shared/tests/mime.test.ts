@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { normalizeMimeType } from '../../src/shared/mime';
+import { normalizeMimeType } from '../src/mime';
 
 describe('normalizeMimeType', () => {
   it('removes codec parameters and normalizes whitespace and case', () => {
