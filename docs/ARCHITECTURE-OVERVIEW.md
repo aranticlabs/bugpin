@@ -80,6 +80,8 @@ Core is the backend for both Community Edition and Enterprise Edition.
 
 ### Admin Console (`apps/console/src/`)
 
+The Admin Console is served at `/console/`. In the standard Compose deployment, `bugpin-console` serves its static files and proxies API requests to `bugpin-core`.
+
 | Directory     | Purpose                                                   |
 | ------------- | --------------------------------------------------------- |
 | `pages/`      | Route-level page components.                              |

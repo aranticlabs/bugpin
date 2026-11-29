@@ -68,13 +68,13 @@ curl -O https://raw.githubusercontent.com/aranticlabs/bugpin/main/deploy/docker-
 docker compose up -d
 ```
 
-Open `http://localhost:7300/admin/`.
+Open `http://localhost:7300/console/`.
 
-| Service         | Port                                       | Purpose                                              |
-| --------------- | ------------------------------------------ | ---------------------------------------------------- |
-| `bugpin-server` | `4300`, private Compose network only       | API, authentication, SQLite, uploads, email, widget  |
-| `bugpin-admin`  | `7300`                                     | Admin Console and Reporter Portal, with API proxying |
-| `bugpin-portal` | `7310`, optional `separate-portal` profile | Reporter Portal only                                 |
+| Service          | Port                                       | Purpose                                              |
+| ---------------- | ------------------------------------------ | ---------------------------------------------------- |
+| `bugpin-core`    | `4300`, private Compose network only       | API, authentication, SQLite, uploads, email, widget  |
+| `bugpin-console` | `7300`                                     | Admin Console and Reporter Portal, with API proxying |
+| `bugpin-portal`  | `7310`, optional `separate-portal` profile | Reporter Portal only                                 |
 
 Only the server mounts `./data:/data`. The server writes its proxy token to the shared `bugpin-proxy` volume, which frontends mount read-only. Keep every image on the same release tag. To pin a release or configure a reverse proxy, copy [.env.example](.env.example) to `.env`.
 

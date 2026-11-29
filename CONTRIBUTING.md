@@ -192,7 +192,7 @@ Leave other required checks, such as DCO, in place.
 # Install dependencies
 bun install
 
-# Development: server (4300), Admin Console (7300), portal (7310)
+# Development: server (4300), Admin Console (http://localhost:7300/console/), portal (7310)
 bun run dev
 
 # Widget watch build, in another terminal
