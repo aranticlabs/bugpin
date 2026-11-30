@@ -2,6 +2,21 @@ import { expect, it } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { MAX_REQUEST_BODY_SIZE } from '../../apps/core/src/utils/request-limits';
 
+it('disables buffering and caching for both API versions of each event stream', async () => {
+  for (const [template, endpoint] of [
+    ['console', 'events'],
+    ['shared/portal-locations', 'portal/events'],
+  ] as const) {
+    const config = await Bun.file(`deploy/nginx/${template}.conf.template`).text();
+    for (const prefix of ['/api', '/api/v2']) {
+      const path = `${prefix}/${endpoint}`;
+      const directives = config.match(new RegExp(`location = ${path}\\s*\\{([^}]*)\\}`))?.[1];
+      expect(directives, path).toContain('proxy_buffering off;');
+      expect(directives, path).toContain('proxy_cache off;');
+    }
+  }
+});
+
 it('allows the largest server request through both Nginx configurations', async () => {
   for (const frontend of ['console', 'portal']) {
     const config = await Bun.file(`deploy/nginx/${frontend}.conf.template`).text();

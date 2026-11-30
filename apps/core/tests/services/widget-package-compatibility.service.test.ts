@@ -117,10 +117,10 @@ describe('widgetPackageCompatibilityService.getStatus', () => {
   it('groups incompatible deployments and produces a deterministic warning', async () => {
     recentObservations = [
       observation('proj_beta', 'Beta', 'd'.repeat(64), MIN_SUPPORTED_WIDGET_VERSION),
-      observation('proj_alpha', 'Alpha', 'b'.repeat(64), '1.1.2'),
-      observation('proj_alpha', 'Alpha', 'a'.repeat(64), '1.1.1'),
-      observation('proj_alpha', 'Alpha', 'c'.repeat(64), '1.1.1'),
-      observation('proj_gamma', 'Gamma', 'e'.repeat(64), '2.0.0'),
+      observation('proj_alpha', 'Alpha', 'b'.repeat(64), '1.2.1'),
+      observation('proj_alpha', 'Alpha', 'a'.repeat(64), '1.1.3'),
+      observation('proj_alpha', 'Alpha', 'c'.repeat(64), '1.1.3'),
+      observation('proj_gamma', 'Gamma', 'e'.repeat(64), '2.1.0'),
     ];
 
     const first = await widgetPackageCompatibilityService.getStatus();
@@ -132,13 +132,13 @@ describe('widgetPackageCompatibilityService.getStatus', () => {
     if (!first.success || !second.success) return;
 
     expect(first.value).toMatchObject({
-      minimumSupportedVersion: '1.1.3',
+      minimumSupportedVersion: '2.0.0',
       incompatible: true,
       affectedProjects: [
         {
           projectId: 'proj_alpha',
           projectName: 'Alpha',
-          observedVersions: ['1.1.1', '1.1.2'],
+          observedVersions: ['1.1.3', '1.2.1'],
           deploymentCount: 3,
         },
       ],
@@ -150,7 +150,7 @@ describe('widgetPackageCompatibilityService.getStatus', () => {
   it('returns a clean status when every observation is compatible', async () => {
     recentObservations = [
       observation('proj_1', 'Compatible', 'a'.repeat(64), MIN_SUPPORTED_WIDGET_VERSION),
-      observation('proj_2', 'Newer', 'b'.repeat(64), '2.0.0'),
+      observation('proj_2', 'Newer', 'b'.repeat(64), '2.1.0'),
     ];
 
     const result = await widgetPackageCompatibilityService.getStatus();
@@ -158,7 +158,7 @@ describe('widgetPackageCompatibilityService.getStatus', () => {
     expect(result).toMatchObject({
       success: true,
       value: {
-        minimumSupportedVersion: '1.1.3',
+        minimumSupportedVersion: '2.0.0',
         incompatible: false,
         warningId: null,
         affectedProjects: [],

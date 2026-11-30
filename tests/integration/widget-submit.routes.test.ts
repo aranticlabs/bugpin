@@ -1196,7 +1196,7 @@ describe('widget routes', () => {
     it('records valid npm package metadata without changing the response', async () => {
       const app = createApp();
       const res = await app.request(
-        'http://localhost/widget/config/test_api_key_123?widgetVersion=1.1.3&integration=npm',
+        'http://localhost/widget/config/test_api_key_123?widgetVersion=2.0.0&integration=npm',
         {
           headers: {
             origin: 'https://app.example.com',
@@ -1210,7 +1210,7 @@ describe('widget routes', () => {
       expect(observedWidgetVersions).toEqual([
         {
           projectId: 'prj_1',
-          version: '1.1.3',
+          version: '2.0.0',
           origin: 'https://app.example.com',
           referer: 'https://app.example.com/account',
         },
@@ -1224,7 +1224,7 @@ describe('widget routes', () => {
         'http://localhost/widget/config/test_api_key_123?integration=npm',
         'http://localhost/widget/config/test_api_key_123?widgetVersion=1.1&integration=npm',
         `http://localhost/widget/config/test_api_key_123?widgetVersion=${'1'.repeat(33)}&integration=npm`,
-        'http://localhost/widget/config/test_api_key_123?widgetVersion=1.1.3&integration=hosted',
+        'http://localhost/widget/config/test_api_key_123?widgetVersion=2.0.0&integration=hosted',
       ];
 
       for (const url of urls) {
@@ -1242,7 +1242,7 @@ describe('widget routes', () => {
 
       const app = createApp();
       const res = await app.request(
-        'http://localhost/widget/config/test_api_key_123?widgetVersion=1.1.3&integration=npm'
+        'http://localhost/widget/config/test_api_key_123?widgetVersion=2.0.0&integration=npm'
       );
       const body = (await res.json()) as { config: { projectName: string } };
       await Promise.resolve();

@@ -54,6 +54,14 @@ for (const [frontend, scheme] of [
         fetch(request) {
           const path = new URL(request.url).pathname;
           seen.push({ path, headers: request.headers });
+          if (path.endsWith('/events')) {
+            const stream = new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('data: ready\n\n'));
+              },
+            });
+            return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
+          }
           if (path === '/') {
             const portal = request.headers.get('X-BugPin-Frontend') === 'portal';
             return new Response(null, {
@@ -232,9 +240,47 @@ for (const [frontend, scheme] of [
         }
         for (const path of ['/internal/frontend-gate', '/internal/proxy-check', '/internal/other'])
           expect((await request(path)).status).toBe(404);
-        expect((await request('/api/portal/config?value=%2F')).status).toBe(200);
-        expect(seen.at(-1)?.headers.get('X-BugPin-Proxy-Token')).toBe('deployment-token');
-        expect(seen.at(-1)?.headers.get('X-BugPin-Frontend')).toBe(frontend);
+        for (const prefix of ['/api', '/api/v2']) {
+          for (const endpoint of ['portal/config?value=%2F', 'portal/unsubscribe']) {
+            expect((await request(`${prefix}/${endpoint}`)).status).toBe(200);
+            expect(seen.at(-1)?.path).toBe(`${prefix}/${endpoint.split('?')[0]}`);
+            expect(seen.at(-1)?.headers.get('X-BugPin-Proxy-Token')).toBe('deployment-token');
+            expect(seen.at(-1)?.headers.get('X-BugPin-Frontend')).toBe(frontend);
+          }
+          for (const endpoint of ['settings', 'webhooks/github/test', 'public/files/test']) {
+            const path = `${prefix}/${endpoint}`;
+            const count = seen.length;
+            const response = await request(path);
+            if (frontend === 'portal') {
+              expect(response.status, path).toBe(404);
+              expect(seen.length).toBe(count);
+            } else {
+              expect(response.status, path).toBe(200);
+              expect(seen.at(-1)?.path).toBe(path);
+            }
+          }
+          for (const endpoint of ['events', 'portal/events']) {
+            const path = `${prefix}/${endpoint}`;
+            const count = seen.length;
+            const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+              signal: AbortSignal.timeout(2000),
+            });
+            const reader = response.body!.getReader();
+            try {
+              if (frontend === 'portal' && endpoint === 'events') {
+                expect(response.status, path).toBe(404);
+                expect(seen.length).toBe(count);
+              } else {
+                expect(response.status, path).toBe(200);
+                expect(response.headers.get('Content-Type')).toBe('text/event-stream');
+                expect((await reader.read()).value?.length).toBeGreaterThan(0);
+                expect(seen.at(-1)?.path).toBe(path);
+              }
+            } finally {
+              await reader.cancel();
+            }
+          }
+        }
         for (const bundle of frontend === 'console'
           ? ['/console/', '/reporter-portal/']
           : ['/reporter-portal/']) {
@@ -278,7 +324,6 @@ for (const [frontend, scheme] of [
             '/admin/report',
             '/console',
             '/console/',
-            '/api/settings',
             '/widget.js',
           ]) {
             const response = await request(path);

@@ -31,6 +31,11 @@ server {
         proxy_buffering off;
         proxy_cache off;
     }
+    location = /api/v2/events {
+        include /etc/nginx/conf.d/shared/proxy-defaults.conf;
+        proxy_buffering off;
+        proxy_cache off;
+    }
     location /api/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
     location /branding/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
     location /console/branding/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }

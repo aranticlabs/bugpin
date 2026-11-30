@@ -47,14 +47,14 @@ beforeEach(() => {
     });
   widgetPackageCompatibilityService.getStatus = async () =>
     Result.ok({
-      minimumSupportedVersion: '1.1.3',
+      minimumSupportedVersion: '2.0.0',
       incompatible: true,
       warningId: 'warning_1',
       affectedProjects: [
         {
           projectId: 'proj_1',
           projectName: 'Checkout',
-          observedVersions: ['1.1.2'],
+          observedVersions: ['1.2.1'],
           deploymentCount: 2,
         },
       ],
@@ -123,14 +123,14 @@ describe('GET /version', () => {
       lastCheckedAt: '2026-05-01T08:00:00Z',
       checkEnabled: true,
       widgetPackage: {
-        minimumSupportedVersion: '1.1.3',
+        minimumSupportedVersion: '2.0.0',
         incompatible: true,
         warningId: 'warning_1',
         affectedProjects: [
           {
             projectId: 'proj_1',
             projectName: 'Checkout',
-            observedVersions: ['1.1.2'],
+            observedVersions: ['1.2.1'],
             deploymentCount: 2,
           },
         ],

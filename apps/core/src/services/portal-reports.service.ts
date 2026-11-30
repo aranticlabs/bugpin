@@ -14,6 +14,7 @@ import {
   type PortalReportCursor,
 } from '../utils/portal-schemas.js';
 import { Result } from '../utils/result.js';
+import { API_V2_BASE_PATH } from '../utils/api-version.js';
 import {
   DEFAULT_WORKFLOW_STATUSES,
   getPortalStatuses,
@@ -96,7 +97,7 @@ function toPortalFile(reportId: string, file: PortalFileRow | FileRecord): Porta
     sizeBytes: file.sizeBytes,
     width: file.width ?? null,
     height: file.height ?? null,
-    url: `/api/portal/reports/${encodeURIComponent(reportId)}/files/${encodeURIComponent(file.id)}`,
+    url: `${API_V2_BASE_PATH}/portal/reports/${encodeURIComponent(reportId)}/files/${encodeURIComponent(file.id)}`,
   };
 }
 

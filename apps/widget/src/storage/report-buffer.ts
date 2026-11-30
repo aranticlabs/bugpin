@@ -1,5 +1,6 @@
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import { buildSubmitFormData, createSubmissionId, type MediaItem } from '../api/submit-form.js';
+import { WIDGET_API_PATH } from '../api/config-url.js';
 
 const DB_NAME = 'bugpin-reports';
 const DB_VERSION = 2; // Bump version for schema change
@@ -187,7 +188,7 @@ async function updateBufferedReport(report: PendingReport): Promise<void> {
 async function submitReport(report: PendingReport): Promise<boolean> {
   try {
     // Build URL
-    const url = new URL('/api/widget/submit', report.serverUrl);
+    const url = new URL(`${WIDGET_API_PATH}/submit`, report.serverUrl);
 
     const { formData } = buildSubmitFormData(report);
 

@@ -40,7 +40,9 @@ afterEach(() => {
 
 describe('submit API', () => {
   it('submits report when online', async () => {
+    let submitUrl = '';
     const restoreXhr = installMockXMLHttpRequest((request) => {
+      submitUrl = request.url;
       request.respond(200, JSON.stringify({ success: true, reportId: 'rpt_1' }));
     });
 
@@ -61,6 +63,7 @@ describe('submit API', () => {
       },
     });
 
+    expect(submitUrl).toBe('https://example.com/api/v2/widget/submit');
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.reportId).toBe('rpt_1');
@@ -69,8 +72,10 @@ describe('submit API', () => {
   });
 
   it('fetches widget config', async () => {
-    const mockFetch = async () =>
-      new Response(
+    let configUrl = '';
+    const mockFetch = async (input: RequestInfo | URL) => {
+      configUrl = String(input);
+      return new Response(
         JSON.stringify({
           success: true,
           config: {
@@ -88,11 +93,13 @@ describe('submit API', () => {
         }),
         { status: 200 }
       );
+    };
     globalThis.fetch = mockFetch as unknown as typeof fetch;
 
     const { fetchWidgetConfig } = await import('../../src/api/submit');
 
     const result = await fetchWidgetConfig('proj_key', 'https://example.com');
+    expect(configUrl).toBe('https://example.com/api/v2/widget/config/proj_key');
     expect(result.projectName).toBe('Project');
   });
 });

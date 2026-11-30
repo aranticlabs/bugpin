@@ -11,6 +11,7 @@ import { saveAvatar, deleteAllAvatars } from '../../storage/files.js';
 import { config } from '../../config.js';
 import { settingsCacheService } from '../../services/settings-cache.service.js';
 import { resolvePathInside } from '../../utils/safe-path.js';
+import { API_V2_BASE_PATH } from '../../utils/api-version.js';
 import type { User } from '@shared/types';
 
 const users = new Hono();
@@ -366,7 +367,7 @@ users.post('/me/avatar', authMiddleware, async (c) => {
     });
 
     // Build URL path
-    const avatarUrl = `/api/users/me/avatar/${savedFile.filename}`;
+    const avatarUrl = `${API_V2_BASE_PATH}/users/me/avatar/${savedFile.filename}`;
 
     // Update user record
     const result = await usersService.updateAvatar(currentUser.id, avatarUrl);

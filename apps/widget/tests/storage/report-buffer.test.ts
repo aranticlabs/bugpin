@@ -181,11 +181,21 @@ describe('report buffer', () => {
     });
 
     globalThis.navigator = { onLine: true } as Navigator;
-    const mockFetch = async () => new Response(null, { status: 200 });
+    const requests: Array<{ url: string; apiKey?: string }> = [];
+    const mockFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        url: String(input),
+        apiKey: (init?.headers as Record<string, string> | undefined)?.['x-api-key'],
+      });
+      return new Response(null, { status: 200 });
+    };
     globalThis.fetch = mockFetch as unknown as typeof fetch;
 
     const result = await syncPendingReports();
     expect(result.synced).toBe(1);
+    expect(requests).toEqual([
+      { url: 'https://example.com/api/v2/widget/submit', apiKey: 'proj_key' },
+    ]);
     expect(await getPendingCount()).toBe(0);
   });
 

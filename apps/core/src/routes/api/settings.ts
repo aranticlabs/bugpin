@@ -173,7 +173,7 @@ settings.get('/', authorize(['admin']), async (c) => {
 
   return c.json({
     success: true,
-    settings: withLegacySettingsNames(result.value),
+    settings: withLegacySettingsNames(c, result.value),
   });
 });
 
@@ -227,7 +227,7 @@ settings.put('/', authorize(['admin']), validateSettingsUpdate, async (c) => {
 
   return c.json({
     success: true,
-    settings: withLegacySettingsNames(result.value),
+    settings: withLegacySettingsNames(c, result.value),
   });
 });
 

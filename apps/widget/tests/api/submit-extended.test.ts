@@ -111,21 +111,84 @@ describe('submit API (offline + errors)', () => {
     });
 
     expect(result).toMatchObject({ success: true, queued: true, message: t('submit.queued') });
-    expect(probes[0]).toEqual({
-      url: 'https://example.com/api/widget/config/proj_key',
-      cache: 'no-store',
-    });
+    expect(probes.slice(0, 2)).toEqual([
+      { url: 'https://example.com/api/v2/widget/config/proj_key', cache: 'no-store' },
+      { url: 'https://example.com/api/widget/config/proj_key', cache: 'no-store' },
+    ]);
     const pending = await getPendingReports();
     expect(pending).toHaveLength(1);
     expect(pending[0]?.submissionId).toBe('submission-offline');
+  });
+
+  it('tells the reporter to update a server that only answers the unversioned config', async () => {
+    globalThis.navigator = { onLine: true } as Navigator;
+    let submitUrl = '';
+    installMockXMLHttpRequest((request) => {
+      submitUrl = request.url;
+      request.fail();
+    });
+    const probes: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      probes.push(url);
+      if (url.includes('/api/v2/')) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingCount } = await import('../../src/storage/report-buffer');
+    await clearBuffer();
+
+    await expect(
+      submitReport({
+        apiKey: 'proj_key',
+        serverUrl: 'https://example.com',
+        title: 'Bug report',
+        priority: 'medium',
+        metadata: baseMetadata,
+      })
+    ).rejects.toThrow("This site's BugPin server must be updated to 2.0.");
+    expect(submitUrl).toBe('https://example.com/api/v2/widget/submit');
+    expect(probes).toEqual([
+      'https://example.com/api/v2/widget/config/proj_key',
+      'https://example.com/api/widget/config/proj_key',
+    ]);
+    expect(await getPendingCount()).toBe(0);
+  });
+
+  it('queues the report when the unversioned config answers with 410', async () => {
+    globalThis.navigator = { onLine: true } as Navigator;
+    installMockXMLHttpRequest((request) => request.fail());
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/v2/')) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ success: false, error: 'WIDGET_UNSUPPORTED' }), {
+        status: 410,
+      });
+    }) as unknown as typeof fetch;
+
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingCount } = await import('../../src/storage/report-buffer');
+    await clearBuffer();
+
+    const result = await submitReport({
+      apiKey: 'proj_key',
+      serverUrl: 'https://example.com',
+      title: 'Bug report',
+      priority: 'medium',
+      metadata: baseMetadata,
+    });
+
+    expect(result).toMatchObject({ success: true, queued: true, message: t('submit.queued') });
+    expect(await getPendingCount()).toBe(1);
   });
 
   it('reports a rejected upload without queueing it when the server is reachable', async () => {
     globalThis.navigator = { onLine: true } as Navigator;
     installMockXMLHttpRequest((request) => request.fail());
     let probes = 0;
-    globalThis.fetch = (async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
       probes++;
+      if (!String(input).includes('/api/v2/')) return new Response('', { status: 410 });
       return new Response(JSON.stringify({ success: true }), { status: 200 });
     }) as unknown as typeof fetch;
 
@@ -142,8 +205,71 @@ describe('submit API (offline + errors)', () => {
         metadata: baseMetadata,
       })
     ).rejects.toThrow(t('submit.error.rejected'));
-    expect(probes).toBe(1);
+    expect(probes).toBe(2);
     expect(await getPendingCount()).toBe(0);
+  });
+
+  it('tells the reporter to update a same-origin server without the /api/v2 routes', async () => {
+    globalThis.navigator = { onLine: true } as Navigator;
+    installMockXMLHttpRequest((request) =>
+      request.respond(
+        404,
+        JSON.stringify({
+          success: false,
+          error: 'NOT_FOUND',
+          message: 'Route POST /api/v2/widget/submit not found',
+        })
+      )
+    );
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input).includes('/api/v2/')
+        ? new Response(JSON.stringify({ success: false, error: 'NOT_FOUND' }), { status: 404 })
+        : new Response(JSON.stringify({ success: true }), {
+            status: 200,
+          })) as unknown as typeof fetch;
+
+    const { submitReport } = await import('../../src/api/submit');
+    const { clearBuffer, getPendingCount } = await import('../../src/storage/report-buffer');
+    await clearBuffer();
+
+    await expect(
+      submitReport({
+        apiKey: 'proj_key',
+        serverUrl: 'https://example.com',
+        title: 'Bug report',
+        priority: 'medium',
+        metadata: baseMetadata,
+      })
+    ).rejects.toThrow("This site's BugPin server must be updated to 2.0.");
+    expect(await getPendingCount()).toBe(0);
+  });
+
+  it('keeps the message of a 2.0 server that rejects the API key with 404', async () => {
+    globalThis.navigator = { onLine: true } as Navigator;
+    installMockXMLHttpRequest((request) =>
+      request.respond(
+        404,
+        JSON.stringify({ success: false, error: 'INVALID_API_KEY', message: 'Invalid API key' })
+      )
+    );
+    let probes = 0;
+    globalThis.fetch = (async () => {
+      probes++;
+      return new Response('', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const { submitReport } = await import('../../src/api/submit');
+
+    await expect(
+      submitReport({
+        apiKey: 'proj_key',
+        serverUrl: 'https://example.com',
+        title: 'Bug report',
+        priority: 'medium',
+        metadata: baseMetadata,
+      })
+    ).rejects.toThrow('Invalid API key');
+    expect(probes).toBe(0);
   });
 
   it('treats a server error status from the probe as a reachable server', async () => {

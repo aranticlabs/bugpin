@@ -7,7 +7,7 @@ describe('buildWidgetConfigUrl', () => {
     const url = new URL(buildWidgetConfigUrl('proj_key', 'https://bugpin.example.com', 'npm'));
 
     expect(WIDGET_PACKAGE_VERSION).toBe(widgetPackage.version);
-    expect(url.pathname).toBe('/api/widget/config/proj_key');
+    expect(url.pathname).toBe('/api/v2/widget/config/proj_key');
     expect(url.searchParams.get('integration')).toBe('npm');
     expect(url.searchParams.get('widgetVersion')).toBe(widgetPackage.version);
   });

@@ -6,7 +6,7 @@ import {
   MAX_SUBMIT_FORM_BYTES,
   type MediaItem,
 } from './submit-form.js';
-import { buildWidgetConfigUrl } from './config-url.js';
+import { buildWidgetConfigUrl, WIDGET_API_PATH } from './config-url.js';
 import type { RecordingQuality } from '@shared/recording-quality.js';
 import type { UserActivityCapturePolicy } from '@shared/types';
 import { t } from '../i18n/index.js';
@@ -60,17 +60,13 @@ function isOnline(): boolean {
   return navigator.onLine !== false;
 }
 
-async function isServerReachable(apiKey: string, serverUrl: string): Promise<boolean> {
+async function probeServer(url: string): Promise<Response | undefined> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REACHABILITY_TIMEOUT_MS);
   try {
-    await fetch(buildWidgetConfigUrl(apiKey, serverUrl), {
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    return true;
+    return await fetch(url, { cache: 'no-store', signal: controller.signal });
   } catch {
-    return false;
+    return undefined;
   } finally {
     clearTimeout(timer);
   }
@@ -104,6 +100,13 @@ function sendSubmitRequest(
         result = JSON.parse(xhr.responseText) as SubmitResponse;
       } catch {
         result = null;
+      }
+
+      // A server without the /api/v2 routes on the same origin answers with its 404 instead
+      // of a CORS failure, so the old server check runs for it too.
+      if (xhr.status === 404 && result?.error === 'NOT_FOUND') {
+        reject(new SubmissionNetworkError());
+        return;
       }
 
       if (xhr.status < 200 || xhr.status >= 300 || !result?.success) {
@@ -177,7 +180,7 @@ export async function submitReport(
 
   if (!isOnline()) return queueReport();
 
-  const url = new URL('/api/widget/submit', serverUrl);
+  const url = new URL(`${WIDGET_API_PATH}/submit`, serverUrl);
 
   try {
     return await sendSubmitRequest(url.toString(), apiKey, formData, options);
@@ -187,8 +190,15 @@ export async function submitReport(
     // A proxy that rejects the upload (413, 502, 504) usually omits CORS headers, so the
     // browser reports it like a dropped connection. If the server still answers a simple
     // request, the upload itself was refused and retrying it later would fail the same way.
-    const reachable = await isServerReachable(apiKey, serverUrl);
+    // Servers before 2.0 have no /api/v2 routes but still serve the unversioned config.
+    // A 2.0 server answers that path with 410, which is not ok. Both checks run at once,
+    // so a report is queued no later than with a single check.
+    const [reachable, unversioned] = await Promise.all([
+      probeServer(buildWidgetConfigUrl(apiKey, serverUrl)),
+      probeServer(new URL(`/api/widget/config/${apiKey}`, serverUrl).href),
+    ]);
     if (options.signal?.aborted) throw new DOMException('Upload canceled', 'AbortError');
+    if (unversioned?.ok) throw new Error("This site's BugPin server must be updated to 2.0.");
     if (reachable) throw new Error(t('submit.error.rejected'));
     return queueReport();
   }
@@ -220,9 +230,7 @@ export async function fetchWidgetConfig(
   theme: string;
   position: string;
 }> {
-  const url = new URL(`/api/widget/config/${apiKey}`, serverUrl);
-
-  const response = await fetch(url.toString());
+  const response = await fetch(buildWidgetConfigUrl(apiKey, serverUrl));
   const result = await response.json();
 
   if (!response.ok || !result.success) {

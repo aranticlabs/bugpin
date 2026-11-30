@@ -104,6 +104,16 @@ describe('branding routes - CE features (should work)', () => {
       expect(body.config.adminThemeColors).toEqual(body.config.consoleThemeColors);
     });
 
+    it('returns only the current field on /api/v2', async () => {
+      const app = new Hono();
+      app.route('/api/v2/branding', brandingRoutes);
+      const res = await app.request('http://localhost/api/v2/branding/config');
+      const body = (await res.json()) as { config: Record<string, unknown> };
+      expect(res.status).toBe(200);
+      expect(body.config.consoleThemeColors).toEqual({ primary: '#000000', hover: '#111111' });
+      expect(body.config).not.toHaveProperty('adminThemeColors');
+    });
+
     it('returns 500 when branding config fetch fails', async () => {
       brandingService.getBrandingConfig = async () => Result.fail('GET_FAILED', 'GET_FAILED');
       const app = createApp();
@@ -316,6 +326,23 @@ describe('branding routes - EE features (returns 402)', () => {
         expect(body.code).toBe('EE_REQUIRED');
       });
     }
+
+    it('serves only the current path on /api/v2', async () => {
+      const app = new Hono();
+      app.route('/api/v2/branding', brandingRoutes);
+      const request = (path: string) =>
+        app.request(`http://localhost/api/v2/branding/${path}`, {
+          method: 'PUT',
+          headers: {
+            cookie: 'session=sess_1',
+            origin: 'http://localhost',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ lightButtonColor: '#123456' }),
+        });
+      expect((await request('console-theme-colors')).status).toBe(402);
+      expect((await request('admin-theme-colors')).status).toBe(404);
+    });
   });
 
   describe('DELETE /branding/logo/:mode', () => {

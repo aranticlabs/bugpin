@@ -1,9 +1,10 @@
 import { widgetVersionObservationsRepo } from '../database/repositories/widget-version-observations.repo.js';
 import { Result } from '../utils/result.js';
-import { compareVersions, isNewer } from '@shared/version-compare';
+import { logger } from '../utils/logger.js';
+import { compareVersions, isNewer, parseVersion } from '@shared/version-compare';
 
 // Raise only when a server release intentionally stops supporting older widget packages.
-export const MIN_SUPPORTED_WIDGET_VERSION = '1.1.3';
+export const MIN_SUPPORTED_WIDGET_VERSION = '2.0.0';
 
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_OBSERVATIONS_PER_PROJECT = 100;
@@ -13,6 +14,14 @@ export interface WidgetVersionObservationInput {
   version: string;
   origin?: string;
   referer?: string;
+}
+
+export interface WidgetConfigRequest {
+  projectId: string;
+  integration: string | undefined;
+  widgetVersion: string | undefined;
+  origin: string | undefined;
+  referer: string | undefined;
 }
 
 export interface IncompatibleWidgetProject {
@@ -70,6 +79,33 @@ export const widgetPackageCompatibilityService = {
         error instanceof Error ? error.message : String(error),
         'OBSERVATION_ERROR'
       );
+    }
+  },
+
+  /**
+   * Records the version an npm widget package sends with its config request. Hosted widgets
+   * and widgets that send no valid version are not recorded. Failures are logged, not returned.
+   */
+  async observeConfigRequest(request: WidgetConfigRequest): Promise<void> {
+    const { integration, widgetVersion } = request;
+    if (
+      integration !== 'npm' ||
+      widgetVersion === undefined ||
+      widgetVersion.length > 32 ||
+      parseVersion(widgetVersion) === null
+    )
+      return;
+    const result = await this.observe({
+      projectId: request.projectId,
+      version: widgetVersion,
+      origin: request.origin,
+      referer: request.referer,
+    });
+    if (!result.success) {
+      logger.warn('Failed to record widget package version', {
+        projectId: request.projectId,
+        error: result.error,
+      });
     }
   },
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
-import { Hono } from '../../node_modules/hono';
+import { Context, Hono } from '../../node_modules/hono';
 import { config } from '../../src/config';
 import {
   closeDatabase,
@@ -19,7 +19,11 @@ import { settingsRoutes } from '../../src/routes/api/settings';
 import { authService } from '../../src/services/auth.service';
 import { settingsCacheService } from '../../src/services/settings-cache.service';
 import { getEELicenseService } from '../../src/utils/ee';
-import { acceptLegacySettingsNames } from '../../src/utils/legacy-api-names';
+import {
+  acceptLegacySettingsNames,
+  withLegacyBrandingConfigFields,
+  withLegacySettingsNames,
+} from '../../src/utils/legacy-api-names';
 import { Result } from '../../src/utils/result';
 import type { ConsoleButtonColors, User } from '../../../../packages/shared/src/types';
 
@@ -40,6 +44,9 @@ function storedKeys(): string[] {
   ).map((row) => row.key);
 }
 
+const unversioned = new Context(new Request('http://localhost/api/settings'));
+const versioned = new Context(new Request('http://localhost/api/v2/settings'));
+
 async function putSettings(body: unknown): Promise<Response> {
   const app = new Hono();
   app.route('/settings', settingsRoutes);
@@ -57,23 +64,53 @@ async function putSettings(body: unknown): Promise<Response> {
 describe('acceptLegacySettingsNames', () => {
   it('leaves bodies without adminButton unchanged', () => {
     const body = { appName: 'BugPin' };
-    expect(acceptLegacySettingsNames(body)).toBe(body);
-    expect(acceptLegacySettingsNames(null)).toBeNull();
-    expect(acceptLegacySettingsNames('text')).toBe('text');
+    expect(acceptLegacySettingsNames(body, unversioned)).toBe(body);
+    expect(acceptLegacySettingsNames(null, unversioned)).toBeNull();
+    expect(acceptLegacySettingsNames('text', unversioned)).toBe('text');
     const list = [{ adminButton: {} }];
-    expect(acceptLegacySettingsNames(list)).toBe(list);
+    expect(acceptLegacySettingsNames(list, unversioned)).toBe(list);
   });
 
   it('reads adminButton as consoleButton', () => {
-    expect(acceptLegacySettingsNames({ appName: 'BugPin', adminButton: { a: 1 } })).toEqual({
+    expect(
+      acceptLegacySettingsNames({ appName: 'BugPin', adminButton: { a: 1 } }, unversioned)
+    ).toEqual({
       appName: 'BugPin',
       consoleButton: { a: 1 },
     });
   });
 
   it('prefers consoleButton when both are sent', () => {
-    expect(acceptLegacySettingsNames({ adminButton: { a: 1 }, consoleButton: { b: 2 } })).toEqual({
+    expect(
+      acceptLegacySettingsNames({ adminButton: { a: 1 }, consoleButton: { b: 2 } }, unversioned)
+    ).toEqual({
       consoleButton: { b: 2 },
+    });
+  });
+
+  it('leaves adminButton in place on /api/v2', () => {
+    const body = { adminButton: { a: 1 } };
+    expect(acceptLegacySettingsNames(body, versioned)).toBe(body);
+  });
+});
+
+describe('legacy response fields', () => {
+  const colors = { ...DEFAULT_CONSOLE_BUTTON };
+
+  it('adds adminButton and adminThemeColors on the unversioned API only', () => {
+    expect(withLegacySettingsNames(unversioned, { consoleButton: colors })).toEqual({
+      consoleButton: colors,
+      adminButton: colors,
+    });
+    expect(withLegacySettingsNames(versioned, { consoleButton: colors })).toEqual({
+      consoleButton: colors,
+    });
+    expect(withLegacyBrandingConfigFields(unversioned, { consoleThemeColors: colors })).toEqual({
+      consoleThemeColors: colors,
+      adminThemeColors: colors,
+    });
+    expect(withLegacyBrandingConfigFields(versioned, { consoleThemeColors: colors })).toEqual({
+      consoleThemeColors: colors,
     });
   });
 });
@@ -155,6 +192,42 @@ describe('legacy settings names on the unversioned API', () => {
 
     expect(res.status).toBe(402);
     expect(storedKeys()).toEqual([]);
+  });
+
+  it('rejects adminButton on /api/v2 and returns only consoleButton', async () => {
+    const app = new Hono();
+    app.route('/api/v2/settings', settingsRoutes);
+    const request = (body: unknown) =>
+      app.request('http://localhost/api/v2/settings', {
+        method: 'PUT',
+        headers: {
+          cookie: 'session=sess_1',
+          origin: 'http://localhost',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+
+    const rejected = await request({ adminButton: { lightButtonColor: '#123456' } });
+    expect(rejected.status).toBe(400);
+    expect(storedKeys()).toEqual([]);
+
+    const accepted = await request({ consoleButton: { lightButtonColor: '#123456' } });
+    expect(accepted.status).toBe(200);
+    const body = (await accepted.json()) as { settings: Record<string, unknown> };
+    expect(body.settings.consoleButton).toEqual({
+      ...DEFAULT_CONSOLE_BUTTON,
+      lightButtonColor: '#123456',
+    });
+    expect(body.settings).not.toHaveProperty('adminButton');
+
+    const read = await app.request('http://localhost/api/v2/settings', {
+      headers: { cookie: 'session=sess_1' },
+    });
+    expect(read.status).toBe(200);
+    expect(((await read.json()) as { settings: object }).settings).not.toHaveProperty(
+      'adminButton'
+    );
   });
 
   it('returns both fields from GET with the same value', async () => {

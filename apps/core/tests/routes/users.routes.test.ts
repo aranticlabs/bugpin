@@ -436,6 +436,12 @@ describe('users routes', () => {
   });
 
   it('uploads avatar and updates user', async () => {
+    let storedUrl: string | undefined;
+    const updateAvatar = usersService.updateAvatar;
+    usersService.updateAvatar = async (userId, avatarUrl) => {
+      storedUrl = avatarUrl;
+      return updateAvatar(userId, avatarUrl);
+    };
     const formData = new FormData();
     formData.append('file', new File(['avatar'], 'avatar.png', { type: 'image/png' }));
     const app = createApp();
@@ -445,6 +451,8 @@ describe('users routes', () => {
       body: formData,
     });
     expect(res.status).toBe(200);
+    expect(storedUrl).toMatch(/^\/api\/v2\/users\/me\/avatar\/[^/]+$/);
+    expect(((await res.json()) as { avatarUrl: string }).avatarUrl).toBe(storedUrl!);
   });
 
   it('returns 400 when avatar update fails', async () => {

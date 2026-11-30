@@ -8,5 +8,10 @@
     "rootDir": "../.."
   },
   "include": ["./src/**/*.ts", "./src/**/*.tsx", "../../packages/shared/src/**/*.ts"],
-  "exclude": ["node_modules", "dist", "../../packages/shared/src/version-compare.ts"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "../../packages/shared/src/version-compare.ts",
+    "../../packages/shared/src/console-base-path.ts"
+  ]
 }

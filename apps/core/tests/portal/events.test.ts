@@ -15,6 +15,10 @@ import { realtimeService } from '../../src/services/realtime.service';
 import { settingsCacheService } from '../../src/services/settings-cache.service';
 import { settingsRepo } from '../../src/database/repositories/settings.repo';
 import { Result } from '../../src/utils/result';
+import { Hono } from '../../node_modules/hono';
+import { successorVersionLink } from '../../src/middleware/successor-link';
+import { portalRoutes } from '../../src/routes/portal';
+import { routingPath } from '../../src/utils/api-version';
 import { createPortalTestApp, openPortalDatabase, portalOrigin, portalPost } from './helpers';
 
 let close: () => void;
@@ -107,6 +111,29 @@ function captureHeartbeat() {
 function publish(type: 'report.updated' | 'message.created' = 'report.updated') {
   realtimeService.publish(type, { reportId, projectId });
 }
+
+it.each(['/api', '/api/v2'])(
+  'streams on %s with the successor link on the unversioned path',
+  async (form) => {
+    const versioned = new Hono({ getPath: routingPath });
+    versioned.use('/api/*', successorVersionLink);
+    versioned.route('/api/portal', portalRoutes);
+    const response = await versioned.request(`${portalOrigin}${form}/portal/events`, {
+      headers: { Cookie: owner.cookie },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
+    expect(response.headers.get('link')).toBe(
+      form === '/api' ? '</api/v2/portal/events>; rel="successor-version"' : null
+    );
+    const reader = response.body!.getReader();
+    readers.push(reader);
+    expect(decode(await reader.read())).toBe(': connected\n\n');
+    publish();
+    expect(decode(await reader.read())).toContain('report.updated');
+  }
+);
 
 it('sends only owned allowlisted hints, taking the project from storage and excluding staff activity and raw payload fields', async () => {
   const reader = await open();

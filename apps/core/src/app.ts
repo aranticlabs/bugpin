@@ -12,6 +12,12 @@ import { portalCsp } from './middleware/portal-csp.js';
 import { config } from './config.js';
 import { logger } from './utils/logger.js';
 import { widgetCors } from './middleware/cors.js';
+import { successorVersionLink } from './middleware/successor-link.js';
+import {
+  recordUnversionedWidgetConfig,
+  rejectUnversionedWidgetApi,
+} from './middleware/unsupported-widget.js';
+import { API_V2_BASE_PATH, routingPath } from './utils/api-version.js';
 import { serveConsole, serveBranding, serveEmailIcon, servePortal } from './routes/static.js';
 import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 
@@ -46,10 +52,14 @@ function redirectToConsoleRoot(c: Context): Response {
 const EMAIL_IMAGE_PATH = /^\/branding\/(?:email\/|(?:light|dark)\/logo[-.])/;
 
 export function createApp(): Hono {
-  const app = new Hono();
+  // `/api/v2` is translated to `/api` here and nowhere else. The router is mounted once, so
+  // every path rule below and in the routes applies to both forms.
+  const app = new Hono({ getPath: routingPath });
 
   // Global Middleware
 
+  // First, so the link also reaches responses that later middleware rejects
+  app.use('/api/*', successorVersionLink);
   app.use('*', proxyTrust);
   app.use('*', hostRouting);
 
@@ -94,6 +104,8 @@ export function createApp(): Hono {
 
   // CORS applies to the public widget API only; every other route stays same-origin
   app.use('/api/widget/*', widgetCors);
+  app.use('/api/widget/config/:apiKey', recordUnversionedWidgetConfig);
+  app.use('/api/widget/*', rejectUnversionedWidgetApi);
 
   app.use('*', requestBodyLimit);
 
@@ -162,7 +174,7 @@ export function createApp(): Hono {
       success: true,
       message: 'BugPin API Server',
       version: config.version,
-      docs: '/api',
+      docs: API_V2_BASE_PATH,
     });
   });
 

@@ -293,7 +293,7 @@ it('accepts files-only messages and rejects empty, long, forged, or excessive at
   const dto = ((await response.json()) as { message: PortalMessage }).message;
   expect(dto.body).toBe('');
   expect(dto.files).toHaveLength(1);
-  expect(dto.files[0].url).toBe(`/api/portal/reports/${reportId}/files/${dto.files[0].id}`);
+  expect(dto.files[0].url).toBe(`/api/v2/portal/reports/${reportId}/files/${dto.files[0].id}`);
   const excessive = new FormData();
   for (let i = 0; i < 6; i++) excessive.append('files[]', image());
   expect((await multipart(`/reports/${reportId}/messages`, excessive)).status).toBe(400);
