@@ -21,6 +21,8 @@ Embeddable visual bug reporting widget for web applications. Capture screenshots
 npm install @arantic/bugpin-widget
 ```
 
+Widget 2.0.0 requires BugPin 2.x, and BugPin 2.0 requires widget 2.0.0 or later. When upgrading, update BugPin first, then the widget.
+
 ## Usage
 
 ```javascript
@@ -154,7 +156,8 @@ If the widget cannot reach the server, it stores the report in the browser and s
 once the connection is back, and tells the reporter so. Each report carries a submission id, so
 retries never create a second report. If the server is reachable but the upload is rejected on the
 way, for example by a reverse proxy size limit, the reporter is asked to remove or shrink attachments
-and try again.
+and try again. If the server runs a BugPin version older than 2.0, the report is not stored
+and the reporter is told that the server must be updated.
 
 ## Privacy and diagnostic capture
 
