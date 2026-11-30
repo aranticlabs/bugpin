@@ -1,0 +1,105 @@
+# Local development: docker compose -f deploy/docker-compose.local.yml up --build -V
+# -V renews anonymous node_modules volumes after rebuilding dependencies.
+name: bugpin-local
+
+x-dev: &dev
+  build:
+    context: ..
+    target: dev
+  init: true
+  environment: &environment
+    NODE_ENV: development
+
+services:
+  bugpin-core:
+    <<: *dev
+    container_name: bugpin-core-local
+    command: bun run dev:core
+    environment:
+      <<: *environment
+      PORT: '4300'
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+      TRUST_PROXY: 'false'
+      # Used only while the Application URL setting is empty.
+      APP_URL: http://localhost:7300
+    expose:
+      - '4300'
+    volumes:
+      - ../data:/data
+      - ../apps/core:/app/apps/core
+      - ../packages/shared:/app/packages/shared
+      - ../apps/widget:/app/apps/widget
+      # Empty in CE-only checkouts.
+      - ../ee:/app/ee
+      - ../apps/console/public/branding:/app/apps/console/public/branding:ro
+      - /app/apps/core/node_modules
+      - /app/apps/widget/node_modules
+      - /app/packages/shared/node_modules
+      - /app/ee/node_modules
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'bun',
+          '-e',
+          "fetch('http://127.0.0.1:4300/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  bugpin-widget:
+    <<: *dev
+    container_name: bugpin-widget-local
+    command: bun run dev:widget
+    volumes:
+      - ../apps/widget:/app/apps/widget
+      - ../packages/shared:/app/packages/shared
+      - /app/apps/widget/node_modules
+      - /app/packages/shared/node_modules
+
+  bugpin-console:
+    <<: *dev
+    container_name: bugpin-console-local
+    command: bun run dev:console
+    environment:
+      <<: *environment
+      BUGPIN_DEV_HOST: 0.0.0.0
+      BUGPIN_API_PROXY_TARGET: http://bugpin-core:4300
+      BUGPIN_PORTAL_DEV_TARGET: http://bugpin-portal:7310
+    ports:
+      - '127.0.0.1:7300:7300'
+    volumes:
+      - ../apps/console:/app/apps/console
+      - ../packages/shared:/app/packages/shared
+      - ../packages/shared-ui:/app/packages/shared-ui
+      - /app/apps/console/node_modules
+      - /app/packages/shared/node_modules
+      - /app/packages/shared-ui/node_modules
+    depends_on:
+      bugpin-core:
+        condition: service_healthy
+      bugpin-portal:
+        condition: service_started
+
+  bugpin-portal:
+    <<: *dev
+    container_name: bugpin-portal-local
+    command: bun run dev:portal
+    environment:
+      <<: *environment
+      BUGPIN_DEV_HOST: 0.0.0.0
+      BUGPIN_API_PROXY_TARGET: http://bugpin-core:4300
+    ports:
+      - '127.0.0.1:7310:7310'
+    volumes:
+      - ../apps/portal:/app/apps/portal
+      - ../packages/shared:/app/packages/shared
+      - ../packages/shared-ui:/app/packages/shared-ui
+      - /app/apps/portal/node_modules
+      - /app/packages/shared/node_modules
+      - /app/packages/shared-ui/node_modules
+    depends_on:
+      bugpin-core:
+        condition: service_healthy

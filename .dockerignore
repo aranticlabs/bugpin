@@ -3,12 +3,17 @@ node_modules/
 **/node_modules/
 
 # Build outputs (rebuilt in container)
-dist/
+**/dist/
 
 # Data directory
 data/
 
 # Development files
+.claude/
+.codegraph/
+scripts/*
+!scripts/seed/
+apps/console/prototypes/
 *.log
 server.log
 .server.pid
@@ -42,6 +47,9 @@ docs/
 playwright-report/
 test-results/
 tests/
+apps/*/tests/
+packages/*/tests/
+tools/tests/
 **/*.test.ts
 **/*.spec.ts
 coverage/

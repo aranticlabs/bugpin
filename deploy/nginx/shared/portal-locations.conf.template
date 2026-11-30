@@ -27,3 +27,9 @@ location = /api/portal/events {
     proxy_buffering off;
     proxy_cache off;
 }
+
+location = /api/v2/portal/events {
+    include /etc/nginx/conf.d/shared/proxy-defaults.conf;
+    proxy_buffering off;
+    proxy_cache off;
+}

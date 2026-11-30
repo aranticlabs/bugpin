@@ -12,7 +12,7 @@ variable "APP_VERSION" {
 }
 
 group "default" {
-  targets = ["server", "admin", "portal", "production"]
+  targets = ["core", "console", "portal", "production"]
 }
 
 target "_common" {
@@ -23,20 +23,20 @@ target "_common" {
   labels = jsondecode(IMAGE_LABELS)
 }
 
-target "server" {
+target "core" {
   inherits = ["_common"]
-  target = "server"
-  cache-from = ["type=gha,scope=bugpin-server"]
-  cache-to = ["type=gha,scope=bugpin-server,mode=max"]
-  tags = [for tag in jsondecode(IMAGE_TAGS) : "${REGISTRY}/bugpin-server:${tag}"]
+  target = "core"
+  cache-from = ["type=gha,scope=bugpin-core"]
+  cache-to = ["type=gha,scope=bugpin-core,mode=max"]
+  tags = [for tag in jsondecode(IMAGE_TAGS) : "${REGISTRY}/bugpin-core:${tag}"]
 }
 
-target "admin" {
+target "console" {
   inherits = ["_common"]
-  target = "admin"
-  cache-from = ["type=gha,scope=bugpin-admin"]
-  cache-to = ["type=gha,scope=bugpin-admin,mode=max"]
-  tags = [for tag in jsondecode(IMAGE_TAGS) : "${REGISTRY}/bugpin-admin:${tag}"]
+  target = "console"
+  cache-from = ["type=gha,scope=bugpin-console"]
+  cache-to = ["type=gha,scope=bugpin-console,mode=max"]
+  tags = [for tag in jsondecode(IMAGE_TAGS) : "${REGISTRY}/bugpin-console:${tag}"]
 }
 
 target "portal" {

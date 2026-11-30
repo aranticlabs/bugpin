@@ -21,6 +21,7 @@ server {
     }
     location = / { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
     location /api/portal/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
+    location /api/v2/portal/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
     location /branding/ { include /etc/nginx/conf.d/shared/proxy-defaults.conf; }
     location / { return 404; }
 }

@@ -17,10 +17,10 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-== Widget (src/widget) ==
+== Widget (apps/widget) ==
 
 The widget component is licensed under the MIT License.
-See src/widget/LICENSE for the full license text.
+See apps/widget/LICENSE for the full license text.
 
 == Enterprise Edition ==
 

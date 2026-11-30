@@ -99,7 +99,7 @@ jobs:
           set -o pipefail
           git ls-remote --tags --refs "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" 'v*' \
             | sed 's#.*refs/tags/##' \
-            | bun run src/server/scripts/floating-image-tags.ts "${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            | bun run tools/floating-image-tags.ts "${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Extract metadata (tags, labels)
         id: meta

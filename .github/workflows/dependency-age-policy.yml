@@ -38,7 +38,7 @@ jobs:
               bun.lock bun.lockb package.json ':(glob)**/package.json' \
               bunfig.toml ':(glob)**/bunfig.toml' .npmrc ':(glob)**/.npmrc' \
               ee .gitmodules .github/workflows \
-              src/server/scripts/check-dependency-age.ts tests/server/dependency-age.test.ts)
+              tools/check-dependency-age.ts tools/tests/dependency-age.test.ts)
             if [ -z "$changes" ]; then
               check=none
             else
@@ -88,7 +88,7 @@ jobs:
 
       - name: Test release age checks
         if: steps.scope.outputs.check != 'none'
-        run: bun test tests/server/dependency-age.test.ts
+        run: bun test ./tools/tests/dependency-age.test.ts
 
       - name: Check dependency release age
         id: age
@@ -112,7 +112,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           lockfiles=(bun.lock)
           if [ "$CHECK_SCOPE" = all ]; then lockfiles+=(ee/bun.lock); fi
-          bun run src/server/scripts/check-dependency-age.ts "${lockfiles[@]}" --request-approval
+          bun run tools/check-dependency-age.ts "${lockfiles[@]}" --request-approval
 
       - name: Verify admin approval protection
         if: steps.age.outputs.approval_required == 'true'

@@ -18,7 +18,7 @@ uploads/
 .env
 .env.*
 !.env.example
-!deploy/.env.portal-host.example
+!deploy/.env.portal.example
 
 # Scripts with credentials
 /scripts/
@@ -53,7 +53,7 @@ GEMINI.md
 
 # Development docs
 docs-dev/
-/src/admin/prototypes/
+/apps/console/prototypes/
 
 # Testing
 coverage/

@@ -34,7 +34,7 @@ Required compiler options: `strict`, `noImplicitAny`, `strictNullChecks`, `noUnu
 
 ### Result Pattern
 
-Located in `src/server/utils/result.ts`:
+Located in `apps/core/src/utils/result.ts`:
 
 ```typescript
 import { Result } from '../utils/result';
@@ -214,7 +214,7 @@ Services and repositories are module singletons imported directly (`import { rep
 
 Server imports of local files use the `.js` extension.
 
-The Admin Console (`src/admin/`) and Reporter Portal (`src/portal/`) share React presentation through `@shared-ui/*` in `src/shared-ui/`. Keep API clients, authentication and routing in the frontend that owns them. Pass data and callbacks into shared components so they can render independently of either application, the server and drag-and-drop libraries.
+The Admin Console (`apps/console/`) and Reporter Portal (`apps/portal/`) share React presentation through `@shared-ui/*` in `packages/shared-ui/src/`. Keep API clients, authentication and routing in the frontend that owns them. Pass data and callbacks into shared components so they can render independently of either application, the server and drag-and-drop libraries.
 
 ## Code Style
 
@@ -261,14 +261,14 @@ Numbers use regular digits. Don't add `tabular-nums`: Geist's fixed-width digits
 | Integration | API                                    | Full request/response with test DB      |
 | Component   | Widget, Admin Console, Reporter Portal | Rendered components and hooks           |
 
-Server tests live in `tests/server/`. Shared code and dependency boundary tests live in `tests/shared/`. Each frontend has its own tests in `src/admin/tests/`, `src/portal/tests/` and `src/widget/tests/`. Enterprise Edition tests live in `ee/tests/`.
+Each app keeps its tests in its own `tests/` directory, such as `apps/core/tests/`. Shared code tests live in `packages/shared/tests/`, and shared UI dependency boundary tests live in `packages/shared-ui/tests/`. CI and release script tests live in `tools/tests/`. The root `tests/` directory covers cross-app integration, deployment and release. Enterprise Edition tests live in `ee/tests/`.
 
 ### Mocking with Bun
 
 ```typescript
 import { describe, it, expect, spyOn, afterEach } from 'bun:test';
-import { reportsService } from '../../src/server/services/reports.service';
-import { reportsRepo } from '../../src/server/database/repositories/reports.repo';
+import { reportsService } from '../src/services/reports.service';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
 
 describe('reportsService.update', () => {
   afterEach(() => {
@@ -287,7 +287,7 @@ describe('reportsService.update', () => {
 
 ### Adding a New Feature
 
-1. **Define types** in `src/shared/types.ts` (`@shared/types`) or repository interfaces
+1. **Define types** in `packages/shared/src/types.ts` (`@shared/types`) or repository interfaces
 2. **Create repository method** in `database/repositories/`
 3. **Add service logic** with Result pattern in `services/`
 4. **Add route handler** that delegates to service in `routes/`

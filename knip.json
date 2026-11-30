@@ -14,15 +14,20 @@
   "workspaces": {
     ".": {
       "project": ["**/*.{ts,tsx,js,jsx}", "!ee/**"],
-      "entry": ["tests/**/*.test.ts", "tests/fixtures/*.ts"]
+      "entry": [
+        "tests/**/*.test.ts",
+        "tests/integration/*-cases.ts",
+        "tools/*.ts",
+        "tools/tests/**/*.test.ts"
+      ]
     },
-    "src/widget": {
+    "apps/widget": {
       "entry": ["tests/browser/*.ts", "tests/browser/*.tsx"]
     },
-    "src/server": {
-      "entry": ["scripts/*.ts"]
+    "apps/core": {
+      "entry": ["src/scripts/*.ts", "tests/**/*.test.ts", "tests/fixtures/*.ts"]
     },
-    "src/portal": {
+    "apps/portal": {
       "entry": ["tests/**/*.test.{ts,tsx}"]
     }
   }

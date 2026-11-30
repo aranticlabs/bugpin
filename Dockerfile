@@ -16,11 +16,12 @@ WORKDIR /app
 # Install dependencies first (better layer caching)
 # Copy package manifests and the required lockfile
 COPY package.json bun.lock ./
-COPY src/server/package.json ./src/server/
-COPY src/admin/package.json ./src/admin/
-COPY src/widget/package.json ./src/widget/
-COPY src/portal/package.json ./src/portal/
-COPY src/shared-ui/package.json ./src/shared-ui/
+COPY apps/console/package.json ./apps/console/
+COPY apps/core/package.json ./apps/core/
+COPY apps/portal/package.json ./apps/portal/
+COPY apps/widget/package.json ./apps/widget/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/shared-ui/package.json ./packages/shared-ui/
 
 # Install the exact dependency graph from the committed lockfile
 RUN bun install --frozen-lockfile
@@ -31,14 +32,14 @@ COPY . .
 FROM dev AS builder
 
 # Stamp version from build arg (set by CI from git tag) into package.json
-# so both the admin build and server runtime pick it up automatically
+# so both the Admin Console build and server runtime pick it up automatically
 ARG APP_VERSION
 RUN if [ -n "$APP_VERSION" ]; then \
     bun -e "const fs=require('fs');const p='./package.json';const j=JSON.parse(fs.readFileSync(p));j.version='$APP_VERSION';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"; \
   fi
 
 # Build Admin Console, reporter portal, and widget
-RUN bun run build:admin && bun run build:portal && bun run build:widget
+RUN bun run build:console && bun run build:portal && bun run build:widget
 
 # Build EE module (compile TypeScript to JavaScript) if submodule is present
 # Create stub files for CE-only builds so COPY commands don't fail
@@ -60,30 +61,32 @@ RUN apk update && apk upgrade --no-cache && apk add --no-cache tini wget
 
 # Copy the workspace manifests and lockfile before installing server dependencies
 COPY package.json bun.lock ./
-COPY src/server/package.json ./src/server/
-COPY src/admin/package.json ./src/admin/
-COPY src/widget/package.json ./src/widget/
-COPY src/portal/package.json ./src/portal/
-COPY src/shared-ui/package.json ./src/shared-ui/
-RUN bun install --production --frozen-lockfile --filter @bugpin/server
+COPY apps/console/package.json ./apps/console/
+COPY apps/core/package.json ./apps/core/
+COPY apps/portal/package.json ./apps/portal/
+COPY apps/widget/package.json ./apps/widget/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/shared-ui/package.json ./packages/shared-ui/
+RUN bun install --production --frozen-lockfile --filter @bugpin/core
 
 # The server reads its version from the root manifest, so use the stamped copy
 COPY --from=builder /app/package.json ./package.json
 
 # Copy server source (Bun runs TypeScript directly)
-COPY src/server ./src/server
-COPY src/shared ./src/shared
+COPY apps/core/src ./apps/core/src
+COPY apps/core/tsconfig.json ./apps/core/tsconfig.json
+COPY packages/shared ./packages/shared
 
 # Copy Enterprise Edition compiled output only (no TypeScript source)
 COPY --from=builder /app/ee/dist ./ee/dist
 COPY --from=builder /app/ee/package.json ./ee/package.json
 COPY --from=builder /app/ee/tsconfig.json ./ee/tsconfig.json
 
-# Copy entire widget source directory (includes dist/ and test-widget.html)
-COPY --from=builder /app/src/widget ./src/widget
+# The widget manifest is already present from the dependency install.
+COPY --from=builder /app/apps/widget/dist ./apps/widget/dist
 
 # Copy default branding assets (required for fallback when no custom branding uploaded)
-COPY --from=builder /app/src/admin/public/branding ./src/admin/public/branding
+COPY --from=builder /app/apps/console/public/branding ./apps/console/public/branding
 
 # Create data directory and fix permissions for bun user
 RUN mkdir -p /data/uploads /run/bugpin && chown -R bun:bun /data /app /run/bugpin
@@ -105,9 +108,9 @@ USER bun
 ENTRYPOINT ["/sbin/tini", "--"]
 
 # Start server
-CMD ["bun", "run", "src/server/index.ts"]
+CMD ["bun", "run", "apps/core/src/index.ts"]
 
-FROM runtime AS server
+FROM runtime AS core
 ENV PORT=4300 TRUST_PROXY=token PROXY_TOKEN_FILE=/run/bugpin/proxy-token
 EXPOSE 4300
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
@@ -120,8 +123,8 @@ RUN apk upgrade --no-cache && apk add --no-cache curl ca-certificates && \
     mkdir -p /etc/nginx/conf.d/shared && chown -R nginx:nginx /etc/nginx/conf.d
 COPY deploy/nginx/shared/ /etc/nginx/templates/shared/
 COPY --chmod=755 deploy/nginx/15-bugpin.envsh /docker-entrypoint.d/15-bugpin.envsh
-ENV BUGPIN_SERVER_URL=http://bugpin-server:4300 \
-    BUGPIN_SERVER_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
+ENV BUGPIN_CORE_URL=http://bugpin-core:4300 \
+    BUGPIN_CORE_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
     BUGPIN_RESOLVER=127.0.0.11 \
     BUGPIN_PUBLIC_SCHEME=http \
     BUGPIN_TRUSTED_PROXIES= \
@@ -129,13 +132,13 @@ ENV BUGPIN_SERVER_URL=http://bugpin-server:4300 \
     NGINX_ENVSUBST_FILTER=^BUGPIN_
 USER nginx
 
-FROM frontend AS admin
-COPY deploy/nginx/admin.conf.template /etc/nginx/templates/default.conf.template
-COPY --from=builder /app/dist/admin /usr/share/nginx/html/admin
+FROM frontend AS console
+COPY deploy/nginx/console.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=builder /app/dist/console /usr/share/nginx/html/console
 COPY --from=builder /app/dist/portal /usr/share/nginx/html/reporter-portal
 EXPOSE 7300
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD curl --fail --silent http://127.0.0.1:7300/admin-health > /dev/null || exit 1
+  CMD curl --fail --silent http://127.0.0.1:7300/console-health > /dev/null || exit 1
 
 FROM frontend AS portal
 COPY deploy/nginx/portal.conf.template /etc/nginx/templates/default.conf.template
@@ -147,5 +150,5 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 # The final target preserves the default single-image build.
 FROM runtime AS production
 EXPOSE 7300
-COPY --from=builder /app/dist/admin ./dist/admin
+COPY --from=builder /app/dist/console ./dist/console
 COPY --from=builder /app/dist/portal ./dist/portal

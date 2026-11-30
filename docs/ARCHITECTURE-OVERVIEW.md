@@ -5,55 +5,33 @@ Quick reference for new developers to understand the BugPin codebase structure.
 ## Directory Structure
 
 ```
-src/
-├── server/                 # Bun + Hono backend
-│   ├── app.ts              # Hono app setup
-│   ├── config.ts           # Environment configuration
-│   ├── routes/
-│   │   ├── api/            # Admin Console API handlers
-│   │   └── widget/         # Widget submission endpoint
-│   ├── services/           # Business logic, validation
-│   │   └── integrations/   # GitHub sync and other integrations
-│   ├── database/
-│   │   ├── database.ts     # SQLite connection
-│   │   ├── migrations/     # SQL migration files
-│   │   └── repositories/   # Data access layer (*.repo.ts)
-│   │       └── interfaces.ts
-│   ├── storage/
-│   │   └── files.ts        # File system operations
-│   ├── middleware/         # Auth, validation, rate limiting, CORS
-│   ├── i18n/               # Server-side labels and email defaults
-│   ├── types/              # EE plugin contract
-│   └── utils/
-│       ├── result.ts       # Result type and helpers
-│       └── ee-hooks.ts     # Extension points for Enterprise Edition
-├── admin/                  # React Admin Console
-│   ├── pages/
-│   ├── components/
-│   │   └── ui/             # shadcn/ui components
-│   ├── contexts/           # Auth, branding, theme providers
-│   ├── hooks/
-│   ├── lib/
-│   └── api/
+apps/
+├── console/                # React Admin Console
+│   ├── src/                # Pages, components, contexts, hooks and API client
+│   ├── public/             # Branding and image assets
+│   └── tests/
+├── core/                   # Bun + Hono backend
+│   ├── src/                # Routes, services, database and storage
+│   └── tests/
 ├── portal/                 # React Reporter Portal
 │   ├── src/                # Pages, portal API client, auth, branding and locales
-│   └── tests/              # Reporter Portal component and integration tests
-├── shared-ui/              # React presentation shared by the Admin Console and Reporter Portal
-│   ├── components/         # UI primitives, report board and media viewers
-│   ├── lib/                # Presentation helpers
-│   ├── styles/             # Base styles and design tokens
-│   └── theme/              # Theme provider and button colors
-├── widget/                 # Preact embeddable widget
-│   ├── components/
-│   ├── capture/            # Screenshot and screen recording
-│   ├── annotate/           # Annotation canvas
-│   ├── api/                # Report submission
-│   ├── hooks/
-│   ├── i18n/
-│   └── storage/            # IndexedDB offline queue and drafts
-└── shared/                 # Types and helpers shared between packages (@shared/*)
-
-tests/                      # Server and shared tests
+│   └── tests/
+└── widget/                 # Preact embeddable widget
+    ├── src/                # Capture, annotation, report submission and offline queue
+    ├── scripts/            # Widget build and release scripts
+    └── tests/
+packages/
+├── shared/                 # Types and helpers (@shared/*)
+│   ├── src/
+│   └── tests/
+└── shared-ui/              # React components, styles and theme helpers (@shared-ui/*)
+    ├── src/
+    └── tests/
+tools/                      # CI and release scripts, with tests in tools/tests/
+tests/
+├── integration/            # Tests spanning applications
+├── deploy/                 # Deployment configuration and live nginx tests
+└── release/                # Widget package verification
 ee/                         # Enterprise Edition (git submodule)
 ```
 
@@ -86,7 +64,9 @@ Client Request
 
 ## Key Directories
 
-### Server (`src/server/`)
+### Core (`apps/core/src/`)
+
+Core is the backend for both Community Edition and Enterprise Edition.
 
 | Directory                | Purpose                                                       |
 | ------------------------ | ------------------------------------------------------------- |
@@ -98,7 +78,9 @@ Client Request
 | `middleware/`            | Request processing (auth, validation, rate limiting).         |
 | `utils/`                 | Shared utilities (Result, ID generation, logger, EE hooks).   |
 
-### Admin Console (`src/admin/`)
+### Admin Console (`apps/console/src/`)
+
+The Admin Console is served at `/console/`. In the standard Compose deployment, `bugpin-console` serves its static files and proxies API requests to `bugpin-core`.
 
 | Directory     | Purpose                                                   |
 | ------------- | --------------------------------------------------------- |
@@ -109,15 +91,15 @@ Client Request
 | `lib/`        | Framework-free helpers (formatting, exports, API errors). |
 | `api/`        | API client functions.                                     |
 
-### Reporter Portal (`src/portal/`)
+### Reporter Portal (`apps/portal/`)
 
-The Reporter Portal has its own Vite entry point and API client for `/api/portal`. Its pages, sign-in flows and branding live in `src/portal/src/`. Component and integration tests live in `src/portal/tests/`.
+The Reporter Portal has its own Vite entry point and API client for `/api/portal`. Its pages, sign-in flows and branding live in `apps/portal/src/`. Component and integration tests live in `apps/portal/tests/`.
 
-### Shared presentation (`src/shared-ui/`)
+### Shared presentation (`packages/shared-ui/src/`)
 
 The Admin Console and Reporter Portal import UI primitives, the report board, media viewers, styles and theme helpers through `@shared-ui/*`. App-specific data fetching, permissions and drag-and-drop behavior belong to the consuming frontend.
 
-### Widget (`src/widget/`)
+### Widget (`apps/widget/src/`)
 
 | Directory     | Purpose                                      |
 | ------------- | -------------------------------------------- |
