@@ -107,8 +107,8 @@ export function mockSettingsServer(overrides: Settings = {}) {
   };
 
   server.use(
-    http.get('/api/settings', () => HttpResponse.json({ success: true, settings: stored })),
-    http.put('/api/settings', async ({ request }) => {
+    http.get('/api/v2/settings', () => HttpResponse.json({ success: true, settings: stored })),
+    http.put('/api/v2/settings', async ({ request }) => {
       const body: unknown = await request.json();
       if (!isObject(body)) return HttpResponse.json({ success: false }, { status: 400 });
       puts.push(body);

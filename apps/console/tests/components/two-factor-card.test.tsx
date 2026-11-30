@@ -36,7 +36,9 @@ const status: TwoFactorStatus = {
 };
 
 function renderCard() {
-  server.use(http.get('/api/auth/two-factor', () => HttpResponse.json({ success: true, status })));
+  server.use(
+    http.get('/api/v2/auth/two-factor', () => HttpResponse.json({ success: true, status }))
+  );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -54,7 +56,7 @@ describe('TwoFactorCard authenticator app setup', () => {
     const user = userEvent.setup();
     let setupCalled = false;
     server.use(
-      http.post('/api/auth/two-factor/totp/setup', () => {
+      http.post('/api/v2/auth/two-factor/totp/setup', () => {
         setupCalled = true;
         return HttpResponse.json({ success: true, secret: 'S', otpauthUri: 'otpauth://totp/x' });
       })
@@ -73,7 +75,7 @@ describe('TwoFactorCard authenticator app setup', () => {
     const user = userEvent.setup();
     let setupBody: unknown = null;
     server.use(
-      http.post('/api/auth/two-factor/totp/setup', async ({ request }) => {
+      http.post('/api/v2/auth/two-factor/totp/setup', async ({ request }) => {
         setupBody = await request.json();
         return HttpResponse.json({
           success: true,
@@ -126,7 +128,7 @@ describe('TwoFactorCard passkey registration', () => {
     const user = userEvent.setup();
     let optionsBody: unknown = null;
     server.use(
-      http.post('/api/auth/passkeys/register/options', async ({ request }) => {
+      http.post('/api/v2/auth/passkeys/register/options', async ({ request }) => {
         optionsBody = await request.json();
         return HttpResponse.json({ success: true, options: { challenge: 'challenge-1' } });
       })
@@ -187,7 +189,7 @@ describe('TwoFactorCard passkeys', () => {
     const user = userEvent.setup();
     let removeBody: unknown = null;
     server.use(
-      http.delete('/api/auth/passkeys/pk_1', async ({ request }) => {
+      http.delete('/api/v2/auth/passkeys/pk_1', async ({ request }) => {
         removeBody = await request.json();
         return HttpResponse.json({ success: true });
       })
@@ -206,7 +208,7 @@ describe('TwoFactorCard passkeys', () => {
     const user = userEvent.setup();
     let renameBody: unknown = null;
     server.use(
-      http.patch('/api/auth/passkeys/pk_1', async ({ request }) => {
+      http.patch('/api/v2/auth/passkeys/pk_1', async ({ request }) => {
         renameBody = await request.json();
         return HttpResponse.json({ success: true });
       })

@@ -14,7 +14,9 @@ const ADMIN_GROUPS = ['Workspace', 'Widget Defaults', 'Team', 'Security & Privac
 
 function signInAs(user: Partial<User> & Pick<User, 'id' | 'email' | 'name' | 'role'>) {
   server.use(
-    http.get('/api/auth/me', () => HttpResponse.json({ success: true, authenticated: true, user }))
+    http.get('/api/v2/auth/me', () =>
+      HttpResponse.json({ success: true, authenticated: true, user })
+    )
   );
 }
 

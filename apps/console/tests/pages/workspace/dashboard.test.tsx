@@ -25,7 +25,9 @@ const withGamification: DashboardPersonal = {
 
 function signInAs(user: (typeof mockUsers)[keyof typeof mockUsers]) {
   server.use(
-    http.get('/api/auth/me', () => HttpResponse.json({ success: true, authenticated: true, user }))
+    http.get('/api/v2/auth/me', () =>
+      HttpResponse.json({ success: true, authenticated: true, user })
+    )
   );
 }
 
@@ -60,10 +62,10 @@ describe('Dashboard Page', () => {
       icon: 'triangle-alert',
     });
     server.use(
-      http.get('/api/settings/priorities', () =>
+      http.get('/api/v2/settings/priorities', () =>
         HttpResponse.json({ success: true, priorities, projectPriorities: {} })
       ),
-      http.get('/api/dashboard/overview', () =>
+      http.get('/api/v2/dashboard/overview', () =>
         HttpResponse.json({
           success: true,
           overview: { ...mockDashboardOverview, backlogByPriority: { high: 2, urgent: 3 } },
@@ -84,7 +86,7 @@ describe('Dashboard Page', () => {
 
   it('never shows NaN when the backlog lacks a default priority', async () => {
     server.use(
-      http.get('/api/dashboard/overview', () =>
+      http.get('/api/v2/dashboard/overview', () =>
         HttpResponse.json({
           success: true,
           overview: { ...mockDashboardOverview, backlogByPriority: { high: 2 } },
@@ -108,7 +110,7 @@ describe('Dashboard Page', () => {
     const user = userEvent.setup();
     const { mockDashboardOverview } = await import('../../mocks/handlers');
     server.use(
-      http.get('/api/dashboard/overview', () =>
+      http.get('/api/v2/dashboard/overview', () =>
         HttpResponse.json({
           success: true,
           overview: { ...mockDashboardOverview, needsAttentionTotal: 23 },
@@ -143,10 +145,10 @@ describe('Dashboard Page', () => {
 
   it('shows the level and announces achievements the user has not seen yet', async () => {
     server.use(
-      http.get('/api/dashboard/me', () =>
+      http.get('/api/v2/dashboard/me', () =>
         HttpResponse.json({ success: true, personal: withGamification })
       ),
-      http.get('/api/user-preferences/me', () =>
+      http.get('/api/v2/user-preferences/me', () =>
         HttpResponse.json({ success: true, preferences: { seenAchievements: [] } })
       )
     );
@@ -159,7 +161,7 @@ describe('Dashboard Page', () => {
   it('explains how XP is earned on the Levels tab', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/dashboard/me', () =>
+      http.get('/api/v2/dashboard/me', () =>
         HttpResponse.json({ success: true, personal: withGamification })
       )
     );
@@ -177,10 +179,10 @@ describe('Dashboard Page', () => {
     const achievements = withGamification.gamification?.achievements ?? [];
     const periods: string[] = [];
     server.use(
-      http.get('/api/dashboard/me', () =>
+      http.get('/api/v2/dashboard/me', () =>
         HttpResponse.json({ success: true, personal: withGamification })
       ),
-      http.get('/api/dashboard/team', ({ request }) => {
+      http.get('/api/v2/dashboard/team', ({ request }) => {
         const period = new URL(request.url).searchParams.get('period') ?? '';
         periods.push(period);
         return HttpResponse.json({
@@ -224,7 +226,7 @@ describe('Dashboard Page', () => {
 
   it('does not announce achievements unlocked before the user first saw the dashboard', async () => {
     server.use(
-      http.get('/api/dashboard/me', () =>
+      http.get('/api/v2/dashboard/me', () =>
         HttpResponse.json({ success: true, personal: withGamification })
       )
     );
@@ -236,7 +238,7 @@ describe('Dashboard Page', () => {
   it('lists recent reports in the Recent tab', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/reports', () =>
+      http.get('/api/v2/reports', () =>
         HttpResponse.json({
           success: true,
           data: [
@@ -265,7 +267,7 @@ describe('Dashboard Page', () => {
 
   it('shows a spinner while the overview loads', async () => {
     server.use(
-      http.get('/api/dashboard/overview', async () => {
+      http.get('/api/v2/dashboard/overview', async () => {
         await delay('infinite');
         return HttpResponse.json({});
       })
@@ -278,7 +280,7 @@ describe('Dashboard Page', () => {
   it('asks the server for the selected range', async () => {
     const ranges: string[] = [];
     server.use(
-      http.get('/api/dashboard/overview', async ({ request }) => {
+      http.get('/api/v2/dashboard/overview', async ({ request }) => {
         ranges.push(new URL(request.url).searchParams.get('range') ?? '');
         const { mockDashboardOverview } = await import('../../mocks/handlers');
         return HttpResponse.json({ success: true, overview: mockDashboardOverview });
@@ -302,11 +304,13 @@ describe('Dashboard Page', () => {
       },
     };
     server.use(
-      http.get('/api/dashboard/me', () => HttpResponse.json({ success: true, personal: twoNew })),
-      http.get('/api/user-preferences/me', () =>
+      http.get('/api/v2/dashboard/me', () =>
+        HttpResponse.json({ success: true, personal: twoNew })
+      ),
+      http.get('/api/v2/user-preferences/me', () =>
         HttpResponse.json({ success: true, preferences: { seenAchievements: [] } })
       ),
-      http.patch('/api/user-preferences/me', async ({ request }) => {
+      http.patch('/api/v2/user-preferences/me', async ({ request }) => {
         const body = (await request.json()) as UserPreferences;
         saved.push(body);
         return HttpResponse.json({ success: true, preferences: body });
@@ -333,10 +337,10 @@ describe('Dashboard Page', () => {
   it('records what is already unlocked on the first visit without a dialog', async () => {
     const saved: UserPreferences[] = [];
     server.use(
-      http.get('/api/dashboard/me', () =>
+      http.get('/api/v2/dashboard/me', () =>
         HttpResponse.json({ success: true, personal: withGamification })
       ),
-      http.patch('/api/user-preferences/me', async ({ request }) => {
+      http.patch('/api/v2/user-preferences/me', async ({ request }) => {
         const body = (await request.json()) as UserPreferences;
         saved.push(body);
         return HttpResponse.json({ success: true, preferences: body });
@@ -350,13 +354,13 @@ describe('Dashboard Page', () => {
   it('shows the XP a resolution would earn, and nothing for reports that earn none', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/dashboard/me', () =>
+      http.get('/api/v2/dashboard/me', () =>
         HttpResponse.json({
           success: true,
           personal: { ...withGamification, resolveXp: { rpt_fast: 60, rpt_again: 0 } },
         })
       ),
-      http.get('/api/reports', () =>
+      http.get('/api/v2/reports', () =>
         HttpResponse.json({
           success: true,
           data: [
@@ -394,7 +398,7 @@ describe('Dashboard Page', () => {
     const user = userEvent.setup();
     let fail = true;
     server.use(
-      http.get('/api/reports', () =>
+      http.get('/api/v2/reports', () =>
         fail
           ? HttpResponse.json({ success: false }, { status: 400 })
           : HttpResponse.json({ success: true, data: [], total: 0 })
@@ -411,7 +415,7 @@ describe('Dashboard Page', () => {
 
   it('renders portal creation as System alongside deleted staff activity', async () => {
     server.use(
-      http.get('/api/dashboard/overview', () =>
+      http.get('/api/v2/dashboard/overview', () =>
         HttpResponse.json({
           success: true,
           overview: {
@@ -447,7 +451,7 @@ describe('Dashboard Page', () => {
 
   it('names system ownership activity without a staff author', async () => {
     server.use(
-      http.get('/api/dashboard/overview', () =>
+      http.get('/api/v2/dashboard/overview', () =>
         HttpResponse.json({
           success: true,
           overview: {
@@ -483,7 +487,7 @@ describe('Dashboard Page', () => {
       ...overrides,
     });
     server.use(
-      http.get('/api/dashboard/overview', () =>
+      http.get('/api/v2/dashboard/overview', () =>
         HttpResponse.json({
           success: true,
           overview: {

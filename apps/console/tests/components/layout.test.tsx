@@ -16,7 +16,7 @@ function UserDetailStub() {
 describe('Layout', () => {
   beforeEach(() => {
     server.use(
-      http.get('/api/license/status', () =>
+      http.get('/api/v2/license/status', () =>
         HttpResponse.json({ eeAvailable: true, licensed: false })
       )
     );
@@ -25,7 +25,7 @@ describe('Layout', () => {
   it('updates the enterprise badge when the license changes and links admins to License', async () => {
     let licensed = false;
     server.use(
-      http.get('/api/license/status', () => HttpResponse.json({ eeAvailable: true, licensed }))
+      http.get('/api/v2/license/status', () => HttpResponse.json({ eeAvailable: true, licensed }))
     );
     const user = userEvent.setup();
     const { queryClient } = renderWithProviders(
@@ -65,14 +65,14 @@ describe('Layout', () => {
 
   it('shows the active badge to viewers without linking to the admin License page', async () => {
     server.use(
-      http.get('/api/auth/me', () =>
+      http.get('/api/v2/auth/me', () =>
         HttpResponse.json({
           success: true,
           authenticated: true,
           user: mockUsers.viewer,
         })
       ),
-      http.get('/api/license/status', () =>
+      http.get('/api/v2/license/status', () =>
         HttpResponse.json({ eeAvailable: true, licensed: true })
       )
     );
@@ -88,7 +88,7 @@ describe('Layout', () => {
 
   it('hides the badge if refreshing the license status fails', async () => {
     server.use(
-      http.get('/api/license/status', () =>
+      http.get('/api/v2/license/status', () =>
         HttpResponse.json({ eeAvailable: true, licensed: true })
       )
     );
@@ -96,7 +96,7 @@ describe('Layout', () => {
     expect(
       await screen.findByRole('link', { name: 'Enterprise license active' })
     ).toBeInTheDocument();
-    server.use(http.get('/api/license/status', () => new HttpResponse(null, { status: 503 })));
+    server.use(http.get('/api/v2/license/status', () => new HttpResponse(null, { status: 503 })));
     await queryClient.invalidateQueries({ queryKey: ['license-status'] });
     await waitFor(() =>
       expect(screen.queryByLabelText('Enterprise license active')).not.toBeInTheDocument()
@@ -167,7 +167,7 @@ describe('Layout', () => {
   it('names the user on a user detail page from the list the page loads', async () => {
     let userListRequests = 0;
     server.use(
-      http.get('/api/users', () => {
+      http.get('/api/v2/users', () => {
         userListRequests += 1;
         return HttpResponse.json({ success: true, users: [mockUsers.viewer] });
       })
@@ -192,7 +192,7 @@ describe('Layout', () => {
 
   it('names the open project in the breadcrumb', async () => {
     server.use(
-      http.get('/api/projects/summaries', () =>
+      http.get('/api/v2/projects/summaries', () =>
         HttpResponse.json({ success: true, projects: [{ id: 'p-shop', name: 'Nordvale Shop' }] })
       )
     );
@@ -219,7 +219,7 @@ describe('Layout', () => {
 
   it('names the open report in the breadcrumb', async () => {
     server.use(
-      http.get('/api/reports/r-1', () =>
+      http.get('/api/v2/reports/r-1', () =>
         HttpResponse.json({
           success: true,
           report: { id: 'r-1', title: 'Checkout button does nothing', projectId: 'p-shop' },

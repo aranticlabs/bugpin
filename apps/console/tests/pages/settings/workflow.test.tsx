@@ -313,7 +313,7 @@ describe('Workflow flow diagram', () => {
 
 function workflowWithUsage(statuses: Record<string, number>) {
   server.use(
-    http.get('/api/settings/workflow/usage', () =>
+    http.get('/api/v2/settings/workflow/usage', () =>
       HttpResponse.json({
         success: true,
         usage: { statuses },
@@ -327,7 +327,7 @@ describe('Workflow settings page loading and saving', () => {
     const user = userEvent.setup();
     mockSettingsServer();
     server.use(
-      http.get('/api/settings/workflow', () =>
+      http.get('/api/v2/settings/workflow', () =>
         HttpResponse.json({ success: false }, { status: 400 })
       )
     );
@@ -350,7 +350,7 @@ describe('Workflow settings page loading and saving', () => {
     mockWorkflowServer();
     const reads = { count: 0 };
     server.use(
-      http.get('/api/settings/workflow', () => {
+      http.get('/api/v2/settings/workflow', () => {
         reads.count += 1;
         if (reads.count > 1) return HttpResponse.json({ success: false }, { status: 400 });
         return HttpResponse.json({

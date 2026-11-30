@@ -16,6 +16,7 @@ import { ReporterActivityIndicator } from '../report/ReporterActivityIndicator';
 import { usePreference, useUserPreferences } from '../../hooks/useUserPreferences';
 import { PortalAccessConfirmation } from './PortalAccessConfirmation';
 import { isApiError, getApiErrorMessage } from '../../api/client';
+import { apiUrl } from '../../api/base';
 import { formatDateTime } from '../../lib/format';
 import type { useReporterMessages } from '../../hooks/useReporterMessages';
 
@@ -300,7 +301,7 @@ export function ConversationCard({
                           className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"
                         >
                           {entry.files.map((file) => {
-                            const url = `/api/reports/${reportId}/files/${file.id}`;
+                            const url = apiUrl(`/reports/${reportId}/files/${file.id}`);
                             const { label, filename } = names.get(file.id) ?? {
                               label: file.filename,
                               filename: file.filename,

@@ -75,10 +75,10 @@ function boardServer() {
   };
 
   server.use(
-    http.get('/api/user-preferences/me', () =>
+    http.get('/api/v2/user-preferences/me', () =>
       HttpResponse.json({ success: true, preferences: { reportsView: 'board' } })
     ),
-    http.get('/api/reports', ({ request }) => {
+    http.get('/api/v2/reports', ({ request }) => {
       const params = new URL(request.url).searchParams;
       listRequests.push(params);
       const data = (params.get('status') ?? '')
@@ -94,7 +94,7 @@ function boardServer() {
         nextCursor: null,
       });
     }),
-    http.post('/api/reports/bulk-board-position', async ({ request }) => {
+    http.post('/api/v2/reports/bulk-board-position', async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown> & { ids: string[] };
       moves.push({ id: body.ids.join(','), body });
       if (failMoves) {
@@ -113,12 +113,12 @@ function boardServer() {
       );
       return HttpResponse.json({ success: true, reports: [] });
     }),
-    http.post('/api/reports/bulk-update', async ({ request }) => {
+    http.post('/api/v2/reports/bulk-update', async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       moves.push({ id: 'bulk-update', body });
       return HttpResponse.json({ success: true, updated: 2 });
     }),
-    http.patch('/api/reports/:id/board-position', async ({ params, request }) => {
+    http.patch('/api/v2/reports/:id/board-position', async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       moves.push({ id: String(params.id), body });
       if (failMoves) {
@@ -130,7 +130,7 @@ function boardServer() {
       place(String(params.id), body.status as ReportStatus, body.previousId, body.nextId);
       return HttpResponse.json({ success: true, report: {} });
     }),
-    http.patch('/api/reports/:id', async ({ params, request }) => {
+    http.patch('/api/v2/reports/:id', async ({ params, request }) => {
       const body = (await request.json()) as { status: ReportStatus };
       moves.push({ id: String(params.id), body });
       place(String(params.id), body.status);
@@ -401,11 +401,11 @@ describe('reports board selection', () => {
     boardServer();
     const puts: { workflow: WorkflowSettings }[] = [];
     server.use(
-      http.put('/api/settings', async ({ request }) => {
+      http.put('/api/v2/settings', async ({ request }) => {
         puts.push((await request.json()) as { workflow: WorkflowSettings });
         return HttpResponse.json({ success: true, settings: {} });
       }),
-      http.get('/api/settings/workflow', () =>
+      http.get('/api/v2/settings/workflow', () =>
         HttpResponse.json({
           success: true,
           workflow: puts[puts.length - 1]?.workflow ?? DEFAULT_WORKFLOW_SETTINGS,
@@ -453,7 +453,7 @@ describe('reports board selection', () => {
       release = resolve;
     });
     server.use(
-      http.put('/api/settings', async () => {
+      http.put('/api/v2/settings', async () => {
         await pending;
         return HttpResponse.json({ success: true, settings: {} });
       })
@@ -477,7 +477,7 @@ describe('reports board selection', () => {
     const user = userEvent.setup();
     boardServer();
     server.use(
-      http.put('/api/settings', () =>
+      http.put('/api/v2/settings', () =>
         HttpResponse.json({ success: false, message: 'Save failed' }, { status: 500 })
       )
     );
@@ -606,7 +606,7 @@ const CUSTOM_WORKFLOW: WorkflowSettings = {
 
 function useCustomWorkflow() {
   server.use(
-    http.get('/api/settings/workflow', () =>
+    http.get('/api/v2/settings/workflow', () =>
       HttpResponse.json({
         success: true,
         workflow: DEFAULT_WORKFLOW_SETTINGS,
@@ -675,7 +675,7 @@ describe('reports board with a custom workflow', () => {
       ],
     };
     server.use(
-      http.get('/api/settings/workflow', () =>
+      http.get('/api/v2/settings/workflow', () =>
         HttpResponse.json({
           success: true,
           workflow: DEFAULT_WORKFLOW_SETTINGS,
@@ -740,10 +740,10 @@ describe('reports board with a custom workflow', () => {
     useCustomWorkflow();
     const puts: { url: string; body: WorkflowSettings }[] = [];
     server.use(
-      http.get('/api/projects/:id/workflow', () =>
+      http.get('/api/v2/projects/:id/workflow', () =>
         HttpResponse.json({ success: true, workflow: CUSTOM_WORKFLOW, isCustom: true })
       ),
-      http.put('/api/projects/:id/workflow', async ({ request }) => {
+      http.put('/api/v2/projects/:id/workflow', async ({ request }) => {
         puts.push({
           url: new URL(request.url).pathname,
           body: (await request.json()) as WorkflowSettings,
@@ -763,7 +763,7 @@ describe('reports board with a custom workflow', () => {
     );
 
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0]!.url).toBe('/api/projects/project-1/workflow');
+    expect(puts[0]!.url).toBe('/api/v2/projects/project-1/workflow');
     // The hidden Triage status keeps its place; the shown statuses take the new column order.
     expect(puts[0]!.body.statuses.map((status) => status.id)).toEqual([
       'review',
@@ -813,7 +813,7 @@ describe('reports board columns', () => {
 
   function savedView(view: 'list' | 'board') {
     server.use(
-      http.get('/api/user-preferences/me', () =>
+      http.get('/api/v2/user-preferences/me', () =>
         HttpResponse.json({ success: true, preferences: { reportsView: view } })
       )
     );
@@ -825,7 +825,7 @@ describe('reports board columns', () => {
     const cursors: (string | null)[] = [];
     const [first, second] = [report('report-1'), report('report-3')];
     server.use(
-      http.get('/api/reports', ({ request }) => {
+      http.get('/api/v2/reports', ({ request }) => {
         const params = new URL(request.url).searchParams;
         const page = (data: Report[], nextCursor: string | null) =>
           HttpResponse.json({
@@ -860,7 +860,7 @@ describe('reports board columns', () => {
     savedView('board');
     let closedFails = true;
     server.use(
-      http.get('/api/reports', ({ request }) => {
+      http.get('/api/v2/reports', ({ request }) => {
         const status = new URL(request.url).searchParams.get('status');
         if (status === 'closed' && closedFails) return HttpResponse.error();
         return HttpResponse.json({
@@ -906,7 +906,7 @@ describe('reports board columns', () => {
     savedView('list');
     const pages: (string | null)[] = [];
     server.use(
-      http.get('/api/reports', ({ request }) => {
+      http.get('/api/v2/reports', ({ request }) => {
         const params = new URL(request.url).searchParams;
         if (!params.get('status')) pages.push(params.get('page'));
         return HttpResponse.json({

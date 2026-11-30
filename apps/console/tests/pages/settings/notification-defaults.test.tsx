@@ -53,7 +53,7 @@ describe('NotificationDefaults', () => {
     });
     // Returning nothing passes the held request on to the settings server.
     server.use(
-      http.put('/api/settings', async () => {
+      http.put('/api/v2/settings', async () => {
         await gate;
       })
     );

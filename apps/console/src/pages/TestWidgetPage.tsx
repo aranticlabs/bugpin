@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ScrollArea } from '../components/ui/scroll-area';
 import { cn } from '../lib/utils';
+import { apiUrl } from '../api/base';
 import { useTheme } from '../contexts/ThemeContext';
 import { Spinner } from '../components/ui/spinner';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -258,7 +259,7 @@ export function TestWidgetPage() {
     const timer = setTimeout(() => {
       console.error('Auto-captured error: Something went wrong on page load!');
       console.warn('Auto-captured warning: Deprecated API usage detected');
-      window.fetch('/api/does-not-exist-auto-test');
+      window.fetch(apiUrl('/does-not-exist-auto-test'));
     }, 2000);
 
     return () => {
@@ -681,7 +682,7 @@ export function TestWidgetPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => window.fetch('/api/non-existent-endpoint-404')}
+                    onClick={() => window.fetch(apiUrl('/non-existent-endpoint-404'))}
                   >
                     Trigger 404 Error
                   </Button>

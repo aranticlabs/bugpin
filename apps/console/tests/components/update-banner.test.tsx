@@ -38,21 +38,21 @@ interface VersionResponseBody {
 }
 
 const cleanWidgetPackage: WidgetPackageResponseBody = {
-  minimumSupportedVersion: '1.1.3',
+  minimumSupportedVersion: '2.0.0',
   incompatible: false,
   warningId: null,
   affectedProjects: [],
 };
 
 const incompatibleWidgetPackage: WidgetPackageResponseBody = {
-  minimumSupportedVersion: '1.1.3',
+  minimumSupportedVersion: '2.0.0',
   incompatible: true,
   warningId: 'warning_1',
   affectedProjects: [
     {
       projectId: 'proj_checkout',
       projectName: 'Checkout',
-      observedVersions: ['1.1.1', '1.1.2'],
+      observedVersions: ['1.2.1', '1.2.0'],
       deploymentCount: 2,
     },
   ],
@@ -60,7 +60,7 @@ const incompatibleWidgetPackage: WidgetPackageResponseBody = {
 
 function mockVersion(overrides: VersionResponseBody = {}) {
   server.use(
-    http.get('/api/version', () =>
+    http.get('/api/v2/version', () =>
       HttpResponse.json({
         success: true,
         current: '1.0.6',
@@ -81,7 +81,9 @@ function mockUserRole(role: 'admin' | 'editor' | 'viewer') {
   const user =
     role === 'admin' ? mockUsers.admin : role === 'editor' ? mockUsers.editor : mockUsers.viewer;
   server.use(
-    http.get('/api/auth/me', () => HttpResponse.json({ success: true, authenticated: true, user }))
+    http.get('/api/v2/auth/me', () =>
+      HttpResponse.json({ success: true, authenticated: true, user })
+    )
   );
 }
 
@@ -92,7 +94,7 @@ beforeEach(() => {
 function recordPreferenceUpdates(): Array<Record<string, unknown>> {
   const saved: Array<Record<string, unknown>> = [];
   server.use(
-    http.patch('/api/user-preferences/me', async ({ request }) => {
+    http.patch('/api/v2/user-preferences/me', async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       saved.push(body);
       return HttpResponse.json({ success: true, preferences: body });
@@ -335,8 +337,11 @@ describe('UpdateBanner', () => {
     expect(
       await screen.findByText(/1 project uses a widget version unsupported by this BugPin server/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/2 affected deployments/i)).toBeInTheDocument();
-    expect(screen.getByText(/Checkout \(v1\.1\.1\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/2 affected deployments\)\. Their reports are rejected\./i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Checkout \(v1\.2\.1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Upgrade to v2\.0\.0 or newer\./i)).toBeInTheDocument();
   });
 
   it('shows at most three affected projects and links to package versions', async () => {
@@ -350,19 +355,19 @@ describe('UpdateBanner', () => {
           {
             projectId: 'proj_portal',
             projectName: 'Customer Portal',
-            observedVersions: ['1.0.9'],
+            observedVersions: ['1.1.3'],
             deploymentCount: 1,
           },
           {
             projectId: 'proj_docs',
             projectName: 'Docs',
-            observedVersions: ['1.1.0'],
+            observedVersions: ['1.2.0'],
             deploymentCount: 1,
           },
           {
             projectId: 'proj_shop',
             projectName: 'Shop',
-            observedVersions: ['1.1.2'],
+            observedVersions: ['1.2.1'],
             deploymentCount: 1,
           },
         ],
@@ -373,7 +378,7 @@ describe('UpdateBanner', () => {
 
     expect(await screen.findByText(/4 projects use/i)).toBeInTheDocument();
     expect(container.textContent).toContain('+1 more');
-    expect(container.textContent).not.toContain('Shop (v1.1.2)');
+    expect(container.textContent).not.toContain('Shop (v1.2.1)');
     const link = screen.getByRole('link', { name: /View package versions/i });
     expect(link).toHaveAttribute('href', PACKAGE_URL);
     expect(link).toHaveAttribute('target', '_blank');
@@ -464,7 +469,7 @@ describe('UpdateBanner', () => {
     let versionRequests = 0;
     mockUserRole('viewer');
     server.use(
-      http.get('/api/version', () => {
+      http.get('/api/v2/version', () => {
         versionRequests += 1;
         return HttpResponse.json({ success: true, widgetPackage: incompatibleWidgetPackage });
       })

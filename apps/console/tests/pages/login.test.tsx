@@ -93,7 +93,7 @@ describe('Login Page', () => {
     const user = userEvent.setup();
 
     server.use(
-      http.post('/api/auth/login', () => {
+      http.post('/api/v2/auth/login', () => {
         return HttpResponse.json(
           { success: false, message: 'Invalid credentials' },
           { status: 401 }
@@ -116,7 +116,7 @@ describe('Login Page', () => {
     const user = userEvent.setup();
     let secondStepBody: Record<string, string> | null = null;
     server.use(
-      http.post('/api/auth/login', () =>
+      http.post('/api/v2/auth/login', () =>
         HttpResponse.json({
           success: true,
           twoFactorRequired: true,
@@ -124,7 +124,7 @@ describe('Login Page', () => {
           methods: { totp: true, passkey: false, recoveryCode: true },
         })
       ),
-      http.post('/api/auth/login/two-factor', async ({ request }) => {
+      http.post('/api/v2/auth/login/two-factor', async ({ request }) => {
         secondStepBody = (await request.json()) as Record<string, string>;
         return HttpResponse.json({
           success: true,
@@ -164,7 +164,7 @@ describe('Login Page', () => {
   it('goes back to the password step', async () => {
     const user = userEvent.setup();
     server.use(
-      http.post('/api/auth/login', () =>
+      http.post('/api/v2/auth/login', () =>
         HttpResponse.json({
           success: true,
           twoFactorRequired: true,

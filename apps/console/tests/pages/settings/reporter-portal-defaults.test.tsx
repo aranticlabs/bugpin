@@ -18,14 +18,14 @@ function mockOverview(initial: { prerequisites?: string[]; claimableReports?: nu
   let claimableReports = initial.claimableReports ?? 0;
   const claims: number[] = [];
   server.use(
-    http.get('/api/settings/reporter-portal', () =>
+    http.get('/api/v2/settings/reporter-portal', () =>
       HttpResponse.json({
         success: true,
         prerequisites: initial.prerequisites ?? [],
         claimableReports,
       })
     ),
-    http.post('/api/settings/reporter-portal/claim-existing', () => {
+    http.post('/api/v2/settings/reporter-portal/claim-existing', () => {
       claims.push(claimableReports);
       const count = claimableReports;
       claimableReports = 0;
@@ -184,7 +184,7 @@ describe('ReporterPortalDefaults', () => {
     mockSettingsServer();
     mockOverview({ claimableReports: 2 });
     server.use(
-      http.post('/api/settings/reporter-portal/claim-existing', () =>
+      http.post('/api/v2/settings/reporter-portal/claim-existing', () =>
         HttpResponse.json(
           { success: false, error: 'INTERNAL_ERROR', message: 'Claim failed' },
           { status: 500 }
@@ -207,7 +207,7 @@ describe('ReporterPortalDefaults', () => {
     mockSettingsServer();
     let requests = 0;
     server.use(
-      http.get('/api/settings/reporter-portal', () => {
+      http.get('/api/v2/settings/reporter-portal', () => {
         requests++;
         return requests === 1
           ? HttpResponse.json({ success: false, message: 'Unavailable' }, { status: 400 })

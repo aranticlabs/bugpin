@@ -25,7 +25,7 @@ function mockProjectPrioritiesChannels({
   let channels: ChannelSettings = DEFAULT_CHANNEL_SETTINGS;
 
   server.use(
-    http.get('/api/projects/prj_1/priorities', () =>
+    http.get('/api/v2/projects/prj_1/priorities', () =>
       HttpResponse.json({
         success: true,
         priorities,
@@ -33,22 +33,22 @@ function mockProjectPrioritiesChannels({
         globalPriorities: DEFAULT_PRIORITY_SETTINGS,
       })
     ),
-    http.put('/api/projects/prj_1/priorities', async ({ request }) => {
+    http.put('/api/v2/projects/prj_1/priorities', async ({ request }) => {
       priorities = (await request.json()) as PrioritySettings;
       calls.priorityPuts.push(priorities);
       isCustomPriorities = true;
       return HttpResponse.json({ success: true, priorities, isCustom: isCustomPriorities });
     }),
-    http.delete('/api/projects/prj_1/priorities', () => {
+    http.delete('/api/v2/projects/prj_1/priorities', () => {
       calls.priorityDeletes += 1;
       isCustomPriorities = false;
       priorities = DEFAULT_PRIORITY_SETTINGS;
       return HttpResponse.json({ success: true, priorities, isCustom: isCustomPriorities });
     }),
-    http.get('/api/settings/priorities/usage', () =>
+    http.get('/api/v2/settings/priorities/usage', () =>
       HttpResponse.json({ success: true, usage: { priorities: {} } })
     ),
-    http.get('/api/projects/prj_1/channels', () =>
+    http.get('/api/v2/projects/prj_1/channels', () =>
       HttpResponse.json({
         success: true,
         channels,
@@ -56,19 +56,19 @@ function mockProjectPrioritiesChannels({
         globalChannels: DEFAULT_CHANNEL_SETTINGS,
       })
     ),
-    http.put('/api/projects/prj_1/channels', async ({ request }) => {
+    http.put('/api/v2/projects/prj_1/channels', async ({ request }) => {
       channels = (await request.json()) as ChannelSettings;
       calls.channelPuts.push(channels);
       isCustomChannels = true;
       return HttpResponse.json({ success: true, channels, isCustom: isCustomChannels });
     }),
-    http.delete('/api/projects/prj_1/channels', () => {
+    http.delete('/api/v2/projects/prj_1/channels', () => {
       calls.channelDeletes += 1;
       isCustomChannels = false;
       channels = DEFAULT_CHANNEL_SETTINGS;
       return HttpResponse.json({ success: true, channels, isCustom: isCustomChannels });
     }),
-    http.get('/api/settings/channels/usage', () =>
+    http.get('/api/v2/settings/channels/usage', () =>
       HttpResponse.json({ success: true, usage: { channels: {} } })
     )
   );

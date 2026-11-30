@@ -21,7 +21,7 @@ let addressCheckRequests = 0;
 
 function mockAddressCheck(overrides: AddressCheckBody = {}) {
   server.use(
-    http.get('/api/settings/address-check', () => {
+    http.get('/api/v2/settings/address-check', () => {
       addressCheckRequests += 1;
       return HttpResponse.json({
         success: true,
@@ -37,7 +37,9 @@ function mockAddressCheck(overrides: AddressCheckBody = {}) {
 function mockUserRole(role: 'admin' | 'editor') {
   const user = role === 'admin' ? mockUsers.admin : mockUsers.editor;
   server.use(
-    http.get('/api/auth/me', () => HttpResponse.json({ success: true, authenticated: true, user }))
+    http.get('/api/v2/auth/me', () =>
+      HttpResponse.json({ success: true, authenticated: true, user })
+    )
   );
 }
 

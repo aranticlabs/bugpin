@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { consolePath } from '../lib/consolePath';
+import { API_BASE } from './base';
 
 const RETRY_COUNT = 3;
 const RETRY_DELAY_MS = 1000;
@@ -80,7 +81,7 @@ function getRetryDelay(error: AxiosError, retryCount: number): number | null {
 
 // Create axios instance
 export const api = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',

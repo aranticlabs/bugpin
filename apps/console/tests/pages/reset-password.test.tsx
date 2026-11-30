@@ -18,12 +18,12 @@ function renderPage(search: string) {
 function acceptToken(token: string) {
   let submitted: unknown;
   server.use(
-    http.get('/api/password-reset/validate/:token', ({ params }) =>
+    http.get('/api/v2/password-reset/validate/:token', ({ params }) =>
       params.token === token
         ? HttpResponse.json({ success: true, user: { email: 'user@example.com', name: 'User' } })
         : HttpResponse.json({ success: false, error: 'INVALID_TOKEN' }, { status: 404 })
     ),
-    http.post('/api/password-reset', async ({ request }) => {
+    http.post('/api/v2/password-reset', async ({ request }) => {
       submitted = await request.json();
       return HttpResponse.json({ success: true });
     })

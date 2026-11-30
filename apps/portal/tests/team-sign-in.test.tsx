@@ -70,7 +70,7 @@ function mount(path: string, initialToken: LoginToken | null = null) {
 
 function useConfig(teamSignIn: boolean) {
   server.use(
-    http.get('/api/portal/config', () =>
+    http.get('/api/v2/portal/config', () =>
       HttpResponse.json({ success: true, config: portalConfig(teamSignIn) })
     )
   );
@@ -78,14 +78,14 @@ function useConfig(teamSignIn: boolean) {
 
 function signedOut() {
   server.use(
-    http.get('/api/portal/me', () =>
+    http.get('/api/v2/portal/me', () =>
       HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
     )
   );
 }
 
 function signedInAsOperator() {
-  server.use(http.get('/api/portal/me', () => HttpResponse.json({ success: true, operator })));
+  server.use(http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, operator })));
 }
 
 const reportSummary = {
@@ -109,7 +109,7 @@ const reportSummary = {
 
 function teamViewHandlers() {
   server.use(
-    http.get('/api/portal/projects', () =>
+    http.get('/api/v2/portal/projects', () =>
       HttpResponse.json({
         success: true,
         projects: [
@@ -117,7 +117,7 @@ function teamViewHandlers() {
         ],
       })
     ),
-    http.get('/api/portal/reports', () =>
+    http.get('/api/v2/portal/reports', () =>
       HttpResponse.json({
         success: true,
         reports: [reportSummary],
@@ -128,7 +128,7 @@ function teamViewHandlers() {
         statusCounts: { open: 1 },
       })
     ),
-    http.get('/api/portal/reports/:id', ({ params }) =>
+    http.get('/api/v2/portal/reports/:id', ({ params }) =>
       HttpResponse.json({
         success: true,
         report: {
@@ -185,7 +185,7 @@ it('signs in with credentials, then a two-factor code, and lands in the team vie
   teamViewHandlers();
   const requests: unknown[] = [];
   server.use(
-    http.post('/api/portal/auth/team/login', async ({ request }) => {
+    http.post('/api/v2/portal/auth/team/login', async ({ request }) => {
       expect(request.credentials).toBe('include');
       expect(request.headers.get('X-BugPin-Portal')).toBe('1');
       requests.push(await request.json());
@@ -196,7 +196,7 @@ it('signs in with credentials, then a two-factor code, and lands in the team vie
         methods: { totp: true, recoveryCode: true },
       });
     }),
-    http.post('/api/portal/auth/team/two-factor', async ({ request }) => {
+    http.post('/api/v2/portal/auth/team/two-factor', async ({ request }) => {
       requests.push(await request.json());
       signedInAsOperator();
       return HttpResponse.json({ success: true, status: 'signedIn', operator });
@@ -222,7 +222,7 @@ it('signs in with credentials, then a two-factor code, and lands in the team vie
 it('submits a recovery code when the user switches from the authenticator code', async () => {
   const bodies: unknown[] = [];
   server.use(
-    http.post('/api/portal/auth/team/login', () =>
+    http.post('/api/v2/portal/auth/team/login', () =>
       HttpResponse.json({
         success: true,
         status: 'twoFactorRequired',
@@ -230,7 +230,7 @@ it('submits a recovery code when the user switches from the authenticator code',
         methods: { totp: true, recoveryCode: true },
       })
     ),
-    http.post('/api/portal/auth/team/two-factor', async ({ request }) => {
+    http.post('/api/v2/portal/auth/team/two-factor', async ({ request }) => {
       bodies.push(await request.json());
       return HttpResponse.json({
         success: true,
@@ -253,7 +253,7 @@ it('submits a recovery code when the user switches from the authenticator code',
 
 it('tells the user to open the confirmation link when verification was sent', async () => {
   server.use(
-    http.post('/api/portal/auth/team/login', () =>
+    http.post('/api/v2/portal/auth/team/login', () =>
       HttpResponse.json({
         success: true,
         status: 'verificationSent',
@@ -279,7 +279,7 @@ it.each([
   ['EMAIL_DELIVERY_FAILED', 503, 'could not send the confirmation email'],
 ])('shows an alert for the %s login error and clears the password', async (code, status, text) => {
   server.use(
-    http.post('/api/portal/auth/team/login', () =>
+    http.post('/api/v2/portal/auth/team/login', () =>
       HttpResponse.json({ success: false, error: code, message: 'x' }, { status })
     )
   );
@@ -300,11 +300,11 @@ it('captures the team verification token from the fragment and exchanges it only
   expect(window.location.hash).toBe('');
   let exchanges = 0;
   server.use(
-    http.post('/api/portal/auth/team/verify/preview', async ({ request }) => {
+    http.post('/api/v2/portal/auth/team/verify/preview', async ({ request }) => {
       expect(await request.json()).toEqual({ token: secret });
       return HttpResponse.json({ success: true, state: 'valid', maskedEmail: 's***@example.com' });
     }),
-    http.post('/api/portal/auth/team/verify/exchange', async ({ request }) => {
+    http.post('/api/v2/portal/auth/team/verify/exchange', async ({ request }) => {
       expect(await request.json()).toEqual({ token: secret });
       exchanges++;
       signedInAsOperator();
@@ -331,7 +331,7 @@ it('redirects the verification page to team sign-in when no token is present', a
 
 it('offers a way back to team sign-in for an expired confirmation link', async () => {
   server.use(
-    http.post('/api/portal/auth/team/verify/preview', () =>
+    http.post('/api/v2/portal/auth/team/verify/preview', () =>
       HttpResponse.json({ success: true, state: 'expired', maskedEmail: 's***@example.com' })
     )
   );
@@ -395,7 +395,7 @@ it('signs out through the logout endpoint and returns to the sign-in page', asyn
   teamViewHandlers();
   let loggedOut = 0;
   server.use(
-    http.post('/api/portal/auth/logout', () => {
+    http.post('/api/v2/portal/auth/logout', () => {
       loggedOut++;
       signedOut();
       return HttpResponse.json({ success: true });
@@ -441,7 +441,7 @@ it('does not open an events stream in the team view', async () => {
 });
 
 it('still keeps German for a signed-in reporter, so the forced English is specific to the team view', async () => {
-  server.use(http.get('/api/portal/me', () => HttpResponse.json({ success: true, reporter })));
+  server.use(http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, reporter })));
   mount('/reports');
   await waitFor(() => expect(document.documentElement.lang).toBe('de'));
   expect(screen.queryByRole('heading', { name: 'All reports' })).not.toBeInTheDocument();
@@ -463,13 +463,13 @@ it('reconciles a superseded team verification exchange without navigating away o
   const exchanged: string[] = [];
   teamViewHandlers();
   server.use(
-    http.get('/api/portal/me', () => {
+    http.get('/api/v2/portal/me', () => {
       meRequests++;
       return current
         ? HttpResponse.json({ success: true, operator: current })
         : HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 });
     }),
-    http.post('/api/portal/auth/team/verify/preview', async ({ request }) => {
+    http.post('/api/v2/portal/auth/team/verify/preview', async ({ request }) => {
       const { token } = (await request.json()) as { token: string };
       return HttpResponse.json({
         success: true,
@@ -477,7 +477,7 @@ it('reconciles a superseded team verification exchange without navigating away o
         maskedEmail: token === tokenB ? 'o***@example.com' : 's***@example.com',
       });
     }),
-    http.post('/api/portal/auth/team/verify/exchange', async ({ request }) => {
+    http.post('/api/v2/portal/auth/team/verify/exchange', async ({ request }) => {
       const { token } = (await request.json()) as { token: string };
       exchanged.push(token);
       current = token === tokenA ? operator : otherOperator;
@@ -523,10 +523,10 @@ it.each([
   'maps %s during team verification exchange to its specific message',
   async (code, status, message) => {
     server.use(
-      http.post('/api/portal/auth/team/verify/preview', () =>
+      http.post('/api/v2/portal/auth/team/verify/preview', () =>
         HttpResponse.json({ success: true, state: 'valid', maskedEmail: 's***@example.com' })
       ),
-      http.post('/api/portal/auth/team/verify/exchange', () =>
+      http.post('/api/v2/portal/auth/team/verify/exchange', () =>
         HttpResponse.json({ success: false, error: code }, { status })
       )
     );

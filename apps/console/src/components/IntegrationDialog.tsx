@@ -51,6 +51,7 @@ import { toast } from 'sonner';
 import { Checkbox } from './ui/checkbox';
 import { Switch } from './ui/switch';
 import { consolePath } from '../lib/consolePath';
+import { apiUrl } from '../api/base';
 
 interface IntegrationDialogProps {
   open: boolean;
@@ -286,7 +287,7 @@ export function IntegrationDialog({
     if (enabled) {
       // Switching to automatic - check for unsynced reports
       try {
-        const response = await fetch(`/api/integrations/${integration.id}/sync-status`, {
+        const response = await fetch(apiUrl(`/integrations/${integration.id}/sync-status`), {
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
         });

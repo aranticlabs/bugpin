@@ -11,10 +11,10 @@ let patches: Array<Record<string, unknown>>;
 
 function serveStoredPreferences() {
   server.use(
-    http.get('/api/user-preferences/me', () =>
+    http.get('/api/v2/user-preferences/me', () =>
       HttpResponse.json({ success: true, preferences: stored })
     ),
-    http.patch('/api/user-preferences/me', async ({ request }) => {
+    http.patch('/api/v2/user-preferences/me', async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       patches.push(body);
       stored = { ...stored, ...body };

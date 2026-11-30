@@ -16,13 +16,13 @@ describe('GamificationPreferenceCard', () => {
     const user = userEvent.setup();
     const saved: unknown[] = [];
     server.use(
-      http.get('/api/gamification/me', () =>
+      http.get('/api/v2/gamification/me', () =>
         HttpResponse.json({
           success: true,
           gamification: { available: true, canOptOut: true, optedOut: false, active: true },
         })
       ),
-      http.patch('/api/gamification/me', async ({ request }) => {
+      http.patch('/api/v2/gamification/me', async ({ request }) => {
         const body = (await request.json()) as { optedOut: boolean };
         saved.push(body);
         return HttpResponse.json({

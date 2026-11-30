@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '../../api/client';
 import { licenseApi } from '../../api/license';
+import { apiUrl } from '../../api/base';
 import { Card, CardContent } from '../../components/ui/card';
 import { SettingsCard } from '../../components/ui/settings-card';
 import { UpgradePrompt } from '../../components/UpgradePrompt';
@@ -380,7 +381,7 @@ function MigrationSection() {
   useEffect(() => {
     // Connect to SSE stream for progress updates
     if (s3Enabled) {
-      eventSourceRef.current = new EventSource('/api/storage/migration/stream');
+      eventSourceRef.current = new EventSource(apiUrl('/storage/migration/stream'));
 
       eventSourceRef.current.addEventListener('progress', (event) => {
         const data = JSON.parse(event.data) as MigrationProgress;

@@ -68,10 +68,10 @@ function mount(path = '/', token = '', controls?: ReactNode) {
 }
 beforeEach(() => {
   server.use(
-    http.get('/api/portal/me', () =>
+    http.get('/api/v2/portal/me', () =>
       HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
     ),
-    http.get('/api/portal/reports/:id', ({ params }) =>
+    http.get('/api/v2/portal/reports/:id', ({ params }) =>
       HttpResponse.json({
         success: true,
         report: {
@@ -99,8 +99,8 @@ beforeEach(() => {
         },
       })
     ),
-    http.get('/api/portal/config', () => HttpResponse.json({ success: true, config })),
-    http.post('/api/portal/auth/preview', () =>
+    http.get('/api/v2/portal/config', () => HttpResponse.json({ success: true, config })),
+    http.post('/api/v2/portal/auth/preview', () =>
       HttpResponse.json({ success: true, state: 'valid', maskedEmail: 'j***@example.com' })
     )
   );
@@ -109,7 +109,7 @@ beforeEach(() => {
 it('requests a login link with credentials and the portal header and shows the neutral response', async () => {
   let called = false;
   server.use(
-    http.post('/api/portal/auth/request', async ({ request }) => {
+    http.post('/api/v2/portal/auth/request', async ({ request }) => {
       expect(request.credentials).toBe('include');
       expect(request.headers.get('X-BugPin-Portal')).toBe('1');
       expect(await request.json()).toEqual({ email: 'jane@example.com', locale: 'en' });
@@ -131,7 +131,7 @@ it('removes the fragment before the first request and exchanges only after Conti
   expect(window.location.hash).toBe('');
   let exchanges = 0;
   server.use(
-    http.post('/api/portal/auth/exchange', async ({ request }) => {
+    http.post('/api/v2/portal/auth/exchange', async ({ request }) => {
       expect(window.location.hash).toBe('');
       expect(await request.json()).toEqual({ token: tokenA });
       exchanges++;
@@ -166,11 +166,11 @@ it.each(['main-content', 'section', 'A'.repeat(42), 'A'.repeat(44), `${'A'.repea
 it('preserves the active login token when the skip link changes the fragment', async () => {
   let previews = 0;
   server.use(
-    http.post('/api/portal/auth/preview', () => {
+    http.post('/api/v2/portal/auth/preview', () => {
       previews++;
       return HttpResponse.json({ success: true, state: 'valid', maskedEmail: 'j***@example.com' });
     }),
-    http.post('/api/portal/auth/exchange', async ({ request }) => {
+    http.post('/api/v2/portal/auth/exchange', async ({ request }) => {
       expect(await request.json()).toEqual({ token: tokenA });
       return HttpResponse.json({ success: true, reporter, attachedReportCount: 0 });
     })
@@ -187,13 +187,13 @@ it('preserves the active login token when the skip link changes the fragment', a
 
 it('warns before switching accounts and clears the previous account cache after exchange', async () => {
   server.use(
-    http.get('/api/portal/me', () =>
+    http.get('/api/v2/portal/me', () =>
       HttpResponse.json({
         success: true,
         reporter: { ...reporter, id: 'alice', displayName: 'Alice', email: 'alice@example.com' },
       })
     ),
-    http.post('/api/portal/auth/exchange', () =>
+    http.post('/api/v2/portal/auth/exchange', () =>
       HttpResponse.json({ success: true, reporter, attachedReportCount: 0 })
     )
   );
@@ -208,14 +208,14 @@ it('warns before switching accounts and clears the previous account cache after 
 it('resends an expired token to the stored address without accepting another email', async () => {
   let resends = 0;
   server.use(
-    http.post('/api/portal/auth/preview', () =>
+    http.post('/api/v2/portal/auth/preview', () =>
       HttpResponse.json({
         success: true,
         state: 'expired',
         maskedEmail: 'j***@example.com',
       })
     ),
-    http.post('/api/portal/auth/resend', async ({ request }) => {
+    http.post('/api/v2/portal/auth/resend', async ({ request }) => {
       expect(await request.json()).toEqual({ token: tokenA, locale: 'en' });
       resends++;
       return HttpResponse.json({ success: true });
@@ -229,7 +229,7 @@ it('resends an expired token to the stored address without accepting another ema
 
 it('shows an invalid preview without an exchange button', async () => {
   server.use(
-    http.post('/api/portal/auth/preview', () =>
+    http.post('/api/v2/portal/auth/preview', () =>
       HttpResponse.json({ success: true, state: 'invalid' })
     )
   );
@@ -240,7 +240,7 @@ it('shows an invalid preview without an exchange button', async () => {
 
 it('handles a token becoming invalid between preview and exchange', async () => {
   server.use(
-    http.post('/api/portal/auth/exchange', () =>
+    http.post('/api/v2/portal/auth/exchange', () =>
       HttpResponse.json({ success: false, error: 'INVALID_TOKEN' }, { status: 400 })
     )
   );
@@ -252,7 +252,7 @@ it('handles a token becoming invalid between preview and exchange', async () => 
 it('captures a fresh fragment link opened in the same tab after an expired link', async () => {
   const seen: string[] = [];
   server.use(
-    http.post('/api/portal/auth/preview', async ({ request }) => {
+    http.post('/api/v2/portal/auth/preview', async ({ request }) => {
       const { token } = (await request.json()) as { token: string };
       seen.push(token);
       return HttpResponse.json(
@@ -279,11 +279,11 @@ it('does not let a late resend response replace the fresh link Continue screen',
     finishResend = resolve;
   });
   server.use(
-    http.post('/api/portal/auth/resend', async () => {
+    http.post('/api/v2/portal/auth/resend', async () => {
       await pending;
       return HttpResponse.json({ success: true });
     }),
-    http.post('/api/portal/auth/preview', async ({ request }) => {
+    http.post('/api/v2/portal/auth/preview', async ({ request }) => {
       const { token } = (await request.json()) as { token: string };
       return HttpResponse.json(
         token === tokenB
@@ -321,13 +321,13 @@ it('reconciles a superseded exchange without navigating away from or consuming t
   const exchanged: string[] = [];
   const previewed: string[] = [];
   server.use(
-    http.get('/api/portal/me', () => {
+    http.get('/api/v2/portal/me', () => {
       meRequests++;
       return current
         ? HttpResponse.json({ success: true, reporter: current })
         : HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 });
     }),
-    http.post('/api/portal/auth/preview', async ({ request }) => {
+    http.post('/api/v2/portal/auth/preview', async ({ request }) => {
       const { token } = (await request.json()) as { token: string };
       previewed.push(token);
       return HttpResponse.json({
@@ -336,7 +336,7 @@ it('reconciles a superseded exchange without navigating away from or consuming t
         maskedEmail: token === tokenB ? 'b***@example.com' : 'j***@example.com',
       });
     }),
-    http.post('/api/portal/auth/exchange', async ({ request }) => {
+    http.post('/api/v2/portal/auth/exchange', async ({ request }) => {
       const { token } = (await request.json()) as { token: string };
       exchanged.push(token);
       current = token === tokenA ? reporter : bob;
@@ -381,8 +381,8 @@ it('reconciles a superseded exchange without navigating away from or consuming t
 
 it('clears private queries and presents the expired-session state on a protected 401', async () => {
   server.use(
-    http.get('/api/portal/me', () => HttpResponse.json({ success: true, reporter })),
-    http.get('/api/portal/reports', () =>
+    http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, reporter })),
+    http.get('/api/v2/portal/reports', () =>
       HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
     )
   );
@@ -402,8 +402,8 @@ it('clears private queries and presents the expired-session state on a protected
 it('signs out on the server before removing the local account and cached data', async () => {
   let loggedOut = false;
   server.use(
-    http.get('/api/portal/me', () => HttpResponse.json({ success: true, reporter })),
-    http.post('/api/portal/auth/logout', () => {
+    http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, reporter })),
+    http.post('/api/v2/portal/auth/logout', () => {
       loggedOut = true;
       return HttpResponse.json({ success: true });
     })
@@ -421,8 +421,8 @@ it('signs out on the server before removing the local account and cached data', 
 
 it('keeps a failed logout retryable instead of pretending the session ended', async () => {
   server.use(
-    http.get('/api/portal/me', () => HttpResponse.json({ success: true, reporter })),
-    http.post('/api/portal/auth/logout', () =>
+    http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, reporter })),
+    http.post('/api/v2/portal/auth/logout', () =>
       HttpResponse.json({ success: false, error: 'FAILED' }, { status: 500 })
     )
   );
@@ -435,8 +435,8 @@ it('keeps a failed logout retryable instead of pretending the session ended', as
 
 it('treats logout from an expired session as successful and clears private data without an error alert', async () => {
   server.use(
-    http.get('/api/portal/me', () => HttpResponse.json({ success: true, reporter })),
-    http.post('/api/portal/auth/logout', () =>
+    http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, reporter })),
+    http.post('/api/v2/portal/auth/logout', () =>
       HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
     )
   );
@@ -453,10 +453,10 @@ it('treats logout from an expired session as successful and clears private data 
 
 it('uses the account locale and respects white-label footer suppression', async () => {
   server.use(
-    http.get('/api/portal/me', () =>
+    http.get('/api/v2/portal/me', () =>
       HttpResponse.json({ success: true, reporter: { ...reporter, locale: 'de' } })
     ),
-    http.get('/api/portal/reports/:id', ({ params }) =>
+    http.get('/api/v2/portal/reports/:id', ({ params }) =>
       HttpResponse.json({
         success: true,
         report: {
@@ -484,7 +484,7 @@ it('uses the account locale and respects white-label footer suppression', async 
         },
       })
     ),
-    http.get('/api/portal/config', () =>
+    http.get('/api/v2/portal/config', () =>
       HttpResponse.json({ success: true, config: { ...config, hideFooterBranding: true } })
     )
   );
@@ -496,7 +496,7 @@ it('uses the account locale and respects white-label footer suppression', async 
 
 it('applies the Admin Console button colors in light and dark themes', async () => {
   server.use(
-    http.get('/api/portal/reports/:id', ({ params }) =>
+    http.get('/api/v2/portal/reports/:id', ({ params }) =>
       HttpResponse.json({
         success: true,
         report: {
@@ -524,7 +524,7 @@ it('applies the Admin Console button colors in light and dark themes', async () 
         },
       })
     ),
-    http.get('/api/portal/config', () =>
+    http.get('/api/v2/portal/config', () =>
       HttpResponse.json({
         success: true,
         config: {
@@ -560,7 +560,7 @@ it('keeps the email field focused when public branding arrives late', async () =
     finishConfig = resolve;
   });
   server.use(
-    http.get('/api/portal/config', async () => {
+    http.get('/api/v2/portal/config', async () => {
       await pending;
       return HttpResponse.json({ success: true, config: { ...config, appName: 'Late brand' } });
     })
@@ -602,8 +602,8 @@ it('expires a rejected profile write, clears private data, and refocuses the sam
     return null;
   }
   server.use(
-    http.get('/api/portal/me', () => HttpResponse.json({ success: true, reporter })),
-    http.patch('/api/portal/me', () =>
+    http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, reporter })),
+    http.patch('/api/v2/portal/me', () =>
       HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
     )
   );
@@ -640,7 +640,7 @@ it.each([undefined, 'get', 'GET'] as const)(
 );
 
 it('focuses main when navigating to another report screen', async () => {
-  server.use(http.get('/api/portal/me', () => HttpResponse.json({ success: true, reporter })));
+  server.use(http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, reporter })));
   mount('/reports/report');
   await screen.findByRole('heading', { name: 'Report report' });
   await userEvent.click(screen.getAllByRole('link', { name: 'My reports' })[0]);
@@ -658,19 +658,19 @@ it.each(['signIn', 'signOut', 'expire', 'reconcile'] as const)(
     }
     let configRequests = 0;
     server.use(
-      http.get('/api/portal/config', () => {
+      http.get('/api/v2/portal/config', () => {
         configRequests++;
         return HttpResponse.json({
           success: true,
           config: { ...config, appName: 'Private brand', hideFooterBranding: true },
         });
       }),
-      http.get('/api/portal/me', () =>
+      http.get('/api/v2/portal/me', () =>
         transition === 'signIn'
           ? HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
           : HttpResponse.json({ success: true, reporter })
       ),
-      http.post('/api/portal/auth/logout', () => HttpResponse.json({ success: true }))
+      http.post('/api/v2/portal/auth/logout', () => HttpResponse.json({ success: true }))
     );
     const client = mount('/', '', <Controls />);
     await screen.findByRole('link', { name: 'Private brand' });

@@ -51,7 +51,7 @@ beforeEach(() => {
   });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
   server.use(
-    http.patch('/api/users/me/profile', async ({ request }) => {
+    http.patch('/api/v2/users/me/profile', async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       profilePatches.push(body);
       return HttpResponse.json({ success: true, user: { ...mockUsers.admin, ...body } });
@@ -78,7 +78,7 @@ describe('AccountCard', () => {
     stubImage('load');
     let avatarUrl = mockUsers.admin.avatarUrl;
     server.use(
-      http.get('/api/auth/me', () =>
+      http.get('/api/v2/auth/me', () =>
         HttpResponse.json({
           success: true,
           authenticated: true,
@@ -172,7 +172,7 @@ describe('AccountCard', () => {
   it('shows a wrong password next to the password field', async () => {
     const user = userEvent.setup();
     server.use(
-      http.patch('/api/users/me/profile', () =>
+      http.patch('/api/v2/users/me/profile', () =>
         HttpResponse.json(
           {
             success: false,

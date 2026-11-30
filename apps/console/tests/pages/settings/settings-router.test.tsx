@@ -38,7 +38,9 @@ function renderSettings(entry: string) {
 
 function signInAs(user: Partial<User> & Pick<User, 'id' | 'email' | 'name' | 'role'>) {
   server.use(
-    http.get('/api/auth/me', () => HttpResponse.json({ success: true, authenticated: true, user }))
+    http.get('/api/v2/auth/me', () =>
+      HttpResponse.json({ success: true, authenticated: true, user })
+    )
   );
 }
 
@@ -49,7 +51,7 @@ afterEach(() => {
 describe('SettingsRouter', () => {
   it('opens the reporters tab of the Reporter Portal for admins', async () => {
     server.use(
-      http.get('/api/reporters', () =>
+      http.get('/api/v2/reporters', () =>
         HttpResponse.json({ reporters: [], total: 0, nextCursor: null })
       )
     );
@@ -64,7 +66,7 @@ describe('SettingsRouter', () => {
       signInAs(mockUsers[role]);
       let requested = false;
       server.use(
-        http.get('/api/reporters', () => {
+        http.get('/api/v2/reporters', () => {
           requested = true;
           return HttpResponse.json({ reporters: [] });
         })
@@ -150,7 +152,7 @@ describe('SettingsRouter', () => {
       prerequisites = [];
     });
     server.use(
-      http.get('/api/settings/reporter-portal', () =>
+      http.get('/api/v2/settings/reporter-portal', () =>
         HttpResponse.json({ success: true, prerequisites, claimableReports: 0 })
       )
     );
@@ -253,7 +255,7 @@ describe('SettingsRouter', () => {
       },
     ],
   ])('shows upgrade cards for Enterprise pages in %s', async (_edition, features) => {
-    server.use(http.get('/api/license/features', () => HttpResponse.json(features)));
+    server.use(http.get('/api/v2/license/features', () => HttpResponse.json(features)));
     const get = vi.spyOn(api, 'get');
 
     for (const path of ['/settings/storage', '/settings/account/api-tokens']) {
@@ -304,7 +306,7 @@ describe('SettingsRouter', () => {
 
   it('follows the API tokens hash for users an admin allowed API access', async () => {
     signInAs({ ...mockUsers.viewer, apiAccessEnabled: true });
-    server.use(http.get('/api/tokens', () => HttpResponse.json({ success: true, tokens: [] })));
+    server.use(http.get('/api/v2/tokens', () => HttpResponse.json({ success: true, tokens: [] })));
     renderSettings('/settings#api-tokens');
 
     expect(await screen.findByRole('button', { name: 'Create token' })).toBeInTheDocument();
@@ -321,7 +323,7 @@ describe('SettingsRouter', () => {
 
   it('opens API tokens for users an admin allowed API access', async () => {
     signInAs({ ...mockUsers.viewer, apiAccessEnabled: true });
-    server.use(http.get('/api/tokens', () => HttpResponse.json({ success: true, tokens: [] })));
+    server.use(http.get('/api/v2/tokens', () => HttpResponse.json({ success: true, tokens: [] })));
     renderSettings('/settings/account/api-tokens');
 
     expect(await screen.findByRole('button', { name: 'Create token' })).toBeInTheDocument();

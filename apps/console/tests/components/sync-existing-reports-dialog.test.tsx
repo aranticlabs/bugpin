@@ -79,7 +79,7 @@ describe('SyncExistingReportsDialog', () => {
     const onConfirm = vi.fn();
 
     server.use(
-      http.post('/api/integrations/:id/sync-existing', () => {
+      http.post('/api/v2/integrations/:id/sync-existing', () => {
         return HttpResponse.json({
           success: true,
           message: 'Queued 5 reports for sync',
@@ -105,7 +105,7 @@ describe('SyncExistingReportsDialog', () => {
     const user = userEvent.setup();
 
     server.use(
-      http.post('/api/integrations/:id/sync-existing', async () => {
+      http.post('/api/v2/integrations/:id/sync-existing', async () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
         return HttpResponse.json({
           success: true,

@@ -43,7 +43,7 @@ afterEach(() => {
 describe('integration hooks extra coverage', () => {
   it('fetches a single integration', async () => {
     server.use(
-      http.get('/api/integrations/:id', ({ params }) => {
+      http.get('/api/v2/integrations/:id', ({ params }) => {
         return HttpResponse.json({
           success: true,
           integration: {
@@ -74,7 +74,7 @@ describe('integration hooks extra coverage', () => {
 
   it('creates, updates, and deletes integrations with toasts', async () => {
     server.use(
-      http.post('/api/integrations', async ({ request }) => {
+      http.post('/api/v2/integrations', async ({ request }) => {
         const body = (await request.json()) as {
           projectId: string;
           type: string;
@@ -95,7 +95,7 @@ describe('integration hooks extra coverage', () => {
           },
         });
       }),
-      http.patch('/api/integrations/:id', async ({ params, request }) => {
+      http.patch('/api/v2/integrations/:id', async ({ params, request }) => {
         const body = (await request.json()) as { name?: string; config?: Record<string, unknown> };
         return HttpResponse.json({
           success: true,
@@ -111,7 +111,7 @@ describe('integration hooks extra coverage', () => {
           },
         });
       }),
-      http.delete('/api/integrations/:id', () => HttpResponse.json({ success: true }))
+      http.delete('/api/v2/integrations/:id', () => HttpResponse.json({ success: true }))
     );
 
     const createHook = renderHook(() => useCreateIntegration(), { wrapper: createWrapper() });
@@ -143,7 +143,7 @@ describe('integration hooks extra coverage', () => {
 
   it('tests integration connection with success and error toasts', async () => {
     server.use(
-      http.post('/api/integrations/:id/test', () => {
+      http.post('/api/v2/integrations/:id/test', () => {
         return HttpResponse.json({
           success: true,
           result: { success: true },
@@ -158,7 +158,7 @@ describe('integration hooks extra coverage', () => {
     expect(toast.success).toHaveBeenCalledWith('Connection test successful');
 
     server.use(
-      http.post('/api/integrations/:id/test', () => {
+      http.post('/api/v2/integrations/:id/test', () => {
         return HttpResponse.json({
           success: true,
           result: { success: false, error: 'Bad token' },
@@ -174,7 +174,7 @@ describe('integration hooks extra coverage', () => {
 
   it('forwards a report and shows a toast', async () => {
     server.use(
-      http.post('/api/reports/:reportId/forward/:integrationId', async ({ request }) => {
+      http.post('/api/v2/reports/:reportId/forward/:integrationId', async ({ request }) => {
         const body = (await request.json()) as { labels?: string[] };
         return HttpResponse.json({
           success: true,
@@ -201,7 +201,7 @@ describe('integration hooks extra coverage', () => {
 
   it('fetches GitHub repositories, labels, and assignees', async () => {
     server.use(
-      http.post('/api/integrations/github/repositories', async ({ request }) => {
+      http.post('/api/v2/integrations/github/repositories', async ({ request }) => {
         const body = (await request.json()) as { accessToken: string };
         if (body.accessToken !== 'token') {
           return HttpResponse.json({ message: 'Invalid token' }, { status: 400 });
@@ -211,13 +211,13 @@ describe('integration hooks extra coverage', () => {
           repositories: [{ owner: 'org', name: 'repo', fullName: 'org/repo', private: false }],
         });
       }),
-      http.post('/api/integrations/github/labels', () => {
+      http.post('/api/v2/integrations/github/labels', () => {
         return HttpResponse.json({
           success: true,
           labels: [{ name: 'bug', color: 'ff0000', description: null }],
         });
       }),
-      http.post('/api/integrations/github/assignees', () => {
+      http.post('/api/v2/integrations/github/assignees', () => {
         return HttpResponse.json({
           success: true,
           assignees: [{ login: 'octo', avatarUrl: 'https://example.com/1.png' }],
@@ -252,7 +252,7 @@ describe('integration hooks extra coverage', () => {
 
   it('suppresses toast for CONFIG_ERROR when setting sync mode', async () => {
     server.use(
-      http.post('/api/integrations/:id/sync-mode', () => {
+      http.post('/api/v2/integrations/:id/sync-mode', () => {
         return HttpResponse.json(
           { success: false, error: 'CONFIG_ERROR', message: 'Missing config' },
           { status: 400 }

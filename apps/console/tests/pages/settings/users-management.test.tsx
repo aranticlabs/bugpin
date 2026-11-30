@@ -25,7 +25,7 @@ let patches: RecordedPatch[] = [];
 
 function recordPatches(respond?: () => Promise<Response> | Response) {
   server.use(
-    http.patch('/api/users/:id', async ({ request }) => {
+    http.patch('/api/v2/users/:id', async ({ request }) => {
       patches.push({
         path: new URL(request.url).pathname,
         body: (await request.json()) as Record<string, unknown>,
@@ -103,7 +103,7 @@ describe('Users', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
 
     await waitFor(() =>
-      expect(patches).toEqual([{ path: '/api/users/user-3', body: { isActive: false } }])
+      expect(patches).toEqual([{ path: '/api/v2/users/user-3', body: { isActive: false } }])
     );
   });
 
@@ -126,7 +126,7 @@ describe('Users', () => {
     const user = userEvent.setup();
     recordPatches();
     server.use(
-      http.get('/api/users', () =>
+      http.get('/api/v2/users', () =>
         HttpResponse.json({ success: true, users: [{ ...mockUsers.viewer, isActive: false }] })
       )
     );
@@ -136,7 +136,7 @@ describe('Users', () => {
     await user.click(within(row).getByRole('button', { name: /activate viewer user/i }));
 
     await waitFor(() =>
-      expect(patches).toEqual([{ path: '/api/users/user-3', body: { isActive: true } }])
+      expect(patches).toEqual([{ path: '/api/v2/users/user-3', body: { isActive: true } }])
     );
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
@@ -157,7 +157,7 @@ describe('Users', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Change Role' }));
 
     await waitFor(() =>
-      expect(patches).toEqual([{ path: '/api/users/user-3', body: { role: 'editor' } }])
+      expect(patches).toEqual([{ path: '/api/v2/users/user-3', body: { role: 'editor' } }])
     );
   });
 
@@ -168,7 +168,7 @@ describe('Users', () => {
       HttpResponse.json({ success: false, error: 'LAST_ADMIN', message }, { status: 400 })
     );
     server.use(
-      http.get('/api/users', () =>
+      http.get('/api/v2/users', () =>
         HttpResponse.json({
           success: true,
           users: [mockUsers.admin, { ...mockUsers.editor, role: 'admin' }],
@@ -218,7 +218,7 @@ describe('Users', () => {
 
     await waitFor(() =>
       expect(patches).toEqual([
-        { path: '/api/users/user-3', body: { defaultProjectIds: ['project-1'] } },
+        { path: '/api/v2/users/user-3', body: { defaultProjectIds: ['project-1'] } },
       ])
     );
   });
@@ -277,7 +277,7 @@ describe('Users', () => {
     const user = userEvent.setup();
     let fail = true;
     server.use(
-      http.get('/api/users', () =>
+      http.get('/api/v2/users', () =>
         fail
           ? HttpResponse.json({ success: false }, { status: 403 })
           : HttpResponse.json({ success: true, users: [mockUsers.viewer] })
@@ -293,7 +293,7 @@ describe('Users', () => {
   });
 
   it('explains when there are no users', async () => {
-    server.use(http.get('/api/users', () => HttpResponse.json({ success: true, users: [] })));
+    server.use(http.get('/api/v2/users', () => HttpResponse.json({ success: true, users: [] })));
     renderWithProviders(<Users />);
 
     expect(await screen.findByText('No users yet')).toBeInTheDocument();

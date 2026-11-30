@@ -30,7 +30,9 @@ function renderSidebar(entry = '/') {
 
 function signInAs(user: Partial<User> & Pick<User, 'id' | 'email' | 'name' | 'role'>) {
   server.use(
-    http.get('/api/auth/me', () => HttpResponse.json({ success: true, authenticated: true, user }))
+    http.get('/api/v2/auth/me', () =>
+      HttpResponse.json({ success: true, authenticated: true, user })
+    )
   );
 }
 
@@ -38,7 +40,7 @@ describe('AppSidebar', () => {
   it('refreshes the new-reporter-activity count and removes its badge at zero', async () => {
     let count = 3;
     server.use(
-      http.get('/api/reports/reporter-activity/count', () =>
+      http.get('/api/v2/reports/reporter-activity/count', () =>
         HttpResponse.json({ success: true, count })
       )
     );
@@ -178,7 +180,7 @@ describe('AppSidebar', () => {
 
   it('nests pinned projects under Projects and lists recent reports', async () => {
     server.use(
-      http.get('/api/projects/pinned', () =>
+      http.get('/api/v2/projects/pinned', () =>
         HttpResponse.json({
           success: true,
           projects: [
@@ -186,7 +188,7 @@ describe('AppSidebar', () => {
           ],
         })
       ),
-      http.get('/api/reports/recent', () =>
+      http.get('/api/v2/reports/recent', () =>
         HttpResponse.json({
           success: true,
           reports: [
@@ -215,7 +217,7 @@ describe('AppSidebar', () => {
   it('shows five recent reports and reveals more on demand', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     server.use(
-      http.get('/api/reports/recent', () =>
+      http.get('/api/v2/reports/recent', () =>
         HttpResponse.json({
           success: true,
           reports: Array.from({ length: 12 }, (_, index) => ({
@@ -256,16 +258,16 @@ describe('AppSidebar', () => {
     const user = userEvent.setup();
     let stored: Record<string, unknown> = {};
     server.use(
-      http.get('/api/user-preferences/me', () =>
+      http.get('/api/v2/user-preferences/me', () =>
         HttpResponse.json({ success: true, preferences: stored })
       ),
-      http.patch('/api/user-preferences/me', async ({ request }) => {
+      http.patch('/api/v2/user-preferences/me', async ({ request }) => {
         stored = { ...stored, ...((await request.json()) as Record<string, unknown>) };
         return HttpResponse.json({ success: true, preferences: stored });
       })
     );
     server.use(
-      http.get('/api/projects/pinned', () =>
+      http.get('/api/v2/projects/pinned', () =>
         HttpResponse.json({
           success: true,
           projects: [
@@ -302,7 +304,7 @@ describe('AppSidebar', () => {
 
   it('links to the Reporter Portal team sign-in from the user menu while it is available', async () => {
     server.use(
-      http.get('/api/auth/portal-team-sign-in', () =>
+      http.get('/api/v2/auth/portal-team-sign-in', () =>
         HttpResponse.json({
           success: true,
           url: 'https://portal.example.com/reporter-portal/team-login',
@@ -323,7 +325,7 @@ describe('AppSidebar', () => {
   it('hides the Reporter Portal item while team sign-in is unavailable', async () => {
     let checks = 0;
     server.use(
-      http.get('/api/auth/portal-team-sign-in', () => {
+      http.get('/api/v2/auth/portal-team-sign-in', () => {
         checks++;
         return HttpResponse.json({ success: true, url: null });
       })
@@ -341,7 +343,7 @@ describe('AppSidebar', () => {
   it('checks team sign-in again each time the user menu opens', async () => {
     let url: string | null = null;
     server.use(
-      http.get('/api/auth/portal-team-sign-in', () => HttpResponse.json({ success: true, url }))
+      http.get('/api/v2/auth/portal-team-sign-in', () => HttpResponse.json({ success: true, url }))
     );
     renderSidebar();
     const user = userEvent.setup();

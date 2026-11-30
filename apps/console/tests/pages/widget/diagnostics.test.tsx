@@ -38,7 +38,7 @@ describe('Diagnostics defaults page', () => {
 
   it('locks the activity trail while EU Privacy Mode is on', async () => {
     server.use(
-      http.get('/api/settings', () =>
+      http.get('/api/v2/settings', () =>
         HttpResponse.json({
           success: true,
           settings: {

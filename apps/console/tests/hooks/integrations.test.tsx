@@ -71,7 +71,7 @@ describe('useSetSyncMode hook', () => {
 
   it('returns unsynced count when enabling automatic', async () => {
     server.use(
-      http.post('/api/integrations/:id/sync-mode', () => {
+      http.post('/api/v2/integrations/:id/sync-mode', () => {
         return HttpResponse.json({
           success: true,
           syncMode: 'automatic',
@@ -131,7 +131,7 @@ describe('useSyncExistingReports hook', () => {
 
   it('syncs specific reports', async () => {
     server.use(
-      http.post('/api/integrations/:id/sync-existing', async ({ request }) => {
+      http.post('/api/v2/integrations/:id/sync-existing', async ({ request }) => {
         const body = (await request.json()) as { reportIds: string[] };
         return HttpResponse.json({
           success: true,

@@ -68,7 +68,7 @@ describe('Storage', () => {
     });
 
     server.use(
-      http.get('/api/settings', () => {
+      http.get('/api/v2/settings', () => {
         return HttpResponse.json({
           success: true,
           settings: {
@@ -83,7 +83,7 @@ describe('Storage', () => {
           },
         });
       }),
-      http.get('/api/storage/stats', () => {
+      http.get('/api/v2/storage/stats', () => {
         return HttpResponse.json({
           success: true,
           stats: {
@@ -94,13 +94,13 @@ describe('Storage', () => {
           },
         });
       }),
-      http.post('/api/storage/s3/test', () => {
+      http.post('/api/v2/storage/s3/test', () => {
         return HttpResponse.json({ success: true });
       }),
-      http.post('/api/storage/migrate', () => {
+      http.post('/api/v2/storage/migrate', () => {
         return HttpResponse.json({ success: true });
       }),
-      http.post('/api/storage/migrate/cancel', () => {
+      http.post('/api/v2/storage/migrate/cancel', () => {
         return HttpResponse.json({ success: true });
       })
     );
@@ -158,6 +158,7 @@ describe('Storage', () => {
     });
 
     const eventSource = MockEventSource.instances[0];
+    expect(eventSource.url).toBe('/api/v2/storage/migration/stream');
     eventSource.emit('progress', {
       status: 'running',
       totalFiles: 10,
@@ -185,7 +186,7 @@ describe('Storage', () => {
   ])('refreshes file counts after migration becomes $status', async ({ status, remaining }) => {
     let localFiles = 5;
     server.use(
-      http.get('/api/storage/stats', () =>
+      http.get('/api/v2/storage/stats', () =>
         HttpResponse.json({
           success: true,
           stats: { totalFiles: 5, localFiles, s3Files: 5 - localFiles, totalSizeBytes: 1024 },
@@ -266,7 +267,7 @@ describe('Storage', () => {
       if (key === 's3ConnectionStatus') throw new Error('Storage disabled');
       return getItem.call(this, key);
     });
-    server.use(http.post('/api/storage/s3/test', () => new Promise<never>(() => {})));
+    server.use(http.post('/api/v2/storage/s3/test', () => new Promise<never>(() => {})));
     renderWithQueryAndRouter(<Storage />);
 
     expect(await screen.findByText('Unknown')).toBeInTheDocument();

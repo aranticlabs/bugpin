@@ -7,12 +7,18 @@ export class PortalApiError extends Error {
   }
 }
 
+const PORTAL_API_BASE = '/api/v2/portal';
+
+export function portalApiUrl(path: string): string {
+  return `${PORTAL_API_BASE}${path}`;
+}
+
 export async function portalFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('X-BugPin-Portal', '1');
   if (typeof init.body === 'string' && !headers.has('Content-Type'))
     headers.set('Content-Type', 'application/json');
-  const response = await fetch(`/api/portal${path}`, { ...init, credentials: 'include', headers });
+  const response = await fetch(portalApiUrl(path), { ...init, credentials: 'include', headers });
   init.signal?.throwIfAborted();
   if (
     response.status === 401 &&

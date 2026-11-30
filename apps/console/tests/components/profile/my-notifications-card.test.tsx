@@ -37,7 +37,7 @@ let bulkPatches: Record<string, unknown>[] = [];
 beforeEach(() => {
   bulkPatches = [];
   server.use(
-    http.get('/api/notification-preferences/me', () =>
+    http.get('/api/v2/notification-preferences/me', () =>
       HttpResponse.json({
         success: true,
         preferences: [
@@ -47,7 +47,7 @@ beforeEach(() => {
         defaults,
       })
     ),
-    http.patch('/api/notification-preferences/me/all-projects', async ({ request }) => {
+    http.patch('/api/v2/notification-preferences/me/all-projects', async ({ request }) => {
       bulkPatches.push((await request.json()) as Record<string, unknown>);
       return HttpResponse.json({ success: true });
     })
@@ -73,10 +73,10 @@ describe('MyNotificationsCard', () => {
 
   it('shows the global defaults to a user without stored preferences or settings access', async () => {
     server.use(
-      http.get('/api/notification-preferences/me', () =>
+      http.get('/api/v2/notification-preferences/me', () =>
         HttpResponse.json({ success: true, preferences: [], defaults })
       ),
-      http.get('/api/settings', () =>
+      http.get('/api/v2/settings', () =>
         HttpResponse.json({ success: false, error: 'FORBIDDEN' }, { status: 403 })
       )
     );

@@ -2,8 +2,14 @@ import { http, HttpResponse } from 'msw';
 import { DEFAULT_CHANNEL_SETTINGS } from '@shared/channels';
 import { DEFAULT_PRIORITY_SETTINGS } from '@shared/priorities';
 import { DEFAULT_WORKFLOW_SETTINGS } from '@shared/workflow';
+import { DEFAULT_PASSWORD_POLICY } from '@shared/password-policy';
 import { UNASSIGNED_FILTER } from '@shared/types';
-import type { DashboardOverview, DashboardPersonal, GamificationSettings } from '@shared/types';
+import type {
+  DashboardOverview,
+  DashboardPersonal,
+  GamificationSettings,
+  TwoFactorStatus,
+} from '@shared/types';
 import { mockStaffConversationPortal } from './reporter-messages';
 
 // Mock data
@@ -309,18 +315,46 @@ export const mockStats = {
 
 // Default handlers
 export const handlers = [
-  http.get('/api/reports/reporter-activity/count', () =>
+  http.get('/api/v2/settings/reporter-portal', () =>
+    HttpResponse.json({ success: true, prerequisites: [], claimableReports: 0 })
+  ),
+  http.get('/api/v2/templates', () => HttpResponse.json({ success: true, templates: {} })),
+  http.get('/api/v2/templates/:type/defaults', () =>
+    HttpResponse.json({ success: true, templates: {} })
+  ),
+  http.get('/api/v2/reports/reporter-activity/count', () =>
     HttpResponse.json({ success: true, count: 0 })
   ),
-  http.post('/api/reports/:id/reporter-activity/seen', () => HttpResponse.json({ success: true })),
+  http.post('/api/v2/reports/:id/reporter-activity/seen', () =>
+    HttpResponse.json({ success: true })
+  ),
 
-  http.get('/api/user-preferences/me', () => HttpResponse.json({ success: true, preferences: {} })),
-  http.patch('/api/user-preferences/me', async ({ request }) =>
+  http.get('/api/v2/user-preferences/me', () =>
+    HttpResponse.json({ success: true, preferences: {} })
+  ),
+  http.patch('/api/v2/user-preferences/me', async ({ request }) =>
     HttpResponse.json({ success: true, preferences: await request.json() })
   ),
   // Auth endpoints
-  http.get('/api/auth/portal-team-sign-in', () => HttpResponse.json({ success: true, url: null })),
-  http.get('/api/auth/me', () => {
+  http.get('/api/v2/auth/password-policy', () =>
+    HttpResponse.json({ success: true, policy: DEFAULT_PASSWORD_POLICY })
+  ),
+  http.get('/api/v2/auth/two-factor', () =>
+    HttpResponse.json({
+      success: true,
+      status: {
+        totpEnabled: false,
+        passkeys: [],
+        recoveryCodesRemaining: 0,
+        policy: 'off',
+        setupRequired: false,
+      } satisfies TwoFactorStatus,
+    })
+  ),
+  http.get('/api/v2/auth/portal-team-sign-in', () =>
+    HttpResponse.json({ success: true, url: null })
+  ),
+  http.get('/api/v2/auth/me', () => {
     return HttpResponse.json({
       success: true,
       authenticated: true,
@@ -328,7 +362,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/auth/login', async ({ request }) => {
+  http.post('/api/v2/auth/login', async ({ request }) => {
     const body = (await request.json()) as { email: string; password: string };
 
     if (body.email === 'admin@example.com' && body.password === 'password123') {
@@ -341,12 +375,12 @@ export const handlers = [
     return HttpResponse.json({ success: false, message: 'Invalid credentials' }, { status: 401 });
   }),
 
-  http.post('/api/auth/logout', () => {
+  http.post('/api/v2/auth/logout', () => {
     return HttpResponse.json({ success: true });
   }),
 
   // Branding endpoints
-  http.get('/api/branding/config', () => {
+  http.get('/api/v2/branding/config', () => {
     return HttpResponse.json({
       success: true,
       config: mockBrandingConfig,
@@ -354,7 +388,7 @@ export const handlers = [
   }),
 
   // User profile endpoints
-  http.patch('/api/users/me/profile', async ({ request }) => {
+  http.patch('/api/v2/users/me/profile', async ({ request }) => {
     const body = (await request.json()) as { name?: string; email?: string };
     return HttpResponse.json({
       success: true,
@@ -362,19 +396,19 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/users/me/avatar', () => {
+  http.post('/api/v2/users/me/avatar', () => {
     return HttpResponse.json({
       success: true,
       url: '/uploads/avatar.png',
     });
   }),
 
-  http.delete('/api/users/me/avatar', () => {
+  http.delete('/api/v2/users/me/avatar', () => {
     return HttpResponse.json({ success: true });
   }),
 
   // Reports endpoints
-  http.get('/api/reports', ({ request }) => {
+  http.get('/api/v2/reports', ({ request }) => {
     const url = new URL(request.url);
     const status = url.searchParams.get('status');
     const priority = url.searchParams.get('priority');
@@ -405,22 +439,22 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/reports/recent', () => {
+  http.get('/api/v2/reports/recent', () => {
     return HttpResponse.json({ success: true, reports: [] });
   }),
 
-  http.get('/api/reports/views/counts', () => {
+  http.get('/api/v2/reports/views/counts', () => {
     return HttpResponse.json({
       success: true,
       counts: { assignedToMe: 2, unassigned: 3, open: 7 },
     });
   }),
 
-  http.post('/api/reports/:id/views', () => {
+  http.post('/api/v2/reports/:id/views', () => {
     return HttpResponse.json({ success: true });
   }),
 
-  http.get('/api/reports/:id', ({ params }) => {
+  http.get('/api/v2/reports/:id', ({ params }) => {
     const report = mockReports.find((r) => r.id === params.id);
 
     if (!report) {
@@ -434,7 +468,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/reports/:id/reporter-messages', () => {
+  http.get('/api/v2/reports/:id/reporter-messages', () => {
     return HttpResponse.json({
       success: true,
       messages: [],
@@ -442,14 +476,14 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/reports/:id/history', () => {
+  http.get('/api/v2/reports/:id/history', () => {
     return HttpResponse.json({
       success: true,
       history: [],
     });
   }),
 
-  http.patch('/api/reports/:id', async ({ params, request }) => {
+  http.patch('/api/v2/reports/:id', async ({ params, request }) => {
     const report = mockReports.find((r) => r.id === params.id);
     const updates = (await request.json()) as Record<string, unknown>;
 
@@ -463,7 +497,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/reports', async ({ request }) => {
+  http.post('/api/v2/reports', async ({ request }) => {
     const formData = await request.formData();
     const dataField = formData.get('data');
     const body = typeof dataField === 'string' ? JSON.parse(dataField) : {};
@@ -498,7 +532,7 @@ export const handlers = [
     );
   }),
 
-  http.delete('/api/reports/:id', ({ params }) => {
+  http.delete('/api/v2/reports/:id', ({ params }) => {
     const report = mockReports.find((r) => r.id === params.id);
 
     if (!report) {
@@ -509,21 +543,21 @@ export const handlers = [
   }),
 
   // Projects endpoints
-  http.get('/api/projects', () => {
+  http.get('/api/v2/projects', () => {
     return HttpResponse.json({
       success: true,
       projects: mockProjects,
     });
   }),
 
-  http.get('/api/projects/summaries', () => {
+  http.get('/api/v2/projects/summaries', () => {
     return HttpResponse.json({
       success: true,
       projects: mockProjects.map(({ id, name, isActive }) => ({ id, name, isActive })),
     });
   }),
 
-  http.post('/api/projects', async ({ request }) => {
+  http.post('/api/v2/projects', async ({ request }) => {
     const body = (await request.json()) as { name: string };
 
     return HttpResponse.json({
@@ -539,23 +573,23 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/projects/pinned', () => {
+  http.get('/api/v2/projects/pinned', () => {
     return HttpResponse.json({ success: true, projects: [] });
   }),
 
-  http.put('/api/projects/pinned/order', () => {
+  http.put('/api/v2/projects/pinned/order', () => {
     return HttpResponse.json({ success: true });
   }),
 
-  http.put('/api/projects/:id/pin', () => {
+  http.put('/api/v2/projects/:id/pin', () => {
     return HttpResponse.json({ success: true });
   }),
 
-  http.delete('/api/projects/:id/pin', () => {
+  http.delete('/api/v2/projects/:id/pin', () => {
     return HttpResponse.json({ success: true });
   }),
 
-  http.get('/api/projects/:id', ({ params }) => {
+  http.get('/api/v2/projects/:id', ({ params }) => {
     const project = mockProjects.find((p) => p.id === params.id);
 
     if (!project) {
@@ -568,7 +602,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/projects/:id/regenerate-key', ({ params }) => {
+  http.post('/api/v2/projects/:id/regenerate-key', ({ params }) => {
     const project = mockProjects.find((p) => p.id === params.id);
 
     if (!project) {
@@ -581,7 +615,7 @@ export const handlers = [
     });
   }),
 
-  http.delete('/api/projects/:id', ({ params }) => {
+  http.delete('/api/v2/projects/:id', ({ params }) => {
     const project = mockProjects.find((p) => p.id === params.id);
 
     if (!project) {
@@ -592,7 +626,7 @@ export const handlers = [
   }),
 
   // Users endpoints
-  http.get('/api/users', () => {
+  http.get('/api/v2/users', () => {
     return HttpResponse.json({
       success: true,
       users: [
@@ -603,7 +637,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/users/assignable', () => {
+  http.get('/api/v2/users/assignable', () => {
     return HttpResponse.json({
       success: true,
       users: [
@@ -614,7 +648,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/users', async ({ request }) => {
+  http.post('/api/v2/users', async ({ request }) => {
     const body = (await request.json()) as { email: string; name: string; role: string };
 
     return HttpResponse.json({
@@ -629,7 +663,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/users/invite', async ({ request }) => {
+  http.post('/api/v2/users/invite', async ({ request }) => {
     const body = (await request.json()) as { email: string; name: string; role: string };
 
     return HttpResponse.json({
@@ -646,7 +680,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/users/:id/resend-invitation', ({ params }) => {
+  http.post('/api/v2/users/:id/resend-invitation', ({ params }) => {
     return HttpResponse.json({
       success: true,
       user: {
@@ -657,7 +691,7 @@ export const handlers = [
     });
   }),
 
-  http.patch('/api/users/:id', async ({ params, request }) => {
+  http.patch('/api/v2/users/:id', async ({ params, request }) => {
     const updates = (await request.json()) as Record<string, unknown>;
 
     return HttpResponse.json({
@@ -666,34 +700,34 @@ export const handlers = [
     });
   }),
 
-  http.delete('/api/users/:id', () => {
+  http.delete('/api/v2/users/:id', () => {
     return HttpResponse.json({ success: true });
   }),
 
   // Stats endpoints
-  http.get('/api/stats/dashboard', () => {
+  http.get('/api/v2/stats/dashboard', () => {
     return HttpResponse.json({
       success: true,
       stats: mockStats,
     });
   }),
 
-  http.get('/api/dashboard/overview', () =>
+  http.get('/api/v2/dashboard/overview', () =>
     HttpResponse.json({ success: true, overview: mockDashboardOverview })
   ),
-  http.get('/api/dashboard/me', () =>
+  http.get('/api/v2/dashboard/me', () =>
     HttpResponse.json({ success: true, personal: mockDashboardPersonal })
   ),
-  http.get('/api/gamification/me', () =>
+  http.get('/api/v2/gamification/me', () =>
     HttpResponse.json({
       success: true,
       gamification: { available: false, canOptOut: false, optedOut: false, active: false },
     })
   ),
-  http.get('/api/gamification', () =>
+  http.get('/api/v2/gamification', () =>
     HttpResponse.json({ success: true, gamification: mockGamificationSettings })
   ),
-  http.put('/api/gamification', async ({ request }) => {
+  http.put('/api/v2/gamification', async ({ request }) => {
     const body = (await request.json()) as { enabled?: boolean };
     return HttpResponse.json({
       success: true,
@@ -701,7 +735,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/reports/stats/overview', () => {
+  http.get('/api/v2/reports/stats/overview', () => {
     return HttpResponse.json({
       success: true,
       stats: mockStats,
@@ -709,14 +743,14 @@ export const handlers = [
   }),
 
   // Settings endpoints
-  http.get('/api/settings/workflow', () => {
+  http.get('/api/v2/settings/workflow', () => {
     return HttpResponse.json({
       success: true,
       workflow: DEFAULT_WORKFLOW_SETTINGS,
     });
   }),
 
-  http.get('/api/settings/priorities', () => {
+  http.get('/api/v2/settings/priorities', () => {
     return HttpResponse.json({
       success: true,
       priorities: DEFAULT_PRIORITY_SETTINGS,
@@ -724,7 +758,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/settings/channels', () => {
+  http.get('/api/v2/settings/channels', () => {
     return HttpResponse.json({
       success: true,
       channels: DEFAULT_CHANNEL_SETTINGS,
@@ -732,7 +766,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/settings/address-check', ({ request }) => {
+  http.get('/api/v2/settings/address-check', ({ request }) => {
     return HttpResponse.json({
       success: true,
       appUrl: '',
@@ -741,7 +775,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/settings', () => {
+  http.get('/api/v2/settings', () => {
     return HttpResponse.json({
       success: true,
       settings: {
@@ -868,7 +902,7 @@ export const handlers = [
     });
   }),
 
-  http.put('/api/settings', async ({ request }) => {
+  http.put('/api/v2/settings', async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>;
 
     return HttpResponse.json({
@@ -878,7 +912,7 @@ export const handlers = [
   }),
 
   // Version / update-check endpoint
-  http.get('/api/version', () => {
+  http.get('/api/v2/version', () => {
     return HttpResponse.json({
       success: true,
       current: '1.0.6',
@@ -892,7 +926,7 @@ export const handlers = [
   }),
 
   // Storage stats
-  http.get('/api/storage/stats', () => {
+  http.get('/api/v2/storage/stats', () => {
     return HttpResponse.json({
       success: true,
       stats: {
@@ -904,7 +938,7 @@ export const handlers = [
   }),
 
   // Password change
-  http.post('/api/auth/change-password', async ({ request }) => {
+  http.post('/api/v2/auth/change-password', async ({ request }) => {
     const body = (await request.json()) as { currentPassword: string; newPassword: string };
 
     if (body.currentPassword === 'wrongpassword') {
@@ -918,7 +952,7 @@ export const handlers = [
   }),
 
   // Two-factor setup steps that require the current password
-  http.post('/api/auth/two-factor/totp/setup', async ({ request }) => {
+  http.post('/api/v2/auth/two-factor/totp/setup', async ({ request }) => {
     const body = (await request.json()) as { password?: string };
     if (!body.password) {
       return HttpResponse.json(
@@ -939,7 +973,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/auth/passkeys/register/options', async ({ request }) => {
+  http.post('/api/v2/auth/passkeys/register/options', async ({ request }) => {
     const body = (await request.json()) as { password?: string };
     if (!body.password) {
       return HttpResponse.json(
@@ -965,7 +999,7 @@ export const handlers = [
   }),
 
   // License endpoints
-  http.get('/api/license/features', () => {
+  http.get('/api/v2/license/features', () => {
     return HttpResponse.json({
       success: true,
       features: {
@@ -980,7 +1014,7 @@ export const handlers = [
   }),
 
   // Integrations endpoints
-  http.get('/api/integrations', ({ request }) => {
+  http.get('/api/v2/integrations', ({ request }) => {
     const url = new URL(request.url);
     const projectId = url.searchParams.get('projectId');
 
@@ -997,7 +1031,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/integrations/:id', ({ params }) => {
+  http.get('/api/v2/integrations/:id', ({ params }) => {
     const integration = mockIntegrations.find((i) => i.id === params.id);
 
     if (!integration) {
@@ -1013,7 +1047,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/integrations/:id/sync-mode', async ({ request }) => {
+  http.post('/api/v2/integrations/:id/sync-mode', async ({ request }) => {
     const body = (await request.json()) as { syncMode: 'manual' | 'automatic' };
 
     return HttpResponse.json({
@@ -1023,7 +1057,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/integrations/:id/sync-status', ({ params }) => {
+  http.get('/api/v2/integrations/:id/sync-status', ({ params }) => {
     const integration = mockIntegrations.find((i) => i.id === params.id);
 
     if (!integration) {
@@ -1042,7 +1076,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/integrations/:id/sync-existing', async ({ request }) => {
+  http.post('/api/v2/integrations/:id/sync-existing', async ({ request }) => {
     const body = (await request.json()) as { reportIds: string[] | 'all' };
     const count = body.reportIds === 'all' ? 5 : body.reportIds.length;
 
@@ -1053,7 +1087,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/reports/:id/retry-sync', () => {
+  http.post('/api/v2/reports/:id/retry-sync', () => {
     return HttpResponse.json({
       success: true,
       message: 'Report queued for sync',

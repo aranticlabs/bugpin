@@ -80,7 +80,7 @@ describe('Login with passkeys', () => {
     const user = userEvent.setup();
     passkeys.verifyPasskeySecondFactor.mockResolvedValue(signedInUser);
     server.use(
-      http.post('/api/auth/login', () =>
+      http.post('/api/v2/auth/login', () =>
         HttpResponse.json({
           success: true,
           twoFactorRequired: true,
@@ -111,7 +111,7 @@ describe('Login with passkeys', () => {
   it('starts with the passkey when no authenticator app is set up', async () => {
     const user = userEvent.setup();
     server.use(
-      http.post('/api/auth/login', () =>
+      http.post('/api/v2/auth/login', () =>
         HttpResponse.json({
           success: true,
           twoFactorRequired: true,

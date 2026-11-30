@@ -12,7 +12,7 @@ import { mockChannelsServer, mockPrioritiesServer } from './workflowServer';
 
 function prioritiesWithUsage(priorities: Record<string, number>) {
   server.use(
-    http.get('/api/settings/priorities/usage', () =>
+    http.get('/api/v2/settings/priorities/usage', () =>
       HttpResponse.json({
         success: true,
         usage: { priorities },
@@ -134,7 +134,7 @@ describe('Priorities & Channels settings page', () => {
     mockChannelsServer();
     const reads = { count: 0 };
     server.use(
-      http.get('/api/settings/channels', () => {
+      http.get('/api/v2/settings/channels', () => {
         reads.count += 1;
         if (reads.count > 1) return HttpResponse.json({ success: false }, { status: 400 });
         return HttpResponse.json({
@@ -168,7 +168,7 @@ describe('Priorities & Channels settings page', () => {
     });
     mockPrioritiesServer();
     server.use(
-      http.get('/api/settings/priorities/usage', async () => {
+      http.get('/api/v2/settings/priorities/usage', async () => {
         await pendingUsage;
         return HttpResponse.json({ success: false }, { status: 400 });
       })

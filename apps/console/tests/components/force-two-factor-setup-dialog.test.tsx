@@ -27,7 +27,9 @@ const status: TwoFactorStatus = {
 };
 
 function renderDialog() {
-  server.use(http.get('/api/auth/two-factor', () => HttpResponse.json({ success: true, status })));
+  server.use(
+    http.get('/api/v2/auth/two-factor', () => HttpResponse.json({ success: true, status }))
+  );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>

@@ -35,7 +35,7 @@ afterEach(() => {
 describe('api client retry policy', () => {
   it('retries a GET that fails with 503 and resolves once the server recovers', async () => {
     const { resolver, getCalls } = respondWith([503, 503, 200]);
-    server.use(http.get('/api/retry-probe', resolver));
+    server.use(http.get('/api/v2/retry-probe', resolver));
 
     const result = await settle(api.get('/retry-probe'));
 
@@ -45,7 +45,7 @@ describe('api client retry policy', () => {
 
   it('gives up on a GET after the maximum number of retries', async () => {
     const { resolver, getCalls } = respondWith([503]);
-    server.use(http.get('/api/retry-probe', resolver));
+    server.use(http.get('/api/v2/retry-probe', resolver));
 
     const result = await settle(api.get('/retry-probe'));
 
@@ -60,7 +60,7 @@ describe('api client retry policy', () => {
     ['delete', http.delete],
   ] as const)('does not retry a %s that fails with 500', async (method, handler) => {
     const { resolver, getCalls } = respondWith([500, 200]);
-    server.use(handler('/api/retry-probe', resolver));
+    server.use(handler('/api/v2/retry-probe', resolver));
 
     const result = await settle(api.request({ method, url: '/retry-probe', data: {} }));
 
@@ -70,7 +70,7 @@ describe('api client retry policy', () => {
 
   it('surfaces a mutation error to the caller without waiting for a backoff', async () => {
     const { resolver, getCalls } = respondWith([500, 200]);
-    server.use(http.patch('/api/retry-probe', resolver));
+    server.use(http.patch('/api/v2/retry-probe', resolver));
 
     // No timers are advanced here: a scheduled retry would leave the promise pending.
     const error: unknown = await api.patch('/retry-probe', { status: 'resolved' }).catch((e) => e);
@@ -82,7 +82,7 @@ describe('api client retry policy', () => {
 
   it('does not retry a POST that fails with 429', async () => {
     const { resolver, getCalls } = respondWith([429, 200], { 'Retry-After': '1' });
-    server.use(http.post('/api/retry-probe', resolver));
+    server.use(http.post('/api/v2/retry-probe', resolver));
 
     const result = await settle(api.post('/retry-probe', {}));
 
@@ -92,7 +92,7 @@ describe('api client retry policy', () => {
 
   it('waits for the Retry-After interval before retrying a GET that fails with 429', async () => {
     const { resolver, getCalls } = respondWith([429, 200], { 'Retry-After': '5' });
-    server.use(http.get('/api/retry-probe', resolver));
+    server.use(http.get('/api/v2/retry-probe', resolver));
 
     const promise = api.get('/retry-probe');
     await vi.advanceTimersByTimeAsync(4900);
@@ -105,7 +105,7 @@ describe('api client retry policy', () => {
 
   it('does not retry a GET when Retry-After exceeds the maximum wait', async () => {
     const { resolver, getCalls } = respondWith([429, 200], { 'Retry-After': '120' });
-    server.use(http.get('/api/retry-probe', resolver));
+    server.use(http.get('/api/v2/retry-probe', resolver));
 
     const result = await settle(api.get('/retry-probe'));
 

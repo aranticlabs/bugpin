@@ -79,7 +79,7 @@ describe('useStaffEvents', () => {
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     const { unmount } = renderWithQuery(<Harness />, { queryClient });
     const source = TestEventSource.instances[0];
-    expect(source.url).toBe('/api/events');
+    expect(source.url).toBe('/api/v2/events');
     act(() => source.onopen?.());
     expect(invalidate).not.toHaveBeenCalled();
     act(() => source.onopen?.());

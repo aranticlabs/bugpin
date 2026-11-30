@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { apiUrl } from './base';
 
 export interface LicenseStatus {
   eeAvailable: boolean;
@@ -30,7 +31,7 @@ export const licenseApi = {
    * Get overall license status
    */
   async getStatus(): Promise<LicenseStatus> {
-    const response = await axios.get<LicenseStatus>('/api/license/status');
+    const response = await axios.get<LicenseStatus>(apiUrl('/license/status'));
     return response.data;
   },
 
@@ -38,7 +39,7 @@ export const licenseApi = {
    * Get all feature availability
    */
   async getFeatures(): Promise<FeatureStatus> {
-    const response = await axios.get<FeatureStatus>('/api/license/features');
+    const response = await axios.get<FeatureStatus>(apiUrl('/license/features'));
     return response.data;
   },
 
@@ -46,7 +47,7 @@ export const licenseApi = {
    * Check if a specific feature is available
    */
   async hasFeature(feature: string): Promise<boolean> {
-    const response = await axios.get<{ available: boolean }>(`/api/license/feature/${feature}`);
+    const response = await axios.get<{ available: boolean }>(apiUrl(`/license/feature/${feature}`));
     return response.data.available;
   },
 
@@ -58,22 +59,22 @@ export const licenseApi = {
     projectIds: string[] | undefined,
     agreement: { accepted: true; version: string }
   ): Promise<void> {
-    await axios.post('/api/license/activate', { licenseKey, projectIds, agreement });
+    await axios.post(apiUrl('/license/activate'), { licenseKey, projectIds, agreement });
   },
 
   /**
    * Sync the installed license with the license server
    */
   async sync(): Promise<LicenseStatus> {
-    const response = await axios.post<LicenseStatus>('/api/license/sync');
+    const response = await axios.post<LicenseStatus>(apiUrl('/license/sync'));
     return response.data;
   },
 
   async selectProjects(projectIds: string[]): Promise<void> {
-    await axios.put('/api/license/projects', { projectIds });
+    await axios.put(apiUrl('/license/projects'), { projectIds });
   },
 
   async remove(): Promise<void> {
-    await axios.delete('/api/license');
+    await axios.delete(apiUrl('/license'));
   },
 };

@@ -19,7 +19,7 @@ export function mockWorkflowServer(workflow: WorkflowSettings = DEFAULT_WORKFLOW
   const savedIds = new Set(workflow.statuses.map((status) => status.id));
 
   server.use(
-    http.get('/api/settings/workflow', () => {
+    http.get('/api/v2/settings/workflow', () => {
       counts.bundleGets += 1;
       // Like the real server, reads only return positions of statuses in the saved workflow.
       const savedLayout: WorkflowLayout = {
@@ -35,13 +35,13 @@ export function mockWorkflowServer(workflow: WorkflowSettings = DEFAULT_WORKFLOW
         projectWorkflows: {},
       });
     }),
-    http.get('/api/settings/workflow/usage', () =>
+    http.get('/api/v2/settings/workflow/usage', () =>
       HttpResponse.json({
         success: true,
         usage: { statuses: {} },
       })
     ),
-    http.put('/api/settings/workflow/layout', async ({ request }) => {
+    http.put('/api/v2/settings/workflow/layout', async ({ request }) => {
       const body = (await request.json()) as Partial<WorkflowLayout>;
       layoutPuts.push(body);
       const startPosition = body.startPosition ?? layout.startPosition;
@@ -58,14 +58,14 @@ export function mockWorkflowServer(workflow: WorkflowSettings = DEFAULT_WORKFLOW
 
 export function mockPrioritiesServer(priorities: PrioritySettings = DEFAULT_PRIORITY_SETTINGS) {
   server.use(
-    http.get('/api/settings/priorities', () =>
+    http.get('/api/v2/settings/priorities', () =>
       HttpResponse.json({
         success: true,
         priorities,
         projectPriorities: {},
       })
     ),
-    http.get('/api/settings/priorities/usage', () =>
+    http.get('/api/v2/settings/priorities/usage', () =>
       HttpResponse.json({
         success: true,
         usage: { priorities: {} },
@@ -76,14 +76,14 @@ export function mockPrioritiesServer(priorities: PrioritySettings = DEFAULT_PRIO
 
 export function mockChannelsServer(channels: ChannelSettings = DEFAULT_CHANNEL_SETTINGS) {
   server.use(
-    http.get('/api/settings/channels', () =>
+    http.get('/api/v2/settings/channels', () =>
       HttpResponse.json({
         success: true,
         channels,
         projectChannels: {},
       })
     ),
-    http.get('/api/settings/channels/usage', () =>
+    http.get('/api/v2/settings/channels/usage', () =>
       HttpResponse.json({
         success: true,
         usage: { channels: {} },

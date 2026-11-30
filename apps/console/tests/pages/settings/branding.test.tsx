@@ -99,7 +99,7 @@ describe('Branding', () => {
 
   beforeEach(() => {
     server.use(
-      http.get('/api/white-label/config', () =>
+      http.get('/api/v2/white-label/config', () =>
         HttpResponse.json({
           config: { hideFooterBranding: false, hideEmailBranding: false, customCopyright: '' },
         })

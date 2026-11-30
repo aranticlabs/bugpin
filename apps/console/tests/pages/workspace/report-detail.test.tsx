@@ -38,14 +38,14 @@ describe('ReportDetail', () => {
     'describes portal visibility using project activity (%s)',
     async (isActive) => {
       server.use(
-        http.get('/api/reports/report-1', () =>
+        http.get('/api/v2/reports/report-1', () =>
           HttpResponse.json({
             success: true,
             report: { ...mockReports[0], reporterId: 'rptr_jane' },
             files: [],
           })
         ),
-        http.get('/api/reports/:id/reporter-messages', () =>
+        http.get('/api/v2/reports/:id/reporter-messages', () =>
           HttpResponse.json({
             success: true,
             messages: [],
@@ -73,29 +73,29 @@ describe('ReportDetail', () => {
     async (role) => {
       const adminRequests: string[] = [];
       server.use(
-        http.get('/api/auth/me', () =>
+        http.get('/api/v2/auth/me', () =>
           HttpResponse.json({ success: true, authenticated: true, user: mockUsers[role] })
         ),
-        http.get('/api/settings', ({ request }) => {
+        http.get('/api/v2/settings', ({ request }) => {
           adminRequests.push(new URL(request.url).pathname);
           return HttpResponse.json({ success: false }, { status: 403 });
         }),
-        http.get('/api/projects/:id', ({ request }) => {
+        http.get('/api/v2/projects/:id', ({ request }) => {
           adminRequests.push(new URL(request.url).pathname);
           return HttpResponse.json({ success: false }, { status: 403 });
         }),
-        http.get('/api/integrations', ({ request }) => {
+        http.get('/api/v2/integrations', ({ request }) => {
           adminRequests.push(new URL(request.url).pathname);
           return HttpResponse.json({ success: false }, { status: 403 });
         }),
-        http.get('/api/reports/report-1', () =>
+        http.get('/api/v2/reports/report-1', () =>
           HttpResponse.json({
             success: true,
             report: { ...mockReports[0], reporterId: 'rptr_jane' },
             files: [],
           })
         ),
-        http.get('/api/reports/:id/reporter-messages', () =>
+        http.get('/api/v2/reports/:id/reporter-messages', () =>
           HttpResponse.json({
             success: true,
             messages: [],
@@ -121,7 +121,7 @@ describe('ReportDetail', () => {
     let active = true;
     let acknowledgements = 0;
     server.use(
-      http.get('/api/reports/report-1', () =>
+      http.get('/api/v2/reports/report-1', () =>
         HttpResponse.json({
           success: true,
           report: {
@@ -132,7 +132,7 @@ describe('ReportDetail', () => {
           files: [],
         })
       ),
-      http.post('/api/reports/report-1/reporter-activity/seen', async ({ request }) => {
+      http.post('/api/v2/reports/report-1/reporter-activity/seen', async ({ request }) => {
         expect(await request.json()).toEqual({
           lastReporterActivityAt: '2026-11-09T10:00:00.000Z',
         });
@@ -157,7 +157,7 @@ describe('ReportDetail', () => {
   it('shows the Owner field and refreshes it after removal', async () => {
     let hasOwner = true;
     server.use(
-      http.get('/api/reports/report-1', () =>
+      http.get('/api/v2/reports/report-1', () =>
         HttpResponse.json({
           success: true,
           report: {
@@ -180,7 +180,7 @@ describe('ReportDetail', () => {
           files: [],
         })
       ),
-      http.delete('/api/reports/report-1/owner', () => {
+      http.delete('/api/v2/reports/report-1/owner', () => {
         hasOwner = false;
         return HttpResponse.json({ success: true });
       })
@@ -222,10 +222,10 @@ describe('ReportDetail', () => {
     const sent: unknown[] = [];
     let messages: typeof mockConversationMessages = [];
     server.use(
-      http.get('/api/reports/:id/reporter-messages', () =>
+      http.get('/api/v2/reports/:id/reporter-messages', () =>
         HttpResponse.json({ success: true, messages })
       ),
-      http.post('/api/reports/:id/reporter-messages', async ({ request }) => {
+      http.post('/api/v2/reports/:id/reporter-messages', async ({ request }) => {
         const body = (await request.json()) as { message: string; ccSender: boolean };
         sent.push(body);
         const message = { ...mockConversationMessages[0], message: body.message, files: [] };
@@ -273,7 +273,7 @@ describe('ReportDetail', () => {
       to: 'fixed',
     });
     server.use(
-      http.get('/api/settings/workflow', () => HttpResponse.json({ success: true, workflow }))
+      http.get('/api/v2/settings/workflow', () => HttpResponse.json({ success: true, workflow }))
     );
     const user = userEvent.setup();
     renderReportDetail();
@@ -292,7 +292,7 @@ describe('ReportDetail', () => {
 
   it('isolates resolution failures from the composer and resets them on report navigation', async () => {
     server.use(
-      http.post('/api/reports/:id/reporter-messages', async () => {
+      http.post('/api/v2/reports/:id/reporter-messages', async () => {
         await delay(100);
         return HttpResponse.json({ message: 'Resolution delivery failed' }, { status: 400 });
       })
@@ -354,7 +354,7 @@ describe('ReportDetail', () => {
   it('records the report as recently viewed once it loads', async () => {
     const viewed: string[] = [];
     server.use(
-      http.post('/api/reports/:id/views', ({ params }) => {
+      http.post('/api/v2/reports/:id/views', ({ params }) => {
         viewed.push(String(params.id));
         return HttpResponse.json({ success: true });
       })
@@ -422,7 +422,7 @@ describe('ReportDetail', () => {
 
   it('shows media lightbox and video previews', async () => {
     server.use(
-      http.get('/api/reports/:id', ({ params }) => {
+      http.get('/api/v2/reports/:id', ({ params }) => {
         const report = mockReports.find((item) => item.id === params.id);
         return HttpResponse.json({
           success: true,
@@ -493,7 +493,7 @@ describe('ReportDetail', () => {
 
   it('renders not found state when report is missing', async () => {
     server.use(
-      http.get('/api/reports/:id', () => {
+      http.get('/api/v2/reports/:id', () => {
         return HttpResponse.json({ success: false, message: 'Report not found' }, { status: 404 });
       })
     );
@@ -550,7 +550,7 @@ describe('ReportDetail', () => {
 
   it('retries GitHub sync when status is error', async () => {
     server.use(
-      http.get('/api/reports/:id', ({ params }) => {
+      http.get('/api/v2/reports/:id', ({ params }) => {
         const report = mockReports.find((item) => item.id === params.id);
         return HttpResponse.json({
           success: true,
@@ -578,7 +578,7 @@ describe('ReportDetail', () => {
 
   it('renders manual reports without empty environment placeholders', async () => {
     server.use(
-      http.get('/api/reports/:id', () => {
+      http.get('/api/v2/reports/:id', () => {
         return HttpResponse.json({
           success: true,
           report: {
@@ -614,14 +614,14 @@ describe('ReportDetail', () => {
 it('pre-checks resolution access, preserves the draft on cancel, and sends explicit confirmation', async () => {
   const sent: unknown[] = [];
   server.use(
-    http.get('/api/reports/:id/reporter-messages', () =>
+    http.get('/api/v2/reports/:id/reporter-messages', () =>
       HttpResponse.json({
         success: true,
         messages: [],
         portal: { ...mockStaffConversationPortal, requiresPortalAccessConfirmation: true },
       })
     ),
-    http.post('/api/reports/:id/reporter-messages', async ({ request }) => {
+    http.post('/api/v2/reports/:id/reporter-messages', async ({ request }) => {
       sent.push(await request.json());
       return HttpResponse.json({ success: true, reporterMessage: mockConversationMessages[0] });
     })
@@ -661,7 +661,7 @@ it('pre-checks resolution access, preserves the draft on cancel, and sends expli
 it('suppresses the expected resolution confirmation error and resets it on cancel', async () => {
   let sends = 0;
   server.use(
-    http.post('/api/reports/:id/reporter-messages', () => {
+    http.post('/api/v2/reports/:id/reporter-messages', () => {
       sends++;
       return HttpResponse.json(
         { error: 'CONFIRMATION_REQUIRED', message: 'Expected confirmation control flow' },

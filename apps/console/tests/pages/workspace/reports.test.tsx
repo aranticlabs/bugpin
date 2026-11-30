@@ -16,7 +16,7 @@ describe('Reports Page', () => {
     async (view) => {
       const requests: URLSearchParams[] = [];
       server.use(
-        http.get('/api/reports', ({ request }) => {
+        http.get('/api/v2/reports', ({ request }) => {
           const params = new URL(request.url).searchParams;
           requests.push(params);
           const data =
@@ -56,7 +56,7 @@ describe('Reports Page', () => {
     async (view) => {
       const requests: URLSearchParams[] = [];
       server.use(
-        http.get('/api/reports', ({ request }) => {
+        http.get('/api/v2/reports', ({ request }) => {
           requests.push(new URL(request.url).searchParams);
           return HttpResponse.json({
             success: true,
@@ -132,7 +132,7 @@ describe('Reports Page', () => {
 
   it('handles empty reports state', async () => {
     server.use(
-      http.get('/api/reports', () => {
+      http.get('/api/v2/reports', () => {
         return HttpResponse.json({
           success: true,
           data: [],
@@ -160,7 +160,7 @@ describe('Reports Page', () => {
     const user = userEvent.setup();
 
     server.use(
-      http.get('/api/reports', ({ request }) => {
+      http.get('/api/v2/reports', ({ request }) => {
         const url = new URL(request.url);
         const page = url.searchParams.get('page') || '1';
         requestedPages.push(page);
@@ -216,7 +216,7 @@ describe('Reports Page', () => {
     const user = userEvent.setup();
 
     server.use(
-      http.get('/api/reports', ({ request }) => {
+      http.get('/api/v2/reports', ({ request }) => {
         const url = new URL(request.url);
         requests.push({
           page: url.searchParams.get('page') ?? '',
@@ -402,7 +402,7 @@ describe('Reports Page - Bulk Actions', () => {
   it('asks the server for open reports by category, not by status', async () => {
     const queries: URLSearchParams[] = [];
     server.use(
-      http.get('/api/reports', ({ request }) => {
+      http.get('/api/v2/reports', ({ request }) => {
         queries.push(new URL(request.url).searchParams);
         return HttpResponse.json({
           success: true,
@@ -693,7 +693,7 @@ describe('Reports Page - Sorting', () => {
     const user = userEvent.setup();
 
     server.use(
-      http.get('/api/reports', ({ request }) => {
+      http.get('/api/v2/reports', ({ request }) => {
         const url = new URL(request.url);
         requests.push({
           sortBy: url.searchParams.get('sortBy') ?? '',
@@ -745,7 +745,7 @@ describe('Reports Page - Sorting', () => {
 
     function savedView(view: 'list' | 'board') {
       server.use(
-        http.get('/api/user-preferences/me', () =>
+        http.get('/api/v2/user-preferences/me', () =>
           HttpResponse.json({ success: true, preferences: { reportsView: view } })
         )
       );
@@ -754,7 +754,7 @@ describe('Reports Page - Sorting', () => {
     function recordStatusRequests(): string[] {
       const statuses: string[] = [];
       server.use(
-        http.get('/api/reports', ({ request }) => {
+        http.get('/api/v2/reports', ({ request }) => {
           const status = new URL(request.url).searchParams.get('status') ?? '';
           statuses.push(status);
           const data = mockReports.filter((report) => !status || report.status === status);
@@ -807,7 +807,7 @@ describe('Reports Page - Sorting', () => {
       const sorts: string[] = [];
       savedView('board');
       server.use(
-        http.get('/api/reports', ({ request }) => {
+        http.get('/api/v2/reports', ({ request }) => {
           const params = new URL(request.url).searchParams;
           sorts.push(
             `${params.get('status') ?? 'all'}:${params.get('sortBy')}:${params.get('sortOrder')}`
@@ -842,7 +842,7 @@ describe('Reports Page - Sorting', () => {
       const sorts: string[] = [];
       savedView('board');
       server.use(
-        http.get('/api/reports', ({ request }) => {
+        http.get('/api/v2/reports', ({ request }) => {
           const params = new URL(request.url).searchParams;
           sorts.push(`${params.get('sortBy')}:${params.get('sortOrder')}`);
           return HttpResponse.json({
@@ -868,7 +868,7 @@ describe('Reports Page - Sorting', () => {
       const user = userEvent.setup();
       const saved: unknown[] = [];
       server.use(
-        http.patch('/api/user-preferences/me', async ({ request }) => {
+        http.patch('/api/v2/user-preferences/me', async ({ request }) => {
           const body = await request.json();
           saved.push(body);
           return HttpResponse.json({ success: true, preferences: body });
@@ -890,7 +890,7 @@ describe('Reports Page - Sorting', () => {
       savedView('board');
       recordStatusRequests();
       server.use(
-        http.patch('/api/reports/:id', async ({ params, request }) => {
+        http.patch('/api/v2/reports/:id', async ({ params, request }) => {
           const body = await request.json();
           updates.push({ id: String(params.id), body });
           return HttpResponse.json({ success: true, report: {} });
@@ -913,7 +913,7 @@ describe('Reports Page - Sorting', () => {
       savedView('board');
       recordStatusRequests();
       server.use(
-        http.get('/api/auth/me', () =>
+        http.get('/api/v2/auth/me', () =>
           HttpResponse.json({ success: true, authenticated: true, user: mockUsers.viewer })
         )
       );

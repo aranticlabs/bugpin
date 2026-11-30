@@ -56,7 +56,9 @@ function renderProject(entry: string) {
 
 function signInAs(user: Partial<User> & Pick<User, 'id' | 'email' | 'name' | 'role'>) {
   server.use(
-    http.get('/api/auth/me', () => HttpResponse.json({ success: true, authenticated: true, user }))
+    http.get('/api/v2/auth/me', () =>
+      HttpResponse.json({ success: true, authenticated: true, user })
+    )
   );
 }
 
@@ -137,7 +139,7 @@ describe('ProjectDetail', () => {
     const pinned: string[] = [];
     signInAs(mockUsers.viewer);
     server.use(
-      http.put('/api/projects/:id/pin', ({ params }) => {
+      http.put('/api/v2/projects/:id/pin', ({ params }) => {
         pinned.push(String(params.id));
         return HttpResponse.json({ success: true });
       })
@@ -150,7 +152,7 @@ describe('ProjectDetail', () => {
 
   it('shows an icon-only pin next to the title, filled once pinned', async () => {
     server.use(
-      http.get('/api/projects/pinned', () =>
+      http.get('/api/v2/projects/pinned', () =>
         HttpResponse.json({
           success: true,
           projects: [

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
-import { portalFetch, PortalApiError } from '../api/client';
+import { portalApiUrl, portalFetch, PortalApiError } from '../api/client';
 import { isPrivatePortalQuery } from '../api/private-query';
 import type { PortalMe } from '@shared/portal-types';
 
@@ -84,7 +84,7 @@ export function usePortalEvents() {
     function connect() {
       if (abort.signal.aborted) return;
       events?.close();
-      const source = new EventSource('/api/portal/events', { withCredentials: true });
+      const source = new EventSource(portalApiUrl('/events'), { withCredentials: true });
       events = source;
       source.addEventListener('report.updated', () => {
         if (source === events) invalidate();

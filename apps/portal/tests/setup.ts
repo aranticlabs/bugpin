@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
@@ -23,8 +23,8 @@ export class TestEventSource extends EventTarget {
 }
 vi.stubGlobal('EventSource', TestEventSource);
 export const server = setupServer(
-  http.get('/api/portal/projects', () => HttpResponse.json({ success: true, projects: [] })),
-  http.get('/api/portal/reports', () =>
+  http.get('/api/v2/portal/projects', () => HttpResponse.json({ success: true, projects: [] })),
+  http.get('/api/v2/portal/reports', () =>
     HttpResponse.json({
       success: true,
       reports: [],
@@ -44,7 +44,16 @@ Object.defineProperty(window, 'matchMedia', {
     removeEventListener: vi.fn(),
   })),
 });
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+// A request without a handler fails the test, so a client calling an unexpected URL cannot pass unnoticed.
+const unhandledRequests: string[] = [];
+beforeAll(() =>
+  server.listen({
+    onUnhandledRequest(request, print) {
+      unhandledRequests.push(`${request.method} ${request.url}`);
+      print.error();
+    },
+  })
+);
 afterEach(() => {
   cleanup();
   TestEventSource.instances = [];
@@ -53,6 +62,7 @@ afterEach(() => {
   localStorage.removeItem('bugpin-portal-theme');
   document.documentElement.classList.remove('light', 'dark');
   document.getElementById('bugpin-portal-colors')?.remove();
+  expect(unhandledRequests.splice(0), 'Requests without an MSW handler').toEqual([]);
 });
 afterAll(() => server.close());
 

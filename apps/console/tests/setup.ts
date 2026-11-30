@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach, beforeAll, afterAll, vi } from 'vitest';
+import { afterEach, beforeAll, afterAll, expect, vi } from 'vitest';
 import { server } from './mocks/server';
 
 // Mock window.matchMedia
@@ -81,14 +81,23 @@ if (typeof globalThis.DOMMatrixReadOnly === 'undefined') {
   } as unknown as typeof globalThis.DOMMatrixReadOnly;
 }
 
-// Start MSW server before all tests
-beforeAll(() => server.listen({ onUnhandledRequest: 'warn' }));
+// A request without a handler fails the test, so a client calling an unexpected URL cannot pass unnoticed.
+const unhandledRequests: string[] = [];
+beforeAll(() =>
+  server.listen({
+    onUnhandledRequest(request, print) {
+      unhandledRequests.push(`${request.method} ${request.url}`);
+      print.error();
+    },
+  })
+);
 
 // Reset handlers after each test
 afterEach(() => {
   cleanup();
   server.resetHandlers();
   document.getElementById('bugpin-console-theme')?.remove();
+  expect(unhandledRequests.splice(0), 'Requests without an MSW handler').toEqual([]);
 });
 
 // Close server after all tests

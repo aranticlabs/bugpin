@@ -184,7 +184,8 @@ export function UpdateBanner() {
               {widgetPackage.affectedProjects.length}{' '}
               {widgetPackage.affectedProjects.length === 1 ? 'project uses' : 'projects use'} a
               widget version unsupported by this BugPin server ({affectedDeployments} affected{' '}
-              {affectedDeployments === 1 ? 'deployment' : 'deployments'}).
+              {affectedDeployments === 1 ? 'deployment' : 'deployments'}). Their reports are
+              rejected.
             </p>
             <p className="text-muted-foreground">
               {shownProjects.map((project, index) => (

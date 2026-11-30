@@ -53,6 +53,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api/portal': { target: apiProxyTarget, changeOrigin: false, xfwd: false },
+      '/api/v2/portal': { target: apiProxyTarget, changeOrigin: false, xfwd: false },
       '/branding': { target: apiProxyTarget, changeOrigin: false, xfwd: false },
     },
   },

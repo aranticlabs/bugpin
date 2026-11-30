@@ -50,8 +50,10 @@ async function record(request: Request, response: object = { success: true }) {
 
 function useProjects(projects: ProjectSummary[] = PROJECTS, pinned: PinnedProject[] = []) {
   server.use(
-    http.get('/api/projects/summaries', () => HttpResponse.json({ success: true, projects })),
-    http.get('/api/projects/pinned', () => HttpResponse.json({ success: true, projects: pinned }))
+    http.get('/api/v2/projects/summaries', () => HttpResponse.json({ success: true, projects })),
+    http.get('/api/v2/projects/pinned', () =>
+      HttpResponse.json({ success: true, projects: pinned })
+    )
   );
 }
 
@@ -77,7 +79,9 @@ function renderPage() {
 
 function signInAs(user: Partial<User> & Pick<User, 'id' | 'email' | 'name' | 'role'>) {
   server.use(
-    http.get('/api/auth/me', () => HttpResponse.json({ success: true, authenticated: true, user }))
+    http.get('/api/v2/auth/me', () =>
+      HttpResponse.json({ success: true, authenticated: true, user })
+    )
   );
 }
 
@@ -104,17 +108,17 @@ beforeEach(() => {
     configurable: true,
   });
   server.use(
-    http.put('/api/projects/:id/pin', ({ request }) => record(request)),
-    http.delete('/api/projects/:id/pin', ({ request }) => record(request)),
-    http.patch('/api/projects/:id', ({ request }) => record(request)),
-    http.delete('/api/projects/:id', ({ request }) => record(request)),
-    http.get('/api/projects/:id', ({ params }) =>
+    http.put('/api/v2/projects/:id/pin', ({ request }) => record(request)),
+    http.delete('/api/v2/projects/:id/pin', ({ request }) => record(request)),
+    http.patch('/api/v2/projects/:id', ({ request }) => record(request)),
+    http.delete('/api/v2/projects/:id', ({ request }) => record(request)),
+    http.get('/api/v2/projects/:id', ({ params }) =>
       HttpResponse.json({
         success: true,
         project: { id: params.id, name: 'Beta', apiKey: 'proj_beta_key', reportsCount: 9 },
       })
     ),
-    http.post('/api/projects/:id/regenerate-key', ({ request }) =>
+    http.post('/api/v2/projects/:id/regenerate-key', ({ request }) =>
       record(request, {
         success: true,
         project: { id: 'p-beta', name: 'Beta', apiKey: 'proj_new_key', reportsCount: 9 },
@@ -383,8 +387,8 @@ describe('ProjectsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Unpin Gamma' }));
     await waitFor(() =>
       expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual([
-        'PUT /api/projects/p-beta/pin',
-        'DELETE /api/projects/p-gamma/pin',
+        'PUT /api/v2/projects/p-beta/pin',
+        'DELETE /api/v2/projects/p-gamma/pin',
       ])
     );
   });
@@ -422,7 +426,7 @@ describe('ProjectsPage', () => {
     useProjects();
     let receivedName = '';
     server.use(
-      http.post('/api/projects', async ({ request }) => {
+      http.post('/api/v2/projects', async ({ request }) => {
         receivedName = ((await request.json()) as { name: string }).name;
         return HttpResponse.json({
           success: true,
@@ -464,8 +468,8 @@ describe('ProjectsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Activate alpha' }));
     await waitFor(() =>
       expect(requests).toEqual([
-        { method: 'PATCH', path: '/api/projects/p-beta', body: { isActive: false } },
-        { method: 'PATCH', path: '/api/projects/p-alpha', body: { isActive: true } },
+        { method: 'PATCH', path: '/api/v2/projects/p-beta', body: { isActive: false } },
+        { method: 'PATCH', path: '/api/v2/projects/p-alpha', body: { isActive: true } },
       ])
     );
   });
@@ -500,7 +504,7 @@ describe('ProjectsPage', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'DELETE',
-        path: '/api/projects/p-beta',
+        path: '/api/v2/projects/p-beta',
         body: undefined,
       })
     );
@@ -595,8 +599,8 @@ describe('ProjectsPage', () => {
       await user.click(screen.getByRole('button', { name: 'Pause' }));
       await waitFor(() =>
         expect(requests).toEqual([
-          { method: 'PATCH', path: '/api/projects/p-beta', body: { isActive: false } },
-          { method: 'PATCH', path: '/api/projects/p-gamma', body: { isActive: false } },
+          { method: 'PATCH', path: '/api/v2/projects/p-beta', body: { isActive: false } },
+          { method: 'PATCH', path: '/api/v2/projects/p-gamma', body: { isActive: false } },
         ])
       );
       expect(toast.success).toHaveBeenCalledWith('2 projects paused');
@@ -618,8 +622,8 @@ describe('ProjectsPage', () => {
       await user.click(screen.getByRole('button', { name: 'Pin' }));
       await waitFor(() =>
         expect(requests.map((request) => `${request.method} ${request.path}`).sort()).toEqual([
-          'PUT /api/projects/p-beta/pin',
-          'PUT /api/projects/p-gamma/pin',
+          'PUT /api/v2/projects/p-beta/pin',
+          'PUT /api/v2/projects/p-gamma/pin',
         ])
       );
     });
@@ -635,7 +639,7 @@ describe('ProjectsPage', () => {
       await user.click(screen.getByRole('button', { name: 'Unpin' }));
       await waitFor(() =>
         expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual([
-          'DELETE /api/projects/p-gamma/pin',
+          'DELETE /api/v2/projects/p-gamma/pin',
         ])
       );
     });
@@ -655,8 +659,8 @@ describe('ProjectsPage', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
       await waitFor(() =>
         expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual([
-          'DELETE /api/projects/p-alpha',
-          'DELETE /api/projects/p-gamma',
+          'DELETE /api/v2/projects/p-alpha',
+          'DELETE /api/v2/projects/p-gamma',
         ])
       );
       expect(toast.success).toHaveBeenCalledWith('2 projects deleted');
@@ -666,7 +670,7 @@ describe('ProjectsPage', () => {
       const user = userEvent.setup();
       useProjects();
       server.use(
-        http.patch('/api/projects/p-gamma', () =>
+        http.patch('/api/v2/projects/p-gamma', () =>
           HttpResponse.json({ success: false }, { status: 400 })
         )
       );

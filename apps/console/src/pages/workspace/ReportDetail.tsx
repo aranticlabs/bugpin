@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ScrollArea } from '../../components/ui/scroll-area';
 import { api, isApiError, getApiErrorMessage } from '../../api/client';
+import { apiUrl } from '../../api/base';
 import { useAuth } from '../../contexts/AuthContext';
 import { useIntegrations, useForwardReport } from '../../hooks/useIntegrations';
 import { useReporterMessages, useSendReporterMessage } from '../../hooks/useReporterMessages';
@@ -578,7 +579,7 @@ export function ReportDetail() {
               <CardContent>
                 <div className={cn('grid gap-4', files.length > 1 ? 'grid-cols-2' : 'grid-cols-1')}>
                   {files.map((file) => {
-                    const fileUrl = `/api/reports/${id}/files/${file.id}`;
+                    const fileUrl = apiUrl(`/reports/${id}/files/${file.id}`);
                     const isVideo = file.mimeType?.startsWith('video/');
                     const metadata = { ...file, ...videoMetadata[file.id] };
                     const timestamp = file.capturedAt ?? file.createdAt;

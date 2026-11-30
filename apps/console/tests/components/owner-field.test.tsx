@@ -8,7 +8,7 @@ describe('OwnerField', () => {
   it('offers an optional invitation only when making a report claimable and sends its message', async () => {
     const writes: unknown[] = [];
     server.use(
-      http.put('/api/reports/report-1/owner', async ({ request }) => {
+      http.put('/api/v2/reports/report-1/owner', async ({ request }) => {
         writes.push(await request.json());
         return HttpResponse.json({ owner: { claimableEmail: 'invitee@example.com' } });
       })
@@ -63,11 +63,11 @@ describe('OwnerField', () => {
     const writes: unknown[] = [];
     const lookups: string[] = [];
     server.use(
-      http.get('/api/reporters/lookup', ({ request }) => {
+      http.get('/api/v2/reporters/lookup', ({ request }) => {
         lookups.push(new URL(request.url).searchParams.get('email')!);
         return HttpResponse.json({ reporter: { id: 'rptr_jane' } });
       }),
-      http.put('/api/reports/report-1/owner', async ({ request }) => {
+      http.put('/api/v2/reports/report-1/owner', async ({ request }) => {
         writes.push(await request.json());
         return HttpResponse.json({ owner: { reporterId: 'rptr_jane' } });
       })
@@ -85,8 +85,8 @@ describe('OwnerField', () => {
   it('makes an email claimable and explains when an existing reporter cannot be found', async () => {
     const writes: unknown[] = [];
     server.use(
-      http.get('/api/reporters/lookup', () => HttpResponse.json({ reporter: null })),
-      http.put('/api/reports/report-1/owner', async ({ request }) => {
+      http.get('/api/v2/reporters/lookup', () => HttpResponse.json({ reporter: null })),
+      http.put('/api/v2/reports/report-1/owner', async ({ request }) => {
         writes.push(await request.json());
         return HttpResponse.json({ owner: { claimableEmail: 'new@example.com' } });
       })
@@ -110,7 +110,7 @@ describe('OwnerField', () => {
     let allowed = false;
     let removed = false;
     server.use(
-      http.delete('/api/reports/report-1/owner', () => {
+      http.delete('/api/v2/reports/report-1/owner', () => {
         if (!allowed)
           return HttpResponse.json({ message: 'Project is read-only' }, { status: 400 });
         removed = true;
@@ -144,7 +144,7 @@ describe('OwnerField', () => {
   it('asks for confirmation with masked context and lets staff cancel without removing access', async () => {
     let removed = false;
     server.use(
-      http.delete('/api/reports/report-1/owner', () => {
+      http.delete('/api/v2/reports/report-1/owner', () => {
         removed = true;
         return HttpResponse.json({ success: true });
       })
@@ -170,7 +170,7 @@ describe('OwnerField', () => {
     const response = new Promise<Response>((resolve) => {
       finish = resolve;
     });
-    server.use(http.delete('/api/reports/report-1/owner', () => response));
+    server.use(http.delete('/api/v2/reports/report-1/owner', () => response));
     const user = userEvent.setup();
     renderWithQuery(
       <OwnerField report={{ id: 'report-1', claimableEmail: 'jane@example.com' }} canEdit />

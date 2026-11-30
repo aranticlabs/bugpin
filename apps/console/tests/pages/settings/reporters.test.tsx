@@ -18,7 +18,7 @@ let rows: ReporterSummary[];
 beforeEach(() => {
   rows = [reporter];
   server.use(
-    http.get('/api/reporters', () =>
+    http.get('/api/v2/reporters', () =>
       HttpResponse.json({ reporters: rows, total: rows.length, nextCursor: null })
     )
   );
@@ -57,7 +57,7 @@ describe('Reporters', () => {
   it('loads another cursor page and resets pagination when searching or changing status', async () => {
     const requests: URLSearchParams[] = [];
     server.use(
-      http.get('/api/reporters', ({ request }) => {
+      http.get('/api/v2/reporters', ({ request }) => {
         const params = new URL(request.url).searchParams;
         requests.push(params);
         const filtered = params.has('search') || params.has('status');
@@ -96,7 +96,7 @@ describe('Reporters', () => {
     rows = [{ ...reporter, status }];
     let applied = false;
     server.use(
-      http.post(`/api/reporters/rptr_jane/${operation}`, () => {
+      http.post(`/api/v2/reporters/rptr_jane/${operation}`, () => {
         applied = true;
         return HttpResponse.json({ success: true });
       })
@@ -115,7 +115,7 @@ describe('Reporters', () => {
     async (erase) => {
       let body: unknown;
       server.use(
-        http.delete('/api/reporters/rptr_jane', async ({ request }) => {
+        http.delete('/api/v2/reporters/rptr_jane', async ({ request }) => {
           body = await request.json();
           rows = [];
           return HttpResponse.json({ success: true });
@@ -135,7 +135,7 @@ describe('Reporters', () => {
 
   it('keeps a failed action open with its error message', async () => {
     server.use(
-      http.post('/api/reporters/rptr_jane/suspend', () =>
+      http.post('/api/v2/reporters/rptr_jane/suspend', () =>
         HttpResponse.json({ message: 'Reporter no longer exists' }, { status: 404 })
       )
     );
@@ -150,7 +150,7 @@ describe('Reporters', () => {
   it('focuses Cancel and restores focus after cancelling permanent deletion', async () => {
     let removed = false;
     server.use(
-      http.delete('/api/reporters/rptr_jane', () => {
+      http.delete('/api/v2/reporters/rptr_jane', () => {
         removed = true;
         return HttpResponse.json({ success: true });
       })
@@ -175,7 +175,7 @@ describe('Reporters', () => {
     const response = new Promise<Response>((resolve) => {
       finish = resolve;
     });
-    server.use(http.delete('/api/reporters/rptr_jane', () => response));
+    server.use(http.delete('/api/v2/reporters/rptr_jane', () => response));
     const user = userEvent.setup();
     renderWithProviders(<Reporters />);
     const dialog = await openAction('Delete reporter', user);
@@ -192,7 +192,7 @@ describe('Reporters', () => {
   it('accepts each defined status filter', async () => {
     const requested: Array<string | null> = [];
     server.use(
-      http.get('/api/reporters', ({ request }) => {
+      http.get('/api/v2/reporters', ({ request }) => {
         requested.push(new URL(request.url).searchParams.get('status'));
         return HttpResponse.json({ reporters: rows, total: rows.length, nextCursor: null });
       })

@@ -143,7 +143,7 @@ describe('Project Reporter Portal', () => {
   it('copies the portal URL and sends a test login without a user-selected recipient', async () => {
     let body: string | undefined;
     server.use(
-      http.post('/api/projects/project-1/reporter-portal/test-login', async ({ request }) => {
+      http.post('/api/v2/projects/project-1/reporter-portal/test-login', async ({ request }) => {
         body = await request.text();
         return HttpResponse.json({ success: true });
       })
@@ -163,7 +163,7 @@ describe('Project Reporter Portal', () => {
 
   it('shows delivery failures without a success message', async () => {
     server.use(
-      http.post('/api/projects/project-1/reporter-portal/test-login', () =>
+      http.post('/api/v2/projects/project-1/reporter-portal/test-login', () =>
         HttpResponse.json(
           { error: 'EMAIL_DELIVERY_FAILED', message: 'Could not send the login email' },
           { status: 502 }

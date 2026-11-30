@@ -11,7 +11,7 @@ function mockProjectWorkflow(initialCustom: boolean) {
   let isCustom = initialCustom;
   let workflow: WorkflowSettings = DEFAULT_WORKFLOW_SETTINGS;
   server.use(
-    http.get('/api/projects/prj_1/workflow', () =>
+    http.get('/api/v2/projects/prj_1/workflow', () =>
       HttpResponse.json({
         success: true,
         workflow,
@@ -21,7 +21,7 @@ function mockProjectWorkflow(initialCustom: boolean) {
         globalLayout: EMPTY_WORKFLOW_LAYOUT,
       })
     ),
-    http.put('/api/projects/prj_1/workflow', async ({ request }) => {
+    http.put('/api/v2/projects/prj_1/workflow', async ({ request }) => {
       workflow = (await request.json()) as WorkflowSettings;
       calls.puts.push(workflow);
       isCustom = true;
@@ -32,7 +32,7 @@ function mockProjectWorkflow(initialCustom: boolean) {
         isCustom,
       });
     }),
-    http.delete('/api/projects/prj_1/workflow', () => {
+    http.delete('/api/v2/projects/prj_1/workflow', () => {
       calls.deletes += 1;
       isCustom = false;
       workflow = DEFAULT_WORKFLOW_SETTINGS;
@@ -43,7 +43,7 @@ function mockProjectWorkflow(initialCustom: boolean) {
         isCustom,
       });
     }),
-    http.get('/api/settings/workflow/usage', () =>
+    http.get('/api/v2/settings/workflow/usage', () =>
       HttpResponse.json({ success: true, usage: { statuses: {}, priorities: {}, channels: {} } })
     )
   );

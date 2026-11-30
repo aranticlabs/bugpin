@@ -9,10 +9,10 @@ import type { GamificationSelf } from '@shared/types';
 
 function gamificationFor(self: GamificationSelf) {
   server.use(
-    http.get('/api/gamification/me', () =>
+    http.get('/api/v2/gamification/me', () =>
       HttpResponse.json({ success: true, gamification: self })
     ),
-    http.get('/api/dashboard/me', () =>
+    http.get('/api/v2/dashboard/me', () =>
       HttpResponse.json({
         success: true,
         personal: {

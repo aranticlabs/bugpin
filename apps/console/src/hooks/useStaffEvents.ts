@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { STAFF_EVENT_TYPES } from '@shared/staff-events';
+import { apiUrl } from '../api/base';
 
 export function useStaffEvents(enabled: boolean) {
   const queryClient = useQueryClient();
@@ -79,7 +80,7 @@ export function useStaffEvents(enabled: boolean) {
     };
     const connect = () => {
       if (stopped) return;
-      const current = new EventSource('/api/events');
+      const current = new EventSource(apiUrl('/events'));
       source = current;
       current.onopen = () => {
         if (stopped || current !== source) return;

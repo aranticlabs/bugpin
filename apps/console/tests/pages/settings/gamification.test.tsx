@@ -55,7 +55,7 @@ describe('Gamification settings edits', () => {
 
     // Another admin saved a change meanwhile, so the reloaded settings differ
     server.use(
-      http.get('/api/gamification', () =>
+      http.get('/api/v2/gamification', () =>
         HttpResponse.json({
           success: true,
           gamification: {
@@ -79,7 +79,7 @@ describe('Gamification settings edits', () => {
   it('warns that people who opted out take part again when opting out is no longer allowed', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/gamification', () =>
+      http.get('/api/v2/gamification', () =>
         HttpResponse.json({
           success: true,
           gamification: {
@@ -136,7 +136,7 @@ describe('Gamification settings save', () => {
     const user = userEvent.setup();
     let savedBody: unknown;
     server.use(
-      http.put('/api/gamification', async ({ request }) => {
+      http.put('/api/v2/gamification', async ({ request }) => {
         savedBody = await request.json();
         return HttpResponse.json({
           success: true,
@@ -164,7 +164,7 @@ describe('Gamification settings save', () => {
   it('keeps the edit when saving fails', async () => {
     const user = userEvent.setup();
     server.use(
-      http.put('/api/gamification', () =>
+      http.put('/api/v2/gamification', () =>
         HttpResponse.json({ success: false, message: 'Saving failed' }, { status: 400 })
       )
     );

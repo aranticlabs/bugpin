@@ -71,7 +71,7 @@ const detail: PortalReportDetail = {
       sizeBytes: 100,
       width: 640,
       height: 480,
-      url: '/api/portal/files/video',
+      url: '/api/v2/portal/files/video',
     },
   ],
   messages: [
@@ -146,8 +146,8 @@ beforeEach(() => {
     emailUpdates: true,
   };
   server.use(
-    http.get('/api/portal/me', () => HttpResponse.json({ success: true, reporter })),
-    http.get('/api/portal/config', () =>
+    http.get('/api/v2/portal/me', () => HttpResponse.json({ success: true, reporter })),
+    http.get('/api/v2/portal/config', () =>
       HttpResponse.json({
         success: true,
         config: {
@@ -172,17 +172,19 @@ beforeEach(() => {
         },
       })
     ),
-    http.get('/api/portal/projects', () =>
+    http.get('/api/v2/portal/projects', () =>
       HttpResponse.json({ success: true, projects: [project] })
     ),
-    http.get('/api/portal/reports/:id', () => HttpResponse.json({ success: true, report: detail }))
+    http.get('/api/v2/portal/reports/:id', () =>
+      HttpResponse.json({ success: true, report: detail })
+    )
   );
 });
 
 it('uses filtered server totals, pagination, rich rows, status tabs, and title count in the list', async () => {
   const cursors: (string | null)[] = [];
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       const query = new URL(request.url).searchParams;
       if (query.get('limit') === '1') return unreadResponse(1);
       expect(query.get('projectId')).toBe('project');
@@ -233,7 +235,7 @@ it('keeps the status, search, and sort in the URL and the list request', async (
   const requests: URLSearchParams[] = [];
   const last = () => requests[requests.length - 1];
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       const query = new URL(request.url).searchParams;
       if (query.get('limit') === '1') return unreadResponse(0);
       requests.push(query);
@@ -268,7 +270,7 @@ it('keeps the status, search, and sort in the URL and the list request', async (
 it('keeps a filter picked while a search is pending and searches for any word', async () => {
   const requests: URLSearchParams[] = [];
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       const query = new URL(request.url).searchParams;
       if (query.get('limit') === '1') return unreadResponse(0);
       requests.push(query);
@@ -295,7 +297,7 @@ it('keeps a filter picked while a search is pending and searches for any word', 
 
 it('previews a reply that only has attachments with its file count', async () => {
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       const query = new URL(request.url).searchParams;
       if (query.get('limit') === '1') return unreadResponse(0);
       return HttpResponse.json({
@@ -316,7 +318,7 @@ it('previews a reply that only has attachments with its file count', async () =>
 
 it('keeps the status tabs on the board and empties the excluded columns', async () => {
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       const query = new URL(request.url).searchParams;
       if (query.get('limit') === '1') return unreadResponse(3);
       expect(query.get('groupByStatus')).toBe('true');
@@ -363,7 +365,7 @@ it('shows workflow labels for custom statuses and translates unchanged built-in 
     latestReply: null,
   });
   server.use(
-    http.get('/api/portal/reports', () => {
+    http.get('/api/v2/portal/reports', () => {
       return HttpResponse.json({
         success: true,
         reports: [
@@ -427,7 +429,7 @@ it('treats a custom closed-category status as closed and shows its workflow labe
     icon: 'archive',
   };
   server.use(
-    http.get('/api/portal/reports/report', () =>
+    http.get('/api/v2/portal/reports/report', () =>
       HttpResponse.json({
         success: true,
         report: { ...detail, status: info.id, statusInfo: info, canReply: false },
@@ -451,7 +453,7 @@ it('renders the localized previous reporter label, snapshots, escaped original t
     'rel',
     'noopener noreferrer nofollow'
   );
-  expect(document.querySelector('video')).toHaveAttribute('src', '/api/portal/files/video');
+  expect(document.querySelector('video')).toHaveAttribute('src', '/api/v2/portal/files/video');
   expect(screen.getByRole('heading', { name: 'Deine Meldung' })).toBeVisible();
 });
 
@@ -510,7 +512,7 @@ it.each([
   ['disabled', 'The team answers through other channels.'],
 ])('shows the %s state without a composer', async (state, text) => {
   server.use(
-    http.get('/api/portal/reports/report', () =>
+    http.get('/api/v2/portal/reports/report', () =>
       HttpResponse.json({
         success: true,
         report: {
@@ -545,7 +547,7 @@ it.each([
       finishRefetch = resolve;
     });
     server.use(
-      http.get('/api/portal/reports/report', async () => {
+      http.get('/api/v2/portal/reports/report', async () => {
         if (state !== 'denied') return HttpResponse.json({ success: true, report: detail });
         await pending;
         return status === 404
@@ -560,7 +562,7 @@ it.each([
               },
             });
       }),
-      http.post('/api/portal/reports/report/messages', () => {
+      http.post('/api/v2/portal/reports/report/messages', () => {
         state = 'denied';
         return HttpResponse.json({ success: false, error: code }, { status });
       })
@@ -600,7 +602,7 @@ it.each([
   async (status, code, message) => {
     let denied = false;
     server.use(
-      http.get('/api/portal/reports/report', () => {
+      http.get('/api/v2/portal/reports/report', () => {
         if (!denied) return HttpResponse.json({ success: true, report: detail });
         return status === 404
           ? HttpResponse.json({ success: false, error: 'NOT_FOUND' }, { status: 404 })
@@ -614,7 +616,7 @@ it.each([
               },
             });
       }),
-      http.post('/api/portal/reports/report/messages', () => {
+      http.post('/api/v2/portal/reports/report/messages', () => {
         denied = true;
         return HttpResponse.json({ success: false, error: code }, { status });
       })
@@ -642,7 +644,7 @@ it.each([
       finishRefresh = resolve;
     });
     server.use(
-      http.get('/api/portal/reports/report', async () => {
+      http.get('/api/v2/portal/reports/report', async () => {
         if (rejected) await pending;
         return HttpResponse.json({ success: true, report: detail });
       })
@@ -677,6 +679,7 @@ it.each([
       expect(screen.getByText('draft.png')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
       const before = client.getQueryState(['portal', 'report', 'report'])!.dataUpdateCount;
+      expect(TestEventSource.instances[0].url).toBe('/api/v2/portal/events');
       act(() => {
         TestEventSource.instances[0].dispatchEvent(new Event('report.updated'));
       });
@@ -737,13 +740,13 @@ it('keeps a pending reply and its draft intact during an unrelated live refresh'
 
 it('submits a new report only to an eligible owned project and opens its detail', async () => {
   server.use(
-    http.get('/api/portal/projects', () =>
+    http.get('/api/v2/portal/projects', () =>
       HttpResponse.json({
         success: true,
         projects: [project, { ...project, id: 'disabled', name: 'Hidden', allowNewReports: false }],
       })
     ),
-    http.post('/api/portal/reports', async ({ request }) => {
+    http.post('/api/v2/portal/reports', async ({ request }) => {
       const form = await request.formData();
       expect(form.get('projectId')).toBe('project');
       expect(form.get('title')).toBe('New issue');
@@ -801,7 +804,7 @@ it('adds dropped files to a new report and rejects unsupported or oversized ones
 
 it('saves a display name and email preference through the profile menu', async () => {
   server.use(
-    http.patch('/api/portal/me', async ({ request }) => {
+    http.patch('/api/v2/portal/me', async ({ request }) => {
       reporter = { ...reporter, ...((await request.json()) as Partial<PortalMe>) };
       return HttpResponse.json({ success: true, reporter });
     })
@@ -824,7 +827,7 @@ it('saves a display name and email preference through the profile menu', async (
 it('clears private report content immediately on access changes and hides revoked reports', async () => {
   let revoked = false;
   server.use(
-    http.get('/api/portal/reports/report', async () => {
+    http.get('/api/v2/portal/reports/report', async () => {
       if (revoked)
         return HttpResponse.json({ success: false, error: 'NOT_FOUND' }, { status: 404 });
       return HttpResponse.json({ success: true, report: detail });
@@ -843,7 +846,7 @@ it('clears private report content immediately on access changes and hides revoke
 it('invalidates live reports, reconnects, and expires a revoked session', async () => {
   let reads = 0;
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       if (new URL(request.url).searchParams.get('limit') !== '1') reads++;
       return HttpResponse.json({
         success: true,
@@ -871,7 +874,7 @@ it('invalidates live reports, reconnects, and expires a revoked session', async 
     expect(screen.queryByText('Connection lost. Reconnecting…')).not.toBeInTheDocument()
   );
   server.use(
-    http.get('/api/portal/me', () =>
+    http.get('/api/v2/portal/me', () =>
       HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
     )
   );
@@ -906,7 +909,7 @@ it('closes the live connection on unmount', async () => {
 
 it('updates the account language and immediately localizes the page', async () => {
   server.use(
-    http.patch('/api/portal/me', async ({ request }) => {
+    http.patch('/api/v2/portal/me', async ({ request }) => {
       const changes = (await request.json()) as Partial<PortalMe>;
       expect(changes).toEqual({ locale: 'de' });
       reporter = { ...reporter, ...changes };
@@ -926,7 +929,7 @@ it('updates the account language and immediately localizes the page', async () =
 
 it('shows no new report action when no owned project permits submissions', async () => {
   server.use(
-    http.get('/api/portal/projects', () =>
+    http.get('/api/v2/portal/projects', () =>
       HttpResponse.json({ success: true, projects: [{ ...project, allowNewReports: false }] })
     )
   );
@@ -939,7 +942,7 @@ it('shows no new report action when no owned project permits submissions', async
 it('offers a retry on the board when its statuses fail to load', async () => {
   let fail = true;
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       const query = new URL(request.url).searchParams;
       if (query.get('limit') === '1' && fail)
         return HttpResponse.json({ success: false, error: 'SERVER_ERROR' }, { status: 500 });
@@ -964,7 +967,7 @@ it('offers a retry on the board when its statuses fail to load', async () => {
 it('paginates an individual board column without changing its full count or unread total', async () => {
   const cursors: (string | null)[] = [];
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       const query = new URL(request.url).searchParams;
       if (query.get('limit') === '1') return unreadResponse(2);
       const requested = query.get('status');
@@ -1032,7 +1035,7 @@ it.each(['sign-out', 'session-expiry'])(
   'clears the private title after %s on the reports page',
   async (action) => {
     server.use(
-      http.get('/api/portal/reports', () =>
+      http.get('/api/v2/portal/reports', () =>
         HttpResponse.json({
           success: true,
           reports: [summary],
@@ -1043,7 +1046,7 @@ it.each(['sign-out', 'session-expiry'])(
           statusCounts,
         })
       ),
-      http.post('/api/portal/auth/logout', () => HttpResponse.json({ success: true }))
+      http.post('/api/v2/portal/auth/logout', () => HttpResponse.json({ success: true }))
     );
     mount();
     await waitFor(() => expect(document.title).toBe('(7) My reports | BugPin'));
@@ -1059,7 +1062,7 @@ it.each(['sign-out', 'session-expiry'])(
 it('sets a neutral title on a cold signed-out reports load', async () => {
   document.title = '';
   server.use(
-    http.get('/api/portal/me', () =>
+    http.get('/api/v2/portal/me', () =>
       HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
     )
   );
@@ -1071,7 +1074,7 @@ it('sets a neutral title on a cold signed-out reports load', async () => {
 it('gives every media control a unique name and opens images in a lightbox', async () => {
   const image = { ...detail.files[0], mimeType: 'image/png' };
   server.use(
-    http.get('/api/portal/reports/report', () =>
+    http.get('/api/v2/portal/reports/report', () =>
       HttpResponse.json({
         success: true,
         report: {
@@ -1081,7 +1084,7 @@ it('gives every media control a unique name and opens images in a lightbox', asy
             files: [1, 2].map((number) => ({
               ...image,
               id: `message-${index}-${number}`,
-              url: `/api/portal/files/message-${index}-${number}`,
+              url: `/api/v2/portal/files/message-${index}-${number}`,
             })),
           })),
         },
@@ -1105,7 +1108,7 @@ it('gives every media control a unique name and opens images in a lightbox', asy
   expect(
     screen
       .getAllByRole('link')
-      .filter((link) => link.getAttribute('href')?.startsWith('/api/portal/files/'))
+      .filter((link) => link.getAttribute('href')?.startsWith('/api/v2/portal/files/'))
       .every((link) => link.getAttribute('target') !== '_blank')
   ).toBe(true);
   expect(screen.getAllByRole('link', { name: 'My reports' }).length).toBeGreaterThan(0);
@@ -1118,18 +1121,18 @@ it('gives every media control a unique name and opens images in a lightbox', asy
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByRole('img', { name: 'Full size image' })).toHaveAttribute(
     'src',
-    '/api/portal/files/message-1-1'
+    '/api/v2/portal/files/message-1-1'
   );
   await user.click(within(dialog).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   await user.click(screen.getByRole('button', { name: 'Play Video 1' }));
   const player = await screen.findByRole('dialog');
-  expect(player.querySelector('video')).toHaveAttribute('src', '/api/portal/files/video');
+  expect(player.querySelector('video')).toHaveAttribute('src', '/api/v2/portal/files/video');
 });
 
 it('shows status changes inline and the allowlisted captured details', async () => {
   server.use(
-    http.get('/api/portal/reports/report', () =>
+    http.get('/api/v2/portal/reports/report', () =>
       HttpResponse.json({
         success: true,
         report: {
@@ -1173,7 +1176,7 @@ it('shows status changes inline and the allowlisted captured details', async () 
 
 it('shows a captured address that is not a web page as plain text', async () => {
   server.use(
-    http.get('/api/portal/reports/report', () =>
+    http.get('/api/v2/portal/reports/report', () =>
       HttpResponse.json({
         success: true,
         report: {
@@ -1221,7 +1224,7 @@ it('hides captured details when the report has none', async () => {
 it('switches the global email preference from the report page', async () => {
   const updates: unknown[] = [];
   server.use(
-    http.patch('/api/portal/me', async ({ request }) => {
+    http.patch('/api/v2/portal/me', async ({ request }) => {
       const body = (await request.json()) as Partial<PortalMe>;
       updates.push(body);
       reporter = { ...reporter, ...body };
@@ -1391,7 +1394,7 @@ it('retries session validation before replacing a closed stream when validation 
 it('offers the theme switch in the header before sign-in', async () => {
   localStorage.removeItem('bugpin-portal-theme');
   server.use(
-    http.get('/api/portal/me', () =>
+    http.get('/api/v2/portal/me', () =>
       HttpResponse.json({ success: false, error: 'UNAUTHORIZED' }, { status: 401 })
     )
   );
@@ -1410,7 +1413,7 @@ it('invalidates private queries on SSE reconnect without resetting drafts or ref
   let configReads = 0;
   let reportReads = 0;
   server.use(
-    http.get('/api/portal/config', () => {
+    http.get('/api/v2/portal/config', () => {
       configReads++;
       return HttpResponse.json({
         success: true,
@@ -1436,7 +1439,7 @@ it('invalidates private queries on SSE reconnect without resetting drafts or ref
         },
       });
     }),
-    http.get('/api/portal/reports/report', () => {
+    http.get('/api/v2/portal/reports/report', () => {
       reportReads++;
       return HttpResponse.json({ success: true, report: detail });
     })
@@ -1467,7 +1470,7 @@ it('handles access.changed with revoked=false via invalidation and revoked=true 
   let revoked = false;
   let reportReads = 0;
   server.use(
-    http.get('/api/portal/reports/report', () => {
+    http.get('/api/v2/portal/reports/report', () => {
       reportReads++;
       if (revoked)
         return HttpResponse.json({ success: false, error: 'NOT_FOUND' }, { status: 404 });
@@ -1501,7 +1504,7 @@ it('handles access.changed with revoked=false via invalidation and revoked=true 
 });
 
 it('clears the offline banner after signing out and signing back in', async () => {
-  server.use(http.post('/api/portal/auth/logout', () => HttpResponse.json({ success: true })));
+  server.use(http.post('/api/v2/portal/auth/logout', () => HttpResponse.json({ success: true })));
   mount('/reports');
   await screen.findByRole('button', { name: 'Jane' });
   const events = TestEventSource.instances[0];
@@ -1519,7 +1522,7 @@ it('clears the offline banner after signing out and signing back in', async () =
 it('maps non-JSON 413 responses to PAYLOAD_TOO_LARGE and other non-JSON errors to REQUEST_FAILED', async () => {
   server.use(
     http.post(
-      '/api/portal/reports/report/messages',
+      '/api/v2/portal/reports/report/messages',
       () =>
         new HttpResponse('<html>413 Request Entity Too Large</html>', {
           status: 413,
@@ -1527,7 +1530,7 @@ it('maps non-JSON 413 responses to PAYLOAD_TOO_LARGE and other non-JSON errors t
         })
     ),
     http.get(
-      '/api/portal/reports/bad-gateway',
+      '/api/v2/portal/reports/bad-gateway',
       () =>
         new HttpResponse('Bad Gateway', { status: 502, headers: { 'Content-Type': 'text/plain' } })
     )
@@ -1563,7 +1566,7 @@ it('accepts parameterized MIME types in FilePicker and suppresses zero-MB hints 
 it('ignores and removes a stale projectId query parameter once accessible projects load', async () => {
   const seenProjectIds: (string | null)[] = [];
   server.use(
-    http.get('/api/portal/reports', ({ request }) => {
+    http.get('/api/v2/portal/reports', ({ request }) => {
       const query = new URL(request.url).searchParams;
       if (query.get('limit') === '1') return unreadResponse(0);
       const pid = query.get('projectId');
@@ -1612,7 +1615,7 @@ it('keeps a 413 upload quota error in the composer across a background report re
 
 it('shows the list without a view switch when no status has a board column', async () => {
   server.use(
-    http.get('/api/portal/reports', () =>
+    http.get('/api/v2/portal/reports', () =>
       HttpResponse.json({
         success: true,
         reports: [summary],

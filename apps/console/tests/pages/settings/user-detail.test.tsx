@@ -38,7 +38,7 @@ function renderUser(id: string) {
 }
 
 function listUsers(...users: Record<string, unknown>[]) {
-  server.use(http.get('/api/users', () => HttpResponse.json({ success: true, users })));
+  server.use(http.get('/api/v2/users', () => HttpResponse.json({ success: true, users })));
 }
 
 async function record(request: Request) {
@@ -57,15 +57,15 @@ beforeEach(() => {
     { id: 'tok_1', name: 'CI pipeline', scopes: ['read'], createdAt: '2026-10-01T00:00:00Z' },
   ];
   server.use(
-    http.patch('/api/users/:id', ({ request }) => record(request)),
-    http.patch('/api/users/:id/api-access', ({ request }) => record(request)),
-    http.post('/api/users/:id/temporary-password', ({ request }) => record(request)),
-    http.post('/api/users/:id/password-reset-email', ({ request }) => record(request)),
-    http.post('/api/users/:id/resend-invitation', ({ request }) => record(request)),
-    http.delete('/api/users/:id/sessions', ({ request }) => record(request)),
-    http.delete('/api/users/:id/api-tokens', ({ request }) => record(request)),
-    http.delete('/api/users/:id', ({ request }) => record(request)),
-    http.get('/api/users/:id/api-tokens', () => HttpResponse.json({ success: true, tokens }))
+    http.patch('/api/v2/users/:id', ({ request }) => record(request)),
+    http.patch('/api/v2/users/:id/api-access', ({ request }) => record(request)),
+    http.post('/api/v2/users/:id/temporary-password', ({ request }) => record(request)),
+    http.post('/api/v2/users/:id/password-reset-email', ({ request }) => record(request)),
+    http.post('/api/v2/users/:id/resend-invitation', ({ request }) => record(request)),
+    http.delete('/api/v2/users/:id/sessions', ({ request }) => record(request)),
+    http.delete('/api/v2/users/:id/api-tokens', ({ request }) => record(request)),
+    http.delete('/api/v2/users/:id', ({ request }) => record(request)),
+    http.get('/api/v2/users/:id/api-tokens', () => HttpResponse.json({ success: true, tokens }))
   );
 });
 
@@ -107,7 +107,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'PATCH',
-        path: '/api/users/user-3',
+        path: '/api/v2/users/user-3',
         body: { name: 'Renamed User' },
       })
     );
@@ -121,7 +121,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'POST',
-        path: '/api/users/user-3/password-reset-email',
+        path: '/api/v2/users/user-3/password-reset-email',
         body: undefined,
       })
     );
@@ -139,7 +139,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'POST',
-        path: '/api/users/user-3/temporary-password',
+        path: '/api/v2/users/user-3/temporary-password',
         body: { password: 'temporary-pass-3' },
       })
     );
@@ -156,7 +156,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'DELETE',
-        path: '/api/users/user-3/sessions',
+        path: '/api/v2/users/user-3/sessions',
         body: undefined,
       })
     );
@@ -165,7 +165,7 @@ describe('UserDetail', () => {
   it('asks before turning off API access when tokens exist', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/users', () =>
+      http.get('/api/v2/users', () =>
         HttpResponse.json({
           success: true,
           users: [
@@ -192,7 +192,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'PATCH',
-        path: '/api/users/user-3/api-access',
+        path: '/api/v2/users/user-3/api-access',
         body: { enabled: false },
       })
     );
@@ -207,7 +207,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'PATCH',
-        path: '/api/users/user-3/api-access',
+        path: '/api/v2/users/user-3/api-access',
         body: { enabled: true },
       })
     );
@@ -224,7 +224,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'DELETE',
-        path: '/api/users/user-3/api-tokens',
+        path: '/api/v2/users/user-3/api-tokens',
         body: undefined,
       })
     );
@@ -232,7 +232,7 @@ describe('UserDetail', () => {
 
   it('shows an upgrade card for API access without a license', async () => {
     server.use(
-      http.get('/api/license/features', () =>
+      http.get('/api/v2/license/features', () =>
         HttpResponse.json({ success: true, features: { 'api-access': false } })
       )
     );
@@ -254,7 +254,7 @@ describe('UserDetail', () => {
     expect(await screen.findByText('Users list')).toBeInTheDocument();
     expect(requests).toContainEqual({
       method: 'DELETE',
-      path: '/api/users/user-3',
+      path: '/api/v2/users/user-3',
       body: undefined,
     });
   });
@@ -278,7 +278,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'POST',
-        path: '/api/users/user-4/resend-invitation',
+        path: '/api/v2/users/user-4/resend-invitation',
         body: undefined,
       })
     );
@@ -297,8 +297,8 @@ describe('UserDetail', () => {
   it('turns gamification on or off for this person', async () => {
     const user = userEvent.setup();
     server.use(
-      http.put('/api/gamification', ({ request }) => record(request)),
-      http.get('/api/users', () =>
+      http.put('/api/v2/gamification', ({ request }) => record(request)),
+      http.get('/api/v2/users', () =>
         HttpResponse.json({
           success: true,
           users: [
@@ -327,7 +327,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'PUT',
-        path: '/api/gamification',
+        path: '/api/v2/gamification',
         body: { users: { 'user-2': false } },
       })
     );
@@ -354,7 +354,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'PATCH',
-        path: '/api/users/user-3',
+        path: '/api/v2/users/user-3',
         body: { role: 'admin' },
       })
     );
@@ -386,7 +386,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'PATCH',
-        path: '/api/users/user-3',
+        path: '/api/v2/users/user-3',
         body: { isActive: false },
       })
     );
@@ -402,7 +402,7 @@ describe('UserDetail', () => {
     await waitFor(() =>
       expect(requests).toContainEqual({
         method: 'PATCH',
-        path: '/api/users/user-3',
+        path: '/api/v2/users/user-3',
         body: { isActive: true },
       })
     );
@@ -414,7 +414,7 @@ describe('UserDetail', () => {
     const message = 'At least one active admin must remain.';
     listUsers(mockUsers.admin, { ...mockUsers.editor, role: 'admin' });
     server.use(
-      http.patch('/api/users/:id', () =>
+      http.patch('/api/v2/users/:id', () =>
         HttpResponse.json({ success: false, error: 'LAST_ADMIN', message }, { status: 400 })
       )
     );
@@ -434,7 +434,7 @@ describe('UserDetail', () => {
       finishSave = resolve;
     });
     server.use(
-      http.patch('/api/users/:id', async ({ request }) => {
+      http.patch('/api/v2/users/:id', async ({ request }) => {
         const response = await record(request);
         await savePending;
         return response;
@@ -474,7 +474,7 @@ describe('UserDetail', () => {
     const user = userEvent.setup();
     let fail = true;
     server.use(
-      http.get('/api/users', () =>
+      http.get('/api/v2/users', () =>
         fail
           ? HttpResponse.json({ success: false }, { status: 403 })
           : HttpResponse.json({ success: true, users: [mockUsers.viewer] })

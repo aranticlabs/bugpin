@@ -52,10 +52,10 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:preview');
   URL.revokeObjectURL = vi.fn();
   server.use(
-    http.get('/api/reports/:id/reporter-messages', () =>
+    http.get('/api/v2/reports/:id/reporter-messages', () =>
       HttpResponse.json({ success: true, messages })
     ),
-    http.post('/api/reports/:id/reporter-messages', async ({ request }) => {
+    http.post('/api/v2/reports/:id/reporter-messages', async ({ request }) => {
       const body = (await request.json()) as { message: string; ccSender?: boolean };
       sent.push(body);
       const message = {
@@ -68,7 +68,7 @@ beforeEach(() => {
       return HttpResponse.json({ success: true, reporterMessage: message });
     }),
     ...(['hide', 'unhide'] as const).map((action) =>
-      http.post(`/api/reports/:id/reporter-messages/:messageId/${action}`, ({ params }) => {
+      http.post(`/api/v2/reports/:id/reporter-messages/:messageId/${action}`, ({ params }) => {
         messages = messages.map((entry) =>
           entry.id === params.messageId
             ? { ...entry, hiddenAt: action === 'hide' ? '2026-11-02T10:00:00Z' : null }
@@ -92,7 +92,7 @@ afterEach(() => {
 describe('ConversationCard', () => {
   it('keeps new activity unseen while the saved card state is collapsed and acknowledges it on expand', async () => {
     server.use(
-      http.get('/api/user-preferences/me', () =>
+      http.get('/api/v2/user-preferences/me', () =>
         HttpResponse.json({ success: true, preferences: { reportMessagesOpen: false } })
       )
     );
@@ -149,11 +149,11 @@ describe('ConversationCard', () => {
     await screen.findByRole('list', { name: 'Messages' });
     expect(screen.getByRole('link', { name: 'Download Video 2' })).toHaveAttribute(
       'href',
-      '/api/reports/report-1/files/video-file'
+      '/api/v2/reports/report-1/files/video-file'
     );
     expect(screen.getByRole('link', { name: 'Download Video 3' })).toHaveAttribute(
       'href',
-      '/api/reports/report-1/files/hidden-video'
+      '/api/v2/reports/report-1/files/hidden-video'
     );
   });
 
@@ -204,7 +204,7 @@ describe('ConversationCard', () => {
 
   it('confirms first portal access, preserves the draft on cancel, and sends explicit consent', async () => {
     server.use(
-      http.get('/api/reports/:id/reporter-messages', () =>
+      http.get('/api/v2/reports/:id/reporter-messages', () =>
         HttpResponse.json({
           success: true,
           messages,
@@ -288,7 +288,7 @@ describe('ConversationCard', () => {
     [false, 'No reporter currently has portal access to this report'],
   ])('describes portal visibility from the server state (visible: %s)', async (visible, text) => {
     server.use(
-      http.get('/api/reports/:id/reporter-messages', () =>
+      http.get('/api/v2/reports/:id/reporter-messages', () =>
         HttpResponse.json({
           success: true,
           messages,
@@ -302,7 +302,7 @@ describe('ConversationCard', () => {
 
   it('shows suppression and last-login hints while keeping the conversation available', async () => {
     server.use(
-      http.get('/api/reports/:id/reporter-messages', () =>
+      http.get('/api/v2/reports/:id/reporter-messages', () =>
         HttpResponse.json({
           success: true,
           messages,
@@ -328,7 +328,7 @@ describe('ConversationCard', () => {
     expect(entries[1]).toHaveTextContent('Here is a video');
     expect(screen.getByRole('link', { name: 'Download Screenshot 1' })).toHaveAttribute(
       'href',
-      '/api/reports/report-1/files/image-file'
+      '/api/v2/reports/report-1/files/image-file'
     );
     expect(screen.getByLabelText('Video 1')).toHaveAttribute('preload', 'metadata');
     expect(screen.getByText('Visible to the reporter in the portal')).toBeInTheDocument();
@@ -341,7 +341,7 @@ describe('ConversationCard', () => {
     expect(screen.getByRole('dialog', { name: 'screenshot-1.png' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute(
       'href',
-      '/api/reports/report-1/files/image-file'
+      '/api/v2/reports/report-1/files/image-file'
     );
   });
 
@@ -374,10 +374,10 @@ describe('ConversationCard', () => {
 
   it('clears send and moderation failures when switching reports', async () => {
     server.use(
-      http.post('/api/reports/:id/reporter-messages', () =>
+      http.post('/api/v2/reports/:id/reporter-messages', () =>
         HttpResponse.json({ message: 'Send failed' }, { status: 400 })
       ),
-      http.post('/api/reports/:id/reporter-messages/:messageId/hide', () =>
+      http.post('/api/v2/reports/:id/reporter-messages/:messageId/hide', () =>
         HttpResponse.json({ message: 'Hide failed' }, { status: 400 })
       )
     );
@@ -399,7 +399,7 @@ describe('ConversationCard', () => {
   it('discards a pending send failure after switching reports', async () => {
     let started = false;
     server.use(
-      http.post('/api/reports/:id/reporter-messages', async () => {
+      http.post('/api/v2/reports/:id/reporter-messages', async () => {
         started = true;
         await delay(100);
         return HttpResponse.json({ message: 'Old report failure' }, { status: 400 });
@@ -522,7 +522,7 @@ describe('ConversationCard', () => {
 
   it('shows moderation failures and leaves the message visible', async () => {
     server.use(
-      http.post('/api/reports/:id/reporter-messages/:messageId/hide', () =>
+      http.post('/api/v2/reports/:id/reporter-messages/:messageId/hide', () =>
         HttpResponse.json({ message: 'Cannot change visibility' }, { status: 400 })
       )
     );
@@ -560,7 +560,7 @@ describe('ConversationCard', () => {
   it('loads and retries a failed conversation request', async () => {
     let requests = 0;
     server.use(
-      http.get('/api/reports/:id/reporter-messages', () => {
+      http.get('/api/v2/reports/:id/reporter-messages', () => {
         requests++;
         return requests === 1
           ? HttpResponse.json({ message: 'Not available' }, { status: 400 })
@@ -579,11 +579,11 @@ describe('ConversationCard', () => {
 
   it('shows loading and sending states without accepting duplicate sends', async () => {
     server.use(
-      http.get('/api/reports/:id/reporter-messages', async () => {
+      http.get('/api/v2/reports/:id/reporter-messages', async () => {
         await delay(40);
         return HttpResponse.json({ success: true, messages });
       }),
-      http.post('/api/reports/:id/reporter-messages', async () => {
+      http.post('/api/v2/reports/:id/reporter-messages', async () => {
         await delay(100);
         return HttpResponse.json({ success: true, reporterMessage: messages[0] });
       })

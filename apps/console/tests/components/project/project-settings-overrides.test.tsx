@@ -68,20 +68,20 @@ let patchBodies: unknown[];
 function mockServer(settings: ProjectSettings, defaults: ProjectNotificationDefaults | null) {
   storedProject = makeProject(settings);
   server.use(
-    http.get('/api/projects/:id', () =>
+    http.get('/api/v2/projects/:id', () =>
       HttpResponse.json({ success: true, project: storedProject })
     ),
-    http.patch('/api/projects/:id', async ({ request }) => {
+    http.patch('/api/v2/projects/:id', async ({ request }) => {
       patchBodies.push(await request.json());
       return HttpResponse.json({ success: true, project: storedProject });
     }),
-    http.get('/api/notification-preferences/projects/:id/defaults', () =>
+    http.get('/api/v2/notification-preferences/projects/:id/defaults', () =>
       HttpResponse.json({ success: true, defaults })
     ),
-    http.patch('/api/notification-preferences/projects/:id/defaults', () =>
+    http.patch('/api/v2/notification-preferences/projects/:id/defaults', () =>
       HttpResponse.json({ success: true })
     ),
-    http.delete('/api/notification-preferences/projects/:id/defaults', () =>
+    http.delete('/api/v2/notification-preferences/projects/:id/defaults', () =>
       HttpResponse.json({ success: true })
     )
   );
@@ -104,7 +104,7 @@ describe('ProjectSettingsPanel overrides', () => {
     mockServer(overrides, notificationDefaults);
     const bodies: unknown[] = [];
     server.use(
-      http.patch('/api/notification-preferences/projects/:id/defaults', async ({ request }) => {
+      http.patch('/api/v2/notification-preferences/projects/:id/defaults', async ({ request }) => {
         bodies.push(await request.json());
         return HttpResponse.json({ success: true });
       })
