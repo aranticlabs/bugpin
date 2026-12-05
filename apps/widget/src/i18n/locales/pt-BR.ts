@@ -161,7 +161,7 @@ const ptBR: WidgetCatalog = {
   'annotation.toolbar.rectangle': 'Retângulo',
   'annotation.toolbar.circle': 'Círculo',
   'annotation.toolbar.text': 'Texto',
-  'annotation.toolbar.pixelate': 'Pixelizar',
+  'annotation.toolbar.pixelate': 'Desfocar',
   'annotation.toolbar.undo': 'Desfazer (Ctrl+Z)',
   'annotation.toolbar.redo': 'Refazer (Ctrl+Shift+Z)',
   'annotation.toolbar.delete': 'Excluir seleção (Del)',

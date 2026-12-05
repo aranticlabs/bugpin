@@ -830,6 +830,68 @@ describe('AnnotationCanvas', () => {
       cleanup();
     });
 
+    it('draws arrows and lines as single objects edited through their endpoints', async () => {
+      const { AnnotationArrow, AnnotationLine } = await import('../../src/annotate/line-shapes');
+      const { container, canvas, cleanup } = await renderCanvas();
+      const undo = () =>
+        container.querySelector('button[aria-label="Undo (Ctrl+Z)"]') as HTMLButtonElement;
+
+      for (const [label, Shape] of [
+        ['Arrow', AnnotationArrow],
+        ['Line', AnnotationLine],
+      ] as const) {
+        await selectTool(container, canvas, label);
+        const before = canvas.getObjects().length;
+        canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 10, y: 20 } });
+        canvas.trigger('mouse:move', { e: {}, scenePoint: { x: 110, y: 70 } });
+        canvas.trigger('mouse:up', { e: {} });
+
+        const objects = canvas.getObjects();
+        expect(objects).toHaveLength(before + 1);
+        const shape = objects[objects.length - 1];
+        expect(shape).toBeInstanceOf(Shape);
+        if (label === 'Line') expect(shape).not.toBeInstanceOf(AnnotationArrow);
+        const line = shape as InstanceType<typeof AnnotationLine>;
+        expect(line.getEndpoints().map(({ x, y }) => [x, y])).toEqual([
+          [10, 20],
+          [110, 70],
+        ]);
+        expect(line.selectable).toBe(true);
+        expect(line.hasControls).toBe(true);
+        expect(line.hasBorders).toBe(false);
+      }
+      await waitFor(() => undo().disabled === false, 'Drawing was not saved to history');
+      cleanup();
+    });
+
+    it('saves moves, resizes and endpoint edits to the undo history', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const undo = container.querySelector(
+        'button[aria-label="Undo (Ctrl+Z)"]'
+      ) as HTMLButtonElement;
+      expect(undo.disabled).toBe(true);
+
+      canvas.trigger('object:modified', { target: {} });
+      await waitFor(() => undo.disabled === false, 'Modification was not saved to history');
+      cleanup();
+    });
+
+    it('creates text with a contrasting halo in the widget font', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      await selectTool(container, canvas, 'Text');
+
+      canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 10, y: 10 } });
+      const objects = canvas.getObjects();
+      expect(objects[objects.length - 1]).toMatchObject({
+        fill: '#ef4444',
+        stroke: '#ffffff',
+        paintFirst: 'stroke',
+        fontWeight: 600,
+        fontSize: 20,
+      });
+      cleanup();
+    });
+
     it('does not start text in the margin around the screenshot', async () => {
       const { container, canvas, cleanup } = await renderCanvas();
       const objectsBefore = canvas.getObjects().length;

@@ -83,21 +83,21 @@ async function checkTouchCleanup() {
   }
 
   const zoom = root.querySelector<HTMLButtonElement>('button[aria-label="Zoom in"]');
-  const pixelate = root.querySelector<HTMLButtonElement>('button[aria-label="Pixelate"]');
-  if (!zoom || !pixelate) throw new Error('Missing pixelation controls');
+  const blur = root.querySelector<HTMLButtonElement>('button[aria-label="Blur"]');
+  if (!zoom || !blur) throw new Error('Missing blur controls');
   for (let i = 0; !zoom.disabled && i < 30; i++) {
     zoom.click();
     await wait(20);
   }
   if (!zoom.disabled) throw new Error('Maximum zoom was not reached');
-  pixelate.click();
+  blur.click();
   await wait(100);
   mouse('mousedown', 150);
   mouse('mousemove', 157);
   mouse('mouseup', 157);
   done.click();
   if (lastObjectType !== 'pixelate' || objectCount !== expected + 1) {
-    throw new Error('Subpixel scene drag did not export a pixelation patch');
+    throw new Error('Subpixel scene drag did not export a blur region');
   }
 }
 

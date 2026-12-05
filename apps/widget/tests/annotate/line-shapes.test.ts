@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'bun:test';
+import type * as fabric from 'fabric';
+import { classRegistry } from '../helpers/fabric-mock';
+import {
+  AnnotationArrow,
+  AnnotationLine,
+  arrowheadGeometry,
+  distanceToSegment,
+  snapToAngle,
+} from '../../src/annotate/line-shapes';
+
+function dragEndpoint(
+  line: AnnotationLine,
+  key: 'start' | 'end',
+  x: number,
+  y: number,
+  shiftKey = false
+): void {
+  const control = line.controls[key];
+  const transform = { target: line } as unknown as fabric.Transform;
+  const event = { shiftKey } as unknown as fabric.TPointerEvent;
+  control.mouseDownHandler?.(event, transform, x, y);
+  control.actionHandler(event, transform, x, y);
+}
+
+function endpoints(line: AnnotationLine): number[][] {
+  return line.getEndpoints().map(({ x, y }) => [Math.round(x), Math.round(y)]);
+}
+
+describe('arrowheadGeometry', () => {
+  it('puts the tip on the end point and centers the notch on the shaft', () => {
+    const head = arrowheadGeometry({ x: 0, y: 0 }, { x: 200, y: 0 }, 4);
+
+    expect(head.tip).toEqual({ x: 200, y: 0 });
+    expect(head.notch.y).toBeCloseTo(0);
+    expect(head.notch.x).toBeLessThan(200);
+    expect(head.left.y).toBeCloseTo(-head.right.y);
+    // The notch sits in front of the wings, which gives the back its concave shape.
+    expect(head.notch.x).toBeGreaterThan(head.left.x);
+  });
+
+  it('grows with the stroke but takes at most 60% of a short arrow', () => {
+    const thin = arrowheadGeometry({ x: 0, y: 0 }, { x: 200, y: 0 }, 2);
+    const thick = arrowheadGeometry({ x: 0, y: 0 }, { x: 200, y: 0 }, 8);
+    expect(200 - thick.left.x).toBeGreaterThan(200 - thin.left.x);
+
+    const short = arrowheadGeometry({ x: 0, y: 0 }, { x: 20, y: 0 }, 8);
+    expect(20 - short.left.x).toBeCloseTo(12);
+  });
+});
+
+describe('line geometry helpers', () => {
+  it('measures the distance to a segment, clamped to its ends', () => {
+    expect(distanceToSegment({ x: 50, y: 10 }, { x: 0, y: 0 }, { x: 100, y: 0 })).toBeCloseTo(10);
+    expect(distanceToSegment({ x: 130, y: 40 }, { x: 0, y: 0 }, { x: 100, y: 0 })).toBeCloseTo(50);
+    expect(distanceToSegment({ x: 3, y: 4 }, { x: 0, y: 0 }, { x: 0, y: 0 })).toBeCloseTo(5);
+  });
+
+  it('snaps to the nearest 15 degree direction and keeps the length', () => {
+    const angle = (17 * Math.PI) / 180;
+    const snapped = snapToAngle(
+      { x: 0, y: 0 },
+      { x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) }
+    );
+
+    expect(Math.atan2(snapped.y, snapped.x)).toBeCloseTo(Math.PI / 12);
+    expect(Math.hypot(snapped.x, snapped.y)).toBeCloseTo(100);
+  });
+});
+
+describe('AnnotationLine', () => {
+  it('registers both classes so undo and redo can rebuild them', () => {
+    expect(classRegistry.getClass('AnnotationLine')).toBe(AnnotationLine);
+    expect(classRegistry.getClass('AnnotationArrow')).toBe(AnnotationArrow);
+  });
+
+  it('shows two endpoint handles and no frame', () => {
+    const line = new AnnotationLine([0, 0, 100, 50]);
+
+    expect(Object.keys(line.controls)).toEqual(['start', 'end']);
+    expect(line.hasBorders).toBe(false);
+    expect(line.strokeLineCap).toBe('round');
+  });
+
+  it('moves only the dragged endpoint', () => {
+    const line = new AnnotationArrow([10, 20, 110, 70]);
+
+    dragEndpoint(line, 'end', 200, 40);
+    expect(endpoints(line)).toEqual([
+      [10, 20],
+      [200, 40],
+    ]);
+
+    dragEndpoint(line, 'start', 0, 0);
+    expect(endpoints(line)).toEqual([
+      [0, 0],
+      [200, 40],
+    ]);
+  });
+
+  it('snaps the dragged endpoint while Shift is held', () => {
+    const line = new AnnotationLine([0, 0, 100, 0]);
+
+    dragEndpoint(line, 'end', 100, 8, true);
+    expect(endpoints(line)).toEqual([
+      [0, 0],
+      [100, 0],
+    ]);
+  });
+
+  it('restores the endpoints of a drag that gets canceled', () => {
+    const line = new AnnotationLine([0, 0, 100, 0]);
+
+    dragEndpoint(line, 'end', 40, 90);
+    line.cancelEndpointDrag();
+    expect(endpoints(line)).toEqual([
+      [0, 0],
+      [100, 0],
+    ]);
+  });
+
+  it('keeps a finished drag when a later cancel arrives', () => {
+    const line = new AnnotationLine([0, 0, 100, 0]);
+
+    dragEndpoint(line, 'end', 40, 90);
+    line.controls.end.mouseUpHandler?.(
+      {} as fabric.TPointerEvent,
+      { target: line } as unknown as fabric.Transform,
+      40,
+      90
+    );
+    line.cancelEndpointDrag();
+    expect(endpoints(line)).toEqual([
+      [0, 0],
+      [40, 90],
+    ]);
+  });
+
+  it('ignores a release over a handle that was never dragged', () => {
+    const line = new AnnotationLine([0, 0, 100, 0]);
+
+    expect(() =>
+      line.controls.end.mouseUpHandler?.(
+        {} as fabric.TPointerEvent,
+        null as unknown as fabric.Transform,
+        100,
+        0
+      )
+    ).not.toThrow();
+  });
+
+  it('hits only near the stroke', () => {
+    const line = new AnnotationLine([0, 0, 100, 100], { strokeWidth: 4 });
+
+    expect(line.isNearPoint({ x: 52, y: 50 }, 3)).toBe(true);
+    expect(line.isNearPoint({ x: 80, y: 20 }, 3)).toBe(false);
+  });
+
+  it('draws arrows without the object cache, which would clip the head', () => {
+    expect(new AnnotationArrow([0, 0, 100, 0]).objectCaching).toBe(false);
+  });
+});

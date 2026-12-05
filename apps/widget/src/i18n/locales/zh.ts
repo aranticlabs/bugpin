@@ -150,7 +150,7 @@ const zh: WidgetCatalog = {
   'annotation.toolbar.rectangle': '矩形',
   'annotation.toolbar.circle': '圆形',
   'annotation.toolbar.text': '文字',
-  'annotation.toolbar.pixelate': '马赛克',
+  'annotation.toolbar.pixelate': '模糊',
   'annotation.toolbar.undo': '撤销（Ctrl+Z）',
   'annotation.toolbar.redo': '重做（Ctrl+Shift+Z）',
   'annotation.toolbar.delete': '删除选中（Del）',
