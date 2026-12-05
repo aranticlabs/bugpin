@@ -1,8 +1,8 @@
 {
   "name": "bugpin",
   "description": "Self-hosted visual bug reporting tool",
-  "version": "1.3.1",
-  "packageManager": "bun@1.4.4",
+  "version": "1.3.2",
+  "packageManager": "bun@1.4.5",
   "license": "AGPL-3.0-only",
   "private": false,
   "type": "module",
@@ -43,7 +43,7 @@
     "check:dependency-age": "bun run src/server/scripts/check-dependency-age.ts bun.lock ee/bun.lock"
   },
   "devDependencies": {
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.4.5",
     "@types/node": "^26.6.6",
     "knip": "^6.44.1",
     "prettier": "^3.9.10",
@@ -53,7 +53,7 @@
     "fast-xml-builder": "^1.2.0",
     "fast-xml-parser": "^5.7.2",
     "tar": "^7.5.13",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "smol-toml": "^1.9.0",
     "brace-expansion": "^2.0.3",
     "follow-redirects": "^1.16.1",
@@ -65,6 +65,7 @@
     "source-map-js": "^1.2.2",
     "undici": "^8.12.2",
     "zod": "^4.6.6",
-    "prosemirror-view": "^1.42.6"
+    "prosemirror-view": "^1.42.6",
+    "ws": "^8.23.0"
   }
 }

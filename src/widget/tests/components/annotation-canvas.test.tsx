@@ -145,7 +145,7 @@ describe('AnnotationCanvas', () => {
           getZoom: () => number;
           backgroundImage?: unknown;
           freeDrawingBrush?: { color?: string; width?: number };
-          events?: Map<string, unknown>;
+          events?: Map<string, Set<unknown>>;
         }
       | undefined;
     if (!canvas) {
@@ -227,7 +227,7 @@ describe('AnnotationCanvas', () => {
     const canvas = canvasEl.__fabricCanvas as
       | {
           trigger: (event: string, payload?: unknown) => void;
-          events?: Map<string, unknown>;
+          events?: Map<string, Set<unknown>>;
         }
       | undefined;
     if (!canvas) {
@@ -283,7 +283,7 @@ describe('AnnotationCanvas', () => {
         isDrawingMode?: boolean;
         selection?: boolean;
         defaultCursor?: string;
-        events?: Map<string, unknown>;
+        events?: Map<string, Set<unknown>>;
       };
     };
     const canvas = canvasEl.__fabricCanvas;
@@ -350,7 +350,7 @@ describe('AnnotationCanvas', () => {
       viewportTransform: Vpt;
       backgroundImage?: unknown;
       defaultCursor?: string;
-      events?: Map<string, unknown>;
+      events?: Map<string, Set<unknown>>;
       getZoom: () => number;
       getObjects: () => unknown[];
       add: (obj: unknown) => void;
@@ -403,6 +403,25 @@ describe('AnnotationCanvas', () => {
     function resizeView(width: number, height: number) {
       viewSize = { width, height };
       resizeCallback?.();
+    }
+
+    // Clicking a tool re-registers the canvas mouse handlers in a Preact effect that runs
+    // after the next frame, later than the button re-renders. Wait for fresh mouse:down
+    // handlers, so a mouse:down right after uses the new tool.
+    async function activateTool(
+      container: HTMLElement,
+      canvas: MockCanvas,
+      label: 'Rectangle' | 'Text'
+    ) {
+      const before = new Set(canvas.events?.get('mouse:down'));
+      (container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click();
+      await waitFor(
+        () => [...(canvas.events?.get('mouse:down') ?? [])].some((handler) => !before.has(handler)),
+        `${label} tool not active`
+      );
+      expect(
+        (container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).className
+      ).toContain('text-primary');
     }
 
     async function renderCanvas(onSave: (image: string, annotations: object) => void = () => {}) {
@@ -546,14 +565,7 @@ describe('AnnotationCanvas', () => {
     it('cancels the shape in progress and zooms when a second finger pinches', async () => {
       const { container, canvas, canvasEl, cleanup } = await renderCanvas();
 
-      (container.querySelector('button[aria-label="Rectangle"]') as HTMLButtonElement).click();
-      await waitFor(
-        () =>
-          (
-            container.querySelector('button[aria-label="Rectangle"]') as HTMLButtonElement | null
-          )?.className.includes('text-primary') ?? false,
-        'Rectangle tool not active'
-      );
+      await activateTool(container, canvas, 'Rectangle');
       canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 10, y: 10 } });
       expect(canvas.getObjects()).toHaveLength(1);
 
@@ -608,14 +620,7 @@ describe('AnnotationCanvas', () => {
       const { container, canvas, canvasEl, cleanup } = await renderCanvas();
       const objectsBefore = canvas.getObjects().length;
 
-      (container.querySelector('button[aria-label="Text"]') as HTMLButtonElement).click();
-      await waitFor(
-        () =>
-          (
-            container.querySelector('button[aria-label="Text"]') as HTMLButtonElement | null
-          )?.className.includes('text-primary') ?? false,
-        'Text tool not active'
-      );
+      await activateTool(container, canvas, 'Text');
 
       const touch = touchDispatcher(canvasEl);
       touch('touchstart', [[300, 300]]);
@@ -646,21 +651,10 @@ describe('AnnotationCanvas', () => {
       cleanup();
     });
 
-    async function activateTextTool(container: HTMLElement) {
-      (container.querySelector('button[aria-label="Text"]') as HTMLButtonElement).click();
-      await waitFor(
-        () =>
-          (
-            container.querySelector('button[aria-label="Text"]') as HTMLButtonElement | null
-          )?.className.includes('text-primary') ?? false,
-        'Text tool not active'
-      );
-    }
-
     it('keeps a finished annotation when a later pinch starts', async () => {
       const { container, canvas, canvasEl, cleanup } = await renderCanvas();
       const objectsBefore = canvas.getObjects().length;
-      await activateTextTool(container);
+      await activateTool(container, canvas, 'Text');
 
       const touch = touchDispatcher(canvasEl);
       touch('touchstart', [[300, 300]]);
@@ -680,7 +674,7 @@ describe('AnnotationCanvas', () => {
 
     it('preserves restored annotations when undo completes before a touch becomes a pinch', async () => {
       const { container, canvas, canvasEl, cleanup } = await renderCanvas();
-      await activateTextTool(container);
+      await activateTool(container, canvas, 'Text');
 
       const originalAnnotation = { id: 'original' };
       canvas.add(originalAnnotation);
@@ -733,14 +727,7 @@ describe('AnnotationCanvas', () => {
 
     it('clears a detached in-progress shape when undo resolves mid-drag', async () => {
       const { container, canvas, canvasEl, cleanup } = await renderCanvas();
-      (container.querySelector('button[aria-label="Rectangle"]') as HTMLButtonElement).click();
-      await waitFor(
-        () =>
-          (
-            container.querySelector('button[aria-label="Rectangle"]') as HTMLButtonElement | null
-          )?.className.includes('text-primary') ?? false,
-        'Rectangle tool not active'
-      );
+      await activateTool(container, canvas, 'Rectangle');
 
       const originalAnnotation = { id: 'original' };
       canvas.add(originalAnnotation);
@@ -799,7 +786,7 @@ describe('AnnotationCanvas', () => {
     it('ignores a second finger resting outside the canvas or on the zoom controls', async () => {
       const { container, canvas, canvasEl, cleanup } = await renderCanvas();
       const objectsBefore = canvas.getObjects().length;
-      await activateTextTool(container);
+      await activateTool(container, canvas, 'Text');
       const outside = document.createElement('div');
       document.body.appendChild(outside);
       const zoomButton = container.querySelector(
@@ -840,7 +827,7 @@ describe('AnnotationCanvas', () => {
     it('does not start text in the margin around the screenshot', async () => {
       const { container, canvas, cleanup } = await renderCanvas();
       const objectsBefore = canvas.getObjects().length;
-      await activateTextTool(container);
+      await activateTool(container, canvas, 'Text');
 
       canvas.trigger('mouse:down', { e: {}, scenePoint: { x: -5, y: 10 } });
       expect(canvas.getObjects()).toHaveLength(objectsBefore);
