@@ -164,13 +164,38 @@ describe('AnnotationLine', () => {
     }
   });
 
+  it('keeps the stroke width of a rotated, unevenly scaled line through an endpoint drag', () => {
+    // Rotated a quarter turn, the shaft runs down the screen and its width comes from scaleY.
+    const line = new AnnotationLine([0, 0, 100, 0], { strokeWidth: 4 });
+    line.set({ angle: 90, scaleX: 3, scaleY: 1 });
+    const [start, end] = endpoints(line);
+
+    dragEndpoint(line, 'end', end[0], end[1] + 60);
+
+    expect(endpoints(line)).toEqual([start, [end[0], end[1] + 60]]);
+    expect([line.angle, line.scaleX, line.scaleY]).toEqual([90, 3, 1]);
+    // The shaft still runs along the local x axis, so scaleX still stretches only its length.
+    expect(line.y1).toBeCloseTo(line.y2);
+  });
+
+  it('puts the dragged endpoint under the pointer on a rotated, skewed and flipped line', () => {
+    const line = new AnnotationLine([10, 20, 110, 70]);
+    line.set({ angle: 33, skewX: 12, skewY: -7, scaleX: 1.5, scaleY: 2, flipX: true });
+    const [start] = endpoints(line);
+
+    dragEndpoint(line, 'end', 160, 95);
+
+    expect(endpoints(line)).toEqual([start, [160, 95]]);
+    expect([line.angle, line.skewX, line.skewY, line.flipX]).toEqual([33, 12, -7, true]);
+  });
+
   it('restores rotation, skew and uneven scale when a drag is canceled', () => {
     const line = new AnnotationLine([0, 0, 100, 0]);
     line.set({ angle: 90, skewX: 10, scaleX: 3, scaleY: 1 });
     const before = { ...line };
 
     dragEndpoint(line, 'end', 160, 60);
-    expect(line.angle).toBe(0);
+    expect(endpoints(line)[1]).toEqual([160, 60]);
     line.cancelEndpointDrag();
 
     for (const key of [

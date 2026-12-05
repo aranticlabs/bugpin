@@ -38,15 +38,6 @@ interface ArrowheadGeometry {
 const SNAP_ANGLE = Math.PI / 12;
 const ENDPOINT_ACTION = 'modifyLine';
 
-/** Everything but scale, which carries the stroke width and arrowhead size. */
-const RESET_ORIENTATION = {
-  angle: 0,
-  skewX: 0,
-  skewY: 0,
-  flipX: false,
-  flipY: false,
-} as const;
-
 /** Shortest distance from `point` to the segment `a`–`b`. */
 export function distanceToSegment(point: Vec, a: Vec, b: Vec): number {
   const dx = b.x - a.x;
@@ -179,26 +170,32 @@ export class AnnotationLine extends fabric.Line {
   }
 
   /**
-   * Moves the endpoints to `start` and `end` in the parent plane. Rotation, skew and flips are
-   * folded into the points; the scale stays, so the stroke and arrowhead keep their size. Fabric
-   * centers a line between its points and scales it around that center, so the points are the
-   * center plus the half-length divided by the scale.
+   * Moves the endpoints to `start` and `end` in the parent plane. Rotation, scale, skew and flips
+   * all stay, so the stroke and arrowhead look the same after the edit, even when a
+   * multi-selection scaled the line unevenly. Fabric centers a line between its points and
+   * transforms it around that center, so the points are the center plus the half-length mapped
+   * back through the transform.
    */
   setEndpoints(start: Vec, end: Vec): void {
-    const scaleX = Math.abs(this.scaleX) || 1;
-    const scaleY = Math.abs(this.scaleY) || 1;
+    const scaleX = this.scaleX || 1;
+    const scaleY = this.scaleY || 1;
+    const { angle, skewX, skewY, flipX, flipY } = this;
+    const toLocal = fabric.util.invertTransform(
+      fabric.util.composeMatrix({ angle, scaleX, scaleY, skewX, skewY, flipX, flipY })
+    );
+    const half = new fabric.Point((end.x - start.x) / 2, (end.y - start.y) / 2).transform(
+      toLocal,
+      true
+    );
     const centerX = (start.x + end.x) / 2;
     const centerY = (start.y + end.y) / 2;
-    const halfX = (end.x - start.x) / 2 / scaleX;
-    const halfY = (end.y - start.y) / 2 / scaleY;
     this.set({
-      ...RESET_ORIENTATION,
       scaleX,
       scaleY,
-      x1: centerX - halfX,
-      y1: centerY - halfY,
-      x2: centerX + halfX,
-      y2: centerY + halfY,
+      x1: centerX - half.x,
+      y1: centerY - half.y,
+      x2: centerX + half.x,
+      y2: centerY + half.y,
     });
     this.setCoords();
   }

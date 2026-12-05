@@ -231,6 +231,8 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   const shownIndexRef = useRef(-1);
   const restoringRef = useRef(false);
   const queuedRestoreRef = useRef<number | null>(null);
+  /** An edit was made while a restore loaded; it survives on screen only if the load fails. */
+  const editedDuringRestoreRef = useRef(false);
   const isDrawingRef = useRef(false);
   const isPanningRef = useRef(false);
   const lastPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -693,9 +695,13 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   }, [activeTool]);
 
   const saveToHistory = useCallback(() => {
+    if (!fabricRef.current) return;
     // A pending undo or redo replaces every object once it loads, so the canvas still on screen
-    // must not become a new history entry.
-    if (!fabricRef.current || restoringRef.current) return;
+    // must not become a new history entry yet. A failed load keeps it, and it is saved then.
+    if (restoringRef.current) {
+      editedDuringRestoreRef.current = true;
+      return;
+    }
 
     const json = JSON.stringify(fabricRef.current.toJSON());
 
@@ -715,53 +721,62 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
    * turns auto-rendering off for the length of each load and restores whatever it found, so
    * requests made meanwhile only move the cursor and the latest one loads next.
    */
-  const loadHistoryEntry = useCallback((canvas: fabric.Canvas, index: number) => {
-    restoringRef.current = true;
-    let loading: Promise<unknown>;
-    try {
-      loading = canvas.loadFromJSON(JSON.parse(historyRef.current[index]));
-    } catch (error) {
-      loading = Promise.reject(error);
-    }
-    loading
-      .then(
-        () => {
+  const loadHistoryEntry = useCallback(
+    (canvas: fabric.Canvas, index: number) => {
+      restoringRef.current = true;
+      let loading: Promise<unknown>;
+      try {
+        loading = canvas.loadFromJSON(JSON.parse(historyRef.current[index]));
+      } catch (error) {
+        loading = Promise.reject(error);
+      }
+      loading
+        .then(
+          () => {
+            if (fabricRef.current !== canvas) return;
+            shownIndexRef.current = index;
+            editedDuringRestoreRef.current = false;
+            // loadFromJSON replaces canvas objects with new instances; rebase any active touch
+            // snapshot so a subsequent pinch does not remove the restored annotations.
+            if (objectsBeforeTouchRef.current !== null) {
+              objectsBeforeTouchRef.current = new Set(canvas.getObjects());
+            }
+            const drawingCanvas = canvas as unknown as { _drawingShape?: fabric.FabricObject };
+            if (
+              drawingCanvas._drawingShape &&
+              !canvas.getObjects().includes(drawingCanvas._drawingShape)
+            ) {
+              drawingCanvas._drawingShape = undefined;
+              isDrawingRef.current = false;
+            }
+            canvas.renderAll();
+          },
+          () => {
+            // Fabric leaves auto-rendering off when a load fails; the previous entry stays shown.
+            canvas.renderOnAddRemove = true;
+          }
+        )
+        .finally(() => {
+          restoringRef.current = false;
           if (fabricRef.current !== canvas) return;
-          shownIndexRef.current = index;
-          // loadFromJSON replaces canvas objects with new instances; rebase any active touch
-          // snapshot so a subsequent pinch does not remove the restored annotations.
-          if (objectsBeforeTouchRef.current !== null) {
-            objectsBeforeTouchRef.current = new Set(canvas.getObjects());
+          const queued = queuedRestoreRef.current;
+          queuedRestoreRef.current = null;
+          if (queued !== null && queued !== shownIndexRef.current) {
+            loadHistoryEntry(canvas, queued);
+            return;
           }
-          const drawingCanvas = canvas as unknown as { _drawingShape?: fabric.FabricObject };
-          if (
-            drawingCanvas._drawingShape &&
-            !canvas.getObjects().includes(drawingCanvas._drawingShape)
-          ) {
-            drawingCanvas._drawingShape = undefined;
-            isDrawingRef.current = false;
+          historyIndexRef.current = shownIndexRef.current;
+          if (editedDuringRestoreRef.current) {
+            editedDuringRestoreRef.current = false;
+            saveToHistory();
+            return;
           }
-          canvas.renderAll();
-        },
-        () => {
-          // Fabric leaves auto-rendering off when a load fails; the previous entry stays shown.
-          canvas.renderOnAddRemove = true;
-        }
-      )
-      .finally(() => {
-        restoringRef.current = false;
-        if (fabricRef.current !== canvas) return;
-        const queued = queuedRestoreRef.current;
-        queuedRestoreRef.current = null;
-        if (queued !== null && queued !== shownIndexRef.current) {
-          loadHistoryEntry(canvas, queued);
-          return;
-        }
-        historyIndexRef.current = shownIndexRef.current;
-        setCanUndo(historyIndexRef.current > 0);
-        setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
-      });
-  }, []);
+          setCanUndo(historyIndexRef.current > 0);
+          setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
+        });
+    },
+    [saveToHistory]
+  );
 
   const restoreHistory = useCallback(
     (index: number) => {

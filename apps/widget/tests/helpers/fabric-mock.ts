@@ -2,6 +2,67 @@ import { mock } from 'bun:test';
 
 type Matrix = [number, number, number, number, number, number];
 
+interface MatrixOptions {
+  translateX?: number;
+  translateY?: number;
+  angle?: number;
+  scaleX?: number;
+  scaleY?: number;
+  skewX?: number;
+  skewY?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+}
+
+const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+
+function multiplyMatrices(a: Matrix, b: Matrix): Matrix {
+  return [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ];
+}
+
+/** Same order as Fabric: translate, rotate, scale with flips, skewX, skewY. */
+function composeMatrix({
+  translateX = 0,
+  translateY = 0,
+  angle = 0,
+  scaleX = 1,
+  scaleY = 1,
+  skewX = 0,
+  skewY = 0,
+  flipX = false,
+  flipY = false,
+}: MatrixOptions): Matrix {
+  const cos = Math.cos(toRadians(angle));
+  const sin = Math.sin(toRadians(angle));
+  return [
+    [1, 0, 0, 1, translateX, translateY],
+    [cos, sin, -sin, cos, 0, 0],
+    [flipX ? -scaleX : scaleX, 0, 0, flipY ? -scaleY : scaleY, 0, 0],
+    [1, 0, Math.tan(toRadians(skewX)), 1, 0, 0],
+    [1, Math.tan(toRadians(skewY)), 0, 1, 0, 0],
+  ].reduce<Matrix>((matrix, next) => multiplyMatrices(matrix, next as Matrix), [1, 0, 0, 1, 0, 0]);
+}
+
+function invertTransform([a, b, c, d, e, f]: Matrix): Matrix {
+  const r = 1 / (a * d - b * c);
+  const inverse: Matrix = [r * d, -r * b, -r * c, r * a, 0, 0];
+  return [
+    inverse[0],
+    inverse[1],
+    inverse[2],
+    inverse[3],
+    -(inverse[0] * e + inverse[2] * f),
+    -(inverse[1] * e + inverse[3] * f),
+  ];
+}
+
 class InteractiveFabricObject {
   static ownDefaults: Record<string, unknown> = {};
 
@@ -321,9 +382,19 @@ class Line extends FabricObject {
     return { x1: this.x1 - cx, y1: this.y1 - cy, x2: this.x2 - cx, y2: this.y2 - cy };
   }
 
-  /** Scale and center only; the tests never rotate or skew a line. */
   calcTransformMatrix(): Matrix {
-    return [this.scaleX, 0, 0, this.scaleY, (this.x1 + this.x2) / 2, (this.y1 + this.y2) / 2];
+    const { angle, scaleX, scaleY, skewX, skewY, flipX, flipY } = this;
+    return composeMatrix({
+      translateX: (this.x1 + this.x2) / 2,
+      translateY: (this.y1 + this.y2) / 2,
+      angle,
+      scaleX,
+      scaleY,
+      skewX,
+      skewY,
+      flipX,
+      flipY,
+    });
   }
 
   getViewportTransform(): Matrix {
@@ -353,8 +424,10 @@ class Point {
     public y: number
   ) {}
 
-  transform([a, b, c, d, e, f]: Matrix) {
-    return new Point(a * this.x + c * this.y + e, b * this.x + d * this.y + f);
+  transform([a, b, c, d, e, f]: Matrix, ignoreOffset = false) {
+    const x = a * this.x + c * this.y;
+    const y = b * this.x + d * this.y;
+    return ignoreOffset ? new Point(x, y) : new Point(x + e, y + f);
   }
 }
 
@@ -371,7 +444,9 @@ export function installFabricMock(): void {
       createObjectDefaultControls: () => ({}),
     },
     util: {
-      degreesToRadians: (degrees: number) => (degrees * Math.PI) / 180,
+      degreesToRadians: toRadians,
+      composeMatrix,
+      invertTransform,
     },
     PencilBrush,
     Path,

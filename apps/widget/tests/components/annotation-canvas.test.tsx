@@ -357,6 +357,7 @@ describe('AnnotationCanvas', () => {
       getObjects: () => unknown[];
       add: (obj: unknown) => void;
       remove: (obj: unknown) => void;
+      toJSON: () => unknown;
       loadFromJSON: (json: unknown) => Promise<void>;
       trigger: (event: string, payload?: unknown) => void;
       lastExport: { options?: Record<string, unknown>; viewportTransform: Vpt } | null;
@@ -882,21 +883,30 @@ describe('AnnotationCanvas', () => {
         container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
       const click = (label: string) =>
         button(label).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      // The history holds the empty start entry, then one entry per drawing.
+      let drawings = 0;
+      canvas.toJSON = () => ({ drawings: ++drawings });
       canvas.trigger('path:created');
       canvas.trigger('path:created');
       await waitFor(() => button('Undo (Ctrl+Z)').disabled === false, 'Drawings were not saved');
 
       const loads: Array<() => void> = [];
-      canvas.loadFromJSON = () => new Promise<void>((resolve) => loads.push(resolve));
+      const loaded: unknown[] = [];
+      canvas.loadFromJSON = (json: unknown) => {
+        loaded.push(json);
+        return new Promise<void>((resolve) => loads.push(resolve));
+      };
       click('Undo (Ctrl+Z)');
       click('Undo (Ctrl+Z)');
       expect(loads).toHaveLength(1);
+      expect(loaded).toEqual([{ drawings: 1 }]);
 
       // Finishing a move while the canvas still shows the outgoing entry.
       canvas.trigger('object:modified', { target: {} });
 
       loads[0]();
       await waitFor(() => loads.length === 2, 'The queued undo did not load');
+      expect(loaded[1]).toEqual({});
       // The buttons follow the cursor at once, before the load finishes.
       expect(button('Undo (Ctrl+Z)').disabled).toBe(true);
       expect(button('Redo (Ctrl+Shift+Z)').disabled).toBe(false);
@@ -912,7 +922,7 @@ describe('AnnotationCanvas', () => {
         () => button('Redo (Ctrl+Shift+Z)').disabled && !button('Undo (Ctrl+Z)').disabled,
         'Redo did not reach the last entry'
       );
-      expect(loads).toHaveLength(3);
+      expect(loaded).toEqual([{ drawings: 1 }, {}, { drawings: 2 }]);
       cleanup();
     });
 
@@ -936,6 +946,40 @@ describe('AnnotationCanvas', () => {
         () => !button('Undo (Ctrl+Z)').disabled && button('Redo (Ctrl+Shift+Z)').disabled,
         'The history cursor did not return to the entry on screen'
       );
+      cleanup();
+    });
+
+    it('saves an edit made during an undo that then fails to load', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const button = (label: string) =>
+        container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+      const click = (label: string) =>
+        button(label).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      let edits = 0;
+      canvas.toJSON = () => ({ edits: ++edits });
+      canvas.trigger('path:created');
+      await waitFor(() => !button('Undo (Ctrl+Z)').disabled, 'Drawing was not saved');
+
+      let fail: (error: Error) => void = () => undefined;
+      canvas.loadFromJSON = () => new Promise<void>((_resolve, reject) => (fail = reject));
+      click('Undo (Ctrl+Z)');
+      // The edit stays on screen because the load fails, so it needs its own entry.
+      canvas.trigger('object:modified', { target: {} });
+      fail(new Error('Broken entry'));
+      await waitFor(() => edits === 2, 'The edit was not saved');
+      await waitFor(
+        () => !button('Undo (Ctrl+Z)').disabled && button('Redo (Ctrl+Shift+Z)').disabled,
+        'The history cursor did not settle'
+      );
+
+      // Undo now leaves the edit and returns to the drawing, not to the empty start.
+      const loaded: unknown[] = [];
+      canvas.loadFromJSON = (json: unknown) => {
+        loaded.push(json);
+        return Promise.resolve();
+      };
+      click('Undo (Ctrl+Z)');
+      expect(loaded).toEqual([{ edits: 1 }]);
       cleanup();
     });
 
