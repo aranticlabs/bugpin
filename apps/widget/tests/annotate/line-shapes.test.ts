@@ -149,6 +149,46 @@ describe('AnnotationLine', () => {
     ).not.toThrow();
   });
 
+  it('keeps the scale of a scaled line or arrow through an endpoint drag and a cancel', () => {
+    for (const shape of [new AnnotationLine([0, 0, 100, 0]), new AnnotationArrow([0, 0, 100, 0])]) {
+      shape.set({ scaleX: 2, scaleY: 2 });
+      const before = endpoints(shape);
+
+      dragEndpoint(shape, 'end', 160, 60);
+      expect(endpoints(shape)[1]).toEqual([160, 60]);
+      expect([shape.scaleX, shape.scaleY]).toEqual([2, 2]);
+
+      shape.cancelEndpointDrag();
+      expect(endpoints(shape)).toEqual(before);
+      expect([shape.scaleX, shape.scaleY]).toEqual([2, 2]);
+    }
+  });
+
+  it('restores rotation, skew and uneven scale when a drag is canceled', () => {
+    const line = new AnnotationLine([0, 0, 100, 0]);
+    line.set({ angle: 90, skewX: 10, scaleX: 3, scaleY: 1 });
+    const before = { ...line };
+
+    dragEndpoint(line, 'end', 160, 60);
+    expect(line.angle).toBe(0);
+    line.cancelEndpointDrag();
+
+    for (const key of [
+      'x1',
+      'y1',
+      'x2',
+      'y2',
+      'left',
+      'top',
+      'angle',
+      'skewX',
+      'scaleX',
+      'scaleY',
+    ] as const) {
+      expect(line[key]).toBe(before[key]);
+    }
+  });
+
   it('hits only near the stroke', () => {
     const line = new AnnotationLine([0, 0, 100, 100], { strokeWidth: 4 });
 
@@ -158,5 +198,25 @@ describe('AnnotationLine', () => {
 
   it('draws arrows without the object cache, which would clip the head', () => {
     expect(new AnnotationArrow([0, 0, 100, 0]).objectCaching).toBe(false);
+  });
+});
+
+describe('AnnotationArrow hit testing', () => {
+  it('hits the painted head as well as the shaft', () => {
+    const arrow = new AnnotationArrow([0, 0, 200, 0], { strokeWidth: 8 });
+    const line = new AnnotationLine([0, 0, 200, 0], { strokeWidth: 8 });
+
+    // Inside the head, wider than the shaft's hit area.
+    expect(arrow.isNearPoint({ x: 166, y: 14 }, 2)).toBe(true);
+    expect(line.isNearPoint({ x: 166, y: 14 }, 2)).toBe(false);
+    expect(arrow.isNearPoint({ x: 100, y: 30 }, 2)).toBe(false);
+  });
+
+  it('hits a zero-length arrow only where it is drawn', () => {
+    const dot = new AnnotationArrow([100, 100, 100, 100], { strokeWidth: 4 });
+
+    expect(dot.isNearPoint({ x: 101, y: 100 }, 2)).toBe(true);
+    expect(dot.isNearPoint({ x: -9999, y: 9999 }, 2)).toBe(false);
+    expect(dot.isNearPoint({ x: 140, y: 100 }, 2)).toBe(false);
   });
 });

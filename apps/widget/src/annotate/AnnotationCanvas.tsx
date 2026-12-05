@@ -194,7 +194,10 @@ function refreshRedaction(
   imagePixelsPerUnit: number
 ): void {
   const blurRadius = regionBlurRadius(region, imagePixelsPerUnit);
-  frostRegion(region, bgImage, blurRadius, screenResolution(canvas, imagePixelsPerUnit));
+  // On failure the region keeps its previous patch, which still covers it.
+  if (!frostRegion(region, bgImage, blurRadius, screenResolution(canvas, imagePixelsPerUnit))) {
+    return;
+  }
   (region as FabricObjectWithData).data = { type: 'pixelate', blurRadius };
   canvas.renderAll();
 }
@@ -224,6 +227,10 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   const [isPanning, setIsPanning] = useState(false);
   const historyRef = useRef<string[]>([]);
   const historyIndexRef = useRef(-1);
+  /** History entry the canvas shows; differs from the cursor while a restore loads. */
+  const shownIndexRef = useRef(-1);
+  const restoringRef = useRef(false);
+  const queuedRestoreRef = useRef<number | null>(null);
   const isDrawingRef = useRef(false);
   const isPanningRef = useRef(false);
   const lastPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -686,7 +693,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   }, [activeTool]);
 
   const saveToHistory = useCallback(() => {
-    if (!fabricRef.current) return;
+    // A pending undo or redo replaces every object once it loads, so the canvas still on screen
+    // must not become a new history entry.
+    if (!fabricRef.current || restoringRef.current) return;
 
     const json = JSON.stringify(fabricRef.current.toJSON());
 
@@ -695,38 +704,81 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
 
     historyRef.current.push(json);
     historyIndexRef.current = historyRef.current.length - 1;
+    shownIndexRef.current = historyIndexRef.current;
 
     setCanUndo(historyIndexRef.current > 0);
     setCanRedo(false);
   }, []);
 
-  const restoreHistory = useCallback((index: number) => {
-    const canvas = fabricRef.current;
-    if (!canvas) return;
-
-    historyIndexRef.current = index;
-    const json = historyRef.current[index];
-
-    canvas.loadFromJSON(JSON.parse(json)).then(() => {
-      if (fabricRef.current !== canvas) return;
-      // loadFromJSON replaces canvas objects with new instances; rebase any active touch
-      // snapshot so a subsequent pinch does not remove the restored annotations.
-      if (objectsBeforeTouchRef.current !== null) {
-        objectsBeforeTouchRef.current = new Set(canvas.getObjects());
-      }
-      const drawingCanvas = canvas as unknown as { _drawingShape?: fabric.FabricObject };
-      if (
-        drawingCanvas._drawingShape &&
-        !canvas.getObjects().includes(drawingCanvas._drawingShape)
-      ) {
-        drawingCanvas._drawingShape = undefined;
-        isDrawingRef.current = false;
-      }
-      canvas.renderAll();
-      setCanUndo(historyIndexRef.current > 0);
-      setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
-    });
+  /**
+   * Loads one history entry at a time. Overlapping loads would finish in any order, and Fabric
+   * turns auto-rendering off for the length of each load and restores whatever it found, so
+   * requests made meanwhile only move the cursor and the latest one loads next.
+   */
+  const loadHistoryEntry = useCallback((canvas: fabric.Canvas, index: number) => {
+    restoringRef.current = true;
+    let loading: Promise<unknown>;
+    try {
+      loading = canvas.loadFromJSON(JSON.parse(historyRef.current[index]));
+    } catch (error) {
+      loading = Promise.reject(error);
+    }
+    loading
+      .then(
+        () => {
+          if (fabricRef.current !== canvas) return;
+          shownIndexRef.current = index;
+          // loadFromJSON replaces canvas objects with new instances; rebase any active touch
+          // snapshot so a subsequent pinch does not remove the restored annotations.
+          if (objectsBeforeTouchRef.current !== null) {
+            objectsBeforeTouchRef.current = new Set(canvas.getObjects());
+          }
+          const drawingCanvas = canvas as unknown as { _drawingShape?: fabric.FabricObject };
+          if (
+            drawingCanvas._drawingShape &&
+            !canvas.getObjects().includes(drawingCanvas._drawingShape)
+          ) {
+            drawingCanvas._drawingShape = undefined;
+            isDrawingRef.current = false;
+          }
+          canvas.renderAll();
+        },
+        () => {
+          // Fabric leaves auto-rendering off when a load fails; the previous entry stays shown.
+          canvas.renderOnAddRemove = true;
+        }
+      )
+      .finally(() => {
+        restoringRef.current = false;
+        if (fabricRef.current !== canvas) return;
+        const queued = queuedRestoreRef.current;
+        queuedRestoreRef.current = null;
+        if (queued !== null && queued !== shownIndexRef.current) {
+          loadHistoryEntry(canvas, queued);
+          return;
+        }
+        historyIndexRef.current = shownIndexRef.current;
+        setCanUndo(historyIndexRef.current > 0);
+        setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
+      });
   }, []);
+
+  const restoreHistory = useCallback(
+    (index: number) => {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+
+      historyIndexRef.current = index;
+      setCanUndo(index > 0);
+      setCanRedo(index < historyRef.current.length - 1);
+      if (restoringRef.current) {
+        queuedRestoreRef.current = index;
+        return;
+      }
+      loadHistoryEntry(canvas, index);
+    },
+    [loadHistoryEntry]
+  );
 
   const undo = useCallback(() => {
     if (!fabricRef.current || historyIndexRef.current <= 0) return;
@@ -899,6 +951,8 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       const drawingShape = (canvas as unknown as { _drawingShape?: FabricObjectWithStartPoint })
         ._drawingShape;
 
+      // A blur drag that ends without a region leaves the canvas as it was.
+      let changed = true;
       if (drawingShape) {
         // Check if this is a pixelate/blur operation
         const isPixelateShape = activeTool === 'pixelate' && drawingShape instanceof fabric.Rect;
@@ -929,19 +983,22 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
             });
             const blurRadius = frostedBlurRadius(width, height, imagePixelsPerUnit);
             (regionImage as FabricObjectWithData).data = { type: 'pixelate', blurRadius };
-            frostRegion(
+            const frosted = frostRegion(
               regionImage,
               bgImage,
               blurRadius,
               screenResolution(canvas, imagePixelsPerUnit)
             );
 
-            // Replace the placeholder rectangle with the frosted region
+            // Replace the placeholder rectangle with the frosted region. Without a patch the
+            // region would hide nothing, so it is dropped instead of looking like a redaction.
             canvas.remove(rect);
-            canvas.add(regionImage);
+            if (frosted) canvas.add(regionImage);
+            changed = frosted;
           } else {
             // Too small, just remove the placeholder
             canvas.remove(rect);
+            changed = false;
           }
 
           canvas.renderAll();
@@ -962,7 +1019,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         (canvas as unknown as { _drawingShape?: fabric.FabricObject })._drawingShape = undefined;
       }
 
-      saveToHistory();
+      if (changed) saveToHistory();
     }
   }, [saveToHistory, activeTool]);
 

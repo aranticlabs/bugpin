@@ -92,7 +92,8 @@ function boxBlurPass(
 
 /**
  * Gaussian-like blur on premultiplied colors, so pixels outside the screenshot (transparent)
- * fade out instead of darkening the edge.
+ * do not darken the edge. Every pixel the blur reaches comes out opaque; partial alpha near the
+ * screenshot's border would let the sharp original show through.
  */
 function blurImageData(image: ImageData, sigma: number): void {
   const { data, width, height } = image;
@@ -116,7 +117,7 @@ function blurImageData(image: ImageData, sigma: number): void {
     data[i] = buffer[i] * scale;
     data[i + 1] = buffer[i + 1] * scale;
     data[i + 2] = buffer[i + 2] * scale;
-    data[i + 3] = alpha;
+    data[i + 3] = alpha > 0 ? 255 : 0;
   }
 }
 
@@ -165,22 +166,24 @@ function rescaleSkew(degrees: number, ratio: number): number {
 
 /**
  * Redraws `region` as frosted glass over the background it covers: a blur with a slight color
- * boost, a faint tint and fine grain, with slightly rounded corners. The background is sampled through the region's
- * own transform and beyond its edges, so a rotated, flipped or skewed region shows exactly what
- * lies under it, blends into its surroundings, and keeps its size and position. `blurRadius` is
- * in scene units; `resolution` is the number of output pixels per scene unit: the screen's at
- * the current zoom while editing, the screenshot's when exporting.
+ * boost, a faint tint and fine grain. Every pixel of the region is opaque, so nothing of the
+ * original shows through. The background is sampled through the region's own transform and
+ * beyond its edges, so a rotated, flipped or skewed region shows exactly what lies under it,
+ * blends into its surroundings, and keeps its size and position. `blurRadius` is in scene units;
+ * `resolution` is the number of output pixels per scene unit: the screen's at the current zoom
+ * while editing, the screenshot's when exporting. Returns false, leaving `region` unchanged,
+ * when the browser cannot provide the canvases it needs.
  */
 export function frostRegion(
   region: fabric.FabricImage,
   background: fabric.FabricImage,
   blurRadius: number,
   resolution: number
-): void {
+): boolean {
   const { width, height, scaleX, scaleY, skewX, skewY } = region;
   const scaledWidth = width * Math.abs(scaleX);
   const scaledHeight = height * Math.abs(scaleY);
-  if (!(scaledWidth > 0 && scaledHeight > 0)) return;
+  if (!(scaledWidth > 0 && scaledHeight > 0)) return false;
   const outputResolution = Math.min(
     resolution,
     MAX_OUTPUT_SIDE / Math.max(scaledWidth, scaledHeight)
@@ -198,7 +201,7 @@ export function frostRegion(
   sample.width = pixelWidth + margin * 2;
   sample.height = pixelHeight + margin * 2;
   const sampleCtx = sample.getContext('2d', { willReadFrequently: true });
-  if (!sampleCtx) return;
+  if (!sampleCtx) return false;
 
   // Background image pixels -> scene -> region space -> sample pixels.
   const toSample = fabric.util.multiplyTransformMatrices(
@@ -220,7 +223,7 @@ export function frostRegion(
 
   const working = shrinkByHalves(sample, sigma);
   const workingCtx = working.getContext('2d', { willReadFrequently: true });
-  if (!workingCtx) return;
+  if (!workingCtx) return false;
   const blurred = workingCtx.getImageData(0, 0, working.width, working.height);
   blurImageData(blurred, (sigma * working.width) / sample.width);
   workingCtx.putImageData(blurred, 0, 0);
@@ -229,7 +232,7 @@ export function frostRegion(
   frosted.width = pixelWidth;
   frosted.height = pixelHeight;
   const ctx = frosted.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return;
+  if (!ctx) return false;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(working, -margin, -margin, sample.width, sample.height);
@@ -238,14 +241,6 @@ export function frostRegion(
   const grained = ctx.getImageData(0, 0, pixelWidth, pixelHeight);
   saturateAndGrain(grained);
   ctx.putImageData(grained, 0, 0);
-
-  const cornerRadius = Math.min(sigma / 2, Math.min(pixelWidth, pixelHeight) / 4);
-  // Keeps only the rounded rectangle; the fill must be opaque or the whole region fades.
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.fillStyle = '#000000';
-  ctx.beginPath();
-  ctx.roundRect(0, 0, pixelWidth, pixelHeight, cornerRadius);
-  ctx.fill();
 
   // The new element has more or fewer pixels than before, so the scale shrinks by the same
   // factor and the skew is converted to the new units. Size, angle and position stay put.
@@ -260,4 +255,5 @@ export function frostRegion(
   });
   region.setPositionByOrigin(center, 'center', 'center');
   region.setCoords();
+  return true;
 }

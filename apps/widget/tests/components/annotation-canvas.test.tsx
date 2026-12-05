@@ -876,6 +876,69 @@ describe('AnnotationCanvas', () => {
       cleanup();
     });
 
+    it('loads one history entry at a time and keeps edits made meanwhile out of the history', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const button = (label: string) =>
+        container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+      const click = (label: string) =>
+        button(label).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      canvas.trigger('path:created');
+      canvas.trigger('path:created');
+      await waitFor(() => button('Undo (Ctrl+Z)').disabled === false, 'Drawings were not saved');
+
+      const loads: Array<() => void> = [];
+      canvas.loadFromJSON = () => new Promise<void>((resolve) => loads.push(resolve));
+      click('Undo (Ctrl+Z)');
+      click('Undo (Ctrl+Z)');
+      expect(loads).toHaveLength(1);
+
+      // Finishing a move while the canvas still shows the outgoing entry.
+      canvas.trigger('object:modified', { target: {} });
+
+      loads[0]();
+      await waitFor(() => loads.length === 2, 'The queued undo did not load');
+      // The buttons follow the cursor at once, before the load finishes.
+      expect(button('Undo (Ctrl+Z)').disabled).toBe(true);
+      expect(button('Redo (Ctrl+Shift+Z)').disabled).toBe(false);
+
+      // Redoing twice while the first entry still loads queues only the last request. Both later
+      // entries still exist, so the edit made during the first load was not saved.
+      click('Redo (Ctrl+Shift+Z)');
+      click('Redo (Ctrl+Shift+Z)');
+      loads[1]();
+      await waitFor(() => loads.length === 3, 'The queued redo did not load');
+      loads[2]();
+      await waitFor(
+        () => button('Redo (Ctrl+Shift+Z)').disabled && !button('Undo (Ctrl+Z)').disabled,
+        'Redo did not reach the last entry'
+      );
+      expect(loads).toHaveLength(3);
+      cleanup();
+    });
+
+    it('keeps the current entry and auto-rendering when an undo fails to load', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const button = (label: string) =>
+        container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+      canvas.trigger('path:created');
+      await waitFor(() => button('Undo (Ctrl+Z)').disabled === false, 'Drawing was not saved');
+
+      const fabricCanvas = canvas as unknown as { renderOnAddRemove: boolean };
+      canvas.loadFromJSON = () => {
+        // Fabric switches auto-rendering off for the load and only restores it on success.
+        fabricCanvas.renderOnAddRemove = false;
+        return Promise.reject(new Error('Broken entry'));
+      };
+      button('Undo (Ctrl+Z)').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+      await waitFor(() => fabricCanvas.renderOnAddRemove, 'Auto-rendering stayed off');
+      await waitFor(
+        () => !button('Undo (Ctrl+Z)').disabled && button('Redo (Ctrl+Shift+Z)').disabled,
+        'The history cursor did not return to the entry on screen'
+      );
+      cleanup();
+    });
+
     it('creates text with a contrasting halo in the widget font', async () => {
       const { container, canvas, cleanup } = await renderCanvas();
       await selectTool(container, canvas, 'Text');

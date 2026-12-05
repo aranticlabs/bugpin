@@ -7,6 +7,14 @@ const checks = [
     passed: 'Arrow endpoints stayed editable through export, undo and redo.',
   },
   {
+    entry: 'line-handles.ts',
+    passed: 'Touch picked the nearest handle on a short line.',
+  },
+  {
+    entry: 'frosted-edges.ts',
+    passed: 'The blur stayed opaque at the edges of the screenshot.',
+  },
+  {
     entry: 'annotation-redaction.tsx',
     passed:
       'The blur region hid fine detail, kept its size when rotated and followed a multi-selection.',

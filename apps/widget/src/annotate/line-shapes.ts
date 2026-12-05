@@ -8,6 +8,25 @@ interface Vec {
 
 type LinePoints = [number, number, number, number];
 
+type FoundControl = ReturnType<fabric.FabricObject['findControl']>;
+
+type LineState = Pick<
+  fabric.Line,
+  | 'x1'
+  | 'y1'
+  | 'x2'
+  | 'y2'
+  | 'left'
+  | 'top'
+  | 'angle'
+  | 'scaleX'
+  | 'scaleY'
+  | 'skewX'
+  | 'skewY'
+  | 'flipX'
+  | 'flipY'
+>;
+
 interface ArrowheadGeometry {
   tip: Vec;
   left: Vec;
@@ -19,10 +38,9 @@ interface ArrowheadGeometry {
 const SNAP_ANGLE = Math.PI / 12;
 const ENDPOINT_ACTION = 'modifyLine';
 
-const RESET_TRANSFORM = {
+/** Everything but scale, which carries the stroke width and arrowhead size. */
+const RESET_ORIENTATION = {
   angle: 0,
-  scaleX: 1,
-  scaleY: 1,
   skewX: 0,
   skewY: 0,
   flipX: false,
@@ -39,6 +57,20 @@ export function distanceToSegment(point: Vec, a: Vec, b: Vec): number {
       ? 0
       : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared));
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}
+
+/**
+ * Whether `point` lies inside the triangle `a`, `b`, `c`, in either winding. A triangle without
+ * area contains nothing; the side tests alone would accept every point on its line, or the
+ * whole plane when all three corners coincide.
+ */
+function isInTriangle(point: Vec, a: Vec, b: Vec, c: Vec): boolean {
+  if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) === 0) return false;
+  const side = (p: Vec, q: Vec) => (q.x - p.x) * (point.y - p.y) - (q.y - p.y) * (point.x - p.x);
+  const ab = side(a, b);
+  const bc = side(b, c);
+  const ca = side(c, a);
+  return (ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0);
 }
 
 /** Snaps `point` around `anchor` to the nearest 15° direction, keeping its distance. */
@@ -128,7 +160,7 @@ function createEndpointControls(): Record<string, fabric.Control> {
 export class AnnotationLine extends fabric.Line {
   static type = 'AnnotationLine';
 
-  private endpointsBeforeDrag: [fabric.Point, fabric.Point] | null = null;
+  private stateBeforeDrag: LineState | null = null;
 
   static createControls(): { controls: Record<string, fabric.Control> } {
     return { controls: createEndpointControls() };
@@ -139,16 +171,58 @@ export class AnnotationLine extends fabric.Line {
     this.hasBorders = false;
   }
 
-  /** Start and end point in the parent plane (the scene, unless grouped). */
+  /** Start and end point in the scene, also while the line is part of a multi-selection. */
   getEndpoints(): [fabric.Point, fabric.Point] {
     const { x1, y1, x2, y2 } = this.calcLinePoints();
     const matrix = this.calcTransformMatrix();
     return [new fabric.Point(x1, y1).transform(matrix), new fabric.Point(x2, y2).transform(matrix)];
   }
 
+  /**
+   * Moves the endpoints to `start` and `end` in the parent plane. Rotation, skew and flips are
+   * folded into the points; the scale stays, so the stroke and arrowhead keep their size. Fabric
+   * centers a line between its points and scales it around that center, so the points are the
+   * center plus the half-length divided by the scale.
+   */
   setEndpoints(start: Vec, end: Vec): void {
-    this.set({ ...RESET_TRANSFORM, x1: start.x, y1: start.y, x2: end.x, y2: end.y });
+    const scaleX = Math.abs(this.scaleX) || 1;
+    const scaleY = Math.abs(this.scaleY) || 1;
+    const centerX = (start.x + end.x) / 2;
+    const centerY = (start.y + end.y) / 2;
+    const halfX = (end.x - start.x) / 2 / scaleX;
+    const halfY = (end.y - start.y) / 2 / scaleY;
+    this.set({
+      ...RESET_ORIENTATION,
+      scaleX,
+      scaleY,
+      x1: centerX - halfX,
+      y1: centerY - halfY,
+      x2: centerX + halfX,
+      y2: centerY + halfY,
+    });
     this.setCoords();
+  }
+
+  /**
+   * On a short line the two touch areas overlap, and Fabric would always pick the handle it
+   * checks first. Of the handles under the pointer, the nearest one wins instead.
+   */
+  findControl(pointer: fabric.Point, forTouch = false): FoundControl {
+    const found = super.findControl(pointer, forTouch);
+    if (!found) return found;
+    let nearest = found;
+    for (const [key, coord] of Object.entries(this.oCoords)) {
+      const control = this.controls[key];
+      if (
+        key !== nearest.key &&
+        control?.shouldActivate(key, this, pointer, forTouch ? coord.touchCorner : coord.corner) &&
+        pointer.distanceFrom(coord) < pointer.distanceFrom(nearest.coord)
+      ) {
+        nearest = { key, control, coord };
+      }
+    }
+    this.__corner = nearest.key;
+    return nearest;
   }
 
   /** Whether `point` (scene units) is within `tolerance` of the visible stroke. */
@@ -159,22 +233,41 @@ export class AnnotationLine extends fabric.Line {
   }
 
   beginEndpointDrag(): void {
-    this.endpointsBeforeDrag = this.getEndpoints();
+    const { x1, y1, x2, y2, left, top, angle, scaleX, scaleY, skewX, skewY, flipX, flipY } = this;
+    this.stateBeforeDrag = {
+      x1,
+      y1,
+      x2,
+      y2,
+      left,
+      top,
+      angle,
+      scaleX,
+      scaleY,
+      skewX,
+      skewY,
+      flipX,
+      flipY,
+    };
   }
 
   endEndpointDrag(): void {
-    this.endpointsBeforeDrag = null;
+    this.stateBeforeDrag = null;
   }
 
   /**
-   * Puts the endpoints back where an unfinished endpoint drag started. Fabric's own transform
-   * snapshot covers position, scale and angle, but not the line's points.
+   * Puts the line back exactly as it was when an unfinished endpoint drag started, including the
+   * rotation and skew that the drag folded into the points. Fabric's own transform snapshot does
+   * not cover the line's points.
    */
   cancelEndpointDrag(): void {
-    if (!this.endpointsBeforeDrag) return;
-    const [start, end] = this.endpointsBeforeDrag;
-    this.endpointsBeforeDrag = null;
-    this.setEndpoints(start, end);
+    if (!this.stateBeforeDrag) return;
+    const { left, top, ...shape } = this.stateBeforeDrag;
+    this.stateBeforeDrag = null;
+    // Setting the points recomputes the position, so the saved position goes last.
+    this.set(shape);
+    this.set({ left, top });
+    this.setCoords();
   }
 }
 
@@ -185,6 +278,26 @@ export class AnnotationArrow extends AnnotationLine {
     super(points, options);
     // The head is wider than the stroke-padded box that Fabric sizes its cache canvas to.
     this.objectCaching = false;
+  }
+
+  /** Also hits the painted head, which is much wider than the shaft. */
+  isNearPoint(point: Vec, tolerance: number): boolean {
+    if (super.isNearPoint(point, tolerance)) return true;
+    const { x1, y1, x2, y2 } = this.calcLinePoints();
+    const head = arrowheadGeometry({ x: x1, y: y1 }, { x: x2, y: y2 }, this.strokeWidth);
+    const matrix = this.calcTransformMatrix();
+    const [tip, left, right] = [head.tip, head.left, head.right].map((corner) =>
+      new fabric.Point(corner.x, corner.y).transform(matrix)
+    );
+    // The head is outlined with a stroke half as wide as the shaft's, which adds to its size.
+    const scale = Math.max(Math.abs(this.scaleX), Math.abs(this.scaleY));
+    const reach = tolerance + (Math.max(1, this.strokeWidth * 0.5) / 2) * scale;
+    return (
+      isInTriangle(point, tip, left, right) ||
+      distanceToSegment(point, tip, left) <= reach ||
+      distanceToSegment(point, left, right) <= reach ||
+      distanceToSegment(point, right, tip) <= reach
+    );
   }
 
   _render(ctx: CanvasRenderingContext2D): void {

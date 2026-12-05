@@ -321,8 +321,9 @@ class Line extends FabricObject {
     return { x1: this.x1 - cx, y1: this.y1 - cy, x2: this.x2 - cx, y2: this.y2 - cy };
   }
 
+  /** Scale and center only; the tests never rotate or skew a line. */
   calcTransformMatrix(): Matrix {
-    return [1, 0, 0, 1, (this.x1 + this.x2) / 2, (this.y1 + this.y2) / 2];
+    return [this.scaleX, 0, 0, this.scaleY, (this.x1 + this.x2) / 2, (this.y1 + this.y2) / 2];
   }
 
   getViewportTransform(): Matrix {
