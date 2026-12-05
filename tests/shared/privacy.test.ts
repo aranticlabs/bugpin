@@ -110,12 +110,46 @@ describe('redactSensitiveUrl', () => {
     );
   });
 
+  it('keeps an IPv4 host on every scheme that parses it as an address', () => {
+    for (const url of [
+      'ws://192.168.100.200/socket',
+      'ftp://192.168.100.200/file',
+      'file://192.168.100.200/share',
+    ]) {
+      expect(redactSensitiveUrl(url)).toBe(url);
+    }
+  });
+
+  it('keeps the host when the scheme is written in upper case', () => {
+    expect(redactSensitiveUrl('HTTP://192.168.100.200/groups')).toBe(
+      'HTTP://192.168.100.200/groups'
+    );
+  });
+
+  it('redacts dotted phone numbers in the host of other schemes', () => {
+    expect(redactSensitiveUrl('myapp://555.123.45.67/help')).toBe(
+      'myapp://[bugpin:redacted-phone]/help'
+    );
+    expect(redactSensitiveUrl('myapp://192.168.100.200/help')).toBe(
+      'myapp://[bugpin:redacted-phone]/help'
+    );
+  });
+
+  it('redacts a dotted host whose octets are out of range', () => {
+    expect(redactSensitiveUrl('http://555.123.45.67/help')).toBe(
+      'http://[bugpin:redacted-phone]/help'
+    );
+  });
+
   it('redacts relative URLs and URLs with user info as plain text', () => {
     expect(redactSensitiveUrl('/api/callback/555-123-4567')).toBe(
       '/api/callback/[bugpin:redacted-phone]'
     );
     expect(redactSensitiveUrl('https://person@example.com/inbox')).toBe(
       'https://[bugpin:redacted-email]/inbox'
+    );
+    expect(redactSensitiveUrl('http://user:secret@192.168.100.200/groups')).toBe(
+      'http://user:secret@[bugpin:redacted-phone]/groups'
     );
   });
 });
