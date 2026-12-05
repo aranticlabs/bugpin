@@ -40,6 +40,35 @@ export function redactSensitiveText(value: string): string {
     .replace(LABELED_TOKEN_PATTERN, '$1[bugpin:redacted-token]');
 }
 
+const IPV4_HOSTNAME_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/**
+ * Redact a captured URL field. Dotted-quad hosts such as 192.168.100.200 would
+ * otherwise be taken for phone numbers and lose the report its page URL, so when
+ * the value parses as a URL whose hostname is an IPv4 address, its scheme and
+ * host are kept and only the rest goes through the usual redaction. Anything
+ * else (relative URLs, domain hosts, user info, values that do not parse, or a
+ * host the parser had to normalize) is redacted as plain text.
+ */
+export function redactSensitiveUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return redactSensitiveText(value);
+  }
+
+  if (url.username || url.password || !IPV4_HOSTNAME_PATTERN.test(url.hostname)) {
+    return redactSensitiveText(value);
+  }
+
+  // Keep the host only if it appears verbatim in the input, so normalized forms
+  // (e.g. http://3232261320/) never let unredacted text past this point.
+  const origin = `${url.protocol}//${url.host}`;
+  if (!value.startsWith(origin)) return redactSensitiveText(value);
+  return origin + redactSensitiveText(value.slice(origin.length));
+}
+
 export function stripUrlQueryAndFragment(value: string): string {
   const queryIndex = value.indexOf('?');
   const fragmentIndex = value.indexOf('#');
