@@ -1,5 +1,4 @@
 import { getDb } from '../database.js';
-import { completedWidgetSubmissionSql } from '../widget-submissions.js';
 import { generateId } from '../../utils/id.js';
 import type { ProjectSettings, ReportStatus } from '@shared/types';
 import type {
@@ -96,7 +95,7 @@ export const reportMessagesRepo = {
       >(
         `SELECT r.project_id, r.status, r.reporter_id, r.reporter_email, r.claimable_email, p.settings, p.is_active AS project_is_active
        FROM reports r JOIN projects p ON p.id = r.project_id
-       WHERE r.id = ? AND p.deleted_at IS NULL AND ${completedWidgetSubmissionSql('r')}`
+       WHERE r.id = ? AND p.deleted_at IS NULL`
       )
       .get(reportId);
     return row

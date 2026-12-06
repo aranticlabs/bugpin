@@ -1,16 +1,11 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { Hono } from 'hono';
-import { getDb } from '../src/database/database';
 import { filesRepo } from '../src/database/repositories/files.repo';
 import { integrationsRepo } from '../src/database/repositories/integrations.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
-import { reporterOwnershipRepo } from '../src/database/repositories/reporter-ownership.repo';
-import { reportMessagesRepo } from '../src/database/repositories/report-messages.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
-import { sessionsRepo } from '../src/database/repositories/sessions.repo';
 import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { widgetRoutes } from '../src/routes/widget/submit';
-import { reportsRoutes } from '../src/routes/api/reports';
 import { syncQueueService } from '../src/services/integrations/sync-queue.service';
 import { notificationsService } from '../src/services/notifications.service';
 import { reportsService } from '../src/services/reports.service';
@@ -20,9 +15,9 @@ import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
 import { Result } from '../src/utils/result';
 import type { Report, ReportAnnotations, ScreenshotSettings } from '@shared/types';
 import { pageMarkGroup } from './fixtures/page-marks';
-import { openPortalDatabase, portalOrigin } from './portal/helpers';
+import { openPortalDatabase } from './portal/helpers';
 
-const app = new Hono().route('/widget', widgetRoutes).route('/api/reports', reportsRoutes);
+const app = new Hono().route('/widget', widgetRoutes);
 const png = Buffer.from(
   '89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000A49444154789C6360000000020001E221BC330000000049454E44AE426082',
   'hex'
@@ -124,9 +119,7 @@ it('persists resolved annotations before returning the report or triggering inte
   });
   const save = filesRepo.create.bind(filesRepo);
   spyOn(filesRepo, 'create').mockImplementation(async (input) => {
-    const pending = await reportsRepo.findById(input.reportId, { includePending: true });
-    expect(pending).not.toBeNull();
-    expect(pending?.annotations).toBeUndefined();
+    expect((await reportsRepo.findById(input.reportId))?.annotations).toBeUndefined();
     return save(input);
   });
 
@@ -265,30 +258,7 @@ it('validates annotations before accepting reports with Live annotation disabled
 });
 
 it('retries an annotated submission after storage cleanup fails', async () => {
-  const project = await projectsRepo.create({
-    name: 'Retry annotation upload',
-    settings: {
-      screenshot: { maxVideoUploadMbPerDay: 1 },
-      reporterPortal: { enabled: true, allowNewReports: false },
-    },
-  });
-  getDb().run(
-    "INSERT INTO users (id, email, name, password_hash, role) VALUES ('admin', 'admin@example.com', 'Admin', 'unused', 'admin')"
-  );
-  const session = await sessionsRepo.create({
-    userId: 'admin',
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
-  });
-  const edit = (reportId: string) =>
-    app.request(`${portalOrigin}/api/reports/${reportId}`, {
-      method: 'PATCH',
-      headers: {
-        origin: portalOrigin,
-        cookie: `session=${session.id}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ title: 'Edited by a staff member' }),
-    });
+  const project = await projectsRepo.create({ name: 'Retry annotation upload' });
   await settingsRepo.updateAll({ s3Enabled: true });
   settingsCacheService.invalidate();
   const storedPaths = new Set<string>();
@@ -317,8 +287,6 @@ it('retries an annotated submission after storage cleanup fails', async () => {
     throw new Error('Annotation storage unavailable');
   });
   const group = pageMarkGroup();
-  const video = Buffer.alloc(600 * 1024);
-  Buffer.from('000000106674797069736f6d00000000', 'hex').copy(video);
   const submissionId = 'retry-annotations';
   const submit = () => {
     const form = new FormData();
@@ -327,13 +295,11 @@ it('retries an annotated submission after storage cleanup fails', async () => {
       JSON.stringify({
         title: 'Retry an incomplete Live annotation submission',
         metadata,
-        reporterEmail: 'reporter@example.com',
         submissionId,
         annotations: { version: 1, pageMarks: [group] },
       })
     );
     form.append('media', new File([png], group.filename, { type: 'image/png' }));
-    form.append('media', new File([video], 'clip.mp4', { type: 'video/mp4' }));
     return app.request('/widget/submit', {
       method: 'POST',
       headers: { 'x-api-key': project.apiKey },
@@ -345,18 +311,9 @@ it('retries an annotated submission after storage cleanup fails', async () => {
   expect(failed.status).toBe(503);
   expect(await failed.json()).toMatchObject({ error: 'ANNOTATIONS_SAVE_FAILED' });
   const firstReportId = fileCreate.mock.calls[0]![0].reportId;
-  const firstFiles = await filesRepo.findByReportId(firstReportId);
-  expect(firstFiles).toHaveLength(2);
-  expect(firstFiles.find((file) => file.type === 'video')?.sizeBytes).toBe(video.length);
-  const pending = await reportsRepo.findById(firstReportId, { includePending: true });
-  expect(pending).not.toBeNull();
-  expect(pending?.annotations).toBeUndefined();
-  expect(pending?.claimableEmail).toBeUndefined();
-  expect((await reportsRepo.find({ projectId: project.id })).data).toEqual([]);
-  expect(reporterOwnershipRepo.findByReportId(firstReportId)).toBeNull();
-  expect(reporterOwnershipRepo.claimableCandidates()).toEqual([]);
-  expect(reportMessagesRepo.writeContext(firstReportId)).toBeNull();
-  expect((await edit(firstReportId)).status).toBe(404);
+  const [firstFile] = await filesRepo.findByReportId(firstReportId);
+  expect(firstFile?.path).toStartWith('s3://bucket/');
+  expect((await reportsRepo.findById(firstReportId))?.annotations).toBeUndefined();
   expect(reportsService.findIdByWidgetSubmission(project.id, submissionId)).toBeNull();
 
   const blocked = await submit();
@@ -364,18 +321,17 @@ it('retries an annotated submission after storage cleanup fails', async () => {
   expect(remove).toHaveBeenCalledTimes(2);
   expect(complete).toHaveBeenCalledTimes(1);
   expect(notifyNewReport).not.toHaveBeenCalled();
-  expect(await filesRepo.findByReportId(firstReportId)).toEqual(firstFiles);
+  expect(await filesRepo.findByReportId(firstReportId)).toEqual([firstFile]);
 
   const accepted = await submit();
   expect(accepted.status).toBe(201);
   const { reportId } = (await accepted.json()) as { reportId: string };
-  expect(await reportsRepo.findById(firstReportId, { includePending: true })).toBeNull();
-  expect(firstFiles.some((file) => storedPaths.has(file.path))).toBe(false);
-  const files = await filesRepo.findByReportId(reportId);
-  const file = files.find((file) => file.type === 'screenshot');
-  const report = await reportsRepo.findById(reportId);
-  expect(report?.claimableEmail).toBe('reporter@example.com');
-  expect(report?.annotations?.pageMarks).toEqual([{ ...group, fileId: file!.id }]);
+  expect(await reportsRepo.findById(firstReportId)).toBeNull();
+  expect(storedPaths.has(firstFile!.path)).toBe(false);
+  const [file] = await filesRepo.findByReportId(reportId);
+  expect((await reportsRepo.findById(reportId))?.annotations?.pageMarks).toEqual([
+    { ...group, fileId: file!.id },
+  ]);
   expect(notifyNewReport).toHaveBeenCalledTimes(1);
 
   const duplicate = await submit();
@@ -383,5 +339,4 @@ it('retries an annotated submission after storage cleanup fails', async () => {
   expect(await duplicate.json()).toMatchObject({ reportId, duplicate: true });
   expect(complete).toHaveBeenCalledTimes(2);
   expect(notifyNewReport).toHaveBeenCalledTimes(1);
-  expect((await edit(reportId)).status).toBe(200);
 });

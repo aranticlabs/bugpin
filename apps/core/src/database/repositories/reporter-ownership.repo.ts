@@ -1,6 +1,5 @@
 import { getDb } from '../database.js';
 import { portalSetting } from '../reporter-portal-sql.js';
-import { completedWidgetSubmissionSql } from '../widget-submissions.js';
 
 const enabledProject = `SELECT id FROM projects WHERE deleted_at IS NULL
   AND ${portalSetting('projects', 'enabled')} = 1`;
@@ -19,9 +18,7 @@ const ownershipColumns =
 export const reporterOwnershipRepo = {
   findByReportId(id: string): OwnershipRecord | null {
     return getDb()
-      .query<OwnershipRecord, [string]>(
-        `SELECT ${ownershipColumns} FROM reports WHERE id = ? AND ${completedWidgetSubmissionSql()}`
-      )
+      .query<OwnershipRecord, [string]>(`SELECT ${ownershipColumns} FROM reports WHERE id = ?`)
       .get(id);
   },
 
@@ -61,7 +58,6 @@ export const reporterOwnershipRepo = {
       .query<{ id: string; projectId: string; reporterEmail: string }, []>(
         `SELECT r.id, r.project_id AS projectId, TRIM(r.reporter_email) AS reporterEmail
        FROM reports r WHERE r.reporter_id IS NULL AND r.claimable_email IS NULL
-       AND ${completedWidgetSubmissionSql('r')}
        AND TRIM(COALESCE(r.reporter_email, '')) != '' AND r.project_id IN (${enabledProject})
        AND NOT EXISTS (SELECT 1 FROM report_history h WHERE h.report_id = r.id
          AND h.action IN ('owner_assigned', 'owner_removed', 'claimable_set'))`

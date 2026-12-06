@@ -421,13 +421,6 @@ widget.post(
         }
       }
 
-      if (data.submissionId) {
-        const recovery = await reportsService.recoverWidgetSubmission(projectId, data.submissionId);
-        if (!recovery.success) {
-          return c.json({ success: false, error: recovery.code, message: recovery.error }, 503);
-        }
-      }
-
       const incomingVideoBytes = media.reduce(
         (total, file) => total + (file.mimeType.startsWith('video/') ? file.data.length : 0),
         0
