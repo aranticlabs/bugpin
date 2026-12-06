@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { Hono } from 'hono';
+import { getDb } from '../src/database/database';
 import { filesRepo } from '../src/database/repositories/files.repo';
 import { integrationsRepo } from '../src/database/repositories/integrations.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
@@ -10,8 +11,9 @@ import { syncQueueService } from '../src/services/integrations/sync-queue.servic
 import { notificationsService } from '../src/services/notifications.service';
 import { reportsService } from '../src/services/reports.service';
 import { settingsCacheService } from '../src/services/settings-cache.service';
-import { createDefaultHooks, type StorageProvider } from '../src/types/ee-plugin';
+import { createDefaultHooks } from '../src/types/ee-plugin';
 import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
+import { logger } from '../src/utils/logger';
 import { Result } from '../src/utils/result';
 import type { Report, ReportAnnotations, ScreenshotSettings } from '@shared/types';
 import { pageMarkGroup } from './fixtures/page-marks';
@@ -257,43 +259,45 @@ it('validates annotations before accepting reports with Live annotation disabled
   });
 });
 
-it('retries an annotated submission after storage cleanup fails', async () => {
-  const project = await projectsRepo.create({ name: 'Retry annotation upload' });
-  await settingsRepo.updateAll({ s3Enabled: true });
-  settingsCacheService.invalidate();
-  const storedPaths = new Set<string>();
-  const remove = mock(async (path: string): Promise<Result<void>> => {
-    storedPaths.delete(path);
+it('keeps and dispatches a submission when the annotation write fails', async () => {
+  const project = await projectsRepo.create({ name: 'Annotation write failure' });
+  const integration = await integrationsRepo.create({
+    projectId: project.id,
+    type: 'github',
+    name: 'Auto-sync',
+    config: { owner: 'demo', repo: 'demo', accessToken: 'unused', syncMode: 'automatic' },
+  });
+  const webhook = mock(async (_report: Report) => {});
+  registerEEHooks({ ...createDefaultHooks(), onReportCreated: webhook });
+  const notifyNewReport = spyOn(notificationsService, 'notifyNewReport');
+  const notifyReporter = spyOn(notificationsService, 'notifyReporterSubmission');
+  const errorLog = spyOn(logger, 'error');
+  let autoSyncReport: Report | null = null;
+  const queue = spyOn(syncQueueService, 'enqueue').mockImplementation(async (id) => {
+    autoSyncReport = await reportsRepo.findById(id);
     return Result.ok(undefined);
   });
-  remove.mockResolvedValueOnce(Result.fail('Storage unavailable'));
-  remove.mockResolvedValueOnce(Result.fail('Storage unavailable'));
-  const provider: StorageProvider = {
-    acceptsUploads: () => true,
-    upload: async ({ key }) => {
-      storedPaths.add(`s3://bucket/${key}`);
-      return Result.ok({ key, url: `https://storage.example.com/${key}`, bucket: 'bucket' });
-    },
-    delete: remove,
-    read: async () => Result.fail('unused'),
-    exists: async (path) => Result.ok(storedPaths.has(path)),
-    testConnection: async () => Result.ok(undefined),
-    getStatus: async () => Result.ok({ enabled: true, configured: true }),
-  };
-  const notifyNewReport = spyOn(notificationsService, 'notifyNewReport');
-  registerEEHooks({ ...createDefaultHooks(), getStorageProvider: () => provider });
-  const fileCreate = spyOn(filesRepo, 'create');
-  const complete = spyOn(reportsRepo, 'completeAnnotatedSubmission').mockImplementationOnce(() => {
+  const submissions: Result<Report>[] = [];
+  const create = reportsService.create.bind(reportsService);
+  spyOn(reportsService, 'create').mockImplementation(async (input) => {
+    const result = await create(input);
+    submissions.push(result);
+    return result;
+  });
+  const submissionId = 'retry-annotations';
+  const applyUpdate = reportsRepo.applyUpdate.bind(reportsRepo);
+  const write = spyOn(reportsRepo, 'applyUpdate').mockImplementationOnce((id, updates) => {
+    expect(reportsRepo.findIdBySubmission(project.id, submissionId)).toBe(id);
+    applyUpdate(id, updates);
     throw new Error('Annotation storage unavailable');
   });
   const group = pageMarkGroup();
-  const submissionId = 'retry-annotations';
   const submit = () => {
     const form = new FormData();
     form.set(
       'data',
       JSON.stringify({
-        title: 'Retry an incomplete Live annotation submission',
+        title: 'Keep report with a failed Live annotation write',
         metadata,
         submissionId,
         annotations: { version: 1, pageMarks: [group] },
@@ -307,36 +311,33 @@ it('retries an annotated submission after storage cleanup fails', async () => {
     });
   };
 
-  const failed = await submit();
-  expect(failed.status).toBe(503);
-  expect(await failed.json()).toMatchObject({ error: 'ANNOTATIONS_SAVE_FAILED' });
-  const firstReportId = fileCreate.mock.calls[0]![0].reportId;
-  const [firstFile] = await filesRepo.findByReportId(firstReportId);
-  expect(firstFile?.path).toStartWith('s3://bucket/');
-  expect((await reportsRepo.findById(firstReportId))?.annotations).toBeUndefined();
-  expect(reportsService.findIdByWidgetSubmission(project.id, submissionId)).toBeNull();
-
-  const blocked = await submit();
-  expect(blocked.status).toBe(503);
-  expect(remove).toHaveBeenCalledTimes(2);
-  expect(complete).toHaveBeenCalledTimes(1);
-  expect(notifyNewReport).not.toHaveBeenCalled();
-  expect(await filesRepo.findByReportId(firstReportId)).toEqual([firstFile]);
-
   const accepted = await submit();
   expect(accepted.status).toBe(201);
   const { reportId } = (await accepted.json()) as { reportId: string };
-  expect(await reportsRepo.findById(firstReportId)).toBeNull();
-  expect(storedPaths.has(firstFile!.path)).toBe(false);
-  const [file] = await filesRepo.findByReportId(reportId);
-  expect((await reportsRepo.findById(reportId))?.annotations?.pageMarks).toEqual([
-    { ...group, fileId: file!.id },
-  ]);
+  const submitResult = Result.unwrap(submissions[0]!);
+  expect(submitResult.id).toBe(reportId);
+  expect(submitResult.annotations).toBeUndefined();
+  expect(getDb().query('SELECT annotations FROM reports WHERE id = ?').get(reportId)).toEqual({
+    annotations: null,
+  });
+  const files = await filesRepo.findByReportId(reportId);
+  expect(files).toHaveLength(1);
+  expect(files[0]?.type).toBe('screenshot');
+  expect(errorLog).toHaveBeenCalledWith('Failed to store submitted annotations', {
+    reportId,
+    reason: 'Annotation storage unavailable',
+  });
+  expect(webhook).toHaveBeenCalledWith(submitResult);
+  expect(notifyNewReport).toHaveBeenCalledWith(submitResult);
+  expect(notifyReporter).toHaveBeenCalledWith(submitResult);
+  expect(queue).toHaveBeenCalledWith(reportId, integration.id);
+  await queue.mock.results[0]?.value;
+  expect(autoSyncReport).toMatchObject({ id: reportId, annotations: undefined });
   expect(notifyNewReport).toHaveBeenCalledTimes(1);
 
   const duplicate = await submit();
   expect(duplicate.status).toBe(200);
   expect(await duplicate.json()).toMatchObject({ reportId, duplicate: true });
-  expect(complete).toHaveBeenCalledTimes(2);
+  expect(write).toHaveBeenCalledTimes(1);
   expect(notifyNewReport).toHaveBeenCalledTimes(1);
 });

@@ -5,7 +5,6 @@ import { generateReportId } from '../../utils/id.js';
 import type { CreateReportData } from './interfaces.js';
 import type {
   Report,
-  ReportAnnotations,
   ReportSource,
   ReportAssignee,
   ReportBoardScope,
@@ -438,21 +437,6 @@ export const reportsRepo = {
       .query('SELECT id FROM reports WHERE project_id = ? AND submission_id = ?')
       .get(projectId, submissionId) as { id: string } | null;
     return row?.id ?? null;
-  },
-
-  /** Publish the retry ID and the resolved annotations in the same transaction. */
-  completeAnnotatedSubmission(
-    id: string,
-    annotations: ReportAnnotations,
-    submissionId: string | undefined
-  ): Report | null {
-    return transaction(() => {
-      getDb().run(
-        'UPDATE reports SET annotations = ?, submission_id = ?, updated_at = ? WHERE id = ?',
-        [JSON.stringify(annotations), submissionId ?? null, new Date().toISOString(), id]
-      );
-      return this.findByIdSync(id);
-    });
   },
 
   /**

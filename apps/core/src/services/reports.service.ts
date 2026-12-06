@@ -385,27 +385,6 @@ function resolveAnnotationFiles(
   };
 }
 
-async function discardSubmittedReport(reportId: string): Promise<void> {
-  await withReportDeletionFence(reportId, async () => {
-    await deleteReportFiles(reportId);
-    await filesRepo.deleteByReportId(reportId);
-    await reportsRepo.delete(reportId);
-  });
-}
-
-async function discardIncompleteSubmission(reportId: string): Promise<Result<void>> {
-  try {
-    await discardSubmittedReport(reportId);
-    return Result.ok(undefined);
-  } catch (error) {
-    logger.error('Failed to clean up incomplete submission', error, { reportId });
-    return Result.fail(
-      'Report cleanup is incomplete. Retry the submission.',
-      'ANNOTATIONS_SAVE_FAILED'
-    );
-  }
-}
-
 async function createForProject(
   project: Awaited<ReturnType<typeof projectsRepo.findById>> extends infer T
     ? NonNullable<T>
@@ -482,17 +461,6 @@ async function createForProject(
     annotations = privacyPolicyService.sanitizeAnnotations(enabledAnnotations, appSettings.privacy);
   }
 
-  // The widget cannot send a colon in a submission ID. Keep the pending ID available for
-  // retry cleanup while the route holds this submission's lock.
-  const pendingSubmissionId = input.submissionId ? `pending:${input.submissionId}` : undefined;
-  if (pendingSubmissionId) {
-    const previousId = reportsRepo.findIdBySubmission(project.id, pendingSubmissionId);
-    if (previousId) {
-      const cleanup = await discardIncompleteSubmission(previousId);
-      if (!cleanup.success) return cleanup;
-    }
-  }
-
   const reportData: Omit<CreateReportData, 'status' | 'priority'> = {
     projectId: project.id,
     source: options.source,
@@ -507,7 +475,7 @@ async function createForProject(
       options.source === 'widget' && portalEnabled && reporterEmail
         ? normalizeEmail(reporterEmail)
         : undefined,
-    submissionId: annotations ? pendingSubmissionId : input.submissionId,
+    submissionId: input.submissionId,
   };
 
   // Queued with the settings writes, so the status, priority and channel cannot be deleted between
@@ -563,7 +531,9 @@ async function createForProject(
   );
   if (!saveFilesResult.success) {
     if (options.strictFileValidation) {
-      await discardSubmittedReport(report.id);
+      await deleteReportFiles(report.id);
+      await filesRepo.deleteByReportId(report.id);
+      await reportsRepo.delete(report.id);
     }
     return saveFilesResult;
   }
@@ -571,21 +541,19 @@ async function createForProject(
   if (annotations) {
     const resolved = resolveAnnotationFiles(annotations, saveFilesResult.value);
     const saved = Result.try(() =>
-      reportsRepo.completeAnnotatedSubmission(report.id, resolved, input.submissionId)
+      reportsRepo.transaction(() => {
+        reportsRepo.applyUpdate(report.id, { annotations: resolved });
+        return reportsRepo.findByIdSync(report.id);
+      })
     );
-    if (!saved.success || !saved.value) {
+    if (saved.success && saved.value) {
+      report = saved.value;
+    } else {
       logger.error('Failed to store submitted annotations', {
         reportId: report.id,
         reason: saved.success ? 'Report not found' : saved.error,
       });
-      const cleanup = await discardIncompleteSubmission(report.id);
-      if (!cleanup.success) return cleanup;
-      return Result.fail(
-        'Failed to save report annotations. Retry the submission.',
-        'ANNOTATIONS_SAVE_FAILED'
-      );
     }
-    report = saved.value;
   }
 
   logger.info('Report created', {
