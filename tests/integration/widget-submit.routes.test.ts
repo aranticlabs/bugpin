@@ -147,6 +147,7 @@ beforeEach(() => {
   projectsRepo.findByApiKey = async () => projectResult;
   settingsRepo.getAll = async () => baseSettings as AppSettings;
   reportsService.create = async () => Result.ok(baseReport);
+  reportsService.recoverWidgetSubmission = async () => Result.ok(undefined);
   filesRepo.getVideoSizeByProjectSince = () => 0;
   widgetPackageCompatibilityService.observe = async (input) => {
     observedWidgetVersions.push(input);

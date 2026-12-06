@@ -5,6 +5,7 @@ import {
   type CreateReportData,
   type WorkflowSortOrder,
 } from '../database/repositories/reports.repo.js';
+import { pendingWidgetSubmissionKey } from '../database/widget-submissions.js';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { filesRepo } from '../database/repositories/files.repo.js';
 import {
@@ -467,6 +468,10 @@ async function createForProject(
 
   const appSettings = await settingsCacheService.getAll();
   const portalEnabled = effectiveReporterPortal(project.settings, appSettings).enabled;
+  const claimableEmail =
+    options.source === 'widget' && portalEnabled && reporterEmail
+      ? normalizeEmail(reporterEmail)
+      : undefined;
   let annotations: SubmittedReportAnnotations | undefined;
   if (input.annotations) {
     const { enableLiveAnnotation } = resolveLiveAnnotationSettings(
@@ -482,17 +487,6 @@ async function createForProject(
     annotations = privacyPolicyService.sanitizeAnnotations(enabledAnnotations, appSettings.privacy);
   }
 
-  // The widget cannot send a colon in a submission ID. Keep the pending ID available for
-  // retry cleanup while the route holds this submission's lock.
-  const pendingSubmissionId = input.submissionId ? `pending:${input.submissionId}` : undefined;
-  if (pendingSubmissionId) {
-    const previousId = reportsRepo.findIdBySubmission(project.id, pendingSubmissionId);
-    if (previousId) {
-      const cleanup = await discardIncompleteSubmission(previousId);
-      if (!cleanup.success) return cleanup;
-    }
-  }
-
   const reportData: Omit<CreateReportData, 'status' | 'priority'> = {
     projectId: project.id,
     source: options.source,
@@ -503,11 +497,10 @@ async function createForProject(
     reporterEmail,
     reporterName: normalizeOptionalText(input.reporterName),
     reporterLocale: input.reporterLocale ?? 'en',
-    claimableEmail:
-      options.source === 'widget' && portalEnabled && reporterEmail
-        ? normalizeEmail(reporterEmail)
-        : undefined,
-    submissionId: annotations ? pendingSubmissionId : input.submissionId,
+    claimableEmail: annotations ? undefined : claimableEmail,
+    submissionId: annotations
+      ? pendingWidgetSubmissionKey(input.submissionId ?? crypto.randomUUID())
+      : input.submissionId,
   };
 
   // Queued with the settings writes, so the status, priority and channel cannot be deleted between
@@ -571,7 +564,12 @@ async function createForProject(
   if (annotations) {
     const resolved = resolveAnnotationFiles(annotations, saveFilesResult.value);
     const saved = Result.try(() =>
-      reportsRepo.completeAnnotatedSubmission(report.id, resolved, input.submissionId)
+      reportsRepo.completeAnnotatedSubmission(
+        report.id,
+        resolved,
+        input.submissionId,
+        claimableEmail
+      )
     );
     if (!saved.success || !saved.value) {
       logger.error('Failed to store submitted annotations', {
@@ -926,6 +924,15 @@ export const reportsService = {
   /** The report an earlier widget submission with this id created, if any */
   findIdByWidgetSubmission(projectId: string, submissionId: string): string | null {
     return reportsRepo.findIdBySubmission(projectId, submissionId);
+  },
+
+  /** Clean up the previous attempt while the widget route holds the submission lock. */
+  async recoverWidgetSubmission(projectId: string, submissionId: string): Promise<Result<void>> {
+    const previousId = reportsRepo.findIdBySubmission(
+      projectId,
+      pendingWidgetSubmissionKey(submissionId)
+    );
+    return previousId ? discardIncompleteSubmission(previousId) : Result.ok(undefined);
   },
 
   /**

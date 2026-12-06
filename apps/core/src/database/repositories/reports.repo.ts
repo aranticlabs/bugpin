@@ -1,5 +1,6 @@
 import { getDb, transaction } from '../database.js';
 import { readReportAnnotations } from '../report-annotations.js';
+import { completedWidgetSubmissionSql } from '../widget-submissions.js';
 import { DEFAULT_WORKFLOW_SCOPE, statusInCategories, type WorkflowScope } from '../workflow-sql.js';
 import { generateReportId } from '../../utils/id.js';
 import type { CreateReportData } from './interfaces.js';
@@ -31,6 +32,8 @@ export interface WorkflowSortOrder {
   statuses?: readonly string[];
   priorities?: readonly string[];
 }
+
+const completedSubmission = completedWidgetSubmissionSql();
 
 function buildStatusRankCase(statuses?: readonly string[]): string {
   const safe = (statuses ?? ['open', 'in_progress', 'resolved', 'closed']).filter((id) =>
@@ -209,7 +212,7 @@ function reportConditions(
   conditions: string[];
   params: SortValue[];
 } {
-  const conditions: string[] = [];
+  const conditions: string[] = [completedSubmission];
   const params: SortValue[] = [];
 
   if (filter.reporterActivity === 'new') conditions.push(NEW_REPORTER_ACTIVITY);
@@ -425,7 +428,7 @@ export const reportsRepo = {
       ]
     );
 
-    const report = await this.findById(id);
+    const report = await this.findById(id, { includePending: true });
     if (!report) {
       throw new Error('Failed to create report');
     }
@@ -444,12 +447,19 @@ export const reportsRepo = {
   completeAnnotatedSubmission(
     id: string,
     annotations: ReportAnnotations,
-    submissionId: string | undefined
+    submissionId: string | undefined,
+    claimableEmail: string | undefined
   ): Report | null {
     return transaction(() => {
       getDb().run(
-        'UPDATE reports SET annotations = ?, submission_id = ?, updated_at = ? WHERE id = ?',
-        [JSON.stringify(annotations), submissionId ?? null, new Date().toISOString(), id]
+        'UPDATE reports SET annotations = ?, submission_id = ?, claimable_email = ?, updated_at = ? WHERE id = ?',
+        [
+          JSON.stringify(annotations),
+          submissionId ?? null,
+          claimableEmail ?? null,
+          new Date().toISOString(),
+          id,
+        ]
       );
       return this.findByIdSync(id);
     });
@@ -458,7 +468,7 @@ export const reportsRepo = {
   /**
    * Find a report by ID synchronously (for use inside SQLite transactions)
    */
-  findByIdSync(id: string): Report | null {
+  findByIdSync(id: string, options?: { includePending: boolean }): Report | null {
     const db = getDb();
     const row = db
       .query(
@@ -469,7 +479,7 @@ export const reportsRepo = {
                 users.avatar_url as assignee_avatar_url
          FROM reports
          LEFT JOIN users ON users.id = reports.assigned_to
-         WHERE reports.id = ?`
+         WHERE reports.id = ?${options?.includePending ? '' : ` AND ${completedSubmission}`}`
       )
       .get(id) as ReportRow | null;
     return row ? mapRowToReport(row) : null;
@@ -478,8 +488,8 @@ export const reportsRepo = {
   /**
    * Find a report by ID
    */
-  async findById(id: string): Promise<Report | null> {
-    return this.findByIdSync(id);
+  async findById(id: string, options?: { includePending: boolean }): Promise<Report | null> {
+    return this.findByIdSync(id, options);
   },
 
   /**
