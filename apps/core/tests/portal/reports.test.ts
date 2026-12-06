@@ -593,13 +593,17 @@ it('treats unversioned stored annotations as absent', async () => {
   expect((await detail(item.id)).pageMarkNotes).toEqual([]);
 });
 
-it('keeps Live annotation notes for an original claimant and hides them after staff reassignment', async () => {
+it('keeps captured details and Live annotation notes for the original claimant', async () => {
   const originalEmail = 'owner@example.com';
   async function unclaimedReport() {
     const item = await reportsRepo.create({
       projectId,
       title: 'Unclaimed annotated report',
-      metadata: { timestamp: past },
+      metadata: {
+        timestamp: past,
+        url: 'https://shop.example.com/checkout',
+        device: { type: 'desktop', os: 'Linux' },
+      },
       reporterEmail: originalEmail,
       claimableEmail: originalEmail,
     });
@@ -612,13 +616,19 @@ it('keeps Live annotation notes for an original claimant and hides them after st
 
   const reassigned = await unclaimedReport();
   Result.unwrap(reporterOwnershipService.set(reassigned.id, { reporterId: other.id }, 'staff'));
-  expect((await detail(reassigned.id, other.cookie)).pageMarkNotes).toEqual([]);
+  expect(await detail(reassigned.id, other.cookie)).toMatchObject({
+    pageMarkNotes: [],
+    environment: null,
+  });
 
   const claimed = await unclaimedReport();
   const originalReporter = login(originalEmail);
-  expect((await detail(claimed.id, originalReporter.cookie)).pageMarkNotes).toEqual([
-    { fileId: claimed.fileId, marks: [{ number: 1, note: 'Button overlaps price' }] },
-  ]);
+  expect(await detail(claimed.id, originalReporter.cookie)).toMatchObject({
+    pageMarkNotes: [
+      { fileId: claimed.fileId, marks: [{ number: 1, note: 'Button overlaps price' }] },
+    ],
+    environment: { pageUrl: 'https://shop.example.com/checkout', os: 'Linux' },
+  });
 });
 
 it('ignores hidden staff messages for unread state and resets it on reassignment', async () => {
@@ -1133,7 +1143,7 @@ it('returns status changes with staff names and hides captured details of portal
        VALUES (?, ?, NULL, 'owner_assigned', ?, ?, ?)`,
       [id, item.id, from, owner.id, past]
     );
-  handOver('claimed', 'claim@example.com');
+  handOver('claimed', 'owner@example.com');
   handOver('returned', owner.id);
   expect((await detail(item.id)).environment).toMatchObject({ timezone: 'UTC' });
   handOver('reassigned', other.id);

@@ -47,16 +47,14 @@ const listColumns = `(SELECT COUNT(*) FROM report_messages m WHERE ${visibleMess
 const latestMessage = `LEFT JOIN report_messages lm ON lm.id = (SELECT m.id FROM report_messages m
   WHERE ${visibleMessage} ORDER BY julianday(m.created_at) DESC, m.id DESC LIMIT 1)`;
 
-// Ownership history stores the previous owner as a reporter id or, for a claim, as an email.
+// Ownership history stores a reporter ID or the previous claimable email.
 const handedOver = `EXISTS (SELECT 1 FROM report_history h WHERE h.report_id = r.id
   AND h.action IN ('owner_assigned', 'owner_removed', 'claimable_set')
-  AND h.old_value IS NOT NULL AND instr(h.old_value, '@') = 0
-  AND h.old_value IS NOT r.reporter_id)`;
-
-const claimableHandover = `EXISTS (SELECT 1 FROM report_history h WHERE h.report_id = r.id
-  AND h.action IN ('owner_assigned', 'owner_removed', 'claimable_set')
-  AND instr(h.old_value, '@') > 0
-  AND h.old_value IS NOT COALESCE(owner.email, r.claimable_email))`;
+  AND h.old_value IS NOT NULL
+  AND h.old_value IS NOT CASE
+    WHEN instr(h.old_value, '@') > 0 THEN COALESCE(owner.email, r.claimable_email)
+    ELSE r.reporter_id
+  END)`;
 
 const sortColumn: Record<PortalReportSort, { column: string; descending: boolean }> = {
   updated: { column: 'r.updated_at', descending: true },
@@ -96,7 +94,6 @@ interface DetailRow extends SummaryRow {
   metadata: string | null;
   annotations?: ReportAnnotations;
   handedOver: number;
-  claimableHandedOver: number;
   assigneeName: string | null;
   allowNewReports: number | null;
   notifyReporter: number | null;
@@ -310,7 +307,6 @@ export const portalReportsRepo = {
       .query<Omit<DetailRow, 'annotations'> & { annotations: string | null }, string[]>(
         `SELECT ${summaryColumns(scope)},
       r.original_description AS description, r.metadata, r.annotations, ${handedOver} AS handedOver,
-      ${claimableHandover} AS claimableHandedOver,
       u.name AS assigneeName,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
       json_extract(p.settings, '$.notifyReporter') AS notifyReporter,

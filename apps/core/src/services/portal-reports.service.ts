@@ -396,8 +396,7 @@ export const portalReportsService = {
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         files: byMessage.get(null) ?? [],
-        pageMarkNotes:
-          row.handedOver || row.claimableHandedOver ? [] : toPageMarkNotes(row.annotations),
+        pageMarkNotes: row.handedOver ? [] : toPageMarkNotes(row.annotations),
         messages: messages.map((message) =>
           toPortalMessage(message, perspective, byMessage.get(message.id) ?? [])
         ),
