@@ -1,5 +1,119 @@
 import { mock } from 'bun:test';
 
+type Matrix = [number, number, number, number, number, number];
+
+interface MatrixOptions {
+  translateX?: number;
+  translateY?: number;
+  angle?: number;
+  scaleX?: number;
+  scaleY?: number;
+  skewX?: number;
+  skewY?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+}
+
+const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+
+function multiplyMatrices(a: Matrix, b: Matrix): Matrix {
+  return [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ];
+}
+
+/** Same order as Fabric: translate, rotate, scale with flips, skewX, skewY. */
+function composeMatrix({
+  translateX = 0,
+  translateY = 0,
+  angle = 0,
+  scaleX = 1,
+  scaleY = 1,
+  skewX = 0,
+  skewY = 0,
+  flipX = false,
+  flipY = false,
+}: MatrixOptions): Matrix {
+  const cos = Math.cos(toRadians(angle));
+  const sin = Math.sin(toRadians(angle));
+  return [
+    [1, 0, 0, 1, translateX, translateY],
+    [cos, sin, -sin, cos, 0, 0],
+    [flipX ? -scaleX : scaleX, 0, 0, flipY ? -scaleY : scaleY, 0, 0],
+    [1, 0, Math.tan(toRadians(skewX)), 1, 0, 0],
+    [1, Math.tan(toRadians(skewY)), 0, 1, 0, 0],
+  ].reduce<Matrix>((matrix, next) => multiplyMatrices(matrix, next as Matrix), [1, 0, 0, 1, 0, 0]);
+}
+
+function invertTransform([a, b, c, d, e, f]: Matrix): Matrix {
+  const r = 1 / (a * d - b * c);
+  const inverse: Matrix = [r * d, -r * b, -r * c, r * a, 0, 0];
+  return [
+    inverse[0],
+    inverse[1],
+    inverse[2],
+    inverse[3],
+    -(inverse[0] * e + inverse[2] * f),
+    -(inverse[1] * e + inverse[3] * f),
+  ];
+}
+
+class InteractiveFabricObject {
+  static ownDefaults: Record<string, unknown> = {};
+
+  static createControls(): { controls: Record<string, unknown> } {
+    return { controls: {} };
+  }
+}
+
+class Control {
+  x = 0;
+  y = 0;
+  actionName = 'scale';
+
+  constructor(props: Record<string, unknown> = {}) {
+    Object.assign(this, props);
+  }
+}
+
+class Color {
+  private alpha = 1;
+
+  constructor(private readonly value: string) {}
+
+  setAlpha(alpha: number) {
+    this.alpha = alpha;
+    return this;
+  }
+
+  toRgba() {
+    return `${this.value}/${this.alpha}`;
+  }
+
+  getSource(): [number, number, number, number] {
+    const hex = this.value.replace('#', '');
+    return [0, 2, 4]
+      .map((offset) => parseInt(hex.slice(offset, offset + 2), 16) || 0)
+      .concat(this.alpha) as [number, number, number, number];
+  }
+}
+
+const registeredClasses = new Map<string, unknown>();
+
+export const classRegistry = {
+  setClass(constructor: { type: string }, type = constructor.type) {
+    registeredClasses.set(type, constructor);
+  },
+  getClass(type: string) {
+    return registeredClasses.get(type);
+  },
+};
+
 class FabricObject {
   static ownDefaults: Record<string, unknown> = {
     originX: 'left',
@@ -20,9 +134,14 @@ class FabricObject {
   flipY = false;
   stroke?: string;
   strokeWidth?: number;
+  controls: Record<string, unknown> = {};
+
+  static createControls(): { controls: Record<string, unknown> } {
+    return { controls: {} };
+  }
 
   constructor(props: Record<string, unknown> = {}) {
-    Object.assign(this, props);
+    Object.assign(this, (this.constructor as typeof FabricObject).createControls(), props);
   }
 
   set(values: Record<string, unknown>) {
@@ -53,7 +172,6 @@ class FabricObject {
 }
 
 class FabricImage extends FabricObject {
-  filters: unknown[] = [];
   constructor(element?: unknown, props?: Record<string, unknown>) {
     super(props);
     if (element) {
@@ -83,7 +201,7 @@ class FabricImage extends FabricObject {
 class PencilBrush {
   color = '';
   width = 1;
-  constructor(_canvas: unknown) {}
+  constructor(public canvas: unknown) {}
 }
 
 class Canvas {
@@ -223,6 +341,25 @@ class Canvas {
 }
 
 class Rect extends FabricObject {}
+class ActiveSelection extends FabricObject {
+  private members: FabricObject[];
+  constructor(objects: FabricObject[] = [], props?: Record<string, unknown>) {
+    super(props);
+    this.members = objects;
+  }
+
+  getObjects() {
+    return this.members;
+  }
+}
+class Path extends FabricObject {
+  constructor(
+    public path: string,
+    props?: Record<string, unknown>
+  ) {
+    super(props);
+  }
+}
 class Ellipse extends FabricObject {}
 class Line extends FabricObject {
   x1: number;
@@ -230,16 +367,48 @@ class Line extends FabricObject {
   x2: number;
   y2: number;
 
-  constructor(points: number[], props?: Record<string, unknown>) {
+  constructor(points: number[] = [0, 0, 0, 0], props?: Record<string, unknown>) {
     super(props);
     this.x1 = points[0];
     this.y1 = points[1];
     this.x2 = points[2];
     this.y2 = points[3];
   }
+
+  /** Points relative to the center, as Fabric renders them. */
+  calcLinePoints() {
+    const cx = (this.x1 + this.x2) / 2;
+    const cy = (this.y1 + this.y2) / 2;
+    return { x1: this.x1 - cx, y1: this.y1 - cy, x2: this.x2 - cx, y2: this.y2 - cy };
+  }
+
+  calcTransformMatrix(): Matrix {
+    const { angle, scaleX, scaleY, skewX, skewY, flipX, flipY } = this;
+    return composeMatrix({
+      translateX: (this.x1 + this.x2) / 2,
+      translateY: (this.y1 + this.y2) / 2,
+      angle,
+      scaleX,
+      scaleY,
+      skewX,
+      skewY,
+      flipX,
+      flipY,
+    });
+  }
+
+  getViewportTransform(): Matrix {
+    return [1, 0, 0, 1, 0, 0];
+  }
 }
 class IText extends FabricObject {
   isEditing = false;
+  constructor(
+    public text = '',
+    props?: Record<string, unknown>
+  ) {
+    super(props);
+  }
   enterEditing() {
     this.isEditing = true;
     return undefined;
@@ -249,19 +418,17 @@ class IText extends FabricObject {
     return undefined;
   }
 }
-class Group extends FabricObject {
-  objects: FabricObject[];
-  constructor(objects: FabricObject[] = [], props?: Record<string, unknown>) {
-    super(props);
-    this.objects = objects;
-  }
-}
-class Polygon extends FabricObject {}
 class Point {
   constructor(
     public x: number,
     public y: number
   ) {}
+
+  transform([a, b, c, d, e, f]: Matrix, ignoreOffset = false) {
+    const x = a * this.x + c * this.y;
+    const y = b * this.x + d * this.y;
+    return ignoreOffset ? new Point(x, y) : new Point(x + e, y + f);
+  }
 }
 
 export function installFabricMock(): void {
@@ -269,21 +436,25 @@ export function installFabricMock(): void {
     Canvas,
     FabricImage,
     FabricObject,
+    InteractiveFabricObject,
+    Control,
+    Color,
+    classRegistry,
+    controlsUtils: {
+      createObjectDefaultControls: () => ({}),
+    },
+    util: {
+      degreesToRadians: toRadians,
+      composeMatrix,
+      invertTransform,
+    },
     PencilBrush,
+    Path,
     Rect,
+    ActiveSelection,
     Ellipse,
     Line,
     IText,
-    Group,
-    Polygon,
     Point,
-    filters: {
-      Pixelate: class {
-        blocksize: number;
-        constructor({ blocksize }: { blocksize: number }) {
-          this.blocksize = blocksize;
-        }
-      },
-    },
   }));
 }

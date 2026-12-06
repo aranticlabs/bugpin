@@ -60,6 +60,7 @@
     "html-to-image": "^1.11.13",
     "idb": "^8.0.4",
     "lucide-preact": "^1.66.0",
+    "perfect-freehand": "^1.2.3",
     "preact": "^10.29.8",
     "tailwind-merge": "^3.7.0"
   },

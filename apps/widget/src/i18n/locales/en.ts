@@ -157,7 +157,7 @@ const en = {
   'annotation.toolbar.rectangle': 'Rectangle',
   'annotation.toolbar.circle': 'Circle',
   'annotation.toolbar.text': 'Text',
-  'annotation.toolbar.pixelate': 'Pixelate',
+  'annotation.toolbar.pixelate': 'Blur',
   'annotation.toolbar.undo': 'Undo (Ctrl+Z)',
   'annotation.toolbar.redo': 'Redo (Ctrl+Shift+Z)',
   'annotation.toolbar.delete': 'Delete selected (Del)',

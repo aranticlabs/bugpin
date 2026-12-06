@@ -159,7 +159,7 @@ const ja: WidgetCatalog = {
   'annotation.toolbar.rectangle': '四角形',
   'annotation.toolbar.circle': '円',
   'annotation.toolbar.text': 'テキスト',
-  'annotation.toolbar.pixelate': 'モザイク',
+  'annotation.toolbar.pixelate': 'ぼかし',
   'annotation.toolbar.undo': '元に戻す（Ctrl+Z）',
   'annotation.toolbar.redo': 'やり直し（Ctrl+Shift+Z）',
   'annotation.toolbar.delete': '選択項目を削除（Del）',

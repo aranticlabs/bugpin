@@ -357,6 +357,7 @@ describe('AnnotationCanvas', () => {
       getObjects: () => unknown[];
       add: (obj: unknown) => void;
       remove: (obj: unknown) => void;
+      toJSON: () => unknown;
       loadFromJSON: (json: unknown) => Promise<void>;
       trigger: (event: string, payload?: unknown) => void;
       lastExport: { options?: Record<string, unknown>; viewportTransform: Vpt } | null;
@@ -827,6 +828,174 @@ describe('AnnotationCanvas', () => {
 
       touch('touchend', []);
       outside.remove();
+      cleanup();
+    });
+
+    it('draws arrows and lines as single objects edited through their endpoints', async () => {
+      const { AnnotationArrow, AnnotationLine } = await import('../../src/annotate/line-shapes');
+      const { container, canvas, cleanup } = await renderCanvas();
+      const undo = () =>
+        container.querySelector('button[aria-label="Undo (Ctrl+Z)"]') as HTMLButtonElement;
+
+      for (const [label, Shape] of [
+        ['Arrow', AnnotationArrow],
+        ['Line', AnnotationLine],
+      ] as const) {
+        await selectTool(container, canvas, label);
+        const before = canvas.getObjects().length;
+        canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 10, y: 20 } });
+        canvas.trigger('mouse:move', { e: {}, scenePoint: { x: 110, y: 70 } });
+        canvas.trigger('mouse:up', { e: {} });
+
+        const objects = canvas.getObjects();
+        expect(objects).toHaveLength(before + 1);
+        const shape = objects[objects.length - 1];
+        expect(shape).toBeInstanceOf(Shape);
+        if (label === 'Line') expect(shape).not.toBeInstanceOf(AnnotationArrow);
+        const line = shape as InstanceType<typeof AnnotationLine>;
+        expect(line.getEndpoints().map(({ x, y }) => [x, y])).toEqual([
+          [10, 20],
+          [110, 70],
+        ]);
+        expect(line.selectable).toBe(true);
+        expect(line.hasControls).toBe(true);
+        expect(line.hasBorders).toBe(false);
+      }
+      await waitFor(() => undo().disabled === false, 'Drawing was not saved to history');
+      cleanup();
+    });
+
+    it('saves moves, resizes and endpoint edits to the undo history', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const undo = container.querySelector(
+        'button[aria-label="Undo (Ctrl+Z)"]'
+      ) as HTMLButtonElement;
+      expect(undo.disabled).toBe(true);
+
+      canvas.trigger('object:modified', { target: {} });
+      await waitFor(() => undo.disabled === false, 'Modification was not saved to history');
+      cleanup();
+    });
+
+    it('loads one history entry at a time and keeps edits made meanwhile out of the history', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const button = (label: string) =>
+        container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+      const click = (label: string) =>
+        button(label).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      // The history holds the empty start entry, then one entry per drawing.
+      let drawings = 0;
+      canvas.toJSON = () => ({ drawings: ++drawings });
+      canvas.trigger('path:created');
+      canvas.trigger('path:created');
+      await waitFor(() => button('Undo (Ctrl+Z)').disabled === false, 'Drawings were not saved');
+
+      const loads: Array<() => void> = [];
+      const loaded: unknown[] = [];
+      canvas.loadFromJSON = (json: unknown) => {
+        loaded.push(json);
+        return new Promise<void>((resolve) => loads.push(resolve));
+      };
+      click('Undo (Ctrl+Z)');
+      click('Undo (Ctrl+Z)');
+      expect(loads).toHaveLength(1);
+      expect(loaded).toEqual([{ drawings: 1 }]);
+
+      // Finishing a move while the canvas still shows the outgoing entry.
+      canvas.trigger('object:modified', { target: {} });
+
+      loads[0]();
+      await waitFor(() => loads.length === 2, 'The queued undo did not load');
+      expect(loaded[1]).toEqual({});
+      // The buttons follow the cursor at once, before the load finishes.
+      expect(button('Undo (Ctrl+Z)').disabled).toBe(true);
+      expect(button('Redo (Ctrl+Shift+Z)').disabled).toBe(false);
+
+      // Redoing twice while the first entry still loads queues only the last request. Both later
+      // entries still exist, so the edit made during the first load was not saved.
+      click('Redo (Ctrl+Shift+Z)');
+      click('Redo (Ctrl+Shift+Z)');
+      loads[1]();
+      await waitFor(() => loads.length === 3, 'The queued redo did not load');
+      loads[2]();
+      await waitFor(
+        () => button('Redo (Ctrl+Shift+Z)').disabled && !button('Undo (Ctrl+Z)').disabled,
+        'Redo did not reach the last entry'
+      );
+      expect(loaded).toEqual([{ drawings: 1 }, {}, { drawings: 2 }]);
+      cleanup();
+    });
+
+    it('keeps the current entry and auto-rendering when an undo fails to load', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const button = (label: string) =>
+        container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+      canvas.trigger('path:created');
+      await waitFor(() => button('Undo (Ctrl+Z)').disabled === false, 'Drawing was not saved');
+
+      const fabricCanvas = canvas as unknown as { renderOnAddRemove: boolean };
+      canvas.loadFromJSON = () => {
+        // Fabric switches auto-rendering off for the load and only restores it on success.
+        fabricCanvas.renderOnAddRemove = false;
+        return Promise.reject(new Error('Broken entry'));
+      };
+      button('Undo (Ctrl+Z)').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+      await waitFor(() => fabricCanvas.renderOnAddRemove, 'Auto-rendering stayed off');
+      await waitFor(
+        () => !button('Undo (Ctrl+Z)').disabled && button('Redo (Ctrl+Shift+Z)').disabled,
+        'The history cursor did not return to the entry on screen'
+      );
+      cleanup();
+    });
+
+    it('saves an edit made during an undo that then fails to load', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const button = (label: string) =>
+        container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+      const click = (label: string) =>
+        button(label).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      let edits = 0;
+      canvas.toJSON = () => ({ edits: ++edits });
+      canvas.trigger('path:created');
+      await waitFor(() => !button('Undo (Ctrl+Z)').disabled, 'Drawing was not saved');
+
+      let fail: (error: Error) => void = () => undefined;
+      canvas.loadFromJSON = () => new Promise<void>((_resolve, reject) => (fail = reject));
+      click('Undo (Ctrl+Z)');
+      // The edit stays on screen because the load fails, so it needs its own entry.
+      canvas.trigger('object:modified', { target: {} });
+      fail(new Error('Broken entry'));
+      await waitFor(() => edits === 2, 'The edit was not saved');
+      await waitFor(
+        () => !button('Undo (Ctrl+Z)').disabled && button('Redo (Ctrl+Shift+Z)').disabled,
+        'The history cursor did not settle'
+      );
+
+      // Undo now leaves the edit and returns to the drawing, not to the empty start.
+      const loaded: unknown[] = [];
+      canvas.loadFromJSON = (json: unknown) => {
+        loaded.push(json);
+        return Promise.resolve();
+      };
+      click('Undo (Ctrl+Z)');
+      expect(loaded).toEqual([{ edits: 1 }]);
+      cleanup();
+    });
+
+    it('creates text with a contrasting halo in the widget font', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      await selectTool(container, canvas, 'Text');
+
+      canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 10, y: 10 } });
+      const objects = canvas.getObjects();
+      expect(objects[objects.length - 1]).toMatchObject({
+        fill: '#ef4444',
+        stroke: '#ffffff',
+        paintFirst: 'stroke',
+        fontWeight: 600,
+        fontSize: 20,
+      });
       cleanup();
     });
 

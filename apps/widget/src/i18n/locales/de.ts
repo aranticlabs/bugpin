@@ -162,7 +162,7 @@ const de: WidgetCatalog = {
   'annotation.toolbar.rectangle': 'Rechteck',
   'annotation.toolbar.circle': 'Kreis',
   'annotation.toolbar.text': 'Text',
-  'annotation.toolbar.pixelate': 'Pixeln',
+  'annotation.toolbar.pixelate': 'Weichzeichnen',
   'annotation.toolbar.undo': 'Rückgängig (Ctrl+Z)',
   'annotation.toolbar.redo': 'Wiederholen (Ctrl+Shift+Z)',
   'annotation.toolbar.delete': 'Auswahl löschen (Del)',

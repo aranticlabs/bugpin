@@ -160,7 +160,7 @@ const it: WidgetCatalog = {
   'annotation.toolbar.rectangle': 'Rettangolo',
   'annotation.toolbar.circle': 'Cerchio',
   'annotation.toolbar.text': 'Testo',
-  'annotation.toolbar.pixelate': 'Pixela',
+  'annotation.toolbar.pixelate': 'Sfoca',
   'annotation.toolbar.undo': 'Annulla (Ctrl+Z)',
   'annotation.toolbar.redo': 'Ripeti (Ctrl+Shift+Z)',
   'annotation.toolbar.delete': 'Elimina selezione (Del)',

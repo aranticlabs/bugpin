@@ -163,7 +163,7 @@ const nl: WidgetCatalog = {
   'annotation.toolbar.rectangle': 'Rechthoek',
   'annotation.toolbar.circle': 'Cirkel',
   'annotation.toolbar.text': 'Tekst',
-  'annotation.toolbar.pixelate': 'Pixeleren',
+  'annotation.toolbar.pixelate': 'Vervagen',
   'annotation.toolbar.undo': 'Ongedaan maken (Ctrl+Z)',
   'annotation.toolbar.redo': 'Opnieuw uitvoeren (Ctrl+Shift+Z)',
   'annotation.toolbar.delete': 'Selectie verwijderen (Del)',

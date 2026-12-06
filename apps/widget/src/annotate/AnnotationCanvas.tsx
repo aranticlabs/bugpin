@@ -38,6 +38,16 @@ import {
   type ViewportTransform,
   type ZoomLimits,
 } from './viewport';
+import { EditorCanvas } from './editor-canvas';
+import { FreehandBrush } from './freehand-brush';
+import { AnnotationArrow, AnnotationLine } from './line-shapes';
+import {
+  applySelectionStyle,
+  readSelectionTheme,
+  selectionRectangleOptions,
+} from './selection-style';
+import { textAnnotationOptions } from './text-style';
+import { frostedBlurRadius, frostRegion } from './frosted-region';
 
 export type AnnotationTool =
   'select' | 'pan' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'circle' | 'text' | 'pixelate';
@@ -51,14 +61,14 @@ interface FabricObjectWithStartPoint extends fabric.Object {
   _startPoint?: Point;
 }
 
-interface PixelateData {
+interface RedactionData {
   type: 'pixelate';
-  blockSize: number;
-  generationId?: number;
+  /** Blur deviation in scene units, fixed when the region is drawn. */
+  blurRadius: number;
 }
 
 interface FabricObjectWithData extends fabric.FabricObject {
-  data?: PixelateData;
+  data?: RedactionData;
 }
 
 // Fabric v7 changed origin defaults from 'left'/'top' to 'center' — override back
@@ -155,85 +165,40 @@ const COLORS = [
 ] as const;
 const STROKE_WIDTHS = [2, 4, 6, 8];
 
-// Global generation counter for pixelate race condition prevention
-let pixelateGenerationCounter = 0;
+/**
+ * Output pixels per scene unit for drawing a redaction region on screen: sharp at the current
+ * zoom and device pixel ratio, never finer than the screenshot itself.
+ */
+function screenResolution(canvas: fabric.Canvas, imagePixelsPerUnit: number): number {
+  return Math.min(imagePixelsPerUnit, canvas.getZoom() * canvas.getRetinaScaling());
+}
 
-// Helper to regenerate pixelation for an object at its current canvas position
-function regeneratePixelate(
+function isRedactionRegion(obj: fabric.FabricObject | undefined): obj is fabric.FabricImage {
+  return (
+    obj instanceof fabric.FabricImage && (obj as FabricObjectWithData).data?.type === 'pixelate'
+  );
+}
+
+function regionBlurRadius(region: fabric.FabricImage, imagePixelsPerUnit: number): number {
+  return (
+    (region as FabricObjectWithData).data?.blurRadius ??
+    frostedBlurRadius(region.getScaledWidth(), region.getScaledHeight(), imagePixelsPerUnit)
+  );
+}
+
+/** Redraws a redaction region on screen after it was moved, resized or rotated. */
+function refreshRedaction(
   canvas: fabric.Canvas,
-  obj: fabric.FabricImage,
-  bgImage: fabric.FabricImage
+  region: fabric.FabricImage,
+  bgImage: fabric.FabricImage,
+  imagePixelsPerUnit: number
 ): void {
-  const objWithData = obj as FabricObjectWithData;
-
-  // Increment and store generation ID to detect stale completions
-  const generationId = ++pixelateGenerationCounter;
-  if (objWithData.data) {
-    objWithData.data.generationId = generationId;
+  const blurRadius = regionBlurRadius(region, imagePixelsPerUnit);
+  // On failure the region keeps its previous patch, which still covers it.
+  if (!frostRegion(region, bgImage, blurRadius, screenResolution(canvas, imagePixelsPerUnit))) {
+    return;
   }
-
-  obj.setCoords();
-
-  // Get current bounds in canvas space
-  const bounds = obj.getBoundingRect();
-  const left = bounds.left;
-  const top = bounds.top;
-  const width = bounds.width;
-  const height = bounds.height;
-
-  if (width <= 0 || height <= 0) return;
-
-  const bgElement = bgImage.getElement() as HTMLImageElement;
-  const scaleX = bgImage.scaleX || 1;
-  const scaleY = bgImage.scaleY || 1;
-
-  // Use stored blockSize for consistency, or calculate if not available
-  const storedBlockSize = objWithData.data?.blockSize;
-  const blockSize = storedBlockSize || Math.max(3, Math.round(Math.min(width, height) / 20));
-
-  // Create temp canvas to extract region
-  const tempCanvas = document.createElement('canvas');
-  tempCanvas.width = Math.ceil(width);
-  tempCanvas.height = Math.ceil(height);
-  const tempCtx = tempCanvas.getContext('2d');
-
-  if (tempCtx) {
-    // Draw the region from the background image at new position
-    tempCtx.drawImage(
-      bgElement,
-      left / scaleX,
-      top / scaleY,
-      width / scaleX,
-      height / scaleY,
-      0,
-      0,
-      tempCanvas.width,
-      tempCanvas.height
-    );
-
-    // Apply pixelate filter directly to the temp canvas
-    const tempFabricImg = new fabric.FabricImage(tempCanvas);
-    tempFabricImg.filters = [new fabric.filters.Pixelate({ blocksize: blockSize })];
-    tempFabricImg.applyFilters();
-
-    // Get the filtered canvas element
-    const filteredElement = tempFabricImg.getElement() as HTMLCanvasElement;
-
-    // Check if this generation is still current (not stale)
-    if (objWithData.data?.generationId !== generationId) return;
-
-    // Update the fabric image's element directly with canvas (no async image load needed)
-    obj.setElement(filteredElement);
-
-    obj.set({
-      scaleX: width / tempCanvas.width,
-      scaleY: height / tempCanvas.height,
-    });
-
-    // Update metadata (preserve blockSize)
-    objWithData.data = { type: 'pixelate', blockSize, generationId };
-  }
-
+  (region as FabricObjectWithData).data = { type: 'pixelate', blurRadius };
   canvas.renderAll();
 }
 
@@ -262,6 +227,12 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   const [isPanning, setIsPanning] = useState(false);
   const historyRef = useRef<string[]>([]);
   const historyIndexRef = useRef(-1);
+  /** History entry the canvas shows; differs from the cursor while a restore loads. */
+  const shownIndexRef = useRef(-1);
+  const restoringRef = useRef(false);
+  const queuedRestoreRef = useRef<number | null>(null);
+  /** An edit was made while a restore loaded; it survives on screen only if the load fails. */
+  const editedDuringRestoreRef = useRef(false);
   const isDrawingRef = useRef(false);
   const isPanningRef = useRef(false);
   const lastPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -346,9 +317,12 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   useEffect(() => {
     if (!canvasRef.current) return;
 
-    const canvas = new fabric.Canvas(canvasRef.current, {
+    const theme = readSelectionTheme(canvasWrapperRef.current ?? canvasRef.current);
+    applySelectionStyle(theme);
+    const canvas = new EditorCanvas(canvasRef.current, {
       isDrawingMode: false,
       selection: true,
+      ...selectionRectangleOptions(theme),
     });
     fabricRef.current = canvas;
     viewSizeRef.current = measureView();
@@ -403,7 +377,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     });
 
     // Set up drawing brush
-    canvas.freeDrawingBrush = new fabric.PencilBrush(canvas);
+    canvas.freeDrawingBrush = new FreehandBrush(canvas);
     canvas.freeDrawingBrush.color = activeColor;
     canvas.freeDrawingBrush.width = strokeWidth;
 
@@ -412,17 +386,26 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       saveToHistory();
     });
 
-    // Re-pixelate regions when they are moved or resized
+    // Record every move, resize, rotation and endpoint edit; redaction regions are redrawn over
+    // their new position first.
     canvas.on('object:modified', (e) => {
-      const obj = e.target as FabricObjectWithData;
-      if (
-        obj?.data?.type === 'pixelate' &&
-        obj instanceof fabric.FabricImage &&
-        canvas.backgroundImage
-      ) {
-        regeneratePixelate(canvas, obj, canvas.backgroundImage as fabric.FabricImage);
-        saveToHistory();
+      const background = canvas.backgroundImage;
+      if (background instanceof fabric.FabricImage) {
+        // A multi-selection reports itself as the modified object, not its members.
+        const modified =
+          e.target instanceof fabric.ActiveSelection ? e.target.getObjects() : [e.target];
+        for (const obj of modified) {
+          if (isRedactionRegion(obj)) {
+            refreshRedaction(
+              canvas,
+              obj,
+              background,
+              sceneRef.current ? 1 / sceneRef.current.scale : 1
+            );
+          }
+        }
       }
+      saveToHistory();
     });
 
     // Prevent browser context menu on right-click (for right-click pan)
@@ -537,6 +520,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           if (key in transform.original) restored[key] = transform.original[key];
         });
         transform.target.set(restored);
+        if (transform.target instanceof AnnotationLine) transform.target.cancelEndpointDrag();
         transform.target.setCoords();
         internals._currentTransform = null;
       }
@@ -693,6 +677,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
 
     canvas.isDrawingMode = activeTool === 'pen';
     canvas.selection = activeTool === 'select';
+    canvas.requestRenderAll();
 
     // Set cursor based on tool
     if (activeTool === 'select') {
@@ -711,6 +696,12 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
 
   const saveToHistory = useCallback(() => {
     if (!fabricRef.current) return;
+    // A pending undo or redo replaces every object once it loads, so the canvas still on screen
+    // must not become a new history entry yet. A failed load keeps it, and it is saved then.
+    if (restoringRef.current) {
+      editedDuringRestoreRef.current = true;
+      return;
+    }
 
     const json = JSON.stringify(fabricRef.current.toJSON());
 
@@ -719,38 +710,90 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
 
     historyRef.current.push(json);
     historyIndexRef.current = historyRef.current.length - 1;
+    shownIndexRef.current = historyIndexRef.current;
 
     setCanUndo(historyIndexRef.current > 0);
     setCanRedo(false);
   }, []);
 
-  const restoreHistory = useCallback((index: number) => {
-    const canvas = fabricRef.current;
-    if (!canvas) return;
-
-    historyIndexRef.current = index;
-    const json = historyRef.current[index];
-
-    canvas.loadFromJSON(JSON.parse(json)).then(() => {
-      if (fabricRef.current !== canvas) return;
-      // loadFromJSON replaces canvas objects with new instances; rebase any active touch
-      // snapshot so a subsequent pinch does not remove the restored annotations.
-      if (objectsBeforeTouchRef.current !== null) {
-        objectsBeforeTouchRef.current = new Set(canvas.getObjects());
+  /**
+   * Loads one history entry at a time. Overlapping loads would finish in any order, and Fabric
+   * turns auto-rendering off for the length of each load and restores whatever it found, so
+   * requests made meanwhile only move the cursor and the latest one loads next.
+   */
+  const loadHistoryEntry = useCallback(
+    (canvas: fabric.Canvas, index: number) => {
+      restoringRef.current = true;
+      let loading: Promise<unknown>;
+      try {
+        loading = canvas.loadFromJSON(JSON.parse(historyRef.current[index]));
+      } catch (error) {
+        loading = Promise.reject(error);
       }
-      const drawingCanvas = canvas as unknown as { _drawingShape?: fabric.FabricObject };
-      if (
-        drawingCanvas._drawingShape &&
-        !canvas.getObjects().includes(drawingCanvas._drawingShape)
-      ) {
-        drawingCanvas._drawingShape = undefined;
-        isDrawingRef.current = false;
+      loading
+        .then(
+          () => {
+            if (fabricRef.current !== canvas) return;
+            shownIndexRef.current = index;
+            editedDuringRestoreRef.current = false;
+            // loadFromJSON replaces canvas objects with new instances; rebase any active touch
+            // snapshot so a subsequent pinch does not remove the restored annotations.
+            if (objectsBeforeTouchRef.current !== null) {
+              objectsBeforeTouchRef.current = new Set(canvas.getObjects());
+            }
+            const drawingCanvas = canvas as unknown as { _drawingShape?: fabric.FabricObject };
+            if (
+              drawingCanvas._drawingShape &&
+              !canvas.getObjects().includes(drawingCanvas._drawingShape)
+            ) {
+              drawingCanvas._drawingShape = undefined;
+              isDrawingRef.current = false;
+            }
+            canvas.renderAll();
+          },
+          () => {
+            // Fabric leaves auto-rendering off when a load fails; the previous entry stays shown.
+            canvas.renderOnAddRemove = true;
+          }
+        )
+        .finally(() => {
+          restoringRef.current = false;
+          if (fabricRef.current !== canvas) return;
+          const queued = queuedRestoreRef.current;
+          queuedRestoreRef.current = null;
+          if (queued !== null && queued !== shownIndexRef.current) {
+            loadHistoryEntry(canvas, queued);
+            return;
+          }
+          historyIndexRef.current = shownIndexRef.current;
+          if (editedDuringRestoreRef.current) {
+            editedDuringRestoreRef.current = false;
+            saveToHistory();
+            return;
+          }
+          setCanUndo(historyIndexRef.current > 0);
+          setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
+        });
+    },
+    [saveToHistory]
+  );
+
+  const restoreHistory = useCallback(
+    (index: number) => {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+
+      historyIndexRef.current = index;
+      setCanUndo(index > 0);
+      setCanRedo(index < historyRef.current.length - 1);
+      if (restoringRef.current) {
+        queuedRestoreRef.current = index;
+        return;
       }
-      canvas.renderAll();
-      setCanUndo(historyIndexRef.current > 0);
-      setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
-    });
-  }, []);
+      loadHistoryEntry(canvas, index);
+    },
+    [loadHistoryEntry]
+  );
 
   const undo = useCallback(() => {
     if (!fabricRef.current || historyIndexRef.current <= 0) return;
@@ -815,28 +858,16 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           break;
 
         case 'line':
-          shape = new fabric.Line([pointer.x, pointer.y, pointer.x, pointer.y], {
+        case 'arrow': {
+          const LineShape = activeTool === 'arrow' ? AnnotationArrow : AnnotationLine;
+          shape = new LineShape([pointer.x, pointer.y, pointer.x, pointer.y], {
             stroke: activeColor,
             strokeWidth: strokeWidth,
             selectable: false, // Disable during drawing
             hasControls: false,
-            hasBorders: false,
           });
           break;
-
-        case 'arrow':
-          // Create arrow as a group with line and arrowhead
-          // Initially just a point, will be updated in mouse move
-          shape = new fabric.Line([pointer.x, pointer.y, pointer.x, pointer.y], {
-            stroke: activeColor,
-            strokeWidth: strokeWidth,
-            selectable: false,
-            hasControls: false,
-            hasBorders: false,
-          });
-          // Mark as arrow for special handling in mouse move/up
-          (shape as fabric.FabricObject & { _isArrow?: boolean })._isArrow = true;
-          break;
+        }
 
         case 'text': {
           // Text started in the margin around the screenshot would be clipped out of view
@@ -850,10 +881,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
             return;
           }
           shape = new fabric.IText(t('annotation.defaultText'), {
+            ...textAnnotationOptions(activeColor),
             left: pointer.x,
             top: pointer.y,
-            fontSize: 20,
-            fill: activeColor,
             selectable: true,
             editable: true,
           });
@@ -865,16 +895,15 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         }
 
         case 'pixelate':
-          // Create placeholder rect during drawing, will be replaced with pixelated image on mouse up
+          // Styled like the multi-select rectangle; replaced by the frosted region on mouse up.
           shape = new fabric.Rect({
             left: pointer.x,
             top: pointer.y,
             width: 0,
             height: 0,
-            fill: 'rgba(128, 128, 128, 0.3)',
-            stroke: '#666',
-            strokeWidth: 1,
-            strokeDashArray: [5, 5],
+            fill: canvas.selectionColor,
+            stroke: canvas.selectionBorderColor,
+            strokeWidth: canvas.selectionLineWidth / canvas.getZoom(),
             selectable: false,
             hasControls: false,
             hasBorders: false,
@@ -923,23 +952,22 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         rx,
         ry,
       });
-    } else if (drawingShape instanceof fabric.Line) {
-      drawingShape.set({
-        x2: pointer.x,
-        y2: pointer.y,
-      });
+    } else if (drawingShape instanceof AnnotationLine) {
+      drawingShape.setEndpoints(startPoint, pointer);
     }
 
     canvas.renderAll();
   }, []);
 
-  const handleCanvasMouseUp = useCallback(async () => {
+  const handleCanvasMouseUp = useCallback(() => {
     if (isDrawingRef.current && fabricRef.current) {
       isDrawingRef.current = false;
       const canvas = fabricRef.current;
       const drawingShape = (canvas as unknown as { _drawingShape?: FabricObjectWithStartPoint })
         ._drawingShape;
 
+      // A blur drag that ends without a region leaves the canvas as it was.
+      let changed = true;
       if (drawingShape) {
         // Check if this is a pixelate/blur operation
         const isPixelateShape = activeTool === 'pixelate' && drawingShape instanceof fabric.Rect;
@@ -952,153 +980,61 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
 
           const { left, top, width, height } = rect;
 
-          // Only create pixelated region if it has meaningful size
+          // Only create a redaction region if it has meaningful size
           if (rect.width * currentZoom > 5 && rect.height * currentZoom > 5) {
-            // Get the background image
             const bgImage = canvas.backgroundImage as fabric.FabricImage;
-            const bgElement = bgImage.getElement() as HTMLImageElement;
+            const imagePixelsPerUnit = sceneRef.current ? 1 / sceneRef.current.scale : 1;
+            const placeholder = document.createElement('canvas');
+            placeholder.width = Math.ceil(width);
+            placeholder.height = Math.ceil(height);
+            const regionImage = new fabric.FabricImage(placeholder, {
+              left,
+              top,
+              scaleX: width / placeholder.width,
+              scaleY: height / placeholder.height,
+              selectable: true,
+              hasControls: true,
+              hasBorders: true,
+            });
+            const blurRadius = frostedBlurRadius(width, height, imagePixelsPerUnit);
+            (regionImage as FabricObjectWithData).data = { type: 'pixelate', blurRadius };
+            const frosted = frostRegion(
+              regionImage,
+              bgImage,
+              blurRadius,
+              screenResolution(canvas, imagePixelsPerUnit)
+            );
 
-            // Calculate scale factor between canvas and original image
-            const scaleX = bgImage.scaleX || 1;
-            const scaleY = bgImage.scaleY || 1;
-
-            // Create temp canvas to extract region at canvas resolution
-            const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = Math.ceil(width);
-            tempCanvas.height = Math.ceil(height);
-            const tempCtx = tempCanvas.getContext('2d');
-
-            if (tempCtx) {
-              // Draw the region from the original image
-              tempCtx.drawImage(
-                bgElement,
-                left / scaleX,
-                top / scaleY,
-                width / scaleX,
-                height / scaleY,
-                0,
-                0,
-                tempCanvas.width,
-                tempCanvas.height
-              );
-
-              // Apply pixelate filter - smaller blocks for finer pixelation
-              const blockSize = Math.max(3, Math.round(Math.min(width, height) / 20));
-
-              // Create Fabric image from extracted region with metadata
-              const regionImage = new fabric.FabricImage(tempCanvas, {
-                left,
-                top,
-                scaleX: width / tempCanvas.width,
-                scaleY: height / tempCanvas.height,
-                selectable: true,
-                hasControls: true,
-                hasBorders: true,
-              });
-
-              // Store metadata for identification
-              (regionImage as fabric.FabricObject & { data?: Record<string, unknown> }).data = {
-                type: 'pixelate',
-                blockSize,
-              };
-
-              regionImage.filters = [new fabric.filters.Pixelate({ blocksize: blockSize })];
-              regionImage.applyFilters();
-
-              // Remove placeholder rect and add pixelated image
-              canvas.remove(rect);
-              canvas.add(regionImage);
-            }
+            // Replace the placeholder rectangle with the frosted region. Without a patch the
+            // region would hide nothing, so it is dropped instead of looking like a redaction.
+            canvas.remove(rect);
+            if (frosted) canvas.add(regionImage);
+            changed = frosted;
           } else {
             // Too small, just remove the placeholder
             canvas.remove(rect);
+            changed = false;
           }
 
           canvas.renderAll();
-        } else if (
-          (drawingShape as fabric.FabricObject & { _isArrow?: boolean })._isArrow &&
-          drawingShape instanceof fabric.Line
-        ) {
-          // Convert arrow line to arrow with arrowhead
-          const line = drawingShape;
-          const x1 = line.x1 || 0;
-          const y1 = line.y1 || 0;
-          const x2 = line.x2 || 0;
-          const y2 = line.y2 || 0;
-
-          // Calculate arrow length
-          const dx = x2 - x1;
-          const dy = y2 - y1;
-          const length = Math.sqrt(dx * dx + dy * dy);
-
-          // Only create arrowhead if line has meaningful length
-          if (length > 10) {
-            const angle = Math.atan2(dy, dx);
-            const lineStroke = line.strokeWidth || 2;
-            // Scale arrowhead with stroke width for consistent appearance
-            // headLength = distance from tip to base, headWidth = half-width of base
-            const headLength = Math.max(lineStroke * 5, Math.min(lineStroke * 7, length / 3));
-            const headWidth = headLength * 0.35; // Narrow base for pointier arrow
-
-            // Arrowhead base point (where the line should end)
-            const headX = x2 - headLength * Math.cos(angle);
-            const headY = y2 - headLength * Math.sin(angle);
-            // Wing points of the arrowhead
-            const leftX = headX - headWidth * Math.cos(angle - Math.PI / 2);
-            const leftY = headY - headWidth * Math.sin(angle - Math.PI / 2);
-            const rightX = headX - headWidth * Math.cos(angle + Math.PI / 2);
-            const rightY = headY - headWidth * Math.sin(angle + Math.PI / 2);
-
-            // Shorten line to end at the base of the arrowhead (not the tip)
-            line.set({ x2: headX, y2: headY });
-
-            // Create arrowhead triangle
-            const arrowhead = new fabric.Polygon(
-              [
-                { x: x2, y: y2 },
-                { x: leftX, y: leftY },
-                { x: rightX, y: rightY },
-              ],
-              {
-                fill: line.stroke,
-                stroke: line.stroke,
-                strokeWidth: 1,
-                selectable: false,
-              }
-            );
-
-            // Create a group with line and arrowhead
-            const arrow = new fabric.Group([line, arrowhead], {
-              selectable: true,
-              hasControls: true,
-              hasBorders: true,
-            });
-
-            // Remove original line and add group
-            canvas.remove(line);
-            canvas.add(arrow);
-          } else {
-            // Too short, just enable selection on the line
-            drawingShape.set({
-              selectable: true,
-              hasControls: true,
-              hasBorders: true,
-            });
-          }
         } else {
-          // Re-enable selection controls for non-pixelate shapes
+          // Re-enable selection controls for non-pixelate shapes; lines keep endpoint handles
+          // instead of a frame.
           drawingShape.set({
             selectable: true,
             hasControls: true,
-            hasBorders: true,
+            hasBorders: !(drawingShape instanceof AnnotationLine),
           });
+          // Hit testing and hover use the coordinates cached at creation, when the shape was
+          // still empty.
+          drawingShape.setCoords();
         }
 
         // Clear the drawing reference
         (canvas as unknown as { _drawingShape?: fabric.FabricObject })._drawingShape = undefined;
       }
 
-      saveToHistory();
+      if (changed) saveToHistory();
     }
   }, [saveToHistory, activeTool]);
 
@@ -1125,6 +1061,10 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     }
 
     const canvas = fabricRef.current;
+    // Objects in a multi-selection are positioned relative to it; ungrouping them first keeps
+    // the redraw below and the saved annotations in scene coordinates.
+    const selected = canvas.getActiveObjects();
+    canvas.discardActiveObject();
 
     // Save current zoom and viewport state
     const currentZoom = canvas.getZoom();
@@ -1140,7 +1080,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     const scene = sceneRef.current;
     const multiplier = scene ? 1 / scene.scale : 1;
 
-    // Regenerate pixelate patches at export resolution for crisp redaction
+    // Redraw redaction regions at the screenshot's full resolution for the export
     const pixelateObjects: {
       obj: fabric.FabricImage;
       originalElement: HTMLCanvasElement | HTMLImageElement;
@@ -1159,15 +1099,11 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       };
     }[] = [];
 
-    if (canvas.backgroundImage && multiplier > 1) {
+    if (canvas.backgroundImage) {
       const bgImage = canvas.backgroundImage as fabric.FabricImage;
-      const bgElement = bgImage.getElement() as HTMLImageElement;
-      const bgScaleX = bgImage.scaleX || 1;
-      const bgScaleY = bgImage.scaleY || 1;
 
       canvas.getObjects().forEach((obj) => {
-        const objWithData = obj as FabricObjectWithData;
-        if (objWithData.data?.type === 'pixelate' && obj instanceof fabric.FabricImage) {
+        if (isRedactionRegion(obj)) {
           // Save original element and full transform state for restoration
           const originalElement = obj.getElement() as HTMLCanvasElement | HTMLImageElement;
           const originalState = {
@@ -1185,50 +1121,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           };
           pixelateObjects.push({ obj, originalElement, originalState });
 
-          // Get bounds and regenerate at export resolution
-          obj.setCoords();
-          const bounds = obj.getBoundingRect();
-          const exportWidth = Math.max(1, Math.ceil(bounds.width * multiplier));
-          const exportHeight = Math.max(1, Math.ceil(bounds.height * multiplier));
-
-          const tempCanvas = document.createElement('canvas');
-          tempCanvas.width = exportWidth;
-          tempCanvas.height = exportHeight;
-          const tempCtx = tempCanvas.getContext('2d');
-
-          if (tempCtx) {
-            // Draw at export resolution from original image
-            tempCtx.drawImage(
-              bgElement,
-              bounds.left / bgScaleX,
-              bounds.top / bgScaleY,
-              bounds.width / bgScaleX,
-              bounds.height / bgScaleY,
-              0,
-              0,
-              exportWidth,
-              exportHeight
-            );
-
-            // Use stored blockSize scaled to export resolution, or calculate
-            const storedBlockSize =
-              objWithData.data?.blockSize ||
-              Math.max(3, Math.round(Math.min(bounds.width, bounds.height) / 20));
-            const exportBlockSize = Math.round(storedBlockSize * multiplier);
-
-            const exportImg = new fabric.FabricImage(tempCanvas);
-            exportImg.filters = [new fabric.filters.Pixelate({ blocksize: exportBlockSize })];
-            exportImg.applyFilters();
-
-            // Update the object's element for export (canvas element, not image)
-            obj.setElement(exportImg.getElement() as HTMLCanvasElement);
-            obj.set({
-              width: exportWidth,
-              height: exportHeight,
-              scaleX: bounds.width / exportWidth,
-              scaleY: bounds.height / exportHeight,
-            });
-          }
+          frostRegion(obj, bgImage, regionBlurRadius(obj, multiplier), multiplier);
         }
       });
       canvas.renderAll();
@@ -1251,6 +1144,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     pixelateObjects.forEach(({ obj, originalElement, originalState }) => {
       obj.setElement(originalElement);
       obj.set(originalState);
+      obj.setCoords();
     });
 
     // Restore zoom and viewport
@@ -1263,6 +1157,13 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     // Get annotations as JSON (excluding background)
     const objects = canvas.getObjects();
     const annotations = objects.map((obj) => obj.toObject());
+
+    if (selected.length > 1) {
+      canvas.setActiveObject(new fabric.ActiveSelection(selected, { canvas }));
+    } else if (selected.length === 1) {
+      canvas.setActiveObject(selected[0]);
+    }
+    canvas.requestRenderAll();
 
     onSave(dataUrl, { objects: annotations });
   }, [onSave]);
