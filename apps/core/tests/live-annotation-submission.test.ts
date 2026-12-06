@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { Hono } from 'hono';
 import { getDb } from '../src/database/database';
+import { DEFAULT_WORKFLOW_SCOPE } from '../src/database/workflow-sql';
+import { pendingWidgetSubmissionKey } from '../src/database/widget-submissions';
+import { dashboardRepo } from '../src/database/repositories/dashboard.repo';
 import { filesRepo } from '../src/database/repositories/files.repo';
 import { integrationsRepo } from '../src/database/repositories/integrations.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
@@ -11,14 +14,17 @@ import { sessionsRepo } from '../src/database/repositories/sessions.repo';
 import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { widgetRoutes } from '../src/routes/widget/submit';
 import { reportsRoutes } from '../src/routes/api/reports';
+import { cleanupService } from '../src/services/cleanup.service';
+import { githubSyncService } from '../src/services/integrations/github-sync.service';
 import { syncQueueService } from '../src/services/integrations/sync-queue.service';
 import { notificationsService } from '../src/services/notifications.service';
 import { reportsService } from '../src/services/reports.service';
 import { settingsCacheService } from '../src/services/settings-cache.service';
+import { resolveLocalFilePath, saveFile } from '../src/storage/files';
 import { createDefaultHooks, type StorageProvider } from '../src/types/ee-plugin';
 import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
 import { Result } from '../src/utils/result';
-import type { Report, ReportAnnotations, ScreenshotSettings } from '@shared/types';
+import type { Report, ReportAnnotations, ReportMetadata, ScreenshotSettings } from '@shared/types';
 import { pageMarkGroup } from './fixtures/page-marks';
 import { openPortalDatabase, portalOrigin } from './portal/helpers';
 
@@ -27,7 +33,7 @@ const png = Buffer.from(
   '89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000A49444154789C6360000000020001E221BC330000000049454E44AE426082',
   'hex'
 );
-const metadata = {
+const metadata: ReportMetadata = {
   timestamp: '2026-01-01T00:00:00.000Z',
   url: 'https://example.com',
   browser: { name: 'Chrome', version: '1', userAgent: 'test' },
@@ -384,4 +390,65 @@ it('retries an annotated submission after storage cleanup fails', async () => {
   expect(complete).toHaveBeenCalledTimes(2);
   expect(notifyNewReport).toHaveBeenCalledTimes(1);
   expect((await edit(reportId)).status).toBe(200);
+});
+
+it('counts and syncs completed reports and cleans up old pending uploads with retention disabled', async () => {
+  const project = await projectsRepo.create({ name: 'Pending report retention' });
+  const base = { projectId: project.id, metadata };
+  const completed = await reportsRepo.create({ ...base, title: 'Completed report' });
+  const abandoned = await reportsRepo.create({
+    ...base,
+    title: 'Old pending report',
+    status: 'resolved',
+    priority: 'high',
+    submissionId: pendingWidgetSubmissionKey(crypto.randomUUID()),
+  });
+  const recent = await reportsRepo.create({
+    ...base,
+    title: 'Recent pending report',
+    submissionId: pendingWidgetSubmissionKey(crypto.randomUUID()),
+  });
+  const stored = await saveFile({
+    reportId: abandoned.id,
+    type: 'screenshot',
+    filename: 'capture.png',
+    mimeType: 'image/png',
+    data: png,
+  });
+  await filesRepo.create({ ...stored, reportId: abandoned.id, type: 'screenshot' });
+  const storedPath = resolveLocalFilePath(stored.path);
+  expect(await Bun.file(storedPath).exists()).toBe(true);
+
+  const oldDate = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  getDb().run('UPDATE reports SET created_at = ? WHERE id IN (?, ?)', [
+    oldDate,
+    completed.id,
+    abandoned.id,
+  ]);
+  await settingsRepo.updateAll({ retentionDays: 0 });
+
+  expect((await reportsRepo.find({ projectId: project.id })).total).toBe(1);
+  for (const projectId of [undefined, project.id]) {
+    expect(await reportsRepo.getStats(projectId)).toMatchObject({
+      total: 1,
+      byStatus: { open: 1, resolved: 0 },
+      byPriority: { medium: 1, high: 0 },
+    });
+  }
+  expect(await reportsRepo.countByProject(project.id)).toBe(1);
+  expect(reportsRepo.countByProjectAndStatus()).toEqual([
+    { projectId: project.id, status: 'open', count: 1 },
+  ]);
+  expect((await reportsRepo.latestCreatedAtPerProject())[project.id]).toBe(oldDate);
+  expect((await projectsRepo.findById(project.id))?.reportsCount).toBe(1);
+  expect(dashboardRepo.countOpen(project.id, DEFAULT_WORKFLOW_SCOPE)).toBe(1);
+  expect(await githubSyncService.getUnsyncedCount(project.id)).toBe(1);
+  expect(await githubSyncService.getUnsyncedReportIds(project.id)).toEqual([completed.id]);
+
+  expect(await cleanupService.cleanupOldReports()).toEqual({ deleted: 1, errors: 0 });
+  expect(await reportsRepo.findById(abandoned.id, { includePending: true })).toBeNull();
+  expect(await filesRepo.findByReportId(abandoned.id)).toEqual([]);
+  expect(await Bun.file(storedPath).exists()).toBe(false);
+  expect(await reportsRepo.findById(completed.id)).not.toBeNull();
+  expect(await reportsRepo.findById(recent.id, { includePending: true })).not.toBeNull();
 });

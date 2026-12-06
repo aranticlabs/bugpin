@@ -6,6 +6,9 @@ export function pendingWidgetSubmissionKey(submissionId: string): string {
 }
 
 export function completedWidgetSubmissionSql(table: 'reports' | 'r' = 'reports'): string {
-  const column = `${table}.submission_id`;
-  return `(${column} IS NULL OR ${column} NOT GLOB '${PENDING_SUBMISSION_PREFIX}*')`;
+  return `(${table}.submission_id IS NULL OR NOT (${pendingWidgetSubmissionSql(table)}))`;
+}
+
+export function pendingWidgetSubmissionSql(table: 'reports' | 'r' = 'reports'): string {
+  return `${table}.submission_id GLOB '${PENDING_SUBMISSION_PREFIX}*'`;
 }

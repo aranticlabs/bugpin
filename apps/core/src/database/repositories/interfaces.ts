@@ -63,7 +63,7 @@ export interface IReportsRepository {
     byStatus: Record<ReportStatus, number>;
     byPriority: Record<ReportPriority, number>;
   }>;
-  findIdsOlderThan(days: number): Promise<string[]>;
+  findIdsOlderThan(days: number, options?: { pendingOnly: boolean }): Promise<string[]>;
   updateGitHubSyncStatus(
     id: string,
     data: {

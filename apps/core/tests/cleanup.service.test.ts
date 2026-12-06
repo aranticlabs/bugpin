@@ -56,12 +56,17 @@ afterEach(() => {
 });
 
 describe('cleanupService.cleanupOldReports', () => {
-  it('skips cleanup when retention is set to 0', async () => {
+  it('checks only abandoned widget submissions when retention is set to 0', async () => {
     settingsRepo.getAll = async () =>
       ({
         retentionDays: 0,
       }) as AppSettings;
 
+    reportsRepo.findIdsOlderThan = async (days, options) => {
+      expect(days).toBe(1);
+      expect(options?.pendingOnly).toBe(true);
+      return [];
+    };
     const result = await cleanupService.cleanupOldReports();
 
     expect(result).toEqual({ deleted: 0, errors: 0 });

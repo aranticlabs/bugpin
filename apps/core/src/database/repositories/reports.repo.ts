@@ -1,6 +1,6 @@
 import { getDb, transaction } from '../database.js';
 import { readReportAnnotations } from '../report-annotations.js';
-import { completedWidgetSubmissionSql } from '../widget-submissions.js';
+import { completedWidgetSubmissionSql, pendingWidgetSubmissionSql } from '../widget-submissions.js';
 import { DEFAULT_WORKFLOW_SCOPE, statusInCategories, type WorkflowScope } from '../workflow-sql.js';
 import { generateReportId } from '../../utils/id.js';
 import type { CreateReportData } from './interfaces.js';
@@ -841,7 +841,9 @@ export const reportsRepo = {
   async countByProject(projectId: string): Promise<number> {
     const db = getDb();
     const result = db
-      .query('SELECT COUNT(*) as count FROM reports WHERE project_id = ?')
+      .query(
+        `SELECT COUNT(*) as count FROM reports WHERE project_id = ? AND ${completedSubmission}`
+      )
       .get(projectId) as { count: number };
     return result.count;
   },
@@ -849,14 +851,18 @@ export const reportsRepo = {
   countByProjectAndStatus(): { projectId: string; status: ReportStatus; count: number }[] {
     return getDb()
       .query(
-        'SELECT project_id AS projectId, status, COUNT(*) AS count FROM reports GROUP BY project_id, status'
+        `SELECT project_id AS projectId, status, COUNT(*) AS count FROM reports
+         WHERE ${completedSubmission} GROUP BY project_id, status`
       )
       .all() as { projectId: string; status: ReportStatus; count: number }[];
   },
 
   async latestCreatedAtPerProject(): Promise<Record<string, string>> {
     const rows = getDb()
-      .query('SELECT project_id, MAX(created_at) as latest FROM reports GROUP BY project_id')
+      .query(
+        `SELECT project_id, MAX(created_at) as latest FROM reports
+         WHERE ${completedSubmission} GROUP BY project_id`
+      )
       .all() as { project_id: string; latest: string }[];
     return Object.fromEntries(rows.map((row) => [row.project_id, row.latest]));
   },
@@ -870,7 +876,7 @@ export const reportsRepo = {
     byPriority: Record<ReportPriority, number>;
   }> {
     const db = getDb();
-    const whereClause = projectId ? 'WHERE project_id = ?' : '';
+    const whereClause = `WHERE ${completedSubmission}${projectId ? ' AND project_id = ?' : ''}`;
     const params = projectId ? [projectId] : [];
 
     const total = (
@@ -1016,15 +1022,16 @@ export const reportsRepo = {
   /**
    * Find report IDs older than a specified number of days
    */
-  async findIdsOlderThan(days: number): Promise<string[]> {
+  async findIdsOlderThan(days: number, options?: { pendingOnly: boolean }): Promise<string[]> {
     const db = getDb();
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - days);
     const cutoffIso = cutoffDate.toISOString();
 
-    const rows = db.query('SELECT id FROM reports WHERE created_at < ?').all(cutoffIso) as {
-      id: string;
-    }[];
+    const pending = options?.pendingOnly ? ` AND ${pendingWidgetSubmissionSql()}` : '';
+    const rows = db
+      .query<{ id: string }, [string]>(`SELECT id FROM reports WHERE created_at < ?${pending}`)
+      .all(cutoffIso);
 
     return rows.map((row) => row.id);
   },
@@ -1093,7 +1100,10 @@ export const reportsRepo = {
     const db = getDb();
 
     const rows = db
-      .query('SELECT * FROM reports WHERE project_id = ? AND github_sync_status IS NULL')
+      .query(
+        `SELECT * FROM reports WHERE project_id = ? AND github_sync_status IS NULL
+         AND ${completedSubmission}`
+      )
       .all(projectId) as ReportRow[];
 
     return rows.map(mapRowToReport);

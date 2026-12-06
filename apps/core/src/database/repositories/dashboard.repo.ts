@@ -1,4 +1,5 @@
 import { getDb } from '../database.js';
+import { completedWidgetSubmissionSql } from '../widget-submissions.js';
 import {
   priorityRank,
   statusInCategories,
@@ -118,9 +119,10 @@ const LIVE_PROJECT = `EXISTS (
 )`;
 
 function scope(projectId: string | undefined): { sql: string; params: string[] } {
+  const visible = `AND ${LIVE_PROJECT} AND ${completedWidgetSubmissionSql('r')}`;
   return projectId
-    ? { sql: `AND r.project_id = ? AND ${LIVE_PROJECT}`, params: [projectId] }
-    : { sql: `AND ${LIVE_PROJECT}`, params: [] };
+    ? { sql: `AND r.project_id = ? ${visible}`, params: [projectId] }
+    : { sql: visible, params: [] };
 }
 
 function mapAttention(row: AttentionDbRow): AttentionRow {
