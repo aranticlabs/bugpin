@@ -1,4 +1,5 @@
 import { toCanvas } from 'html-to-image';
+import { getViewportElement } from '../lib/page-geometry';
 import { withCaptureClone } from './capture-clone';
 import { prepareClone } from './clone-preparation';
 import { copiedStyleProperties, recordCustomProperties } from './clone-styles';
@@ -510,11 +511,7 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
   // This prevents race conditions if user scrolls during font/image loading
   let scrollX = window.scrollX || window.pageXOffset || 0;
   let scrollY = window.scrollY || window.pageYOffset || 0;
-  // In quirks mode the body reports the viewport size and the root reports the page size.
-  const viewportElement =
-    document.compatMode === 'BackCompat' && document.body
-      ? document.body
-      : document.documentElement;
+  const viewportElement = getViewportElement();
   let viewportWidth = viewportElement.clientWidth;
   let viewportHeight = viewportElement.clientHeight;
 

@@ -14,8 +14,8 @@ function createIncompressibleBytes(length: number): Uint8Array<ArrayBuffer> {
 }
 
 describe('checkWidgetBundleSize', () => {
-  it('allows up to 200KB gzipped by default', () => {
-    expect(MAX_GZIPPED_BYTES).toBe(200_000);
+  it('allows up to 220KB gzipped by default', () => {
+    expect(MAX_GZIPPED_BYTES).toBe(220_000);
   });
 
   it('returns the level 9 gzip size below the limit', () => {

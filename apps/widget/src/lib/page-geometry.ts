@@ -1,3 +1,5 @@
+import type { PageMarkRect } from '@shared/page-marks';
+
 export type Axis = 'x' | 'y';
 
 export interface Box {
@@ -23,11 +25,42 @@ function isSet(value: string | undefined): boolean {
   return !!value && value !== 'none';
 }
 
-function parentInFlatTree(element: Element): Element | null {
+function parentInFlatTree(element: Element, openShadowOnly = false): Element | null {
   if (element.assignedSlot) return element.assignedSlot;
   if (element.parentElement) return element.parentElement;
   const parent = element.parentNode;
-  return parent && 'host' in parent ? (parent as ShadowRoot).host : null;
+  if (!parent || !('host' in parent)) return null;
+  const shadow = parent as ShadowRoot;
+  return openShadowOnly && shadow.mode !== 'open' ? null : shadow.host;
+}
+
+export function closestAcrossShadow(element: Element, selector: string): Element | null {
+  for (
+    let ancestor: Element | null = element;
+    ancestor;
+    ancestor = parentInFlatTree(ancestor, true)
+  ) {
+    if (ancestor.matches(selector)) return ancestor;
+  }
+  return null;
+}
+
+export function getViewportElement(): HTMLElement {
+  // In quirks mode the body reports the viewport size and the root reports the page size.
+  return document.compatMode === 'BackCompat' && document.body
+    ? document.body
+    : document.documentElement;
+}
+
+export function normalizeViewportRect(rect: Box): PageMarkRect {
+  const { clientWidth, clientHeight } = getViewportElement();
+  const normalizeEdge = (edge: number, size: number) =>
+    size > 0 ? Math.max(0, Math.min(edge, size)) / size : 0;
+  const x = normalizeEdge(rect.left, clientWidth);
+  const y = normalizeEdge(rect.top, clientHeight);
+  const right = normalizeEdge(rect.left + rect.width, clientWidth);
+  const bottom = normalizeEdge(rect.top + rect.height, clientHeight);
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
 }
 
 function establishesFixedContainingBlock(style: CSSStyleDeclaration): boolean {
