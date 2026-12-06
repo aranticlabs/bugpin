@@ -1,9 +1,11 @@
 import {
   DEFAULT_DIAGNOSTIC_SETTINGS,
   type DiagnosticSettings,
+  type PageMarkElement,
   type PrivacySettings,
   type ProjectSettings,
   type ReportMetadata,
+  type SubmittedReportAnnotations,
   type UserActivityCapturePolicy,
 } from '@shared/types';
 import { redactSensitiveText, stripUrlQueryAndFragment } from '@shared/privacy';
@@ -53,7 +55,41 @@ function sanitizeMetadata(metadata: ReportMetadata, minimizeUrls: boolean): Repo
   };
 }
 
+function sanitizeMarkElement(element: PageMarkElement): PageMarkElement {
+  return {
+    ...element,
+    selector: redactSensitiveText(element.selector),
+    shadowHostSelectors: element.shadowHostSelectors?.map(redactSensitiveText),
+    text: element.text === undefined ? undefined : redactSensitiveText(element.text),
+    testAttribute: element.testAttribute && {
+      name: element.testAttribute.name,
+      value: redactSensitiveText(element.testAttribute.value),
+    },
+  };
+}
+
 export const privacyPolicyService = {
+  sanitizeAnnotations(
+    annotations: SubmittedReportAnnotations,
+    privacy: PrivacySettings | undefined
+  ): SubmittedReportAnnotations {
+    if (!annotations.pageMarks) return annotations;
+
+    return {
+      ...annotations,
+      pageMarks: annotations.pageMarks.map((group) => ({
+        ...group,
+        page: {
+          ...group.page,
+          url: sanitizeUrl(group.page.url, privacy?.euPrivacyMode === true) ?? '',
+        },
+        marks: group.marks.map((mark) =>
+          mark.element ? { ...mark, element: sanitizeMarkElement(mark.element) } : mark
+        ),
+      })),
+    };
+  },
+
   resolveUserActivityPolicy(
     privacy: PrivacySettings | undefined,
     projectSettings: ProjectSettings,

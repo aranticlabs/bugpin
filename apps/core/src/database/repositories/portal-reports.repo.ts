@@ -2,6 +2,7 @@ import { getDb, transaction } from '../database.js';
 import type {
   FileType,
   MessageAuthorKind,
+  ReportAnnotations,
   ReportPriority,
   ReportStatus,
   ProjectSettings,
@@ -9,6 +10,7 @@ import type {
 import type { PortalReportSort } from '@shared/portal-types';
 import type { PortalReportCursor } from '../../utils/portal-schemas.js';
 import { portalSetting } from '../reporter-portal-sql.js';
+import { readReportAnnotations } from '../report-annotations.js';
 
 const enabledProject = `p.deleted_at IS NULL AND p.is_active = 1 AND ${portalSetting('p', 'enabled')} = 1`;
 const visibleReport = `r.reporter_id = ? AND ${enabledProject}`;
@@ -87,6 +89,7 @@ export interface ListRow extends SummaryRow {
 interface DetailRow extends SummaryRow {
   description: string | null;
   metadata: string | null;
+  annotations?: ReportAnnotations;
   handedOver: number;
   assigneeName: string | null;
   allowNewReports: number | null;
@@ -297,10 +300,10 @@ export const portalReportsRepo = {
 
   detail(reportId: string, scope: PortalScope): DetailRow | null {
     const { where, params } = scoped(scope);
-    return getDb()
-      .query<DetailRow, string[]>(
+    const row = getDb()
+      .query<Omit<DetailRow, 'annotations'> & { annotations: string | null }, string[]>(
         `SELECT ${summaryColumns(scope)},
-      r.original_description AS description, r.metadata, ${handedOver} AS handedOver,
+      r.original_description AS description, r.metadata, r.annotations, ${handedOver} AS handedOver,
       u.name AS assigneeName,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
       json_extract(p.settings, '$.notifyReporter') AS notifyReporter,
@@ -309,6 +312,7 @@ export const portalReportsRepo = {
       WHERE ${where} AND r.id = ?`
       )
       .get(...params, reportId);
+    return row && { ...row, annotations: readReportAnnotations(row.annotations) };
   },
 
   messages(reportId: string): MessageRow[] {

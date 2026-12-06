@@ -117,6 +117,11 @@ export interface PortalStatusEvent {
   createdAt: string;
 }
 
+export interface PortalPageMarkNotes {
+  fileId: string;
+  marks: Array<{ number: number; note: string }>;
+}
+
 export interface PortalReportDetail {
   id: string;
   title: string;
@@ -128,6 +133,7 @@ export interface PortalReportDetail {
   createdAt: string;
   updatedAt: string;
   files: PortalFile[];
+  pageMarkNotes: PortalPageMarkNotes[];
   messages: PortalMessage[];
   statusEvents: PortalStatusEvent[];
   /** Null for reports created in the portal, which capture no technical context */

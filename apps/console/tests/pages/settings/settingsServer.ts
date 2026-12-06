@@ -54,6 +54,8 @@ const baseSettings: Settings = {
     maxVideoUploadSizeMb: 50,
     maxVideoUploadMbPerDay: 2048,
     enableScreenRecording: false,
+    enableLiveAnnotation: true,
+    liveAnnotationSelectorAttributes: ['data-testid', 'data-cy', 'data-test', 'data-qa'],
     allowRecordingMicrophone: false,
     maxRecordingDurationSeconds: 180,
     recordingQuality: 'standard',

@@ -4,6 +4,7 @@ import { isValidHexColor, isValidUrl, normalizeUrl } from '../utils/validators.j
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
 import { EMAIL_LEGAL_FOOTER_MAX_LENGTH } from '@shared/email-content';
 import { reporterPortalLimitsSchema } from '../utils/reporter-portal-limits.js';
+import { liveAnnotationSelectorAttributesSchema } from '../utils/live-annotation-settings.js';
 import {
   ACHIEVEMENT_IDS,
   DASHBOARD_RANGES,
@@ -249,6 +250,11 @@ const widgetDialogColorsSchema = z
   })
   .strict();
 
+const liveAnnotationScreenshotFields = {
+  enableLiveAnnotation: z.boolean().optional(),
+  liveAnnotationSelectorAttributes: liveAnnotationSelectorAttributesSchema.optional(),
+};
+
 const projectScreenshotSchema = z
   .object({
     useScreenCaptureAPI: z.boolean().optional(),
@@ -257,6 +263,7 @@ const projectScreenshotSchema = z
     maxVideoUploadSizeMb: z.number().int().min(1).max(100).optional(),
     maxVideoUploadMbPerDay: z.number().int().min(0).max(1048576).optional(),
     enableScreenRecording: z.boolean().optional(),
+    ...liveAnnotationScreenshotFields,
     allowRecordingMicrophone: z.boolean().optional(),
     maxRecordingDurationSeconds: z.number().int().min(10).max(600).optional(),
     recordingQuality: z.enum(RECORDING_QUALITIES).optional(),
@@ -624,7 +631,7 @@ export const schemas = {
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
     // Custom workflow, priorities, and channels go through their dedicated endpoints.
     settings: z
-      .record(z.string(), z.unknown())
+      .looseObject({ screenshot: z.looseObject(liveAnnotationScreenshotFields).nullish() })
       .refine(
         (settings) =>
           !('workflow' in settings) &&
@@ -917,6 +924,7 @@ export const schemas = {
           maxVideoUploadSizeMb: z.number().int().min(1).max(100).optional(),
           maxVideoUploadMbPerDay: z.number().int().min(0).max(1048576).optional(),
           enableScreenRecording: z.boolean().optional(),
+          ...liveAnnotationScreenshotFields,
           allowRecordingMicrophone: z.boolean().optional(),
           maxRecordingDurationSeconds: z.number().int().min(10).max(600).optional(),
           recordingQuality: z.enum(RECORDING_QUALITIES).optional(),
