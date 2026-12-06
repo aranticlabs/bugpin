@@ -9,7 +9,6 @@ import { reportersService } from './reporters.service.js';
 
 let cleanupInterval: ReturnType<typeof setInterval> | null = null;
 let initialCleanupTimeout: ReturnType<typeof setTimeout> | null = null;
-const ABANDONED_SUBMISSION_AGE_DAYS = 1;
 
 async function runScheduledCleanup(): Promise<void> {
   await cleanupOldReports();
@@ -19,23 +18,28 @@ async function runScheduledCleanup(): Promise<void> {
 }
 
 /**
- * Delete expired reports, or only abandoned widget submissions when retention is disabled.
+ * Delete reports older than the configured retention period
  */
 async function cleanupOldReports(): Promise<{ deleted: number; errors: number }> {
   const settings = await settingsRepo.getAll();
   const retentionDays = settings.retentionDays;
 
-  const pendingOnly = retentionDays === 0;
-  const ageDays = pendingOnly ? ABANDONED_SUBMISSION_AGE_DAYS : retentionDays;
-  logger.info('Starting data retention cleanup', { ageDays, pendingOnly });
-  const oldReportIds = await reportsRepo.findIdsOlderThan(ageDays, { pendingOnly });
+  // Skip cleanup if retention is set to 0 (never delete)
+  if (retentionDays === 0) {
+    logger.info('Data retention cleanup skipped (retention set to 0 = never delete)');
+    return { deleted: 0, errors: 0 };
+  }
+
+  logger.info('Starting data retention cleanup', { retentionDays });
+
+  const oldReportIds = await reportsRepo.findIdsOlderThan(retentionDays);
 
   if (oldReportIds.length === 0) {
     logger.info('No reports to clean up');
     return { deleted: 0, errors: 0 };
   }
 
-  logger.info(`Found ${oldReportIds.length} reports older than ${ageDays} days`);
+  logger.info(`Found ${oldReportIds.length} reports older than ${retentionDays} days`);
 
   const result = await deleteReportsByIds(oldReportIds);
 

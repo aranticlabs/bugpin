@@ -10,11 +10,8 @@ import {
   wrapLegacyTooltipText,
 } from '../../utils/wrap-legacy-localized-string.js';
 import { portalSetting } from '../reporter-portal-sql.js';
-import { pendingWidgetSubmissionSql } from '../widget-submissions.js';
 
-const projectColumns = `projects.*, reports_count - (
-  SELECT COUNT(*) FROM reports WHERE reports.project_id = projects.id AND ${pendingWidgetSubmissionSql()}
-) AS completed_reports_count`;
+// Database Row Type
 
 interface ProjectRow {
   id: string;
@@ -23,7 +20,7 @@ interface ProjectRow {
   api_key_prefix: string;
   api_key: string;
   settings: string;
-  completed_reports_count: number;
+  reports_count: number;
   is_active: number;
   position: number;
   created_at: string;
@@ -68,7 +65,7 @@ function mapRowToProject(row: ProjectRow): Project {
     name: row.name,
     apiKey: row.api_key || row.api_key_prefix, // Full key if available, otherwise prefix for legacy projects
     settings: applySettingsDefaults(parsed),
-    reportsCount: row.completed_reports_count,
+    reportsCount: row.reports_count,
     isActive: row.is_active === 1,
     position: row.position,
     createdAt: row.created_at,
@@ -150,7 +147,7 @@ export const projectsRepo = {
   async findById(id: string): Promise<Project | null> {
     const db = getDb();
     const row = db
-      .query(`SELECT ${projectColumns} FROM projects WHERE id = ? AND deleted_at IS NULL`)
+      .query('SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL')
       .get(id) as ProjectRow | null;
     return row ? mapRowToProject(row) : null;
   },
@@ -163,7 +160,7 @@ export const projectsRepo = {
     const db = getDb();
     const apiKeyHash = hashApiKey(apiKey);
     const row = db
-      .query(`SELECT ${projectColumns} FROM projects WHERE api_key_hash = ? AND deleted_at IS NULL`)
+      .query('SELECT * FROM projects WHERE api_key_hash = ? AND deleted_at IS NULL')
       .get(apiKeyHash) as ProjectRow | null;
     return row ? mapRowToProject(row) : null;
   },
@@ -175,7 +172,7 @@ export const projectsRepo = {
     const db = getDb();
     const whereClause = includeDeleted ? '' : 'WHERE deleted_at IS NULL';
     const rows = db
-      .query(`SELECT ${projectColumns} FROM projects ${whereClause} ORDER BY position ASC`)
+      .query(`SELECT * FROM projects ${whereClause} ORDER BY position ASC`)
       .all() as ProjectRow[];
     return rows.map(mapRowToProject);
   },
