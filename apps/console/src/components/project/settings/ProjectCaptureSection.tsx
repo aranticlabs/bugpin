@@ -1,5 +1,9 @@
 import type { AppSettings } from '@shared/types';
 import { DiagnosticsSettingsForm, resolveDiagnosticSettings } from '../../DiagnosticsSettingsForm';
+import {
+  LiveAnnotationSettingsForm,
+  resolveLiveAnnotationSettings,
+} from '../../LiveAnnotationSettingsForm';
 import { RecordingSettingsForm, resolveRecordingSettings } from '../../RecordingSettingsForm';
 import { ScreenshotSettingsForm, resolveScreenshotSettings } from '../../ScreenshotSettingsForm';
 import { SectionCard } from '../../settings/SectionCard';
@@ -23,6 +27,8 @@ export function ProjectCaptureSection({
     screenshotSettings,
     useCustomRecording,
     recordingSettings,
+    useCustomLiveAnnotation,
+    liveAnnotationSettings,
     useCustomDiagnostics,
     diagnosticSettings,
   } = form;
@@ -33,6 +39,7 @@ export function ProjectCaptureSection({
         <TabsTrigger value="screenshot">Screenshot</TabsTrigger>
         <TabsTrigger value="recording">Recording</TabsTrigger>
         <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
+        <TabsTrigger value="live-annotation">Live annotation</TabsTrigger>
       </TabsList>
       <TabsContent value="screenshot" forceMount className="mt-0">
         <SectionCard
@@ -123,6 +130,44 @@ export function ProjectCaptureSection({
               defaults={globalSettings?.diagnostics}
               euPrivacyMode={globalSettings?.privacy?.euPrivacyMode}
               disabled={!useCustomDiagnostics}
+            />
+          </InheritedFields>
+        </SectionCard>
+      </TabsContent>
+      <TabsContent value="live-annotation" forceMount className="mt-0">
+        <SectionCard
+          section="liveAnnotation"
+          badge={!useCustomLiveAnnotation && <InheritedBadge />}
+          action={
+            <CustomSwitch
+              id="use-custom-live-annotation"
+              label="Use custom Live annotation settings"
+              checked={useCustomLiveAnnotation}
+              onCheckedChange={(checked) =>
+                update({
+                  useCustomLiveAnnotation: checked,
+                  liveAnnotationSettings: checked
+                    ? resolveLiveAnnotationSettings(liveAnnotationSettings, globalSettings)
+                    : {},
+                })
+              }
+            />
+          }
+        >
+          <InheritedFields custom={useCustomLiveAnnotation} defaultsPath={CAPTURE_DEFAULTS_PATH}>
+            <LiveAnnotationSettingsForm
+              value={
+                useCustomLiveAnnotation
+                  ? liveAnnotationSettings
+                  : {
+                      enableLiveAnnotation: globalSettings?.screenshot.enableLiveAnnotation,
+                      liveAnnotationSelectorAttributes:
+                        globalSettings?.screenshot.liveAnnotationSelectorAttributes,
+                    }
+              }
+              onChange={(next) => update({ liveAnnotationSettings: next })}
+              inherited={useCustomLiveAnnotation ? globalSettings?.screenshot : undefined}
+              disabled={!useCustomLiveAnnotation}
             />
           </InheritedFields>
         </SectionCard>

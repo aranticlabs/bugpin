@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
-import { renderWithQuery, screen, userEvent, waitFor } from '../../utils';
+import { renderWithQuery, screen, userEvent, waitFor, within } from '../../utils';
 import {
   UnsavedChangesBar,
   UnsavedChangesProvider,
@@ -400,12 +400,13 @@ describe('ProjectSettingsPanel', () => {
 
     renderWithQuery(<Harness initial="capture" />);
 
-    expect(await screen.findAllByText('Inherited')).toHaveLength(1);
+    // Diagnostics and Live annotation inherit the project defaults.
+    expect(await screen.findAllByText('Inherited')).toHaveLength(2);
     expect(screen.getByText('Recording fields')).toHaveAttribute('data-disabled', 'false');
 
     await user.click(screen.getByRole('switch', { name: /use custom recording settings/i }));
 
-    expect(screen.getAllByText('Inherited')).toHaveLength(2);
+    expect(screen.getAllByText('Inherited')).toHaveLength(3);
     expect(screen.getByText('Recording fields')).toHaveAttribute('data-disabled', 'true');
   });
 
@@ -574,7 +575,7 @@ describe('ProjectSettingsPanel', () => {
 
     renderWithQuery(<Harness initial="capture" />);
 
-    expect(await screen.findAllByRole('link', { name: 'Edit project defaults' })).toHaveLength(3);
+    expect(await screen.findAllByRole('link', { name: 'Edit project defaults' })).toHaveLength(4);
     await user.click(screen.getByRole('switch', { name: /use custom screenshot settings/i }));
     expect(screen.getByText('Screenshot fields')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -590,6 +591,67 @@ describe('ProjectSettingsPanel', () => {
         }),
       });
     });
+  });
+
+  it('overrides Live annotation per project and shows the inherited selector list when its list is empty', async () => {
+    setupMockResponses(notificationDefaults);
+    const base = mockGet.getMockImplementation()!;
+    mockGet.mockImplementation(async (url: string) => {
+      const response = await base(url);
+      if (url !== '/settings') return response;
+      return {
+        data: {
+          settings: {
+            ...response.data.settings,
+            screenshot: {
+              enableLiveAnnotation: true,
+              liveAnnotationSelectorAttributes: ['data-testid', 'data-qa'],
+            },
+          },
+        },
+      };
+    });
+    const user = userEvent.setup();
+    renderWithQuery(<Harness initial="capture" />);
+
+    await user.click(await screen.findByRole('tab', { name: 'Live annotation' }));
+    const attributeNames = () =>
+      within(screen.getByRole('list', { name: 'Preferred selector attributes' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    await waitFor(() => expect(attributeNames()).toEqual(['data-testid', 'data-qa']));
+    expect(screen.getByRole('switch', { name: 'Live annotation' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Live annotation' })).toBeChecked();
+
+    await user.click(screen.getByRole('switch', { name: /use custom live annotation settings/i }));
+    expect(
+      screen.queryByRole('list', { name: 'Preferred selector attributes' })
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('inherited-selector-attributes')).toHaveTextContent(
+      'Empty, so the project defaults apply: data-testid, data-qa'
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Preferred selector attributes' }),
+      'data-cy{Enter}'
+    );
+    expect(attributeNames()).toEqual(['data-cy']);
+    expect(screen.queryByTestId('inherited-selector-attributes')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Live annotation' }));
+    expect(screen.getByRole('textbox', { name: 'Preferred selector attributes' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
+        settings: expect.objectContaining({
+          screenshot: {
+            ...baseProject.settings.screenshot,
+            enableLiveAnnotation: false,
+            liveAnnotationSelectorAttributes: ['data-cy'],
+          },
+        }),
+      })
+    );
   });
 
   it('gives the launcher button and the dialog colors their own tab and preview', async () => {

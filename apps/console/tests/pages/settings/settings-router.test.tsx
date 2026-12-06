@@ -237,11 +237,16 @@ describe('SettingsRouter', () => {
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
-  it('splits /settings/widget-defaults/capture into Screenshot, Recording and Diagnostics tabs', async () => {
+  it('splits /settings/widget-defaults/capture into Screenshot, Recording, Diagnostics and Live annotation tabs', async () => {
     renderSettings('/settings/widget-defaults/capture');
 
     const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Screenshot', 'Recording', 'Diagnostics']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Screenshot',
+      'Recording',
+      'Diagnostics',
+      'Live annotation',
+    ]);
     expect(screen.getByRole('tab', { name: 'Screenshot' })).toHaveAttribute('data-state', 'active');
   });
 

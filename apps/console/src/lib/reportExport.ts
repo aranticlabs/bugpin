@@ -2,6 +2,8 @@ import type {
   ConsoleError,
   ExportFormat,
   NetworkError,
+  PageMark,
+  PageMarkPage,
   Report,
   StorageKeys,
   UserActivity,
@@ -14,6 +16,7 @@ export type ExportSection =
   | 'summary'
   | 'environment'
   | 'page'
+  | 'liveAnnotation'
   | 'console'
   | 'network'
   | 'userActivity'
@@ -24,6 +27,7 @@ export interface ExportSectionToggles {
   summary: boolean;
   environment: boolean;
   page: boolean;
+  liveAnnotation: boolean;
   console: boolean;
   network: boolean;
   userActivity: boolean;
@@ -50,6 +54,7 @@ export function defaultSectionToggles(): ExportSectionToggles {
     summary: true,
     environment: true,
     page: true,
+    liveAnnotation: true,
     console: true,
     network: true,
     userActivity: true,
@@ -102,6 +107,14 @@ interface NormalizedReport {
   networkErrors: NetworkError[];
   userActivity: UserActivity[];
   storageKeys: StorageKeys;
+  pageMarks: ExportPageMarkGroup[];
+}
+
+interface ExportPageMarkGroup {
+  fileId: string;
+  filename: string;
+  page: PageMarkPage;
+  marks: PageMark[];
 }
 
 function normalizeReport(report: Report, opts: ExportOptions): NormalizedReport {
@@ -128,6 +141,15 @@ function normalizeReport(report: Report, opts: ExportOptions): NormalizedReport 
     }
     return next;
   });
+
+  const pageMarks: ExportPageMarkGroup[] = (report.annotations?.pageMarks ?? [])
+    .filter((group) => group.marks.length > 0)
+    .map((group) => ({
+      fileId: group.fileId,
+      filename: group.filename,
+      page: { ...group.page, url: stripQs ? stripQueryString(group.page.url) : group.page.url },
+      marks: [...group.marks].sort((a, b) => a.number - b.number),
+    }));
 
   const storageKeys: StorageKeys = {
     cookies: metadata.storageKeys?.cookies ?? [],
@@ -168,6 +190,7 @@ function normalizeReport(report: Report, opts: ExportOptions): NormalizedReport 
     networkErrors,
     userActivity,
     storageKeys,
+    pageMarks,
   };
 }
 
@@ -204,6 +227,90 @@ function hasReporterContent(n: NormalizedReport): boolean {
   return Boolean(n.reporterName || n.reporterEmail);
 }
 
+function countMarks(groups: ExportPageMarkGroup[]): number {
+  return groups.reduce((total, group) => total + group.marks.length, 0);
+}
+
+function markCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'mark' : 'marks'}`;
+}
+
+function singleLine(value: string): string {
+  return value.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim();
+}
+
+/** A Markdown code span that stays intact when the value itself contains backticks */
+function inlineCode(value: string): string {
+  const text = singleLine(value);
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longestRun + 1);
+  return longestRun > 0 ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
+}
+
+function testAttributeLabel(attribute: { name: string; value: string }): string {
+  return `${attribute.name}="${attribute.value}"`;
+}
+
+function liveAnnotationMarkdown(groups: ExportPageMarkGroup[]): string {
+  const lines: string[] = [`## Live annotation (${markCountLabel(countMarks(groups))})`];
+  for (const group of groups) {
+    lines.push('');
+    lines.push(`### Screenshot ${singleLine(group.filename)}`);
+    lines.push(`- **Page:** ${inlineCode(group.page.url)}`);
+    lines.push('');
+    for (const mark of group.marks) {
+      const note = mark.note ? singleLine(mark.note) : '_No note_';
+      lines.push(`${mark.number}. ${note}`);
+      const element = mark.element;
+      if (!element) {
+        lines.push('   - **Element:** Region');
+        continue;
+      }
+      const attribute = element.testAttribute
+        ? ` · ${inlineCode(testAttributeLabel(element.testAttribute))}`
+        : '';
+      lines.push(`   - **Element:** ${inlineCode(element.tag)}${attribute}`);
+      if (element.text) lines.push(`   - **Text:** "${singleLine(element.text)}"`);
+      if (element.shadowHostSelectors?.length) {
+        lines.push(
+          `   - **Shadow host path:** ${element.shadowHostSelectors.map(inlineCode).join(' › ')}`
+        );
+      }
+      lines.push(`   - **Selector:** ${inlineCode(element.selector)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function liveAnnotationPlain(groups: ExportPageMarkGroup[]): string {
+  const lines: string[] = [`LIVE ANNOTATION (${markCountLabel(countMarks(groups))})`];
+  for (const group of groups) {
+    lines.push('');
+    lines.push(`Screenshot: ${singleLine(group.filename)}`);
+    lines.push(`Page: ${singleLine(group.page.url)}`);
+    for (const mark of group.marks) {
+      lines.push(`#${mark.number} ${mark.note ? singleLine(mark.note) : '(no note)'}`);
+      const element = mark.element;
+      if (!element) {
+        lines.push('   Element: Region');
+        continue;
+      }
+      const attribute = element.testAttribute
+        ? ` [${singleLine(testAttributeLabel(element.testAttribute))}]`
+        : '';
+      lines.push(`   Element: ${singleLine(element.tag)}${attribute}`);
+      if (element.text) lines.push(`   Text: "${singleLine(element.text)}"`);
+      if (element.shadowHostSelectors?.length) {
+        lines.push(
+          `   Shadow host path: ${element.shadowHostSelectors.map(singleLine).join(' > ')}`
+        );
+      }
+      lines.push(`   Selector: ${singleLine(element.selector)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 function joinSections(parts: string[]): string {
   return parts.filter((part) => part.length > 0).join('\n\n');
 }
@@ -234,6 +341,10 @@ export function toMarkdown(report: Report, opts: ExportOptions): string {
     if (typeof n.pageLoadTime === 'number') lines.push(`- **Load time:** ${n.pageLoadTime}ms`);
     if (n.timezone) lines.push(`- **Timezone:** ${n.timezone}`);
     parts.push(lines.join('\n'));
+  }
+
+  if (opts.sections.liveAnnotation && n.pageMarks.length > 0) {
+    parts.push(liveAnnotationMarkdown(n.pageMarks));
   }
 
   if (opts.sections.environment && hasEnvironmentContent(n)) {
@@ -330,6 +441,10 @@ export function toPlain(report: Report, opts: ExportOptions): string {
     parts.push(lines.join('\n'));
   }
 
+  if (opts.sections.liveAnnotation && n.pageMarks.length > 0) {
+    parts.push(liveAnnotationPlain(n.pageMarks));
+  }
+
   if (opts.sections.environment && hasEnvironmentContent(n)) {
     const lines: string[] = ['ENVIRONMENT'];
     if (n.browser) lines.push(`Browser: ${n.browser.name} ${n.browser.version}`.trim());
@@ -395,6 +510,10 @@ const AI_PROMPT_PREAMBLE = [
   'Please investigate the following bug report. Identify the most likely root cause based on the',
   'available evidence (console errors, network failures, user activity, environment), explain your',
   'reasoning, and suggest concrete next steps a developer can take to reproduce and fix the issue.',
+  'If the report has a Live annotation section, treat the annotated page elements (the notes, CSS',
+  'selectors, test attributes, and page URLs of the numbered marks) as primary evidence alongside',
+  'console and network errors, and use the selectors and test attributes to find the affected',
+  'elements in the code.',
   'If the evidence is insufficient, list the specific information you would need to investigate further.',
 ].join(' ');
 
@@ -429,6 +548,10 @@ export function toJson(report: Report, opts: ExportOptions): string {
       pageLoadTime: n.pageLoadTime,
       timezone: n.timezone,
     };
+  }
+
+  if (opts.sections.liveAnnotation && n.pageMarks.length > 0) {
+    payload.pageMarks = n.pageMarks;
   }
 
   if (opts.sections.environment && hasEnvironmentContent(n)) {
@@ -545,6 +668,11 @@ export function renderExport(report: Report, format: ExportFormat, opts: ExportO
 export function sectionCount(report: Report, section: ExportSection): number | null {
   const metadata = report.metadata ?? ({} as Report['metadata']);
   switch (section) {
+    case 'liveAnnotation':
+      return (report.annotations?.pageMarks ?? []).reduce(
+        (total, group) => total + group.marks.length,
+        0
+      );
     case 'console':
       return metadata.consoleErrors?.length ?? 0;
     case 'network':

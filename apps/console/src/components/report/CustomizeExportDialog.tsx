@@ -39,6 +39,7 @@ const SECTION_OPTIONS: Array<{ key: ExportSection; label: string }> = [
   { key: 'summary', label: 'Summary' },
   { key: 'environment', label: 'Environment' },
   { key: 'page', label: 'Page context' },
+  { key: 'liveAnnotation', label: 'Live annotation' },
   { key: 'console', label: 'Console output' },
   { key: 'network', label: 'Network errors' },
   { key: 'userActivity', label: 'User activity' },

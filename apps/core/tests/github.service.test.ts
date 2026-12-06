@@ -276,6 +276,166 @@ describe('github service', () => {
     });
   }
 
+  describe('Live annotation section', () => {
+    const page = {
+      url: 'https://shop.example/checkout',
+      scrollX: 0,
+      scrollY: 0,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      devicePixelRatio: 1,
+    };
+    const screenshot: FileRecord = {
+      id: 'file_1',
+      reportId: baseReport.id,
+      messageId: null,
+      uploadedByReporterId: null,
+      type: 'screenshot',
+      filename: 'checkout.png',
+      path: '/checkout.png',
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      createdAt: baseReport.createdAt,
+    };
+
+    async function issueBodyFor(report: Report & { files?: FileRecord[] }): Promise<string> {
+      let issueBody = '';
+      fetchStub = async (_url, init) => {
+        issueBody = (JSON.parse(init?.body as string) as { body: string }).body;
+        return Response.json({ number: 1, html_url: 'https://github.com/org/repo/issues/1' });
+      };
+      const result = await createGitHubIssue(report, {
+        owner: 'org',
+        repo: 'repo',
+        accessToken: 'token',
+      });
+      expect(result.success).toBe(true);
+      return issueBody;
+    }
+
+    function sectionOf(body: string): string {
+      const start = body.indexOf('### Live annotation');
+      expect(start).toBeGreaterThanOrEqual(0);
+      const end = body.indexOf('\n### ', start + 1);
+      return body.slice(start, end === -1 ? undefined : end);
+    }
+
+    it('lists each marked screenshot with numbered marks, notes, test attributes and selectors', async () => {
+      const body = await issueBodyFor({
+        ...baseReport,
+        files: [screenshot],
+        annotations: {
+          version: 1,
+          pageMarks: [
+            {
+              fileId: 'file_1',
+              filename: 'submitted.png',
+              page,
+              marks: [
+                { number: 2, note: 'Wrong spacing', rect: { x: 0, y: 0, width: 1, height: 1 } },
+                {
+                  number: 1,
+                  note: 'Button overlaps price',
+                  rect: { x: 0, y: 0, width: 0.5, height: 0.5 },
+                  element: {
+                    selector: 'button.buy-now',
+                    shadowHostSelectors: ['shop-app'],
+                    tag: 'button',
+                    testAttribute: { name: 'data-testid', value: 'buy-now' },
+                  },
+                },
+              ],
+            },
+            {
+              fileId: 'file_gone',
+              filename: 'cart.png',
+              page,
+              marks: [
+                {
+                  number: 1,
+                  rect: { x: 0, y: 0, width: 1, height: 1 },
+                  element: { selector: 'li', tag: 'li' },
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const section = sectionOf(body);
+      expect(section).toContain('**Screenshot:** checkout.png');
+      expect(section).toContain('**Screenshot:** cart.png');
+      expect(section).toContain('**Page:** <code>https://shop.example/checkout</code>');
+      expect(section).toContain('| # | Note | Element | Selector |');
+      expect(section).toContain(
+        '| 1 | Button overlaps price | <code>button</code> <code>data-testid=&#34;buy-now&#34;</code> | <code>shop-app</code> › <code>button.buy-now</code> |'
+      );
+      expect(section).toContain('| 2 | Wrong spacing | Region |  |');
+      expect(section.indexOf('| 1 | Button')).toBeLessThan(section.indexOf('| 2 | Wrong'));
+      expect(body.indexOf('### Live annotation')).toBeLessThan(body.indexOf('*Reported via'));
+    });
+
+    it('adds no section to reports without marks', async () => {
+      for (const annotations of [
+        undefined,
+        { version: 1 as const },
+        { version: 1 as const, pageMarks: [] },
+      ]) {
+        const body = await issueBodyFor({ ...baseReport, annotations });
+        expect(body).not.toContain('Live annotation');
+      }
+    });
+
+    it('escapes hostile values so they cannot break the table or inject markup', async () => {
+      const hostile =
+        'a | b `code` **bold** [x](javascript:alert(1)) <img src=x onerror=alert(1)>\n| 9 | injected | row |\r\n# Heading $x$ ~~s~~ \\|';
+      const body = await issueBodyFor({
+        ...baseReport,
+        files: [{ ...screenshot, filename: '<b>shot</b>|.png' }],
+        annotations: {
+          version: 1,
+          pageMarks: [
+            {
+              fileId: 'file_1',
+              filename: 'x.png',
+              page: { ...page, url: `https://shop.example/?q=${hostile}` },
+              marks: [
+                {
+                  number: 1,
+                  note: hostile,
+                  rect: { x: 0, y: 0, width: 1, height: 1 },
+                  element: {
+                    selector: hostile,
+                    shadowHostSelectors: [hostile],
+                    tag: 'div',
+                    testAttribute: { name: 'data-testid', value: hostile },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const section = sectionOf(body);
+      const rows = section.split('\n').filter((line) => line.startsWith('|'));
+      expect(rows).toHaveLength(3);
+      // Every row keeps exactly the five column separators of the four columns.
+      for (const row of rows) expect(row.split('|')).toHaveLength(6);
+      expect(section).not.toContain('<img');
+      expect(section).not.toContain('<b>');
+      expect(section).not.toContain('**bold**');
+      expect(section).not.toContain('`');
+      expect(section).not.toContain('](');
+      expect(section).not.toContain('\n# Heading');
+      expect(section).not.toContain('$x$');
+      expect(section).not.toMatch(/\| 9 \| injected/);
+      expect(section).toContain('&#124; 9 &#124; injected');
+      expect(section).toContain('&#60;img src=x onerror=alert&#40;1&#41;&#62;');
+      expect(section).toContain('**Screenshot:** &#60;b&#62;shot&#60;/b&#62;&#124;.png');
+      const sectionLines = section.split('\n');
+      expect(sectionLines.filter((line) => line.startsWith('**')).length).toBe(2);
+    });
+  });
+
   it('treats a non-boolean public video setting as disabled', async () => {
     let issueBody = '';
     fetchStub = async (_url, init) => {

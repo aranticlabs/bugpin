@@ -1,4 +1,5 @@
 import { githubFileMarkdown } from './github-markdown.js';
+import { buildLiveAnnotationSection } from './github-live-annotation.js';
 import { logger } from '../../utils/logger.js';
 import { settingsRepo } from '../../database/repositories/settings.repo.js';
 import { readStoredFile } from '../../storage/files.js';
@@ -337,6 +338,8 @@ ${report.description || 'No description provided.'}
 | Timestamp | ${metadata.timestamp || report.createdAt} |
 | Priority | ${report.priority} |
 `;
+
+  body += buildLiveAnnotationSection(report.annotations, report.files);
 
   // Add console errors if present
   if (metadata.consoleErrors && metadata.consoleErrors.length > 0) {
