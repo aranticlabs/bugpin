@@ -1,5 +1,6 @@
 import type {
   Report,
+  ReportAnnotations,
   ReportFilter,
   ReportStatus,
   ReportPriority,
@@ -39,7 +40,7 @@ export interface CreateReportData {
   status?: ReportStatus;
   priority?: ReportPriority;
   assignedTo?: string;
-  annotations?: object;
+  annotations?: ReportAnnotations;
   metadata: ReportMetadata;
   reporterEmail?: string;
   reporterName?: string;

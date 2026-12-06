@@ -2,6 +2,7 @@ import { getDb, transaction } from '../database.js';
 import type {
   FileType,
   MessageAuthorKind,
+  ReportAnnotations,
   ReportPriority,
   ReportStatus,
   ProjectSettings,
@@ -9,6 +10,7 @@ import type {
 import type { PortalReportSort } from '@shared/portal-types';
 import type { PortalReportCursor } from '../../utils/portal-schemas.js';
 import { portalSetting } from '../reporter-portal-sql.js';
+import { readReportAnnotations } from '../report-annotations.js';
 
 const enabledProject = `p.deleted_at IS NULL AND p.is_active = 1 AND ${portalSetting('p', 'enabled')} = 1`;
 const visibleReport = `r.reporter_id = ? AND ${enabledProject}`;
@@ -45,11 +47,14 @@ const listColumns = `(SELECT COUNT(*) FROM report_messages m WHERE ${visibleMess
 const latestMessage = `LEFT JOIN report_messages lm ON lm.id = (SELECT m.id FROM report_messages m
   WHERE ${visibleMessage} ORDER BY julianday(m.created_at) DESC, m.id DESC LIMIT 1)`;
 
-// Ownership history stores the previous owner as a reporter id or, for a claim, as an email.
+// Ownership history stores a reporter ID or the previous claimable email.
 const handedOver = `EXISTS (SELECT 1 FROM report_history h WHERE h.report_id = r.id
   AND h.action IN ('owner_assigned', 'owner_removed', 'claimable_set')
-  AND h.old_value IS NOT NULL AND instr(h.old_value, '@') = 0
-  AND h.old_value IS NOT r.reporter_id)`;
+  AND h.old_value IS NOT NULL
+  AND h.old_value IS NOT CASE
+    WHEN instr(h.old_value, '@') > 0 THEN COALESCE(owner.email, r.claimable_email)
+    ELSE r.reporter_id
+  END)`;
 
 const sortColumn: Record<PortalReportSort, { column: string; descending: boolean }> = {
   updated: { column: 'r.updated_at', descending: true },
@@ -87,6 +92,7 @@ export interface ListRow extends SummaryRow {
 interface DetailRow extends SummaryRow {
   description: string | null;
   metadata: string | null;
+  annotations?: ReportAnnotations;
   handedOver: number;
   assigneeName: string | null;
   allowNewReports: number | null;
@@ -297,18 +303,20 @@ export const portalReportsRepo = {
 
   detail(reportId: string, scope: PortalScope): DetailRow | null {
     const { where, params } = scoped(scope);
-    return getDb()
-      .query<DetailRow, string[]>(
+    const row = getDb()
+      .query<Omit<DetailRow, 'annotations'> & { annotations: string | null }, string[]>(
         `SELECT ${summaryColumns(scope)},
-      r.original_description AS description, r.metadata, ${handedOver} AS handedOver,
+      r.original_description AS description, r.metadata, r.annotations, ${handedOver} AS handedOver,
       u.name AS assigneeName,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
       json_extract(p.settings, '$.notifyReporter') AS notifyReporter,
       json_extract(p.settings, '$.reporterNotifications.messagingEnabled') AS messagingEnabled
       FROM ${reportTables} LEFT JOIN users u ON u.id = r.assigned_to
+      LEFT JOIN reporters owner ON owner.id = r.reporter_id
       WHERE ${where} AND r.id = ?`
       )
       .get(...params, reportId);
+    return row && { ...row, annotations: readReportAnnotations(row.annotations) };
   },
 
   messages(reportId: string): MessageRow[] {

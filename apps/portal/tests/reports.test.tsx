@@ -63,6 +63,7 @@ const detail: PortalReportDetail = {
   ...summary,
   description: '<script>alert(1)</script>\nSee https://example.test/help',
   assigneeName: 'Anna',
+  pageMarkNotes: [],
   files: [
     {
       id: 'video',

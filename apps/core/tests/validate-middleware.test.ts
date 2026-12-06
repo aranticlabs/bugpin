@@ -207,6 +207,32 @@ describe('validate middleware', () => {
     ).toBe(false);
   });
 
+  it('validates Live annotation settings for global and project requests', () => {
+    const atLimit = Array.from({ length: 10 }, (_, index) => `data-test${index}`);
+    const parse = [
+      (screenshot: object) => schemas.updateSettings.safeParse({ screenshot }),
+      (screenshot: object) => schemas.updateProject.safeParse({ settings: { screenshot } }),
+      (screenshot: object) =>
+        schemas.createProject.safeParse({ name: 'BugPin', settings: { screenshot } }),
+    ];
+    for (const validate of parse) {
+      for (const attributes of [[], atLimit, [`data-${'a'.repeat(59)}`]]) {
+        expect(
+          validate({ enableLiveAnnotation: false, liveAnnotationSelectorAttributes: attributes })
+            .success
+        ).toBe(true);
+      }
+      for (const attributes of [
+        [...atLimit, 'data-extra'],
+        ['aria-label'],
+        [`data-${'a'.repeat(60)}`],
+      ]) {
+        expect(validate({ liveAnnotationSelectorAttributes: attributes }).success).toBe(false);
+      }
+      expect(validate({ enableLiveAnnotation: 'false' }).success).toBe(false);
+    }
+  });
+
   it('accepts only boolean public video link settings in integration configs', () => {
     const config = { owner: 'org', repo: 'repo', accessToken: 'token' };
     const create = (publicVideoLinks: unknown) =>

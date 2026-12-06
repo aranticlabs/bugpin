@@ -1,4 +1,5 @@
 import { getDb, transaction } from '../database.js';
+import { readReportAnnotations } from '../report-annotations.js';
 import { DEFAULT_WORKFLOW_SCOPE, statusInCategories, type WorkflowScope } from '../workflow-sql.js';
 import { generateReportId } from '../../utils/id.js';
 import type { CreateReportData } from './interfaces.js';
@@ -344,7 +345,7 @@ function mapRowToReport(row: ReportRow & { project_name?: string }): Report {
     description: row.description ?? undefined,
     status: row.status,
     priority: row.priority,
-    annotations: row.annotations ? JSON.parse(row.annotations) : undefined,
+    annotations: readReportAnnotations(row.annotations),
     metadata: JSON.parse(row.metadata) as ReportMetadata,
     reporterEmail: row.reporter_email ?? undefined,
     reporterName: row.reporter_name ?? undefined,

@@ -49,8 +49,11 @@ import type { ChannelSettings } from '@shared/channels';
 import { workflowService } from './workflow.service.js';
 import { prioritiesService } from './priorities.service.js';
 import { channelsService } from './channels.service.js';
+import { privacyPolicyService } from './privacy-policy.service.js';
+import { resolveLiveAnnotationSettings } from '../utils/live-annotation-settings.js';
 import type {
   Report,
+  ReportAnnotations,
   ReportFilter,
   ReportStatus,
   ReportPriority,
@@ -63,6 +66,7 @@ import type {
   FileRecord,
   LocaleCode,
   Project,
+  SubmittedReportAnnotations,
 } from '@shared/types';
 import type { MediaMetadata } from '@shared/media-metadata';
 
@@ -81,7 +85,7 @@ export interface CreateReportInput {
   description?: string;
   priority?: ReportPriority;
   files?: MediaFile[];
-  annotations?: object;
+  annotations?: SubmittedReportAnnotations;
   metadata: ReportMetadata;
   reporterEmail?: string;
   reporterName?: string;
@@ -261,12 +265,9 @@ async function saveSubmittedFiles(
   files: MediaFile[] | undefined,
   strict: boolean,
   recordingPolicy: RecordingPolicy | undefined
-): Promise<Result<void>> {
-  if (!files?.length) {
-    return Result.ok(undefined);
-  }
-
-  for (const file of files) {
+): Promise<Result<Map<string, string | null>>> {
+  const savedImageIds = new Map<string, string | null>();
+  for (const file of files ?? []) {
     const fileType = determineFileType(file.mimeType);
 
     if (!strict) {
@@ -325,7 +326,7 @@ async function saveSubmittedFiles(
         data,
       });
 
-      await filesRepo.create({
+      const fileRecord = await filesRepo.create({
         reportId,
         type: fileType,
         filename: savedFile.filename,
@@ -339,9 +340,14 @@ async function saveSubmittedFiles(
         recordingQuality: file.isRecording ? file.recordingQuality : undefined,
       });
 
+      if (fileType === 'screenshot' && !file.isRecording) {
+        // A filename shared by multiple saved images cannot identify a single capture.
+        savedImageIds.set(file.filename, savedImageIds.has(file.filename) ? null : fileRecord.id);
+      }
+
       logger.info('Submitted file saved for report', {
         reportId,
-        fileId: savedFile.id,
+        fileId: fileRecord.id,
         type: fileType,
       });
     } catch (error) {
@@ -356,7 +362,27 @@ async function saveSubmittedFiles(
     }
   }
 
-  return Result.ok(undefined);
+  return Result.ok(savedImageIds);
+}
+
+function resolveAnnotationFiles(
+  annotations: SubmittedReportAnnotations,
+  savedImageIds: ReadonlyMap<string, string | null>
+): ReportAnnotations {
+  const pageMarks = annotations.pageMarks?.flatMap((group) => {
+    const fileId = savedImageIds.get(group.filename);
+    return fileId ? [{ ...group, fileId }] : [];
+  });
+  const canvasAnnotations = annotations.canvasAnnotations?.flatMap(({ filename, objects }) => {
+    if (filename === undefined) return [{ objects }];
+    const fileId = savedImageIds.get(filename);
+    return fileId ? [{ filename, objects, fileId }] : [];
+  });
+  return {
+    version: annotations.version,
+    ...(pageMarks?.length ? { pageMarks } : {}),
+    ...(canvasAnnotations?.length ? { canvasAnnotations } : {}),
+  };
 }
 
 async function createForProject(
@@ -367,7 +393,7 @@ async function createForProject(
     title: string;
     description?: string;
     priority?: ReportPriority;
-    annotations?: object;
+    annotations?: SubmittedReportAnnotations;
     metadata: ReportMetadata;
     reporterEmail?: string;
     reporterName?: string;
@@ -420,13 +446,27 @@ async function createForProject(
 
   const appSettings = await settingsCacheService.getAll();
   const portalEnabled = effectiveReporterPortal(project.settings, appSettings).enabled;
+  let annotations: SubmittedReportAnnotations | undefined;
+  if (input.annotations) {
+    const { enableLiveAnnotation } = resolveLiveAnnotationSettings(
+      appSettings.screenshot,
+      project.settings?.screenshot
+    );
+    const enabledAnnotations = enableLiveAnnotation
+      ? input.annotations
+      : {
+          version: input.annotations.version,
+          canvasAnnotations: input.annotations.canvasAnnotations,
+        };
+    annotations = privacyPolicyService.sanitizeAnnotations(enabledAnnotations, appSettings.privacy);
+  }
+
   const reportData: Omit<CreateReportData, 'status' | 'priority'> = {
     projectId: project.id,
     source: options.source,
     title: input.title.trim(),
     description: normalizeOptionalText(input.description),
     assignedTo,
-    annotations: input.annotations,
     metadata: input.metadata,
     reporterEmail,
     reporterName: normalizeOptionalText(input.reporterName),
@@ -478,7 +518,7 @@ async function createForProject(
     );
   });
   if (!inserted.success) return inserted;
-  const report = inserted.value;
+  let report = inserted.value;
 
   const recordingPolicy = input.files?.some((file) => file.isRecording)
     ? await resolveRecordingPolicy(project)
@@ -496,6 +536,24 @@ async function createForProject(
       await reportsRepo.delete(report.id);
     }
     return saveFilesResult;
+  }
+
+  if (annotations) {
+    const resolved = resolveAnnotationFiles(annotations, saveFilesResult.value);
+    const saved = Result.try(() =>
+      reportsRepo.transaction(() => {
+        reportsRepo.applyUpdate(report.id, { annotations: resolved });
+        return reportsRepo.findByIdSync(report.id);
+      })
+    );
+    if (saved.success && saved.value) {
+      report = saved.value;
+    } else {
+      logger.error('Failed to store submitted annotations', {
+        reportId: report.id,
+        reason: saved.success ? 'Report not found' : saved.error,
+      });
+    }
   }
 
   logger.info('Report created', {

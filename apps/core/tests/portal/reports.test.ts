@@ -8,6 +8,7 @@ import { filesRepo } from '../../src/database/repositories/files.repo';
 import { reportMessagesRepo } from '../../src/database/repositories/report-messages.repo';
 import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
 import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { reporterOwnershipService } from '../../src/services/reporter-ownership.service';
 import { settingsRepo } from '../../src/database/repositories/settings.repo';
 import { settingsCacheService } from '../../src/services/settings-cache.service';
 import { config } from '../../src/config';
@@ -26,6 +27,7 @@ import type {
   PortalStatusInfo,
 } from '../../../../packages/shared/src/portal-types';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
+import { pageMarkGroup } from '../fixtures/page-marks';
 
 let close: () => void;
 let app: ReturnType<typeof createPortalTestApp>;
@@ -460,6 +462,7 @@ it('keeps detail DTOs allowlisted and separates original files from visible mess
       'createdAt',
       'updatedAt',
       'files',
+      'pageMarkNotes',
       'messages',
       'statusEvents',
       'environment',
@@ -474,6 +477,7 @@ it('keeps detail DTOs allowlisted and separates original files from visible mess
     viewport: { width: 1920, height: 1080 },
     timezone: 'Europe/Berlin',
   });
+  expect(result.pageMarkNotes).toEqual([]);
   expect(Object.keys(result.messages[0]).sort()).toEqual(
     [
       'id',
@@ -521,6 +525,110 @@ it('marks only the authorized owner as seen without changing recency or staff ac
   expect(current.lastReporterActivityAt).toBe(past);
   expect(current.reporterActivitySeenAt).toBeUndefined();
   expect(current.ownerSeenAt).toBeDefined();
+});
+
+it('shows only numbered Live annotation notes to the original reporter', async () => {
+  const item = await report();
+  const annotated = await file(item.id);
+  const unnoted = await file(item.id);
+  const group = pageMarkGroup();
+  const mark = group.marks[0]!;
+  group.page.url = 'https://marks.example.com/private-page';
+  const pageMarks = [
+    { ...group, fileId: annotated.id, marks: [mark, { ...mark, number: 2, note: '' }] },
+    {
+      ...pageMarkGroup('unnoted.png'),
+      fileId: unnoted.id,
+      marks: [{ number: 1, rect: mark.rect }],
+    },
+  ];
+  await reportsRepo.update(item.id, {
+    annotations: {
+      version: 1,
+      pageMarks,
+      canvasAnnotations: [{ objects: [{ text: 'private canvas text' }] }],
+    },
+  });
+
+  const response = await request(`/reports/${item.id}`);
+  expect(response.status).toBe(200);
+  const serialized = await response.text();
+  const { report: result } = JSON.parse(serialized) as { report: PortalReportDetail };
+  expect(result.pageMarkNotes).toEqual([
+    { fileId: annotated.id, marks: [{ number: 1, note: 'Button overlaps price' }] },
+  ]);
+  for (const privateValue of [
+    '"selector"',
+    '"tag"',
+    '"text"',
+    '"testAttribute"',
+    '"shadowHostSelectors"',
+    '"rect"',
+    '#checkout',
+    'Checkout',
+    'marks.example.com',
+    'capture.png',
+    'private canvas text',
+  ]) {
+    expect(serialized).not.toContain(privateValue);
+  }
+
+  reporterOwnershipRepo.setOwner(item.id, other.id, null);
+  getDb().run(
+    `INSERT INTO report_history (id, report_id, action, old_value, new_value, created_at)
+     VALUES ('mark-owner-change', ?, 'owner_assigned', ?, ?, ?)`,
+    [item.id, owner.id, other.id, past]
+  );
+  expect((await detail(item.id, other.cookie)).pageMarkNotes).toEqual([]);
+});
+
+it('treats unversioned stored annotations as absent', async () => {
+  const item = await report();
+  const screenshot = await file(item.id);
+  getDb().run('UPDATE reports SET annotations = ? WHERE id = ?', [
+    JSON.stringify({ pageMarks: [{ ...pageMarkGroup(), fileId: screenshot.id }] }),
+    item.id,
+  ]);
+  expect((await reportsRepo.findById(item.id))?.annotations).toBeUndefined();
+  expect((await detail(item.id)).pageMarkNotes).toEqual([]);
+});
+
+it('keeps captured details and Live annotation notes for the original claimant', async () => {
+  const originalEmail = 'owner@example.com';
+  async function unclaimedReport() {
+    const item = await reportsRepo.create({
+      projectId,
+      title: 'Unclaimed annotated report',
+      metadata: {
+        timestamp: past,
+        url: 'https://shop.example.com/checkout',
+        device: { type: 'desktop', os: 'Linux' },
+      },
+      reporterEmail: originalEmail,
+      claimableEmail: originalEmail,
+    });
+    const screenshot = await file(item.id);
+    await reportsRepo.update(item.id, {
+      annotations: { version: 1, pageMarks: [{ ...pageMarkGroup(), fileId: screenshot.id }] },
+    });
+    return { id: item.id, fileId: screenshot.id };
+  }
+
+  const reassigned = await unclaimedReport();
+  Result.unwrap(reporterOwnershipService.set(reassigned.id, { reporterId: other.id }, 'staff'));
+  expect(await detail(reassigned.id, other.cookie)).toMatchObject({
+    pageMarkNotes: [],
+    environment: null,
+  });
+
+  const claimed = await unclaimedReport();
+  const originalReporter = login(originalEmail);
+  expect(await detail(claimed.id, originalReporter.cookie)).toMatchObject({
+    pageMarkNotes: [
+      { fileId: claimed.fileId, marks: [{ number: 1, note: 'Button overlaps price' }] },
+    ],
+    environment: { pageUrl: 'https://shop.example.com/checkout', os: 'Linux' },
+  });
 });
 
 it('ignores hidden staff messages for unread state and resets it on reassignment', async () => {
@@ -1035,7 +1143,7 @@ it('returns status changes with staff names and hides captured details of portal
        VALUES (?, ?, NULL, 'owner_assigned', ?, ?, ?)`,
       [id, item.id, from, owner.id, past]
     );
-  handOver('claimed', 'claim@example.com');
+  handOver('claimed', 'owner@example.com');
   handOver('returned', owner.id);
   expect((await detail(item.id)).environment).toMatchObject({ timezone: 'UTC' });
   handOver('reassigned', other.id);
