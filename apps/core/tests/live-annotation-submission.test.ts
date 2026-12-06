@@ -10,7 +10,7 @@ import { syncQueueService } from '../src/services/integrations/sync-queue.servic
 import { notificationsService } from '../src/services/notifications.service';
 import { reportsService } from '../src/services/reports.service';
 import { settingsCacheService } from '../src/services/settings-cache.service';
-import { createDefaultHooks } from '../src/types/ee-plugin';
+import { createDefaultHooks, type StorageProvider } from '../src/types/ee-plugin';
 import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
 import { Result } from '../src/utils/result';
 import type { Report, ReportAnnotations, ScreenshotSettings } from '@shared/types';
@@ -137,7 +137,7 @@ it('persists resolved annotations before returning the report or triggering inte
       title: 'Mixed media with Live annotation',
       metadata,
       mediaMetadata: [
-        { filename: before.filename, capturedAt: beforeAt },
+        { filename: before.filename, capturedAt: beforeAt, recordingQuality: 'high' },
         { filename: after.filename, capturedAt: afterAt },
       ],
       annotations: {
@@ -163,6 +163,7 @@ it('persists resolved annotations before returning the report or triggering inte
     `${import.meta.dir}/fixtures/video-remux/chrome-vp9.webm`
   ).bytes();
   form.append('recording', new File([recording], clip, { type: 'video/webm' }));
+  form.append('recording', new File([png], before.filename, { type: 'image/png' }));
   for (const filename of [
     before.filename,
     'rejected.png',
@@ -188,9 +189,10 @@ it('persists resolved annotations before returning the report or triggering inte
     'screenshot',
     'screenshot',
     'screenshot',
+    'screenshot',
     'video',
   ]);
-  const beforeFile = files.find((file) => file.capturedAt === beforeAt)!;
+  const beforeFile = files.find((file) => file.capturedAt === beforeAt && !file.recordingQuality)!;
   const afterFile = files.find((file) => file.capturedAt === afterAt)!;
   expect(beforeFile.filename).not.toBe(before.filename);
   expect(afterFile.filename).not.toBe(after.filename);
@@ -253,4 +255,88 @@ it('validates annotations before accepting reports with Live annotation disabled
     version: 1,
     canvasAnnotations: [{ ...canvas, fileId: file!.id }],
   });
+});
+
+it('retries an annotated submission after storage cleanup fails', async () => {
+  const project = await projectsRepo.create({ name: 'Retry annotation upload' });
+  await settingsRepo.updateAll({ s3Enabled: true });
+  settingsCacheService.invalidate();
+  const storedPaths = new Set<string>();
+  const remove = mock(async (path: string): Promise<Result<void>> => {
+    storedPaths.delete(path);
+    return Result.ok(undefined);
+  });
+  remove.mockResolvedValueOnce(Result.fail('Storage unavailable'));
+  remove.mockResolvedValueOnce(Result.fail('Storage unavailable'));
+  const provider: StorageProvider = {
+    acceptsUploads: () => true,
+    upload: async ({ key }) => {
+      storedPaths.add(`s3://bucket/${key}`);
+      return Result.ok({ key, url: `https://storage.example.com/${key}`, bucket: 'bucket' });
+    },
+    delete: remove,
+    read: async () => Result.fail('unused'),
+    exists: async (path) => Result.ok(storedPaths.has(path)),
+    testConnection: async () => Result.ok(undefined),
+    getStatus: async () => Result.ok({ enabled: true, configured: true }),
+  };
+  const notifyNewReport = spyOn(notificationsService, 'notifyNewReport');
+  registerEEHooks({ ...createDefaultHooks(), getStorageProvider: () => provider });
+  const fileCreate = spyOn(filesRepo, 'create');
+  const complete = spyOn(reportsRepo, 'completeAnnotatedSubmission').mockImplementationOnce(() => {
+    throw new Error('Annotation storage unavailable');
+  });
+  const group = pageMarkGroup();
+  const submissionId = 'retry-annotations';
+  const submit = () => {
+    const form = new FormData();
+    form.set(
+      'data',
+      JSON.stringify({
+        title: 'Retry an incomplete Live annotation submission',
+        metadata,
+        submissionId,
+        annotations: { version: 1, pageMarks: [group] },
+      })
+    );
+    form.append('media', new File([png], group.filename, { type: 'image/png' }));
+    return app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey },
+      body: form,
+    });
+  };
+
+  const failed = await submit();
+  expect(failed.status).toBe(503);
+  expect(await failed.json()).toMatchObject({ error: 'ANNOTATIONS_SAVE_FAILED' });
+  const firstReportId = fileCreate.mock.calls[0]![0].reportId;
+  const [firstFile] = await filesRepo.findByReportId(firstReportId);
+  expect(firstFile?.path).toStartWith('s3://bucket/');
+  expect((await reportsRepo.findById(firstReportId))?.annotations).toBeUndefined();
+  expect(reportsService.findIdByWidgetSubmission(project.id, submissionId)).toBeNull();
+
+  const blocked = await submit();
+  expect(blocked.status).toBe(503);
+  expect(remove).toHaveBeenCalledTimes(2);
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(notifyNewReport).not.toHaveBeenCalled();
+  expect(await filesRepo.findByReportId(firstReportId)).toEqual([firstFile]);
+
+  const accepted = await submit();
+  expect(accepted.status).toBe(201);
+  const { reportId } = (await accepted.json()) as { reportId: string };
+  expect(await reportsRepo.findById(firstReportId)).toBeNull();
+  expect(storedPaths.has(firstFile!.path)).toBe(false);
+  const [file] = await filesRepo.findByReportId(reportId);
+  expect((await reportsRepo.findById(reportId))?.annotations?.pageMarks).toEqual([
+    { ...group, fileId: file!.id },
+  ]);
+  expect(notifyNewReport).toHaveBeenCalledTimes(1);
+
+  const duplicate = await submit();
+  expect(duplicate.status).toBe(200);
+  expect(await duplicate.json()).toMatchObject({ reportId, duplicate: true });
+  expect(complete).toHaveBeenCalledTimes(2);
+  expect(notifyNewReport).toHaveBeenCalledTimes(1);
 });

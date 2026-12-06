@@ -53,6 +53,11 @@ const handedOver = `EXISTS (SELECT 1 FROM report_history h WHERE h.report_id = r
   AND h.old_value IS NOT NULL AND instr(h.old_value, '@') = 0
   AND h.old_value IS NOT r.reporter_id)`;
 
+const claimableHandover = `EXISTS (SELECT 1 FROM report_history h WHERE h.report_id = r.id
+  AND h.action IN ('owner_assigned', 'owner_removed', 'claimable_set')
+  AND instr(h.old_value, '@') > 0
+  AND h.old_value IS NOT COALESCE(owner.email, r.claimable_email))`;
+
 const sortColumn: Record<PortalReportSort, { column: string; descending: boolean }> = {
   updated: { column: 'r.updated_at', descending: true },
   newest: { column: 'r.created_at', descending: true },
@@ -91,6 +96,7 @@ interface DetailRow extends SummaryRow {
   metadata: string | null;
   annotations?: ReportAnnotations;
   handedOver: number;
+  claimableHandedOver: number;
   assigneeName: string | null;
   allowNewReports: number | null;
   notifyReporter: number | null;
@@ -304,11 +310,13 @@ export const portalReportsRepo = {
       .query<Omit<DetailRow, 'annotations'> & { annotations: string | null }, string[]>(
         `SELECT ${summaryColumns(scope)},
       r.original_description AS description, r.metadata, r.annotations, ${handedOver} AS handedOver,
+      ${claimableHandover} AS claimableHandedOver,
       u.name AS assigneeName,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
       json_extract(p.settings, '$.notifyReporter') AS notifyReporter,
       json_extract(p.settings, '$.reporterNotifications.messagingEnabled') AS messagingEnabled
       FROM ${reportTables} LEFT JOIN users u ON u.id = r.assigned_to
+      LEFT JOIN reporters owner ON owner.id = r.reporter_id
       WHERE ${where} AND r.id = ?`
       )
       .get(...params, reportId);

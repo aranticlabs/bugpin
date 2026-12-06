@@ -488,7 +488,8 @@ widget.post(
         });
 
         if (!result.success) {
-          return c.json({ success: false, error: result.code, message: result.error }, 400);
+          const status = result.code === 'ANNOTATIONS_SAVE_FAILED' ? 503 : 400;
+          return c.json({ success: false, error: result.code, message: result.error }, status);
         }
 
         return c.json(

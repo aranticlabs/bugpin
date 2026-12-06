@@ -8,6 +8,7 @@ import { filesRepo } from '../../src/database/repositories/files.repo';
 import { reportMessagesRepo } from '../../src/database/repositories/report-messages.repo';
 import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
 import { reporterAuthService } from '../../src/services/reporter-auth.service';
+import { reporterOwnershipService } from '../../src/services/reporter-ownership.service';
 import { settingsRepo } from '../../src/database/repositories/settings.repo';
 import { settingsCacheService } from '../../src/services/settings-cache.service';
 import { config } from '../../src/config';
@@ -590,6 +591,34 @@ it('treats unversioned stored annotations as absent', async () => {
   ]);
   expect((await reportsRepo.findById(item.id))?.annotations).toBeUndefined();
   expect((await detail(item.id)).pageMarkNotes).toEqual([]);
+});
+
+it('keeps Live annotation notes for an original claimant and hides them after staff reassignment', async () => {
+  const originalEmail = 'owner@example.com';
+  async function unclaimedReport() {
+    const item = await reportsRepo.create({
+      projectId,
+      title: 'Unclaimed annotated report',
+      metadata: { timestamp: past },
+      reporterEmail: originalEmail,
+      claimableEmail: originalEmail,
+    });
+    const screenshot = await file(item.id);
+    await reportsRepo.update(item.id, {
+      annotations: { version: 1, pageMarks: [{ ...pageMarkGroup(), fileId: screenshot.id }] },
+    });
+    return { id: item.id, fileId: screenshot.id };
+  }
+
+  const reassigned = await unclaimedReport();
+  Result.unwrap(reporterOwnershipService.set(reassigned.id, { reporterId: other.id }, 'staff'));
+  expect((await detail(reassigned.id, other.cookie)).pageMarkNotes).toEqual([]);
+
+  const claimed = await unclaimedReport();
+  const originalReporter = login(originalEmail);
+  expect((await detail(claimed.id, originalReporter.cookie)).pageMarkNotes).toEqual([
+    { fileId: claimed.fileId, marks: [{ number: 1, note: 'Button overlaps price' }] },
+  ]);
 });
 
 it('ignores hidden staff messages for unread state and resets it on reassignment', async () => {
