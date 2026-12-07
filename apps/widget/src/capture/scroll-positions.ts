@@ -223,6 +223,8 @@ export function recordScrollPositions(
   // the page places relative to an element outside it, so such a box is not scrolled.
   const keepUnscrolled = (element: HTMLElement) => {
     const container = element.offsetParent;
+    // Without an offset parent the element is not rendered, so it cannot end up misplaced.
+    if (!container) return;
     for (let ancestor = parentOf(element); ancestor; ancestor = parentOf(ancestor)) {
       const snapshot = unpositioned.get(ancestor);
       if (snapshot) {
