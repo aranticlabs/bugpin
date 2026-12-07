@@ -17,7 +17,8 @@ const INTERACTIVE_ROLE =
   /^(?:button|checkbox|combobox|gridcell|link|listbox|menuitem(?:checkbox|radio)?|option|radio|scrollbar|searchbox|slider|spinbutton|switch|tab|textbox|treeitem)$/;
 const GENERATED_ID =
   /^(?::r[\da-z]+:|_[rR]_[\da-z]+_|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|\d+|[\da-f]{8,})$|^(?:css-|sc-|radix-|mui-|ember\d|react-select-\d)/i;
-const GENERATED_CLASS = /^(?:css-|sc-)|[\[\]]|-\(|__+[\da-z]{5,}$/i;
+const GENERATED_CLASS = /^(?:css-|sc-)|[\[\]]|-\(/i;
+const CSS_MODULES_HASH = /__+(?=[\w-]*[A-Z\d])[\w-]{5,}$/;
 const MAX_COMPACT_LEVELS = 5;
 
 function isSafe(value: string): boolean {
@@ -29,9 +30,8 @@ function uniqueMatch(root: SelectorRoot, selector: string): Element | null {
   try {
     const matches = root.querySelectorAll(selector);
     return matches.length === 1 ? matches[0] : null;
-  } catch (error) {
-    if (error instanceof Error && error.name === 'SyntaxError') return null;
-    throw error;
+  } catch {
+    return null;
   }
 }
 
@@ -52,13 +52,17 @@ function* preferredValues(element: Element, attributes: PreferredAttributes) {
   }
 }
 
-function* directSelectors(element: Element, attributes: PreferredAttributes, escapeTag: string) {
+function* stableSelectors(element: Element, attributes: PreferredAttributes) {
   for (const { name, value } of preferredValues(element, attributes)) {
     if (isSafe(value)) yield attributeSelector(name, value);
   }
 
   const { id } = element;
   if (id && !GENERATED_ID.test(id) && isSafe(id)) yield `#${window.CSS.escape(id)}`;
+}
+
+function* directSelectors(element: Element, attributes: PreferredAttributes) {
+  yield* stableSelectors(element, attributes);
 
   if (closestAcrossShadow(element, PRIVATE)) return;
   const role = element.getAttribute('role');
@@ -71,13 +75,14 @@ function* directSelectors(element: Element, attributes: PreferredAttributes, esc
   )
     return;
 
+  const tag = window.CSS.escape(element.localName);
   const name = element.getAttribute('name');
-  if (name && isSafe(name)) yield `${escapeTag}${attributeSelector('name', name)}`;
+  if (name && isSafe(name)) yield `${tag}${attributeSelector('name', name)}`;
 
   const label = element.getAttribute('aria-label');
   if (label && isSafe(label)) {
     const labelSelector = attributeSelector('aria-label', label);
-    yield `${escapeTag}${labelSelector}`;
+    yield `${tag}${labelSelector}`;
     if (role && isSafe(role)) yield `${attributeSelector('role', role)}${labelSelector}`;
   }
 }
@@ -85,15 +90,20 @@ function* directSelectors(element: Element, attributes: PreferredAttributes, esc
 function compactSelector(
   element: Element,
   fits: (selector: string) => boolean,
-  limit: number
+  limit: number,
+  anchor: Element | null = null
 ): string | undefined {
   let tags = '';
   let withClasses = '';
   let node: Element | null = element;
-  for (let depth = 0; node && depth < MAX_COMPACT_LEVELS; depth++, node = node.parentElement) {
+  for (
+    let depth = 0;
+    node && node !== anchor && depth < MAX_COMPACT_LEVELS;
+    depth++, node = node.parentElement
+  ) {
     const tag = window.CSS.escape(node.localName);
     const classes = Array.from(node.classList)
-      .filter((name) => !GENERATED_CLASS.test(name) && isSafe(name))
+      .filter((name) => !GENERATED_CLASS.test(name) && !CSS_MODULES_HASH.test(name) && isSafe(name))
       .map((name) => `.${window.CSS.escape(name)}`)
       .filter((name) => name.length < limit);
     let compound = tag;
@@ -109,6 +119,28 @@ function compactSelector(
     }
     tags = tags ? `${tag} > ${tags}` : tag;
     withClasses = withClasses ? `${compound} > ${withClasses}` : compound;
+  }
+  return undefined;
+}
+
+function anchoredSelector(
+  element: Element,
+  attributes: PreferredAttributes,
+  fits: (selector: string) => boolean,
+  limit: number
+): string | undefined {
+  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    for (const anchor of stableSelectors(ancestor, attributes)) {
+      const remainingLength = limit - anchor.length - 1;
+      if (remainingLength < 1) continue;
+      const suffix = compactSelector(
+        element,
+        (part) => fits(`${anchor} ${part}`),
+        remainingLength,
+        ancestor
+      );
+      if (suffix) return `${anchor} ${suffix}`;
+    }
   }
   return undefined;
 }
@@ -167,15 +199,13 @@ function findSelector(
 ): string | undefined {
   const fits = (selector: string) =>
     selector.length <= limit && isSafe(selector) && uniqueMatch(root, selector) === element;
-  for (const selector of directSelectors(
-    element,
-    attributes,
-    window.CSS.escape(element.localName)
-  )) {
+  for (const selector of directSelectors(element, attributes)) {
     if (fits(selector)) return redactSensitiveText(selector);
   }
   const selector =
-    compactSelector(element, fits, limit) ?? positionalSelector(element, root, fits, limit);
+    compactSelector(element, fits, limit) ??
+    anchoredSelector(element, attributes, fits, limit) ??
+    positionalSelector(element, root, fits, limit);
   return selector === undefined ? undefined : redactSensitiveText(selector);
 }
 

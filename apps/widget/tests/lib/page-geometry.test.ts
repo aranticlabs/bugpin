@@ -212,6 +212,16 @@ describe('normalizeViewportRect', () => {
       height: 0,
     });
   });
+
+  it('returns finite zero coordinates when the viewport has no size', () => {
+    scrollable(document.documentElement, { clientWidth: 0, clientHeight: 0 });
+    expect(normalizeViewportRect({ left: 20, top: -10, width: 100, height: 50 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
+  });
 });
 
 describe('viewportScrolls', () => {

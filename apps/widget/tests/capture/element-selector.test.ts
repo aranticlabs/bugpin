@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { PAGE_MARK_LIMITS, type PageMarkElement } from '@shared/page-marks';
+import { JSDOM } from 'jsdom';
 import { describeElement, resolveMarkElement } from '../../src/capture/element-selector';
 import { installDom } from '../helpers/dom';
 
@@ -99,6 +100,38 @@ describe('describeElement', () => {
     const target = document.body.querySelector('button')!;
     target.className = 'w-[100px] [&>span]:block Button_root__U5mdE css-17mke sc-frJXu';
     expect(describeTarget(target).selector).toBe('.cart > button');
+  });
+
+  it('uses a stable BEM class', () => {
+    document.body.innerHTML = '<div class="card__title"></div><div></div>';
+    const target = document.body.firstElementChild!;
+    const description = describeTarget(target);
+    expect(description.selector).toBe('.card__title');
+    expect(resolveMarkElement(description)).toBe(target);
+  });
+
+  it.each(['Button_root__u5mde', 'Button_root__UmdEe', 'Button_root__U5-dE', 'Button_root__U5_dE'])(
+    'skips a CSS Modules hash in %s',
+    (className) => {
+      document.body.innerHTML = `<button class="${className}"></button><button></button>`;
+      expect(describeTarget(document.body.firstElementChild!).selector).toBe(
+        'button:nth-of-type(1)'
+      );
+    }
+  );
+
+  it.each([
+    ['id="left"', '#left button'],
+    ['data-testid="left" id="fallback"', '[data-testid="left"] button'],
+  ])('anchors a compact selector to a distant ancestor with %s', (attributes, expected) => {
+    const branch = `${'<div><div></div>'.repeat(44)}<button></button>${'</div>'.repeat(44)}`;
+    document.body.innerHTML = `<section ${attributes}>${branch}</section><section>${branch}</section>`;
+    const target = document.body.querySelector('button')!;
+    target.parentElement!.id = ':r42:';
+    target.parentElement!.setAttribute('data-cy', 'person@example.com');
+    const description = describeTarget(target);
+    expect(description.selector).toBe(expected);
+    expect(resolveMarkElement(description)).toBe(target);
   });
 
   it('does not use semantic attributes on a noninteractive element', () => {
@@ -299,6 +332,33 @@ describe('resolveMarkElement', () => {
       expect(
         resolveMarkElement({ shadowHostSelectors: [selector], selector: 'button' })
       ).toBeNull();
+    }
+  });
+
+  it('returns null when the browser throws while querying a document or shadow root', () => {
+    const host = shadowHost(document.body, 'host');
+    const shadow = host.shadowRoot!;
+    shadow.innerHTML = '<button></button>';
+    const foreign = new JSDOM('', { runScripts: 'outside-only' });
+    const queryDocument = document.querySelectorAll.bind(document);
+    try {
+      Object.defineProperty(document, 'querySelectorAll', {
+        value: (selector: string) => {
+          if (selector === 'div')
+            throw new foreign.window.DOMException('Invalid selector', 'SyntaxError');
+          return queryDocument(selector);
+        },
+      });
+      expect(resolveMarkElement({ selector: 'div' })).toBeNull();
+
+      Object.defineProperty(shadow, 'querySelectorAll', {
+        value: () => {
+          throw new Error('Selector evaluation failed');
+        },
+      });
+      expect(resolveMarkElement({ selector: 'button', shadowHostSelectors: ['#host'] })).toBeNull();
+    } finally {
+      foreign.window.close();
     }
   });
 });

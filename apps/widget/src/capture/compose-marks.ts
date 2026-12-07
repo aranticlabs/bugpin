@@ -6,7 +6,7 @@ import type { Box } from '../lib/page-geometry';
 const BRAND = '#02658d';
 const WHITE = '#fff';
 
-interface MarkLayout {
+export interface MarkLayout {
   number: number;
   outline: Box & { color: string; strokeWidth: number; dash: number[] };
   badge: Box & {
@@ -97,7 +97,12 @@ function drawMarks(context: CanvasRenderingContext2D, layout: readonly MarkLayou
     );
     context.fillStyle = badge.textColor;
     context.font = badge.font;
-    context.fillText(String(number), badge.left + badge.width / 2, badge.top + badge.height / 2);
+    context.fillText(
+      String(number),
+      badge.left + badge.width / 2,
+      badge.top + badge.height / 2,
+      badge.width - badge.borderWidth * 2
+    );
   }
 }
 
