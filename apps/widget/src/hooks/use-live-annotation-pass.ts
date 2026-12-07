@@ -5,6 +5,7 @@ import { isEditableTarget } from '../lib/keyboard.js';
 import {
   isLiveAnnotationUiEvent,
   isScrollKey,
+  isTextEntryTarget,
   isUnhandledAriaSpace,
   navigationTarget,
   passPath,
@@ -320,12 +321,12 @@ export function useLiveAnnotationPass({
       if (!isLiveAnnotationUiEvent(event)) block(event);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isScrollKey(event) || isEditableTarget(event) || isLiveAnnotationUiEvent(event)) return;
+      if (!isScrollKey(event) || isTextEntryTarget(event) || isLiveAnnotationUiEvent(event)) return;
       block(event);
     };
     // Runs after the page's own handlers, which bubble before `window`.
     const handleLateKeyDown = (event: KeyboardEvent) => {
-      if (!isUnhandledAriaSpace(event) || isEditableTarget(event)) return;
+      if (!isUnhandledAriaSpace(event) || isTextEntryTarget(event)) return;
       if (!isLiveAnnotationUiEvent(event)) block(event);
     };
     const options = { capture: true, passive: false };

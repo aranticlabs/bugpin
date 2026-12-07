@@ -45,6 +45,20 @@ const ARIA_SPACE_CONTROL_SELECTOR = [
   '[role="menuitemradio"]',
 ].join(', ');
 
+/**
+ * Whether a key goes into text the reporter is editing: a form field, or content that is
+ * actually editable. `contenteditable="false"` is not, and the nearest such attribute decides.
+ */
+export function isTextEntryTarget(event: Event): boolean {
+  const target = event.composedPath()[0];
+  if (!target || !isElementNode(target)) return false;
+  if (target.closest('input, textarea, select')) return true;
+  const { isContentEditable } = target as Partial<HTMLElement>;
+  if (typeof isContentEditable === 'boolean') return isContentEditable;
+  const editable = target.closest('[contenteditable]');
+  return editable !== null && editable.getAttribute('contenteditable')?.toLowerCase() !== 'false';
+}
+
 function isSpace(event: KeyboardEvent): boolean {
   return event.key === ' ' || event.key === 'Spacebar';
 }

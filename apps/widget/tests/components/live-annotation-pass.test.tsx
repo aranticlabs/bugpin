@@ -682,6 +682,28 @@ describe('Space on host controls', () => {
     const field = tab.appendChild(document.createElement('input'));
     expect(key(' ', field).defaultPrevented).toBe(false);
   });
+
+  it('treats only content that is actually editable as text entry', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+    const tab = document.body.appendChild(document.createElement('div'));
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('contenteditable', 'false');
+    const editor = document.body.appendChild(document.createElement('div'));
+    editor.setAttribute('contenteditable', '');
+    const locked = editor.appendChild(document.createElement('span'));
+    locked.setAttribute('contenteditable', 'false');
+
+    // contenteditable="false" is not editable, so the lock keeps the page still.
+    expect(key(' ', tab).defaultPrevented).toBe(true);
+    expect(key('ArrowDown', tab).defaultPrevented).toBe(true);
+    expect(key('ArrowDown', locked).defaultPrevented).toBe(true);
+    // Editable content keeps its keys.
+    expect(key(' ', editor).defaultPrevented).toBe(false);
+    expect(key('ArrowDown', editor).defaultPrevented).toBe(false);
+  });
 });
 
 describe('notes', () => {
