@@ -112,7 +112,7 @@ The Admin Console and Reporter Portal import UI primitives, the report board, me
 
 ## Widget Constraints
 
-- Bundle size: ≤220KB gzipped (IIFE bundle, the one customers embed), enforced by `bun run check:widget-size`
+- Bundle size: ≤225KB gzipped (IIFE bundle, the one customers embed), enforced by `bun run check:widget-size`
 - No external runtime dependencies
 - Shadow DOM for CSS isolation
 - Offline-first with IndexedDB queue
