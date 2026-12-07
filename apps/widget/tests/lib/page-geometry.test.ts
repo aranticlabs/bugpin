@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
+  closestAcrossShadow,
   clippingContainersOf,
+  normalizeViewportRect,
   pageElementAtPoint,
   viewportScrolls,
   wheelTarget,
@@ -144,6 +146,81 @@ describe('pageElementAtPoint', () => {
     });
 
     expect(pageElementAtPoint(5, 5)).toBeUndefined();
+  });
+});
+
+describe('closestAcrossShadow', () => {
+  it('matches self, crosses slots and open hosts, and returns null for a missing ancestor', () => {
+    const privateArea = element('');
+    privateArea.setAttribute('data-bugpin-private', '');
+    const host = element('', privateArea);
+    const slotted = element('', host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<div data-bugpin-exclude><slot></slot></div>';
+    expect(closestAcrossShadow(slotted, 'div')).toBe(slotted);
+    expect(closestAcrossShadow(slotted, '[data-bugpin-private]')).toBe(privateArea);
+    expect(closestAcrossShadow(slotted, '[data-bugpin-exclude]')).toBe(shadow.firstElementChild);
+    expect(closestAcrossShadow(slotted, '[contenteditable]')).toBeNull();
+  });
+});
+
+describe('normalizeViewportRect', () => {
+  it('uses the viewport client box with classic scrollbars', () => {
+    Object.defineProperties(window, { innerWidth: { value: 815 }, innerHeight: { value: 615 } });
+    scrollable(document.documentElement, { clientWidth: 800, clientHeight: 600 });
+    expect(normalizeViewportRect({ left: 200, top: 150, width: 400, height: 300 })).toEqual({
+      x: 0.25,
+      y: 0.25,
+      width: 0.5,
+      height: 0.5,
+    });
+  });
+
+  it('keeps layout coordinates aligned with capture when the root has CSS zoom', () => {
+    document.documentElement.style.zoom = '1.5';
+    scrollable(document.documentElement, { clientWidth: 1200, clientHeight: 900 });
+    expect(normalizeViewportRect({ left: 300, top: 225, width: 600, height: 450 })).toEqual({
+      x: 0.25,
+      y: 0.25,
+      width: 0.5,
+      height: 0.5,
+    });
+  });
+
+  it('uses the body client box in quirks mode', () => {
+    Object.defineProperty(document, 'compatMode', { value: 'BackCompat' });
+    scrollable(document.documentElement, { clientWidth: 1600, clientHeight: 1200 });
+    scrollable(document.body, { clientWidth: 800, clientHeight: 600 });
+    expect(normalizeViewportRect({ left: 200, top: 150, width: 400, height: 300 })).toEqual({
+      x: 0.25,
+      y: 0.25,
+      width: 0.5,
+      height: 0.5,
+    });
+  });
+
+  it('clamps both edges before computing the normalized size', () => {
+    scrollable(document.documentElement, { clientWidth: 800, clientHeight: 600 });
+    const rect = normalizeViewportRect({ left: -200, top: 450, width: 700, height: 300 });
+    expect(rect).toEqual({ x: 0, y: 0.75, width: 0.625, height: 0.25 });
+    expect(rect.x + rect.width).toBeLessThanOrEqual(1);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(1);
+    expect(normalizeViewportRect({ left: 900, top: -50, width: 1, height: 1 })).toEqual({
+      x: 1,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
+  });
+
+  it('returns finite zero coordinates when the viewport has no size', () => {
+    scrollable(document.documentElement, { clientWidth: 0, clientHeight: 0 });
+    expect(normalizeViewportRect({ left: 20, top: -10, width: 100, height: 50 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
   });
 });
 
