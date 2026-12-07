@@ -217,6 +217,12 @@ async function renderToCanvas(
   );
 }
 
+/** Where a scrolled area's image starts: it is rendered from its border box origin. */
+function areaOrigin(area: HTMLElement): { left: number; top: number } {
+  const { left, top } = area.getBoundingClientRect();
+  return { left, top };
+}
+
 /**
  * The first element of an unscrolled window that scrolls on its own, or null. A
  * scrolled root or body scrolls the page, which is then captured as a whole.
@@ -553,10 +559,13 @@ export async function captureScreenshotWithArea(
     scrollY = scrolledArea.scrollTop;
     viewportWidth = scrolledArea.clientWidth;
     viewportHeight = scrolledArea.clientHeight;
-    // The scrolled area is rendered from its border box origin and cropped to its client size.
-    const { left, top } = scrolledArea.getBoundingClientRect();
-    visibleArea = { left, top, width: viewportWidth, height: viewportHeight };
+    visibleArea = { ...areaOrigin(scrolledArea), width: viewportWidth, height: viewportHeight };
   }
+  // The area is read again right before rendering: the asset waits can move a scrolled area.
+  const renderReady = () => {
+    if (scrolledArea) visibleArea = { ...visibleArea, ...areaOrigin(scrolledArea) };
+    beforeRender?.();
+  };
 
   // Hide all BugPin elements before capture (use visibility to avoid layout shift)
   const bugpinElements = document.querySelectorAll(`[${EXCLUDE_ATTRIBUTE}]`);
@@ -597,7 +606,7 @@ export async function captureScreenshotWithArea(
           width: viewportWidth / zoom,
           height: viewportHeight / zoom,
         };
-        const canvas = await renderToCanvas(element, toCanvasOptions, viewport, beforeRender);
+        const canvas = await renderToCanvas(element, toCanvasOptions, viewport, renderReady);
         return { dataUrl: canvas.toDataURL('image/png'), area: visibleArea };
       }
 
@@ -606,7 +615,7 @@ export async function captureScreenshotWithArea(
         element,
         { ...toCanvasOptions, width: scrollX + viewportWidth, height: scrollY + viewportHeight },
         null,
-        beforeRender
+        renderReady
       );
 
       const croppedCanvas = document.createElement('canvas');

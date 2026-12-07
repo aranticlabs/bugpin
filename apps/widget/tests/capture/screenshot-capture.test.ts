@@ -625,6 +625,37 @@ describe('captureScreenshot', () => {
       });
     });
 
+    it('reads the area where it is when rendering, after the asset waits', async () => {
+      const { area } = setupScrolledArea(false);
+      let top = 80;
+      area.getBoundingClientRect = () => ({
+        width: 404,
+        height: 304,
+        top,
+        left: 50,
+        right: 454,
+        bottom: top + 304,
+      });
+      // A font that loads during the wait moves the area down by 40px.
+      const fakeDocument = globalThis.document as unknown as { fonts: object };
+      fakeDocument.fonts = {
+        get ready() {
+          top = 120;
+          return Promise.resolve();
+        },
+      };
+      let measuredTop = 0;
+      const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+      const result = await captureScreenshotWithArea({
+        method: 'visible',
+        beforeRender: () => (measuredTop = top),
+      });
+
+      expect(measuredTop).toBe(120);
+      expect(result.area).toEqual({ left: 50, top: 120, width: 400, height: 300 });
+    });
+
     it('captures the whole viewport with scroll support', async () => {
       const { html } = setupScrolledArea(true);
       const { captureScreenshot } = await import('../../src/capture/screenshot');
