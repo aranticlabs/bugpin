@@ -325,7 +325,8 @@ export function useLiveAnnotationPass({
     };
     // Runs after the page's own handlers, which bubble before `window`.
     const handleLateKeyDown = (event: KeyboardEvent) => {
-      if (isUnhandledAriaSpace(event) && !isLiveAnnotationUiEvent(event)) block(event);
+      if (!isUnhandledAriaSpace(event) || isEditableTarget(event)) return;
+      if (!isLiveAnnotationUiEvent(event)) block(event);
     };
     const options = { capture: true, passive: false };
     window.addEventListener('wheel', block, options);

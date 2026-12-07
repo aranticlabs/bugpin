@@ -538,6 +538,25 @@ describe('captureScreenshot', () => {
     expect(result.shift).toEqual({ x: 0, y: -60 });
   });
 
+  it('reports a full-page area and shift for a window scroll during the asset waits', async () => {
+    setupDom();
+    const view = window as unknown as { scrollY: number };
+    view.scrollY = 100;
+    const fakeDocument = globalThis.document as unknown as { fonts: object };
+    fakeDocument.fonts = {
+      get ready() {
+        view.scrollY = 160;
+        return Promise.resolve();
+      },
+    };
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const result = await captureScreenshotWithArea({ method: 'fullpage' });
+
+    expect(result.area.top).toBe(-160);
+    expect(result.shift).toEqual({ x: 0, y: -60 });
+  });
+
   it('renders only the viewport when the browser can show scroll positions', async () => {
     setupDom();
     Object.assign(globalThis.window, { scrollX: 40, scrollY: 300 });

@@ -677,6 +677,10 @@ describe('Space on host controls', () => {
     // The page's handler saw the key before the lock, and the lock still kept the page still.
     expect(seen.mock.results[0]?.value).toBe(false);
     expect(event.defaultPrevented).toBe(true);
+
+    // A text field inside an ARIA control still types a space.
+    const field = tab.appendChild(document.createElement('input'));
+    expect(key(' ', field).defaultPrevented).toBe(false);
   });
 });
 

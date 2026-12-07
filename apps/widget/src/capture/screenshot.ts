@@ -717,7 +717,7 @@ export async function captureScreenshotWithArea(
         filter: shouldIncludeNode,
       };
 
-      const canvas = await renderToCanvas(element, toCanvasOptions, null, beforeRender);
+      const canvas = await renderToCanvas(element, toCanvasOptions, null, renderReady);
       return {
         dataUrl: canvas.toDataURL('image/png'),
         area: { left: -pageScroll.x, top: -pageScroll.y, width: fullWidth, height: fullHeight },
@@ -738,7 +738,7 @@ export async function captureScreenshotWithArea(
       filter: shouldIncludeNode,
     };
 
-    const canvas = await renderToCanvas(element, toCanvasOptions, null, beforeRender);
+    const canvas = await renderToCanvas(element, toCanvasOptions, null, renderReady);
     return {
       dataUrl: canvas.toDataURL('image/png'),
       area: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
