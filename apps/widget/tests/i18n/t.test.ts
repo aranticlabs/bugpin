@@ -42,6 +42,38 @@ describe('widget i18n runtime', () => {
       }
     });
 
+    it('translates every Live annotation string in all locales', () => {
+      const keys = Object.keys(en).filter(
+        (key) => key.startsWith('liveAnnotation.') || key === 'dialog.tabs.liveAnnotation'
+      );
+      // Words that are the same in English and the locale, not English placeholders
+      const sameWord: Record<string, string[]> = {
+        de: ['liveAnnotation.bar.element'],
+        nl: ['liveAnnotation.bar.element'],
+      };
+      const catalogs = { de, es, fr, it: italian, ja, nl, 'pt-BR': ptBR, zh };
+
+      for (const [locale, catalog] of Object.entries(catalogs)) {
+        const entries = catalog as Record<string, string>;
+        for (const key of keys) {
+          const english = (en as Record<string, string>)[key];
+          expect(entries[key]).toBeTruthy();
+          expect(entries[key]?.match(/\{\w+\}/g)?.sort() ?? []).toEqual(
+            english.match(/\{\w+\}/g)?.sort() ?? []
+          );
+          if (!sameWord[locale]?.includes(key)) {
+            expect({ locale, key, value: entries[key] }).not.toEqual({
+              locale,
+              key,
+              value: english,
+            });
+          }
+        }
+        // One term for the feature per locale: the tab and the marking bar share it.
+        expect(entries['liveAnnotation.bar.label']).toBe(entries['dialog.tabs.liveAnnotation']);
+      }
+    });
+
     it('returns the active locale entry when present', () => {
       setLocale('en');
       expect(t('tooltip.launcher')).toBe('Found a bug?');

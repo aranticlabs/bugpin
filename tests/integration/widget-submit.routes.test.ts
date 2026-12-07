@@ -734,6 +734,78 @@ describe('widget routes', () => {
       expect(response.status).toBe(400);
     });
 
+    it('accepts the Live annotation payload the widget builds for a full report', async () => {
+      let submitted: Parameters<typeof reportsService.create>[0] | undefined;
+      reportsService.create = async (input) => {
+        submitted = input;
+        return Result.ok(baseReport);
+      };
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const page = {
+        url: 'https://example.com/checkout',
+        scrollX: 0,
+        scrollY: 0,
+        viewportWidth: 1920,
+        viewportHeight: 1080,
+        devicePixelRatio: 2,
+      };
+      const note = 'n'.repeat(500);
+      const pass = () => ({
+        blob: new Blob([png], { type: 'image/png' }),
+        mimeType: 'image/png',
+        pageMarks: {
+          page,
+          marks: Array.from({ length: 25 }, (_, index) => ({
+            number: index + 1,
+            note,
+            rect: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
+            element: {
+              selector: '[data-testid="pay"]',
+              tag: 'button',
+              testAttribute: { name: 'data-testid', value: 'pay' },
+            },
+          })),
+        },
+      });
+      const { formData } = buildSubmitFormData({
+        ...validSubmitBody,
+        media: [
+          {
+            blob: new Blob([png], { type: 'image/png' }),
+            mimeType: 'image/png',
+            annotations: { objects: [{ type: 'rect' }] },
+          },
+          pass(),
+          pass(),
+          pass(),
+          pass(),
+        ],
+      });
+      const response = await createApp().request('http://localhost/widget/submit', {
+        method: 'POST',
+        headers: { 'x-api-key': 'test_api_key_123' },
+        body: formData,
+      });
+
+      expect(response.status).toBe(201);
+      expect(submitted?.annotations?.pageMarks?.map((group) => group.filename)).toEqual([
+        'screenshot-1.png',
+        'screenshot-2.png',
+        'screenshot-3.png',
+        'screenshot-4.png',
+      ]);
+      expect(submitted?.annotations?.canvasAnnotations).toEqual([
+        { filename: 'screenshot-0.png', objects: [{ type: 'rect' }] },
+      ]);
+      expect(submitted?.files?.map((file) => file.filename)).toEqual([
+        'screenshot-0.png',
+        'screenshot-1.png',
+        'screenshot-2.png',
+        'screenshot-3.png',
+        'screenshot-4.png',
+      ]);
+    });
+
     it('marks only files from the recording field for remuxing', async () => {
       projectResult = {
         ...baseProject,

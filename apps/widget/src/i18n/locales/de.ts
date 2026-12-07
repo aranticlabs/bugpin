@@ -105,6 +105,17 @@ const de: WidgetCatalog = {
   'liveAnnotation.note.save': 'Notiz speichern',
   'liveAnnotation.note.delete': 'Markierung löschen',
   'liveAnnotation.pin.label': 'Markierung {number}',
+  'liveAnnotation.limitReached':
+    'Dieser Bericht enthält bereits {max} Markierungen, das Maximum. Lösche Markierungen, um einen weiteren Durchgang hinzuzufügen.',
+  'liveAnnotation.pass.label': 'Live-Markierung, Durchgang {number}',
+  'liveAnnotation.pass.alt': 'Screenshot von {path} mit nummerierten Markierungen',
+  'liveAnnotation.pass.box': 'Rahmen',
+  'liveAnnotation.pass.delete': 'Durchgang löschen',
+  'liveAnnotation.pass.deleteConfirm': 'Diesen Durchgang mit allen Markierungen löschen?',
+  'liveAnnotation.pass.deleteButton': 'Löschen',
+  'liveAnnotation.pass.deleteMark': 'Markierung {number} löschen',
+  'liveAnnotation.pass.tooLargeHint':
+    'Mit den nummerierten Markierungen ist dieser Durchgang zu groß zum Senden. Lösche ihn und nimm die Seite in einem kleineren Browserfenster erneut auf.',
   'screenshot.addMore': 'Weitere hinzufügen',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Kommentiert',

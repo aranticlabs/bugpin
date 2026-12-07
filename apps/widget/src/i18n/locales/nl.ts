@@ -106,6 +106,17 @@ const nl: WidgetCatalog = {
   'liveAnnotation.note.save': 'Notitie opslaan',
   'liveAnnotation.note.delete': 'Markering verwijderen',
   'liveAnnotation.pin.label': 'Markering {number}',
+  'liveAnnotation.limitReached':
+    'Dit rapport bevat al {max} markeringen, het maximum. Verwijder markeringen om nog een sessie toe te voegen.',
+  'liveAnnotation.pass.label': 'Live-annotatiesessie {number}',
+  'liveAnnotation.pass.alt': 'Schermafbeelding van {path} met genummerde markeringen',
+  'liveAnnotation.pass.box': 'Kader',
+  'liveAnnotation.pass.delete': 'Sessie verwijderen',
+  'liveAnnotation.pass.deleteConfirm': 'Deze sessie en al haar markeringen verwijderen?',
+  'liveAnnotation.pass.deleteButton': 'Verwijderen',
+  'liveAnnotation.pass.deleteMark': 'Markering {number} verwijderen',
+  'liveAnnotation.pass.tooLargeHint':
+    'Met de genummerde markeringen is deze sessie te groot om te verzenden. Verwijder haar en leg de pagina opnieuw vast in een kleiner browservenster.',
   'screenshot.addMore': 'Meer toevoegen',
   'screenshot.alt': 'Schermafbeelding',
   'screenshot.badge.annotated': 'Geannoteerd',

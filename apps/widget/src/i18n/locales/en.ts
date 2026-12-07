@@ -102,6 +102,17 @@ const en = {
   'liveAnnotation.note.save': 'Save note',
   'liveAnnotation.note.delete': 'Delete mark',
   'liveAnnotation.pin.label': 'Mark {number}',
+  'liveAnnotation.limitReached':
+    'This report already has {max} marks, the most it can hold. Delete marks to add another pass.',
+  'liveAnnotation.pass.label': 'Live annotation pass {number}',
+  'liveAnnotation.pass.alt': 'Screenshot of {path} with numbered marks',
+  'liveAnnotation.pass.box': 'Box',
+  'liveAnnotation.pass.delete': 'Delete pass',
+  'liveAnnotation.pass.deleteConfirm': 'Delete this pass and all its marks?',
+  'liveAnnotation.pass.deleteButton': 'Delete',
+  'liveAnnotation.pass.deleteMark': 'Delete mark {number}',
+  'liveAnnotation.pass.tooLargeHint':
+    'With its numbered marks, this pass is too large to send. Delete it and capture the page again in a smaller browser window.',
   'screenshot.addMore': 'Add more',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Annotated',

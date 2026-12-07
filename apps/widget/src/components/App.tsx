@@ -14,13 +14,17 @@ import {
 } from './ScreenCaptureConsentDialog.js';
 import { Toast, ToastType } from './ui';
 import { AnnotationCanvas } from '../annotate/AnnotationCanvas.js';
-import { CapturedMedia } from './ScreenshotManager.js';
+import { CapturedMedia, type CapturedPageMarks } from './ScreenshotManager.js';
+import type { OversizedPass } from './LiveAnnotationPanel.js';
 import {
   captureScreenshot,
   captureScreenshotWithArea,
   type ScreenCaptureSession,
 } from '../capture/screenshot.js';
 import { captureLiveAnnotation, type LiveMark } from '../capture/live-annotation.js';
+import { composeMarks } from '../capture/compose-marks.js';
+import { bakePasses } from '../capture/bake-passes.js';
+import { isCapturedPass, nextPassMarkCap } from '../lib/live-annotation-passes.js';
 import { dataUrlToBlob } from '../lib/data-url.js';
 import { loadImageSize } from '../lib/image.js';
 import { captureContext, clearUserActivity } from '../capture/context.js';
@@ -44,6 +48,7 @@ import { useCaptureShortcut } from '../hooks/use-capture-shortcut.js';
 import { useLocale } from '../hooks/use-locale.js';
 import { getLocale, t } from '../i18n/index.js';
 import { cn } from '../lib/utils.js';
+import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 
 type WidgetStep =
   'closed' | 'form' | 'annotating' | 'recording' | 'screenshot' | 'marking' | 'success';
@@ -53,9 +58,13 @@ interface LivePassStart {
   initial: PersistedLiveAnnotationPass | null;
   /** Whether the dialog was open when the pass started, so Cancel returns to it */
   fromDialog: boolean;
+  /** Most marks the pass may hold, so the report stays within its mark limit */
+  maxMarks: number;
 }
 
 const BYTES_PER_MB = 1024 * 1024;
+/** Starts a Live annotation pass with the dialog closed (the launcher's quick action, BP-38) */
+const START_LIVE_ANNOTATION_EVENT = 'bugpin:live-annotation';
 const RECORDING_ID_PREFIX = 'recording-';
 const MAX_RECOVERIES_PER_RUN = 5;
 
@@ -76,6 +85,18 @@ function recordingSessionId(item: CapturedMedia): string | null {
 function mergeDraftMedia(stored: CapturedMedia[], current: CapturedMedia[]): CapturedMedia[] {
   const ids = new Set(stored.map((item) => item.id));
   return [...stored, ...current.filter((item) => !ids.has(item.id))];
+}
+
+function sizeInMb(bytes: number): number {
+  return Math.round((bytes / BYTES_PER_MB) * 10) / 10;
+}
+
+/** With Live annotation off, a marked screenshot is submitted as a plain one. */
+function withoutPageMarks(item: CapturedMedia): CapturedMedia {
+  if (!isCapturedPass(item)) return item;
+  const plain: CapturedMedia = { ...item };
+  delete plain.pageMarks;
+  return plain;
 }
 
 const INITIAL_FORM_DATA: FormData = {
@@ -154,6 +175,8 @@ type AppDependencies = {
   submitReport: typeof submitReport;
   clearUserActivity: typeof clearUserActivity;
   isRecordingSupported: typeof isRecordingSupported;
+  /** Draws the marks of a pass onto its image at submit */
+  composeMarks: typeof composeMarks;
   /** Follows a link after "Capture first" saved the pass */
   navigate: (href: string) => void;
 } & RecordingDependencies &
@@ -175,6 +198,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const isRecordingSupportedFn = deps?.isRecordingSupported ?? isRecordingSupported;
   const recordingStoreFn = deps?.recordingStore ?? recordingStore;
   const navigateFn = deps?.navigate ?? followLink;
+  const composeMarksFn = deps?.composeMarks ?? composeMarks;
   useLocale();
   const effectiveTheme = useEffectiveTheme(config.theme);
   const [step, setStep] = useState<WidgetStep>('closed');
@@ -182,6 +206,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   stepRef.current = step;
   const [submittedWithEmail, setSubmittedWithEmail] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** Set synchronously, so a pass cannot start between submit and its re-render */
+  const isSubmittingRef = useRef(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
   const isCapturingRef = useRef(false);
@@ -210,6 +236,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     sizeMb: number;
     limitMb: number;
   } | null>(null);
+  const [oversizedPass, setOversizedPass] = useState<OversizedPass | null>(null);
   const [consentMode, setConsentMode] = useState<ConsentMode>('screenshot');
   const [hasPendingRecording, setHasPendingRecording] = useState(false);
   const [videoCaptureBarPosition, setVideoCaptureBarPosition] = useState<CaptureBarPosition | null>(
@@ -488,6 +515,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     resetUserActivity();
     forgetStoredRecordings(mediaRef.current);
     setOversizedRecording(null);
+    setOversizedPass(null);
     setMedia([]);
     setActiveTab('details');
     setFormData(getInitialFormData(config));
@@ -512,6 +540,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       if (clearDraftData === true) {
         // Clear state and draft (after successful submission)
         setOversizedRecording(null);
+        setOversizedPass(null);
         setMedia([]);
         setActiveTab('details');
         setFormData(getInitialFormData(config));
@@ -696,6 +725,23 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   useCaptureShortcut(config.captureShortcut, handleExternalCapture);
 
+  /**
+   * The mark cap of the next pass. Passes of a draft that is not loaded yet count as well, since
+   * the dialog merges them with the new pass when it opens.
+   */
+  const nextPassCap = useCallback(async (): Promise<number> => {
+    if (draftLoadedRef.current) return nextPassMarkCap(mediaRef.current);
+    const draft = await draftStorage.load(config.apiKey, config.reporterEmail);
+    return nextPassMarkCap(mergeDraftMedia(draft?.media ?? [], mediaRef.current));
+  }, [config.apiKey, config.reporterEmail]);
+
+  const showMarkLimitReached = useCallback(() => {
+    setToast({
+      message: t('liveAnnotation.limitReached', { max: PAGE_MARK_LIMITS.maxMarksPerReport }),
+      type: 'error',
+    });
+  }, []);
+
   // A pass that was in progress before a full page load opens again.
   useEffect(() => {
     const stored = liveAnnotationSession.load(config.apiKey);
@@ -705,17 +751,46 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       return;
     }
     if (stepRef.current !== 'closed') return;
-    setLivePass({ initial: stored, fromDialog: false });
-    setStep('marking');
+    let cancelled = false;
+    void nextPassCap().then((maxMarks) => {
+      if (cancelled || stepRef.current !== 'closed') return;
+      if (maxMarks <= 0) {
+        liveAnnotationSession.clear(config.apiKey);
+        showMarkLimitReached();
+        return;
+      }
+      setLivePass({ initial: stored, fromDialog: false, maxMarks });
+      setStep('marking');
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Only a page load resumes a pass, not a later change of the draft.
   }, [config.apiKey, config.enableLiveAnnotation]);
 
   const startingLivePassRef = useRef(false);
   const handleStartLiveAnnotation = useCallback(async () => {
-    if (!config.enableLiveAnnotation || isCapturingRef.current) return;
+    // A pass captured during an upload would be lost when the sent report clears the draft.
+    if (!config.enableLiveAnnotation || isCapturingRef.current || isSubmittingRef.current) return;
     if (startingLivePassRef.current) return;
     const current = stepRef.current;
     if (current !== 'closed' && current !== 'form') return;
     setOversizedCapture(null);
+    startingLivePassRef.current = true;
+    let maxMarks: number;
+    try {
+      maxMarks = await nextPassCap();
+    } catch (error) {
+      console.error('[BugPin] Failed to load the draft:', error);
+      maxMarks = 0;
+    } finally {
+      startingLivePassRef.current = false;
+    }
+    if (stepRef.current !== current || isSubmittingRef.current) return;
+    if (maxMarks <= 0) {
+      showMarkLimitReached();
+      return;
+    }
     // Keep what the reporter typed if the page reloads during the pass. A draft that cannot be
     // saved keeps the dialog open, so nothing typed is put at risk.
     if (current === 'form' && draftLoadedRef.current) {
@@ -743,11 +818,25 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       } finally {
         startingLivePassRef.current = false;
       }
-      if (stepRef.current !== 'form') return;
+      if (stepRef.current !== 'form' || isSubmittingRef.current) return;
     }
-    setLivePass({ initial: null, fromDialog: current === 'form' });
+    setLivePass({ initial: null, fromDialog: current === 'form', maxMarks });
     setStep('marking');
-  }, [config.apiKey, config.enableLiveAnnotation, config.reporterEmail]);
+  }, [
+    config.apiKey,
+    config.enableLiveAnnotation,
+    config.reporterEmail,
+    nextPassCap,
+    showMarkLimitReached,
+  ]);
+
+  // The seam for the launcher's Live annotation quick action (BP-38), which starts a pass with
+  // the dialog closed. Like bugpin:capture it is a document event, not a public API method.
+  useEffect(() => {
+    const handleStart = () => void handleStartLiveAnnotation();
+    document.addEventListener(START_LIVE_ANNOTATION_EVENT, handleStart);
+    return () => document.removeEventListener(START_LIVE_ANNOTATION_EVENT, handleStart);
+  }, [handleStartLiveAnnotation]);
 
   const handleCancelLiveAnnotation = useCallback(() => {
     liveAnnotationSession.clear(config.apiKey);
@@ -890,11 +979,28 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       mediaRef.current = nextMedia;
       setMedia(nextMedia);
       setOversizedRecording((current) => (current?.id === id ? null : current));
+      setOversizedPass((current) => (current?.id === id ? null : current));
       draftStorage.replaceMedia(config.apiKey, nextMedia).catch(() => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });
     },
     [config.apiKey, forgetStoredRecordings]
+  );
+
+  const handleChangePassMarks = useCallback(
+    (id: string, pageMarks: CapturedPageMarks, persist: boolean) => {
+      const nextMedia = mediaRef.current.map((item) =>
+        item.id === id ? { ...item, pageMarks } : item
+      );
+      mediaRef.current = nextMedia;
+      setMedia(nextMedia);
+      setOversizedPass((current) => (current?.id === id ? null : current));
+      if (!persist) return;
+      draftStorage.replaceMedia(config.apiKey, nextMedia).catch(() => {
+        setToast({ message: t('toast.error.draftSave'), type: 'error' });
+      });
+    },
+    [config.apiKey]
   );
 
   const handleAnnotateMedia = useCallback((id: string) => {
@@ -906,6 +1012,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const handleAnnotationSave = useCallback(
     (annotatedImage: string, annotationData: object) => {
       if (annotatingMediaId) {
+        setOversizedPass((current) => (current?.id === annotatingMediaId ? null : current));
         setMedia((prev) =>
           prev.map((item) =>
             item.id === annotatingMediaId
@@ -933,6 +1040,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   const handleSubmit = useCallback(
     async (formData: FormData, mediaItems: CapturedMedia[]) => {
+      isSubmittingRef.current = true;
       setIsSubmitting(true);
       setUploadProgress(0);
       const controller = new AbortController();
@@ -947,6 +1055,25 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           userActivityCapture: config.userActivityCapture === 'automatic',
         });
 
+        const submitted = (
+          recordingEnabled ? mediaItems : mediaItems.filter((item) => item.source !== 'recording')
+        ).map((item) => (config.enableLiveAnnotation ? item : withoutPageMarks(item)));
+        // Bake the marks into copies before the submission is built or queued, so the dialog
+        // keeps the clean images if a baked one is too large.
+        const baked = await bakePasses(submitted, config.maxScreenshotSize, composeMarksFn);
+        // Offline, submitReport queues the report at once, so a Cancel during the bake ends here.
+        if (controller.signal.aborted) return;
+        if (!baked.ok) {
+          setOversizedPass({
+            id: submitted[baked.index].id,
+            sizeMb: sizeInMb(baked.size),
+            limitMb: Math.round(config.maxScreenshotSize / BYTES_PER_MB),
+          });
+          setActiveTab(LIVE_ANNOTATION_TAB);
+          return;
+        }
+        setOversizedPass(null);
+
         // Retries of the same report reuse its ID so the server can recognize a repeat.
         submissionIdRef.current ??= createSubmissionId();
         const result = await submitReportFn(
@@ -960,9 +1087,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
             reporterEmail: formData.reporterEmail || undefined,
             reporterName: formData.reporterName || undefined,
             locale: getLocale(),
-            media: recordingEnabled
-              ? mediaItems
-              : mediaItems.filter((item) => item.source !== 'recording'),
+            media: baked.media,
             metadata,
           },
           {
@@ -998,6 +1123,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       } finally {
         uploadControllerRef.current = null;
         setUploadProgress(null);
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
       }
     },
@@ -1005,6 +1131,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       config,
       handleCloseWidget,
       captureContextFn,
+      composeMarksFn,
       submitReportFn,
       recordingEnabled,
       forgetStoredRecordings,
@@ -1103,6 +1230,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         <LiveAnnotationPass
           apiKey={config.apiKey}
           preferredAttributes={config.liveAnnotationSelectorAttributes}
+          maxMarks={livePass.maxMarks}
           initial={livePass.initial}
           oversizedCapture={oversizedCapture}
           onCapture={handleCaptureLiveAnnotation}
@@ -1121,6 +1249,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           >
             <AnnotationCanvasComponent
               screenshot={annotatingMedia.dataUrl}
+              marks={config.enableLiveAnnotation ? annotatingMedia.pageMarks?.marks : undefined}
               isMaximized={isAnnotationMaximized}
               onToggleMaximize={() => setIsAnnotationMaximized((value) => !value)}
               onSave={handleAnnotationSave}
@@ -1175,6 +1304,10 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           onDismissOversizedRecording={() => setOversizedRecording(null)}
           liveAnnotationEnabled={config.enableLiveAnnotation}
           onStartLiveAnnotation={handleStartLiveAnnotation}
+          liveAnnotationMarksLeft={nextPassMarkCap(media)}
+          onChangePassMarks={handleChangePassMarks}
+          oversizedPass={oversizedPass}
+          onDismissOversizedPass={() => setOversizedPass(null)}
         />
       )}
 
