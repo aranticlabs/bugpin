@@ -319,6 +319,35 @@ describe('captureScreenshot', () => {
     expect(order).toEqual(['image loaded', 'beforeRender', 'render']);
   });
 
+  it('runs beforeRender after the scroll-support probe that renders the page', async () => {
+    setupDom();
+    resetScrollSupport();
+    // The probe decodes an image of its own; a failed probe is not kept, so rendering probes again.
+    const probes = { started: 0, done: 0 };
+    globalThis.Image = class {
+      src = '';
+      decode() {
+        probes.started += 1;
+        return new Promise<void>((resolve) =>
+          originalSetTimeout(() => {
+            probes.done += 1;
+            resolve();
+          }, 5)
+        );
+      }
+    } as unknown as typeof Image;
+    let atMeasure = { started: 0, done: 0 };
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    await captureScreenshotWithArea({
+      method: 'visible',
+      beforeRender: () => (atMeasure = { ...probes }),
+    });
+
+    expect(probes.started).toBe(2);
+    expect(atMeasure).toEqual(probes);
+  });
+
   it('grabs the frame from an open screen capture session without a new picker', async () => {
     let pickerOpened = false;
     globalThis.navigator = {

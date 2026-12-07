@@ -2000,6 +2000,33 @@ describe('host modal dialogs', () => {
     expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
   });
 
+  it('leaves the modal layer when the host removes an open dialog from its shadow root', async () => {
+    const host = document.body.appendChild(document.createElement('app-shell'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const shadowDialog = shadow.appendChild(document.createElement('dialog'));
+    let shadowModalOpen = false;
+    const querySelector = shadow.querySelector.bind(shadow);
+    shadow.querySelector = ((selector: string) =>
+      selector === 'dialog:modal'
+        ? shadowModalOpen
+          ? shadowDialog
+          : null
+        : querySelector(selector)) as typeof shadow.querySelector;
+    await renderPass();
+
+    // Showing the dialog moves focus into it.
+    shadowModalOpen = true;
+    shadowDialog.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true, composed: true }));
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+
+    // Removed while still open, with no focus change.
+    shadowModalOpen = false;
+    shadowDialog.remove();
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+  });
+
   it('follows a host modal that opens and closes during Mark mode', async () => {
     await renderPass();
     expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');

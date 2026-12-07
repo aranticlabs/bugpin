@@ -24,8 +24,8 @@ export interface CaptureOptions {
   // An already shared tab stream to grab the frame from instead of opening a
   // new picker. The caller stays responsible for stopping it.
   screenCaptureSession?: ScreenCaptureSession | null;
-  // Runs once the page's fonts and images are ready, right before the image is taken. A
-  // caller that measures the page here measures the layout the image shows.
+  // Runs after the capture's last wait, right before the page is cloned or the frame is
+  // grabbed. A caller that measures the page here measures the layout the image shows.
   beforeRender?: () => void;
 }
 
@@ -182,17 +182,19 @@ function shouldIncludeNode(node: Node): boolean {
  * Render `element` with html-to-image. BugPin's clone is prepared right before
  * serialization: its scrollbars and scroll positions match the live page and its
  * attribute names are valid XML. `viewport` is the window's scroll position when
- * the image shows only the viewport.
+ * the image shows only the viewport. `beforeRender` runs after the last wait, right
+ * before the page is recorded and cloned.
  */
 async function renderToCanvas(
   element: HTMLElement,
   options: ToCanvasOptions,
-  viewport: ScrollState | null = null
+  viewport: ScrollState | null,
+  beforeRender: (() => void) | undefined
 ): Promise<HTMLCanvasElement> {
   // A browser that cannot show scroll positions keeps the clone as html-to-image built it.
-  const positions = (await canRenderScrollPositions())
-    ? recordScrollPositions(element, viewport)
-    : null;
+  const scrollSupport = await canRenderScrollPositions();
+  beforeRender?.();
+  const positions = scrollSupport ? recordScrollPositions(element, viewport) : null;
   // html-to-image applies explicit width or height to the root clone itself.
   const rootSizeLocked = options.width !== undefined || options.height !== undefined;
   const scrollbars = recordScrollbars(element, rootSizeLocked);
@@ -570,7 +572,6 @@ export async function captureScreenshotWithArea(
     // Wait for fonts and images to be ready
     await waitForFonts();
     await waitForImages(element);
-    beforeRender?.();
 
     // For visible mode: render the viewport scrolled like the live page
     if (method === 'visible') {
@@ -590,21 +591,23 @@ export async function captureScreenshotWithArea(
       if (scrollSupport) {
         // The window measures in screen pixels, the clone in pixels scaled by the root's zoom.
         const zoom = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
-        const canvas = await renderToCanvas(element, toCanvasOptions, {
+        const viewport = {
           x: scrollX / zoom,
           y: scrollY / zoom,
           width: viewportWidth / zoom,
           height: viewportHeight / zoom,
-        });
+        };
+        const canvas = await renderToCanvas(element, toCanvasOptions, viewport, beforeRender);
         return { dataUrl: canvas.toDataURL('image/png'), area: visibleArea };
       }
 
       // Without scroll support, render from the origin and crop to the visible area.
-      const fullCanvas = await renderToCanvas(element, {
-        ...toCanvasOptions,
-        width: scrollX + viewportWidth,
-        height: scrollY + viewportHeight,
-      });
+      const fullCanvas = await renderToCanvas(
+        element,
+        { ...toCanvasOptions, width: scrollX + viewportWidth, height: scrollY + viewportHeight },
+        null,
+        beforeRender
+      );
 
       const croppedCanvas = document.createElement('canvas');
       croppedCanvas.width = viewportWidth * dpr;
@@ -663,7 +666,7 @@ export async function captureScreenshotWithArea(
         filter: shouldIncludeNode,
       };
 
-      const canvas = await renderToCanvas(element, toCanvasOptions);
+      const canvas = await renderToCanvas(element, toCanvasOptions, null, beforeRender);
       return {
         dataUrl: canvas.toDataURL('image/png'),
         area: { left: -scrollX, top: -scrollY, width: fullWidth, height: fullHeight },
@@ -683,7 +686,7 @@ export async function captureScreenshotWithArea(
       filter: shouldIncludeNode,
     };
 
-    const canvas = await renderToCanvas(element, toCanvasOptions);
+    const canvas = await renderToCanvas(element, toCanvasOptions, null, beforeRender);
     return {
       dataUrl: canvas.toDataURL('image/png'),
       area: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
