@@ -161,10 +161,20 @@ const PassCard: FunctionComponent<{
             <span class="min-w-0 flex-1 text-destructive">
               {t('liveAnnotation.pass.deleteConfirm')}
             </span>
-            <Button variant="outline" size="sm" onClick={() => setConfirmingDelete(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={disabled}
+              onClick={() => setConfirmingDelete(false)}
+            >
               {t('dialog.buttons.cancel')}
             </Button>
-            <Button variant="destructive" size="sm" onClick={() => onRemove(pass.id)}>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={disabled}
+              onClick={() => onRemove(pass.id)}
+            >
               {t('liveAnnotation.pass.deleteButton')}
             </Button>
           </div>

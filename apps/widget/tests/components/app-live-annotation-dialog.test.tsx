@@ -250,6 +250,30 @@ describe('the launcher seam', () => {
     expect(dialog().media.filter((item) => item.pageMarks)).toHaveLength(1);
   });
 
+  it('is refused while the report is being submitted', async () => {
+    let finishUpload = () => undefined as void;
+    submitReport.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = () => resolve({ success: true });
+        })
+    );
+    await seedDraft([capturedPass('a', 1)]);
+    await renderApp();
+    await openDialog();
+    dialog().onSubmit(FORM, dialog().media);
+    await settle();
+    expect(submitReport).toHaveBeenCalledTimes(1);
+
+    document.dispatchEvent(new window.CustomEvent('bugpin:live-annotation'));
+    await settle();
+    expect(bar()).toBeNull();
+
+    finishUpload();
+    await settle();
+    expect(bar()).toBeNull();
+  });
+
   it('is refused when the feature is off', async () => {
     await renderApp({ enableLiveAnnotation: false });
     document.dispatchEvent(new window.CustomEvent('bugpin:live-annotation'));
@@ -471,6 +495,29 @@ describe('submitting passes', () => {
     dialog().onChangePassMarks?.('pass', { page, marks: marks(1) }, true);
     await settle();
     expect(dialog().oversizedPass).toBeNull();
+  });
+
+  it('neither sends nor queues a report canceled while its passes are baked', async () => {
+    let finishBake = () => undefined as void;
+    composeMarks.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishBake = () => resolve({ dataUrl: BAKED });
+        })
+    );
+    await seedDraft([capturedPass('pass', 1)]);
+    await renderApp();
+    await openDialog();
+    dialog().onSubmit(FORM, dialog().media);
+    await settle();
+    expect(composeMarks).toHaveBeenCalledTimes(1);
+
+    dialog().onCancelSubmit();
+    finishBake();
+    await settle();
+    expect(submitReport).not.toHaveBeenCalled();
+    expect(dialog().isSubmitting).toBe(false);
+    expect(dialog().media[0]).toMatchObject({ id: 'pass', dataUrl: CLEAN });
   });
 
   it('submits marked screenshots as plain ones when the feature is off', async () => {

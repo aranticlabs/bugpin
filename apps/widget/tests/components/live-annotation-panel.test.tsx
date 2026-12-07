@@ -266,6 +266,22 @@ describe('pass cards', () => {
     expect(onRemoveMedia).toHaveBeenCalledWith('pass-2');
   });
 
+  it('locks an open delete confirmation while the report is being submitted', async () => {
+    const onRemoveMedia = mock((_id: string) => undefined);
+    await show({ onRemoveMedia });
+    click(button(cards()[1], t('liveAnnotation.pass.delete')));
+    await settle();
+    await show({ onRemoveMedia, isSubmitting: true });
+    const card = cards()[1];
+    expect(card.querySelector('[role="alertdialog"]')).not.toBeNull();
+    const confirm = button(card, t('liveAnnotation.pass.deleteButton'));
+    expect(confirm.disabled).toBe(true);
+    expect(button(card, t('dialog.buttons.cancel')).disabled).toBe(true);
+    // click() skips disabled controls like a real click does; a dispatched event would not.
+    confirm.click();
+    expect(onRemoveMedia).not.toHaveBeenCalled();
+  });
+
   it('deletes the pass after the same confirmation when its last mark is deleted', async () => {
     const onRemoveMedia = mock((_id: string) => undefined);
     const onChangePassMarks = mock(() => undefined);

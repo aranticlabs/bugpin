@@ -206,6 +206,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   stepRef.current = step;
   const [submittedWithEmail, setSubmittedWithEmail] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** Set synchronously, so a pass cannot start between submit and its re-render */
+  const isSubmittingRef = useRef(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
   const isCapturingRef = useRef(false);
@@ -768,7 +770,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   const startingLivePassRef = useRef(false);
   const handleStartLiveAnnotation = useCallback(async () => {
-    if (!config.enableLiveAnnotation || isCapturingRef.current) return;
+    // A pass captured during an upload would be lost when the sent report clears the draft.
+    if (!config.enableLiveAnnotation || isCapturingRef.current || isSubmittingRef.current) return;
     if (startingLivePassRef.current) return;
     const current = stepRef.current;
     if (current !== 'closed' && current !== 'form') return;
@@ -783,7 +786,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     } finally {
       startingLivePassRef.current = false;
     }
-    if (stepRef.current !== current) return;
+    if (stepRef.current !== current || isSubmittingRef.current) return;
     if (maxMarks <= 0) {
       showMarkLimitReached();
       return;
@@ -815,7 +818,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       } finally {
         startingLivePassRef.current = false;
       }
-      if (stepRef.current !== 'form') return;
+      if (stepRef.current !== 'form' || isSubmittingRef.current) return;
     }
     setLivePass({ initial: null, fromDialog: current === 'form', maxMarks });
     setStep('marking');
@@ -1037,6 +1040,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   const handleSubmit = useCallback(
     async (formData: FormData, mediaItems: CapturedMedia[]) => {
+      isSubmittingRef.current = true;
       setIsSubmitting(true);
       setUploadProgress(0);
       const controller = new AbortController();
@@ -1057,6 +1061,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         // Bake the marks into copies before the submission is built or queued, so the dialog
         // keeps the clean images if a baked one is too large.
         const baked = await bakePasses(submitted, config.maxScreenshotSize, composeMarksFn);
+        // Offline, submitReport queues the report at once, so a Cancel during the bake ends here.
+        if (controller.signal.aborted) return;
         if (!baked.ok) {
           setOversizedPass({
             id: submitted[baked.index].id,
@@ -1117,6 +1123,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       } finally {
         uploadControllerRef.current = null;
         setUploadProgress(null);
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
       }
     },
