@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { navigationTarget } from '../../src/lib/live-annotation-dom';
+import { hasHostModal, navigationTarget } from '../../src/lib/live-annotation-dom';
 import { installDom } from '../helpers/dom';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -52,5 +52,45 @@ describe('navigationTarget', () => {
   it('ignores an SVG link to the current page', () => {
     const text = svgLink((link) => link.setAttribute('href', '/checkout'));
     expect(clickTarget(text)).toBeNull();
+  });
+
+  it('follows the target of <base> for a link without its own', () => {
+    const base = document.head.appendChild(document.createElement('base'));
+    base.setAttribute('target', '_blank');
+    const link = document.body.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    expect(clickTarget(link)).toBeNull();
+
+    link.setAttribute('target', '_self');
+    expect(clickTarget(link)).toBe('https://shop.example.com/orders');
+  });
+});
+
+describe('hasHostModal', () => {
+  /** jsdom has no modal dialogs, so a root reports one through its querySelector. */
+  function withModal(root: Document | ShadowRoot, dialog: Element) {
+    const querySelector = root.querySelector.bind(root);
+    root.querySelector = ((selector: string) =>
+      selector === 'dialog:modal' ? dialog : querySelector(selector)) as typeof root.querySelector;
+  }
+
+  it('finds a modal dialog in an open shadow root of the page', () => {
+    const host = document.body.appendChild(document.createElement('app-shell'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const inner = shadow.appendChild(document.createElement('nested-panel'));
+    const nested = inner.attachShadow({ mode: 'open' });
+    expect(hasHostModal()).toBe(false);
+
+    withModal(nested, nested.appendChild(document.createElement('dialog')));
+    expect(hasHostModal()).toBe(true);
+  });
+
+  it("never counts the widget's own dialogs", () => {
+    const widget = document.body.appendChild(document.createElement('div'));
+    widget.setAttribute('data-bugpin-exclude', 'true');
+    const shadow = widget.attachShadow({ mode: 'open' });
+    withModal(shadow, shadow.appendChild(document.createElement('dialog')));
+
+    expect(hasHostModal()).toBe(false);
   });
 });

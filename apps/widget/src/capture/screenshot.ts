@@ -90,6 +90,15 @@ async function waitForImages(element: HTMLElement): Promise<void> {
 }
 
 /**
+ * Waits for the page's fonts and images, as a capture does. Measuring after this keeps marks in
+ * the layout the capture renders: nothing still loading can move the page in between.
+ */
+export async function waitForPageAssets(): Promise<void> {
+  await waitForFonts();
+  await waitForImages(document.documentElement);
+}
+
+/**
  * Calculate safe pixel ratio that won't exceed limits
  * Throws if dimensions exceed limits even at DPR 1
  * @param width - Width in CSS pixels (will be rounded up)

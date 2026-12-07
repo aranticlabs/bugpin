@@ -477,6 +477,33 @@ describe('touch Mark mode', () => {
   });
 });
 
+describe('touch Box drags', () => {
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(pointer: coarse)',
+    })) as unknown as typeof window.matchMedia;
+  });
+
+  it("keeps a Box drag when another finger's pointer is canceled", async () => {
+    await renderPass();
+    press(t('liveAnnotation.bar.box'));
+    await settle();
+
+    pointer('pointerdown', 300, 300);
+    pointer('pointermove', 330, 320);
+    document.body.dispatchEvent(
+      new window.PointerEvent('pointercancel', { pointerId: 2, bubbles: true, composed: true })
+    );
+    pointer('pointermove', 360, 340);
+    pointer('pointerup', 360, 340);
+    await settle();
+
+    expect(pins()).toHaveLength(1);
+    const [mark] = await capturedMarks();
+    expect(mark.rect).toEqual({ left: 300, top: 300, width: 60, height: 40 });
+  });
+});
+
 describe('scroll hint on touch', () => {
   beforeEach(() => {
     window.matchMedia = ((query: string) => ({
@@ -512,6 +539,83 @@ describe('scroll hint on touch', () => {
     await settle();
     expect((await touchDrag()).defaultPrevented).toBe(true);
     expect(scrollHint()).not.toBeNull();
+  });
+});
+
+describe('Retry at 1x', () => {
+  async function oversizedPass(oversized: { sizeMb: number; limitMb: number } | null) {
+    render(
+      <LiveAnnotationPass
+        apiKey="proj_key"
+        preferredAttributes={['data-testid']}
+        initial={null}
+        oversizedCapture={oversized}
+        onCapture={onCapture as never}
+        onCancel={onCancel as never}
+        onDismissOversizedCapture={() => undefined}
+      />,
+      container
+    );
+    await settle();
+  }
+
+  it('is disabled while the pass is suspended and enabled again on return', async () => {
+    await oversizedPass({ sizeMb: 12, limitMb: 10 });
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+
+    window.history.pushState({}, '', '/cart');
+    await settle();
+    const retry = button(t('liveAnnotation.bar.retrySmaller'));
+    expect(retry.disabled).toBe(true);
+    retry.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(onCapture).not.toHaveBeenCalled();
+
+    window.history.pushState({}, '', '/checkout');
+    await settle();
+    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(false);
+  });
+
+  it('keeps the link of Capture first for the retry', async () => {
+    await oversizedPass(null);
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+
+    // The capture was too large: the pass comes back with the size notice.
+    await oversizedPass({ sizeMb: 12, limitMb: 10 });
+    press(t('liveAnnotation.bar.retrySmaller'));
+    await settle();
+
+    expect(onCapture).toHaveBeenCalledTimes(2);
+    expect(onCapture.mock.calls[1][2]).toEqual({
+      reduce: true,
+      followHref: 'https://shop.example.com/orders',
+    });
+  });
+});
+
+describe('Space on host controls', () => {
+  it('lets Space activate a focused host control and blocks it elsewhere', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    const roleSwitch = document.body.appendChild(document.createElement('div'));
+    roleSwitch.setAttribute('role', 'switch');
+    expect(key(' ', hostButton).defaultPrevented).toBe(false);
+    expect(key(' ', roleSwitch).defaultPrevented).toBe(false);
+    expect(key(' ').defaultPrevented).toBe(true);
   });
 });
 
@@ -976,7 +1080,7 @@ describe('URL changes', () => {
     window.history.pushState({}, '', '/checkout');
     await settle();
     expect(wheel()).toBe(true);
-    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(window.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'instant' });
   });
 
   it('suspends on replaceState, popstate and hashchange', async () => {
@@ -1079,7 +1183,7 @@ describe('sessionStorage', () => {
       },
     });
 
-    expect(window.scrollTo).toHaveBeenCalledWith(0, 480);
+    expect(window.scrollTo).toHaveBeenCalledWith({ left: 0, top: 480, behavior: 'instant' });
     expect(pins()).toHaveLength(1);
     expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
     const [mark] = await capturedMarks();
@@ -1187,8 +1291,8 @@ describe('host modal dialogs', () => {
     for (const type of ['pointerdown', 'pointerup', 'click']) {
       hostDialog.addEventListener(type, hostHandler);
     }
-    const down = pointer('pointerdown', x, y, hostDialog);
-    const up = pointer('pointerup', x, y, hostDialog);
+    const down = pointerOf('pointerdown', x, y);
+    const up = pointerOf('pointerup', x, y);
     return { down, up, hostHandler };
   }
 
@@ -1575,8 +1679,8 @@ describe('host modal dialogs', () => {
 
     // A press that started on a control and ended off it.
     placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
-    pointer('pointerdown', 310, 610, hostDialog);
-    pointer('pointerup', 500, 500, hostDialog);
+    pointerOf('pointerdown', 310, 610);
+    pointerOf('pointerup', 500, 500);
     touchEnd(hostDialog);
     const { click } = trailingClick(hostDialog, 500, 500);
     expect(click.defaultPrevented).toBe(true);
@@ -1664,6 +1768,8 @@ describe('host modal dialogs', () => {
       button: 0,
       isPrimary: true,
       pointerId: 1,
+      // A finger by default, so touch events count as the press's.
+      pointerType: 'touch',
       bubbles: true,
       cancelable: true,
       composed: true,
@@ -1762,8 +1868,8 @@ describe('host modal dialogs', () => {
         })
       );
 
-    pointerOf('pointerdown', 310, 610, { button: 2 });
-    pointerOf('pointerup', 310, 610, { button: 2 });
+    pointerOf('pointerdown', 310, 610, { button: 2, pointerType: 'mouse' });
+    pointerOf('pointerup', 310, 610, { button: 2, pointerType: 'mouse' });
     mouse('mouseup');
     mouse('auxclick');
     mouse('contextmenu');
@@ -1880,6 +1986,117 @@ describe('host modal dialogs', () => {
     render(null, oldContainer);
   });
 
+  it('follows a host modal that opens and closes during Mark mode', async () => {
+    await renderPass();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+
+    hostModalOpen = true;
+    hostDialog.setAttribute('open', '');
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+    expect(showModal).toHaveBeenCalled();
+
+    hostModalOpen = false;
+    hostDialog.removeAttribute('open');
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+
+    // Interact mode stays a popover even when the host modal opens again.
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+    hostDialog.setAttribute('open', '');
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+  });
+
+  it('keeps moves of an owned press from the host until it is released', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.interact'), { left: 100, top: 600, width: 60, height: 32 });
+    const seen = recordHost(['pointermove', 'mousemove', 'touchmove']);
+    const mouseMove = () =>
+      hostDialog.dispatchEvent(
+        new window.MouseEvent('mousemove', { bubbles: true, cancelable: true })
+      );
+
+    pointerOf('pointerdown', 120, 610);
+    pointerOf('pointermove', 125, 612);
+    mouseMove();
+    hostDialog.dispatchEvent(new window.Event('touchmove', { bubbles: true, cancelable: true }));
+    expect(seen).toEqual([]);
+
+    // After the release, moves are hovers for the page, even before the click arrives.
+    pointerOf('pointerup', 125, 612);
+    pointerOf('pointermove', 130, 615);
+    mouseMove();
+    expect(seen).toEqual(['pointermove', 'mousemove']);
+  });
+
+  it('keeps a held press through unrelated keys and ends a released one on a key', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['pointerup', 'click']);
+
+    pointerOf('pointerdown', 310, 610);
+    key('Shift', hostDialog);
+    pointerOf('pointerup', 310, 610);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
+
+    key('Enter', hostDialog);
+    trailingClick(hostDialog, 50, 50);
+    expect(seen).toEqual(['click']);
+  });
+
+  it('leaves a finger on the host alone during a mouse press on the bar', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['pointerdown', 'pointerup', 'touchstart', 'touchend']);
+
+    pointerOf('pointerdown', 310, 610, { pointerId: 1, pointerType: 'mouse' });
+    // A finger is the primary touch pointer, though the mouse is down.
+    pointerOf('pointerdown', 50, 50, { pointerId: 2, pointerType: 'touch' });
+    hostDialog.dispatchEvent(new window.Event('touchstart', { bubbles: true, cancelable: true }));
+    pointerOf('pointerup', 50, 50, { pointerId: 2, pointerType: 'touch' });
+    touchEnd(hostDialog);
+    pointerOf('pointerup', 310, 610, { pointerId: 1, pointerType: 'mouse' });
+
+    expect(seen).toEqual(['pointerdown', 'touchstart', 'pointerup', 'touchend']);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches touch events to the owned finger by identifier', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen: number[] = [];
+    for (const type of ['touchstart', 'touchend']) {
+      hostDialog.addEventListener(type, (event) =>
+        seen.push(
+          (event as unknown as { changedTouches: Array<{ identifier: number }> }).changedTouches[0]
+            .identifier
+        )
+      );
+    }
+    const touch = (type: string, identifier: number) => {
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'changedTouches', { value: [{ identifier }] });
+      hostDialog.dispatchEvent(event);
+    };
+
+    pointerOf('pointerdown', 310, 610, { pointerId: 1 });
+    touch('touchstart', 7);
+    pointerOf('pointerdown', 50, 50, { pointerId: 2, isPrimary: false });
+    touch('touchstart', 8);
+    pointerOf('pointerup', 50, 50, { pointerId: 2, isPrimary: false });
+    touch('touchend', 8);
+    pointerOf('pointerup', 310, 610, { pointerId: 1 });
+    touch('touchend', 7);
+
+    // Only the second finger's touch events reach the host.
+    expect(seen).toEqual([8, 8]);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps I and Escape working in Interact mode under a host modal', async () => {
     await interactWithHostModalOpenedLater();
     const hostTarget = hostDialog.appendChild(document.createElement('div'));
@@ -1940,5 +2157,29 @@ describe('capture', () => {
     } finally {
       console.error = error;
     }
+  });
+
+  it('keeps scrolling locked while the pass is being captured', async () => {
+    let finish: (value: boolean) => void = () => undefined;
+    onCapture = mock(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        })
+    );
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+    expect(bar()).toBeNull();
+    const wheel = new window.WheelEvent('wheel', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(key('PageDown').defaultPrevented).toBe(true);
+
+    finish(true);
+    await settle();
   });
 });

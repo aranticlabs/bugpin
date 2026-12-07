@@ -217,7 +217,9 @@ export function useLiveAnnotationPass({
 
   const resume = useCallback(() => {
     const { scrollX, scrollY } = passRef.current;
-    window.scrollTo(scrollX, scrollY);
+    // Instant, so the marks are measured against the restored viewport even when the host page
+    // sets scroll-behavior: smooth.
+    window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
     setMarks(reattachMarks(marksRef.current));
     setSuspended(false);
   }, [setMarks, setSuspended]);
@@ -301,7 +303,8 @@ export function useLiveAnnotationPass({
   // Once a mark exists the page must not move under it. overflow: hidden is not used, because
   // removing the scrollbar would shift the layout under the placed marks. A suspended pass hides
   // its marks and restores the scroll position when it resumes, so the other page scrolls freely.
-  const scrollLocked = marks.length > 0 && !paused && !suspended;
+  // It stays on while the pass is captured, so the page cannot move between Done and the capture.
+  const scrollLocked = marks.length > 0 && !suspended;
   useEffect(() => {
     if (!scrollLocked) return;
     const block = (event: Event) => {

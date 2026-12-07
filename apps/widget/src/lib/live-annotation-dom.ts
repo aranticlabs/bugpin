@@ -28,14 +28,50 @@ export function isLiveAnnotationUiEvent(event: Event): boolean {
     .some((node) => isElementNode(node) && node.hasAttribute(LIVE_ANNOTATION_UI_ATTRIBUTE));
 }
 
+/** Focused controls that Space activates instead of scrolling the page. */
+const SPACE_CONTROL_SELECTOR = [
+  'button',
+  'summary',
+  '[role="button"]',
+  '[role="checkbox"]',
+  '[role="switch"]',
+  '[role="radio"]',
+  '[role="tab"]',
+  '[role="option"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+].join(', ');
+
+/** A key that would scroll the page. Space on a focused control activates it instead. */
 export function isScrollKey(event: KeyboardEvent): boolean {
-  return SCROLL_KEYS.has(event.key);
+  if (!SCROLL_KEYS.has(event.key)) return false;
+  if (event.key !== ' ' && event.key !== 'Spacebar') return true;
+  const target = event.composedPath()[0];
+  return !(target && isElementNode(target) && target.closest(SPACE_CONTROL_SELECTOR));
 }
 
-/** Whether the host page shows a `<dialog>` opened with `showModal()`, which makes the rest inert. */
+const MODAL_SELECTOR = 'dialog:modal';
+const WIDGET_SELECTOR = '[data-bugpin-exclude]';
+
+/** A modal dialog in the open shadow roots under `root`, skipping the widget's own subtrees. */
+function hasModalInShadowRoots(root: Document | ShadowRoot): boolean {
+  for (const element of Array.from(root.querySelectorAll('*'))) {
+    const shadow = element.shadowRoot;
+    if (!shadow || element.matches(WIDGET_SELECTOR)) continue;
+    if (shadow.querySelector(MODAL_SELECTOR) || hasModalInShadowRoots(shadow)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the host page shows a `<dialog>` opened with `showModal()`, which makes the rest inert.
+ * Open shadow roots of the page count as well. The widget's own dialogs live in its shadow root,
+ * which is skipped, so they never count as the host's.
+ */
 export function hasHostModal(): boolean {
   try {
-    return document.querySelector('dialog:modal') !== null;
+    return document.querySelector(MODAL_SELECTOR) !== null || hasModalInShadowRoots(document);
   } catch {
     // Engines without :modal support have no way to report a modal dialog.
     return false;
@@ -84,7 +120,12 @@ export function navigationTarget(event: MouseEvent): string | null {
   // SVG links expose href as an SVGAnimatedString, so the attribute is read instead.
   const href = link.getAttribute('href') ?? link.getAttributeNS(XLINK_NAMESPACE, 'href');
   if (href === null) return null;
-  const target = link.getAttribute('target')?.trim().toLowerCase();
+  // Without a target of its own, a link opens where the document's <base target> says.
+  const target = (
+    link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target')
+  )
+    ?.trim()
+    .toLowerCase();
   if (target && target !== '_self' && target !== '_top' && target !== '_parent') return null;
   let url: URL;
   try {

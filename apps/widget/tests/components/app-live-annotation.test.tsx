@@ -361,6 +361,75 @@ describe('a failed capture', () => {
   });
 });
 
+describe('starting and finishing safely', () => {
+  it('keeps the dialog open when the draft cannot be saved before the pass', async () => {
+    await renderApp();
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    await settle();
+    const save = draftStorage.save;
+    draftStorage.save = mock(async () => {
+      throw new Error('quota exceeded');
+    }) as unknown as typeof draftStorage.save;
+    const error = console.error;
+    console.error = () => undefined;
+    try {
+      dialogProps()?.onStartLiveAnnotation?.();
+      await settle();
+    } finally {
+      draftStorage.save = save;
+      console.error = error;
+    }
+
+    expect(bar()).toBeNull();
+    expect(container.querySelector('[data-testid="widget-dialog"]')).not.toBeNull();
+  });
+
+  it('enters marking only once the draft is saved', async () => {
+    await renderApp();
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    await settle();
+    let resolveSave: () => void = () => undefined;
+    const save = draftStorage.save;
+    draftStorage.save = mock(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        })
+    ) as unknown as typeof draftStorage.save;
+    try {
+      dialogProps()?.onStartLiveAnnotation?.();
+      await settle();
+      expect(bar()).toBeNull();
+      resolveSave();
+      await settle();
+    } finally {
+      draftStorage.save = save;
+    }
+
+    expect(bar()).not.toBeNull();
+  });
+
+  it('does not accept a capture when the page changed route during it', async () => {
+    await renderApp();
+    await openDialogAndStartPass();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+    captureScreenshotWithArea.mockImplementationOnce(async () => {
+      window.History.prototype.pushState.call(window.history, {}, '', '/cart');
+      return {
+        dataUrl: 'data:image/png;base64,abc',
+        area: { left: 0, top: 0, width: 800, height: 600 },
+      };
+    });
+
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+
+    expect(dialogProps()?.media ?? []).toHaveLength(0);
+    expect(window.sessionStorage.getItem(SESSION_KEY)).not.toBeNull();
+    expect(bar()).not.toBeNull();
+  });
+});
+
 describe('canceling a pass', () => {
   for (const how of ['Cancel', 'Escape']) {
     it(`discards the pass with ${how} and returns to the dialog`, async () => {

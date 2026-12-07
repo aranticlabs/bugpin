@@ -709,22 +709,33 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     setStep('marking');
   }, [config.apiKey, config.enableLiveAnnotation]);
 
-  const handleStartLiveAnnotation = useCallback(() => {
+  const startingLivePassRef = useRef(false);
+  const handleStartLiveAnnotation = useCallback(async () => {
     if (!config.enableLiveAnnotation || isCapturingRef.current) return;
+    if (startingLivePassRef.current) return;
     const current = stepRef.current;
     if (current !== 'closed' && current !== 'form') return;
     setOversizedCapture(null);
-    // Keep what the reporter typed if the page reloads during the pass.
+    // Keep what the reporter typed if the page reloads during the pass. A draft that cannot be
+    // saved keeps the dialog open, so nothing typed is put at risk.
     if (current === 'form' && draftLoadedRef.current) {
-      draftStorage
-        .save(
+      startingLivePassRef.current = true;
+      try {
+        await draftStorage.save(
           config.apiKey,
           formDataRef.current,
           LIVE_ANNOTATION_TAB,
           mediaRef.current,
           config.reporterEmail
-        )
-        .catch((error) => console.error('[BugPin] Failed to save draft:', error));
+        );
+      } catch (error) {
+        console.error('[BugPin] Failed to save draft:', error);
+        setToast({ message: t('toast.error.draftSave'), type: 'error' });
+        return;
+      } finally {
+        startingLivePassRef.current = false;
+      }
+      if (stepRef.current !== 'form') return;
     }
     setLivePass({ initial: null, fromDialog: current === 'form' });
     setStep('marking');
@@ -782,6 +793,12 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           reduce,
           capture: captureScreenshotWithAreaFn,
         });
+        // The page may change route while the capture waits for fonts and images. Its image
+        // would then show another page than its marks, so the pass stays open instead.
+        if (window.location.href !== passUrl) {
+          setToast({ message: t('toast.error.capture'), type: 'error' });
+          return false;
+        }
         const blob = dataUrlToBlob(dataUrl);
         if (blob.size > config.maxScreenshotSize) {
           setOversizedCapture({

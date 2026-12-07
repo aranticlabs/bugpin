@@ -11,8 +11,8 @@ const TRAILING_CLICK_MS = 600;
 /** The right mouse button, whose press ends with contextmenu rather than auxclick on Windows */
 const SECONDARY_BUTTON = 2;
 
-const MOUSE_EVENTS = ['mousedown', 'mouseup', 'auxclick', 'contextmenu'] as const;
-const TOUCH_EVENTS = ['touchstart', 'touchend', 'touchcancel'] as const;
+const MOUSE_EVENTS = ['mousedown', 'mousemove', 'mouseup', 'auxclick', 'contextmenu'] as const;
+const TOUCH_EVENTS = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
 
 /** Finds the inert bar control under a `pointerdown`, or null when the press is not the bar's */
 type ControlFinder = (event: PointerEvent) => HTMLButtonElement | null;
@@ -20,6 +20,8 @@ type ControlFinder = (event: PointerEvent) => HTMLButtonElement | null;
 /** A press whose `pointerdown` landed on an inert bar control. Its events are the bar's. */
 interface OwnedPress {
   pointerId: number;
+  /** Touch events belong to the press only when a finger made it */
+  pointerType: string;
   control: HTMLButtonElement;
   /** Only the main button activates the control */
   mainButton: boolean;
@@ -88,8 +90,11 @@ function release(owned: OwnedPress): void {
 }
 
 function handlePointerDown(event: PointerEvent): void {
-  // Another finger while an owned press is down belongs to the page and changes nothing.
-  if (presses.owned && !presses.owned.released && !event.isPrimary) return;
+  // Another pointer while an owned press is down (a second finger, a finger during a mouse or
+  // pen press) belongs to the page and changes nothing.
+  if (presses.owned && !presses.owned.released && event.pointerId !== presses.owned.pointerId) {
+    return;
+  }
   // A new press ends the previous one, whose click may never come.
   releaseOwnedPress();
   const finder = presses.finders[presses.finders.length - 1];
@@ -101,6 +106,7 @@ function handlePointerDown(event: PointerEvent): void {
   stopEvent(event);
   presses.owned = {
     pointerId: event.pointerId,
+    pointerType: event.pointerType,
     control,
     mainButton: event.button === 0,
     activated: false,
@@ -108,8 +114,9 @@ function handlePointerDown(event: PointerEvent): void {
   };
 }
 
+/** The moves of an owned press while it is down. Later moves are hovers for the page. */
 function handlePointerMove(event: PointerEvent): void {
-  if (isOwned(event)) event.stopImmediatePropagation();
+  if (isOwned(event) && !presses.owned?.released) event.stopImmediatePropagation();
 }
 
 function handlePointerUp(event: PointerEvent): void {
@@ -133,6 +140,7 @@ function handlePointerCancel(event: PointerEvent): void {
 function handleMouse(event: MouseEvent): void {
   const owned = presses.owned;
   if (!owned || presses.activating) return;
+  if (event.type === 'mousemove' && owned.released) return;
   stopEvent(event);
   // No click follows a middle or right press. A middle press ends with auxclick. A right press
   // ends with its contextmenu after release, as on Windows, where auxclick comes first;
@@ -150,7 +158,7 @@ function touchIds(event: TouchEvent): number[] {
 // Touch events are stopped but not canceled: canceling them would cancel the press.
 function handleTouch(event: TouchEvent): void {
   const owned = presses.owned;
-  if (!owned) return;
+  if (!owned || owned.pointerType !== 'touch') return;
   const ids = touchIds(event);
   // The first touchstart after an owned pointerdown is that press's touch.
   if (event.type === 'touchstart' && !owned.released && owned.touchId === undefined) {
@@ -179,8 +187,12 @@ function handleClick(event: MouseEvent): void {
   endOwnedPress();
 }
 
+/**
+ * A key after the release ends the wait for a click that may never come, so the click of the
+ * key (Enter, Space) reaches its control. A key during the press (Shift) changes nothing.
+ */
 function handleKeyDown(): void {
-  if (presses.owned) endOwnedPress();
+  if (presses.owned?.released) endOwnedPress();
 }
 
 /** A release outside the window never arrives, so a press still down ends when focus leaves. */

@@ -1,10 +1,10 @@
 import { FunctionComponent } from 'preact';
-import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import type { LiveMark } from '../capture/live-annotation';
+import { useHostModal } from '../hooks/use-host-modal';
 import { useInertBarPresses } from '../hooks/use-inert-bar-presses';
 import { useLiveAnnotationPass } from '../hooks/use-live-annotation-pass';
-import { hasHostModal } from '../lib/live-annotation-dom';
 import type { PersistedLiveAnnotationPass } from '../storage/live-annotation-session';
 import type { CaptureBarPosition } from './CaptureBar';
 import { LiveAnnotationBar } from './LiveAnnotationBar';
@@ -75,19 +75,25 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   // Mark mode needs the pass UI above a host modal dialog, so it opens a modal dialog of its own.
   // Interact mode never does: the page behaves normally, so the host's modal stays usable, and
   // the bar is then reached by position (useInertBarPresses). A suspended pass places no marks
-  // and leaves the page usable for going back. Checked on each mode switch and on resuming.
-  const layerIsModal = useMemo(
-    () => pass.mode === 'mark' && !pass.suspended && hasHostModal(),
-    [pass.mode, pass.suspended]
-  );
+  // and leaves the page usable for going back. In Mark mode the host modal is tracked, so a
+  // dialog the host opens or closes during the pass switches the layer as well.
+  const picking = pass.mode === 'mark' && !pass.suspended;
+  const hostModalOpen = useHostModal(picking && !capturing);
+  const layerIsModal = picking && hostModalOpen;
   useInertBarPresses(barRef, layerIsModal, !capturing);
 
   const capturingRef = useRef(false);
+  const suspendedRef = useRef(pass.suspended);
+  suspendedRef.current = pass.suspended;
+  /** The options of the last capture, so "Retry at 1x" keeps a link to follow */
+  const lastCaptureRef = useRef<LiveAnnotationCaptureOptions>({ reduce: false });
   const capture = useCallback(
     async (options: LiveAnnotationCaptureOptions) => {
-      if (capturingRef.current) return;
+      // A suspended pass is on another page than its marks.
+      if (capturingRef.current || suspendedRef.current) return;
       const marks = finish();
       if (marks.length === 0) return;
+      lastCaptureRef.current = options;
       // Unmounting the pass UI keeps the bar, pins and highlights out of the screenshot.
       capturingRef.current = true;
       setCapturing(true);
@@ -151,7 +157,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
           void capture({ reduce: false, followHref: pass.pendingLink ?? undefined })
         }
         onStay={pass.stayOnPage}
-        onRetrySmaller={() => void capture({ reduce: true })}
+        onRetrySmaller={() => void capture({ ...lastCaptureRef.current, reduce: true })}
         onDismissOversizedCapture={onDismissOversizedCapture}
       />
     </LiveAnnotationLayer>

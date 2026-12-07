@@ -293,7 +293,9 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
       stopEvent(event);
     };
 
-    const handlePointerCancel = () => {
+    // Another finger's cancel leaves the drag of the first one alone.
+    const handlePointerCancel = (event: PointerEvent) => {
+      if (dragRef.current?.pointerId !== event.pointerId) return;
       dragRef.current = null;
       onPlacingChangeRef.current(false);
       setDraftBox(null);

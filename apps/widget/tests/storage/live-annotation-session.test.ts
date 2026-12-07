@@ -187,10 +187,6 @@ describe('liveAnnotationSession', () => {
       ],
       ['an empty shadow host', { selector: '#a', tag: 'a', shadowHostSelectors: [''] }],
       ['a shadow host that is not text', { selector: '#a', tag: 'a', shadowHostSelectors: [7] }],
-      [
-        'text over its limit',
-        { selector: '#a', tag: 'a', text: 'x'.repeat(PAGE_MARK_LIMITS.maxTextLength + 1) },
-      ],
       ['text that is not a string', { selector: '#a', tag: 'a', text: { toString: 'x' } }],
       [
         'a test attribute that is not data-*',
@@ -208,21 +204,35 @@ describe('liveAnnotationSession', () => {
         },
       ],
       [
-        'a test attribute value over its limit',
-        {
-          selector: '#a',
-          tag: 'a',
-          testAttribute: {
-            name: 'data-testid',
-            value: 'v'.repeat(PAGE_MARK_LIMITS.maxAttributeValueLength + 1),
-          },
-        },
-      ],
-      [
         'a test attribute without a value',
         { selector: '#a', tag: 'a', testAttribute: { name: 'data-testid' } },
       ],
     ];
+
+    it('cuts text that outgrows its limit and keeps the selector', () => {
+      // Within the limit when stored, longer once the 14-digit run is redacted on load.
+      const text = `${'a'.repeat(185)} 00000000000000`;
+      expect(text.length).toBeLessThanOrEqual(PAGE_MARK_LIMITS.maxTextLength);
+      const loaded = loadElement({ selector: '#total', tag: 'span', text });
+
+      expect(loaded?.selector).toBe('#total');
+      expect(loaded?.text).toHaveLength(PAGE_MARK_LIMITS.maxTextLength);
+      expect(loaded?.text).not.toContain('00000000000000');
+    });
+
+    it('drops only a test attribute whose value outgrows its limit', () => {
+      const loaded = loadElement({
+        selector: '#total',
+        tag: 'span',
+        text: 'Total',
+        testAttribute: {
+          name: 'data-testid',
+          value: 'v'.repeat(PAGE_MARK_LIMITS.maxAttributeValueLength + 1),
+        },
+      });
+
+      expect(loaded).toEqual({ selector: '#total', tag: 'span', text: 'Total' });
+    });
 
     for (const [name, element] of hostile) {
       it(`keeps the mark as a region box for ${name}`, () => {

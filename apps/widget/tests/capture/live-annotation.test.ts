@@ -150,6 +150,26 @@ describe('toPageMarks', () => {
 });
 
 describe('captureLiveAnnotation', () => {
+  it('measures the marks once images on the page have loaded', async () => {
+    const image = document.body.appendChild(document.createElement('img'));
+    Object.defineProperty(image, 'complete', { configurable: true, value: false });
+    const target = document.body.appendChild(document.createElement('button'));
+    placeAt(target, { left: 10, top: 100, width: 50, height: 20 });
+    const capture = captureReturning({ left: 0, top: 0, width: 800, height: 600 });
+
+    const pending = captureLiveAnnotation(
+      [{ rect: { left: 10, top: 100, width: 50, height: 20 }, target }],
+      window.location.href,
+      { reduce: false, capture }
+    );
+    // The image loads and pushes the marked element down before the capture renders.
+    placeAt(target, { left: 10, top: 300, width: 50, height: 20 });
+    image.dispatchEvent(new window.Event('load'));
+    const { pageMarks } = await pending;
+
+    expect(pageMarks.marks[0].rect.y).toBeCloseTo(300 / 600, 10);
+  });
+
   it('always takes a visible DOM capture and retries at 1x when reduced', async () => {
     const capture = captureReturning({ left: 0, top: 0, width: 800, height: 600 });
     const marks: LiveMark[] = [{ rect: { left: 10, top: 10, width: 10, height: 10 } }];

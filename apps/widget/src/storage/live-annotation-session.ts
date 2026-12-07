@@ -95,26 +95,33 @@ function parseElement(value: unknown): PageMarkElement | undefined {
     if (parsed.length) element.shadowHostSelectors = parsed as string[];
   }
 
+  // Redacting again can lengthen text the widget stored within its limit (a number that only
+  // matches a pattern after truncation), so the optional text is cut instead of dropping the
+  // element, as the selector code does.
   if (value.text !== undefined) {
-    const text = boundedString(value.text, limits.maxTextLength, 0);
-    if (text === null) return undefined;
+    if (typeof value.text !== 'string') return undefined;
+    const text = redactSensitiveText(value.text).slice(0, limits.maxTextLength);
     if (text) element.text = text;
   }
 
+  // A cut attribute value would no longer match the element, so a value that outgrows its
+  // limit drops only the attribute.
   const attribute = value.testAttribute;
   if (attribute !== undefined) {
     if (!isRecord(attribute)) return undefined;
     const { name } = attribute;
-    const attributeValue = boundedString(attribute.value, limits.maxAttributeValueLength, 0);
     if (
       typeof name !== 'string' ||
       name.length > limits.maxAttributeNameLength ||
       !DATA_ATTRIBUTE_NAME_PATTERN.test(name) ||
-      attributeValue === null
+      typeof attribute.value !== 'string'
     ) {
       return undefined;
     }
-    element.testAttribute = { name, value: attributeValue };
+    const attributeValue = redactSensitiveText(attribute.value);
+    if (attributeValue.length <= limits.maxAttributeValueLength) {
+      element.testAttribute = { name, value: attributeValue };
+    }
   }
   return element;
 }
