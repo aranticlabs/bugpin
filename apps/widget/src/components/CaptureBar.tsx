@@ -14,6 +14,9 @@ export const CAPTURE_BAR_SHADOW_CLASS =
 export const CAPTURE_BAR_CLASS =
   'fixed inset-auto z-top m-0 flex w-max max-w-[calc(100vw-16px)] cursor-default select-none flex-col gap-1.5 overflow-visible p-1.5';
 
+/** Marks the selected tool or mode, so it stands out in both bar themes. */
+export const ACTIVE_TOOL_CLASS = 'bg-foreground text-background hover:bg-foreground/90';
+
 const CAPTURE_BAR_DARK_CLASS = 'bugpin-theme-dark [--bugpin-bar-outline:rgb(255_255_255/0.25)]';
 const CAPTURE_BAR_LIGHT_CLASS = 'bugpin-capture-bar-light [--bugpin-bar-outline:rgb(0_0_0/0.12)]';
 

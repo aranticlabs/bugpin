@@ -1,9 +1,20 @@
 import { FunctionComponent } from 'preact';
 import type { MutableRef } from 'preact/hooks';
-import { Check, GripVertical, Hand, Info, TriangleAlert, Undo2, Eraser, X } from 'lucide-preact';
+import {
+  Check,
+  GripVertical,
+  Hand,
+  Info,
+  MousePointerClick,
+  TriangleAlert,
+  Undo2,
+  Eraser,
+  X,
+} from 'lucide-preact';
 import { cn } from '../lib/utils';
 import { Alert, Button, Card, Separator, Tooltip } from './ui';
 import {
+  ACTIVE_TOOL_CLASS,
   CAPTURE_BAR_CLASS,
   CAPTURE_BAR_SHADOW_CLASS,
   CaptureBarButton,
@@ -66,8 +77,8 @@ const Segment: FunctionComponent<SegmentProps> = ({
 }) => (
   <Tooltip content={shortcut ? `${label} (${shortcut})` : label} side={side}>
     <Button
-      variant={pressed ? 'secondary' : 'ghost'}
-      class="h-8 gap-1.5 px-2.5 text-sm"
+      variant="ghost"
+      class={cn('h-8 gap-1.5 px-2.5 text-sm', pressed && ACTIVE_TOOL_CLASS)}
       aria-pressed={pressed}
       onClick={onSelect}
     >
@@ -199,7 +210,9 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
               shortcut={MODE_SHORTCUT}
               side={tooltipSide}
               onSelect={() => selectMark()}
-            />
+            >
+              <MousePointerClick class="w-4 h-4" aria-hidden="true" />
+            </Segment>
           )}
         </div>
 

@@ -179,6 +179,21 @@ describe('marking bar', () => {
     expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('styles the selected mode segment apart from the other one', async () => {
+    await renderPass();
+    const interact = () => button(t('liveAnnotation.bar.interact')).className;
+    const mark = () => button(t('liveAnnotation.bar.mark')).className;
+
+    expect(mark()).toContain('bg-foreground');
+    expect(interact()).not.toContain('bg-foreground');
+    expect(button(t('liveAnnotation.bar.mark')).querySelector('svg')).not.toBeNull();
+
+    key('i');
+    await settle();
+    expect(interact()).toContain('bg-foreground');
+    expect(mark()).not.toContain('bg-foreground');
+  });
+
   it('cancels the pass with the Cancel button or Escape', async () => {
     await renderPass();
 
@@ -471,6 +486,9 @@ describe('touch Mark mode', () => {
 
     expect(() => button(t('liveAnnotation.bar.mark'))).toThrow();
     expect(button(t('liveAnnotation.bar.element')).getAttribute('aria-pressed')).toBe('true');
+    expect(button(t('liveAnnotation.bar.element')).className).toContain('bg-foreground');
+    expect(button(t('liveAnnotation.bar.box')).className).not.toContain('bg-foreground');
+    expect(button(t('liveAnnotation.bar.interact')).className).not.toContain('bg-foreground');
 
     // A drag in Element is a scroll gesture and places nothing.
     await clickAt(110, 110, target, 110, 160);
@@ -481,6 +499,8 @@ describe('touch Mark mode', () => {
 
     press(t('liveAnnotation.bar.box'));
     await settle();
+    expect(button(t('liveAnnotation.bar.box')).className).toContain('bg-foreground');
+    expect(button(t('liveAnnotation.bar.element')).className).not.toContain('bg-foreground');
     pointer('pointerdown', 300, 300);
     const touchMove = new window.Event('touchmove', { bubbles: true, cancelable: true });
     document.body.dispatchEvent(touchMove);
