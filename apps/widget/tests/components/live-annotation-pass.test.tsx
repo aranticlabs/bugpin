@@ -2380,6 +2380,43 @@ describe('host modal dialogs', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it("tells another mouse's right click from the long press of a held bar touch", async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen: string[] = [];
+    hostDialog.addEventListener('contextmenu', (event) =>
+      seen.push(`${(event as PointerEvent).pointerType ?? 'none'} ${event.clientX}`)
+    );
+    const menu = (x: number, y: number, pointerType?: string) =>
+      hostDialog.dispatchEvent(
+        pointerType
+          ? new window.PointerEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: y,
+              pointerType,
+            })
+          : new window.MouseEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: y,
+            })
+      );
+
+    pointerOf('pointerdown', 310, 610);
+    // A mouse right click on the host, reported with and without a pointer type.
+    menu(60, 60, 'mouse');
+    menu(70, 70);
+    // The finger's long press on the bar control, reported with and without a pointer type.
+    menu(310, 610, 'touch');
+    menu(311, 611);
+    pointerOf('pointerup', 310, 610);
+
+    expect(seen).toEqual(['mouse 60', 'none 70']);
+  });
+
   it('keeps I and Escape working in Interact mode under a host modal', async () => {
     await interactWithHostModalOpenedLater();
     const hostTarget = hostDialog.appendChild(document.createElement('div'));

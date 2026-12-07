@@ -140,6 +140,18 @@ function handlePointerCancel(event: PointerEvent): void {
   release(owned);
 }
 
+/**
+ * Whether a contextmenu during a held touch press is that press's long press rather than another
+ * mouse's right click. Where contextmenu is a PointerEvent its pointer type says so; elsewhere a
+ * long press opens it over the pressed control.
+ */
+function isLongPressMenu(event: MouseEvent, owned: OwnedPress): boolean {
+  if (event.type !== 'contextmenu') return false;
+  const { pointerType } = event as Partial<PointerEvent>;
+  if (pointerType) return pointerType === 'touch';
+  return isOver(owned.control, event);
+}
+
 function handleMouse(event: MouseEvent): void {
   const owned = presses.owned;
   if (!owned || presses.activating) return;
@@ -147,7 +159,7 @@ function handleMouse(event: MouseEvent): void {
   // it is down come from another mouse and are the page's. Only a long press's contextmenu is
   // its own. A mouse or pen press moves while it is down; later moves are hovers for the page.
   if (owned.pointerType === 'touch') {
-    if (!owned.released && event.type !== 'contextmenu') return;
+    if (!owned.released && !isLongPressMenu(event, owned)) return;
   } else if (event.type === 'mousemove' && owned.released) {
     return;
   }
