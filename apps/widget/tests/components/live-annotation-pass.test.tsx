@@ -273,6 +273,59 @@ describe('marking bar', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('says which mode a switch entered, but not for the mode the pass starts in', async () => {
+    await renderPass();
+    const hint = () => container.querySelector('[data-live-annotation-hint]');
+    expect(hint()).toBeNull();
+
+    key('i');
+    await settle();
+    expect(hint()?.getAttribute('data-live-annotation-hint')).toBe('interact');
+    expect(hint()?.textContent).toBe(t('liveAnnotation.bar.interactHint'));
+    expect(hint()?.closest('[role="status"]')).not.toBeNull();
+
+    press(t('liveAnnotation.bar.mark'));
+    await settle();
+    expect(hint()?.textContent).toBe(t('liveAnnotation.bar.markHint'));
+  });
+
+  it('adds a crosshair stylesheet in Mark mode only and removes it when the pass ends', async () => {
+    const realSheet = globalThis.CSSStyleSheet;
+    globalThis.CSSStyleSheet = window.CSSStyleSheet;
+    const shadowHost = document.body.appendChild(document.createElement('div'));
+    const shadow = shadowHost.attachShadow({ mode: 'open' });
+    for (const root of [document, shadow]) {
+      (root as Document).adoptedStyleSheets = [];
+    }
+    const crosshairs = (root: Document | ShadowRoot) =>
+      root.adoptedStyleSheets.filter((sheet) =>
+        Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('crosshair'))
+      ).length;
+
+    try {
+      await renderPass();
+      expect(crosshairs(document)).toBe(1);
+      expect(crosshairs(shadow)).toBe(1);
+      expect(shadowHost.getAttribute('style')).toBeNull();
+
+      key('i');
+      await settle();
+      expect(crosshairs(document)).toBe(0);
+      expect(crosshairs(shadow)).toBe(0);
+
+      key('i');
+      await settle();
+      expect(crosshairs(document)).toBe(1);
+
+      render(null, container);
+      await settle();
+      expect(crosshairs(document)).toBe(0);
+      expect(crosshairs(shadow)).toBe(0);
+    } finally {
+      globalThis.CSSStyleSheet = realSheet;
+    }
+  });
+
   it('keeps the shortcuts on host content that is not editable', async () => {
     await renderPass();
     const locked = document.body.appendChild(document.createElement('div'));
@@ -544,6 +597,19 @@ describe('touch Mark mode', () => {
     })) as unknown as typeof window.matchMedia;
   });
 
+  it('says which mode a switch entered in touch wording, without a crosshair', async () => {
+    await renderPass();
+    const hint = () => container.querySelector('[data-live-annotation-hint]')?.textContent;
+
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    expect(hint()).toBe(t('liveAnnotation.bar.interactHintTouch'));
+    press(t('liveAnnotation.bar.box'));
+    await settle();
+    expect(hint()).toBe(t('liveAnnotation.bar.markHintTouch'));
+    expect(document.head.innerHTML).not.toContain('crosshair');
+  });
+
   it('splits Mark into Element and Box', async () => {
     const target = pageElement(
       'button',
@@ -571,6 +637,8 @@ describe('touch Mark mode', () => {
     await settle();
     expect(button(t('liveAnnotation.bar.box')).className).toContain('bg-foreground');
     expect(button(t('liveAnnotation.bar.element')).className).not.toContain('bg-foreground');
+    // Switching tools stays in Mark mode, so no mode hint appears.
+    expect(container.querySelector('[data-live-annotation-hint]')).toBeNull();
     pointer('pointerdown', 300, 300);
     const touchMove = new window.Event('touchmove', { bubbles: true, cancelable: true });
     document.body.dispatchEvent(touchMove);

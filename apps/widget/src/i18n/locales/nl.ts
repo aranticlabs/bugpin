@@ -105,6 +105,13 @@ const nl: WidgetCatalog = {
   'liveAnnotation.bar.suspended': 'Ga terug naar {path} om verder te gaan',
   'liveAnnotation.bar.scrollLocked': 'Scrollen is vergrendeld zolang er markeringen zijn.',
   'liveAnnotation.bar.markLimit': 'Deze sessie kan maximaal {max} markeringen bevatten.',
+  'liveAnnotation.bar.interactHint':
+    'Interactie: de pagina werkt normaal. Klikken plaatst geen markeringen. Druk op I om weer te markeren.',
+  'liveAnnotation.bar.interactHintTouch':
+    'Interactie: de pagina werkt normaal. Tikken plaatst geen markeringen. Kies Element of Kader om weer te markeren.',
+  'liveAnnotation.bar.markHint': 'Markeren: klik op een element of sleep een kader.',
+  'liveAnnotation.bar.markHintTouch':
+    'Markeren: tik op een element met Element of sleep een kader met Kader.',
   'liveAnnotation.bar.retrySmaller': 'Opnieuw proberen op 1x',
   'liveAnnotation.note.label': 'Notitie bij markering {number}',
   'liveAnnotation.note.placeholder': 'Notitie toevoegen (optioneel)',

@@ -97,6 +97,11 @@ const zh: WidgetCatalog = {
   'liveAnnotation.bar.suspended': '返回 {path} 以继续',
   'liveAnnotation.bar.scrollLocked': '放置标记后无法滚动页面。',
   'liveAnnotation.bar.markLimit': '本次标注最多可包含 {max} 个标记。',
+  'liveAnnotation.bar.interactHint': '交互模式：页面照常工作，点击不会添加标记。按 I 键重新标记。',
+  'liveAnnotation.bar.interactHintTouch':
+    '交互模式：页面照常工作，轻点不会添加标记。选择“元素”或“方框”重新标记。',
+  'liveAnnotation.bar.markHint': '标记模式：点击元素或拖出一个方框。',
+  'liveAnnotation.bar.markHintTouch': '标记模式：用“元素”轻点元素，或用“方框”拖出一个方框。',
   'liveAnnotation.bar.retrySmaller': '以 1x 重试',
   'liveAnnotation.note.label': '标记 {number} 的备注',
   'liveAnnotation.note.placeholder': '添加备注（可选）',

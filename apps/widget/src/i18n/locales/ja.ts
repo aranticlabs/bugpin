@@ -102,6 +102,13 @@ const ja: WidgetCatalog = {
   'liveAnnotation.bar.suspended': '続けるには {path} に戻ってください',
   'liveAnnotation.bar.scrollLocked': 'マークがある間はスクロールできません。',
   'liveAnnotation.bar.markLimit': '1回の注釈で付けられるマークは最大{max}個です。',
+  'liveAnnotation.bar.interactHint':
+    '操作モード: ページは通常どおり動作します。クリックしてもマークは付きません。I キーでマークに戻ります。',
+  'liveAnnotation.bar.interactHintTouch':
+    '操作モード: ページは通常どおり動作します。タップしてもマークは付きません。「要素」または「枠」を選ぶとマークに戻ります。',
+  'liveAnnotation.bar.markHint': 'マークモード: 要素をクリックするか、枠をドラッグします。',
+  'liveAnnotation.bar.markHintTouch':
+    'マークモード: 「要素」で要素をタップするか、「枠」で枠をドラッグします。',
   'liveAnnotation.bar.retrySmaller': '1xで再試行',
   'liveAnnotation.note.label': 'マーク{number}のメモ',
   'liveAnnotation.note.placeholder': 'メモを追加（任意）',

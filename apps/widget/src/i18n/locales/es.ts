@@ -104,6 +104,13 @@ const es: WidgetCatalog = {
   'liveAnnotation.bar.suspended': 'Vuelve a {path} para continuar',
   'liveAnnotation.bar.scrollLocked': 'El desplazamiento está bloqueado mientras haya marcas.',
   'liveAnnotation.bar.markLimit': 'Esta sesión admite hasta {max} marcas.',
+  'liveAnnotation.bar.interactHint':
+    'Modo Interactuar: la página funciona con normalidad. Los clics no colocan marcas. Pulsa I para volver a marcar.',
+  'liveAnnotation.bar.interactHintTouch':
+    'Modo Interactuar: la página funciona con normalidad. Los toques no colocan marcas. Elige Elemento o Recuadro para volver a marcar.',
+  'liveAnnotation.bar.markHint': 'Modo Marcar: haz clic en un elemento o arrastra un recuadro.',
+  'liveAnnotation.bar.markHintTouch':
+    'Modo Marcar: toca un elemento con Elemento o arrastra un recuadro con Recuadro.',
   'liveAnnotation.bar.retrySmaller': 'Reintentar a 1x',
   'liveAnnotation.note.label': 'Nota de la marca {number}',
   'liveAnnotation.note.placeholder': 'Añade una nota (opcional)',

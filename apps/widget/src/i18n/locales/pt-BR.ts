@@ -104,6 +104,13 @@ const ptBR: WidgetCatalog = {
   'liveAnnotation.bar.suspended': 'Volte para {path} para continuar',
   'liveAnnotation.bar.scrollLocked': 'A rolagem fica bloqueada enquanto houver marcações.',
   'liveAnnotation.bar.markLimit': 'Esta sessão comporta até {max} marcações.',
+  'liveAnnotation.bar.interactHint':
+    'Modo Interagir: a página funciona normalmente. Cliques não criam marcações. Pressione I para marcar de novo.',
+  'liveAnnotation.bar.interactHintTouch':
+    'Modo Interagir: a página funciona normalmente. Toques não criam marcações. Escolha Elemento ou Caixa para marcar de novo.',
+  'liveAnnotation.bar.markHint': 'Modo Marcar: clique em um elemento ou arraste uma caixa.',
+  'liveAnnotation.bar.markHintTouch':
+    'Modo Marcar: toque em um elemento com Elemento ou arraste uma caixa com Caixa.',
   'liveAnnotation.bar.retrySmaller': 'Tentar novamente em 1x',
   'liveAnnotation.note.label': 'Nota da marcação {number}',
   'liveAnnotation.note.placeholder': 'Adicione uma nota (opcional)',

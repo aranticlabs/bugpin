@@ -1,7 +1,9 @@
 import { FunctionComponent } from 'preact';
-import { useCallback, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import type { LiveMark } from '../capture/live-annotation';
+import { adoptStylesheet } from '../lib/adopt-stylesheet';
+import { hostShadowRoots } from '../lib/live-annotation-dom';
 import { useHostModal } from '../hooks/use-host-modal';
 import { useInertBarPresses } from '../hooks/use-inert-bar-presses';
 import { useLiveAnnotationPass } from '../hooks/use-live-annotation-pass';
@@ -33,6 +35,9 @@ interface LiveAnnotationPassProps {
   onCancel: () => void;
   onDismissOversizedCapture: () => void;
 }
+
+// Widget UI is excluded, so it inherits a normal cursor.
+const CROSSHAIR_CSS = '*{cursor:crosshair!important}[data-bugpin-exclude]{cursor:auto!important}';
 
 function isCoarsePointer(): boolean {
   try {
@@ -81,6 +86,17 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   const hostModalOpen = useHostModal(picking && !capturing);
   const layerIsModal = picking && hostModalOpen;
   useInertBarPresses(barRef, layerIsModal, !capturing);
+
+  // A crosshair over the page shows that a click places a mark. It is a stylesheet of its own,
+  // so no host element changes, and it is gone in Interact mode and before the capture.
+  const crosshair = picking && !isTouch && !capturing;
+  useEffect(() => {
+    if (!crosshair) return;
+    const removers = [document, ...hostShadowRoots()].map((root) =>
+      adoptStylesheet(root, CROSSHAIR_CSS)
+    );
+    return () => removers.forEach((remove) => remove());
+  }, [crosshair]);
 
   const capturingRef = useRef(false);
   const suspendedRef = useRef(pass.suspended);

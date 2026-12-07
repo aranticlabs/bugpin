@@ -104,6 +104,14 @@ const de: WidgetCatalog = {
   'liveAnnotation.bar.suspended': 'Zurück zu {path}, um fortzufahren',
   'liveAnnotation.bar.scrollLocked': 'Scrollen ist gesperrt, solange Markierungen gesetzt sind.',
   'liveAnnotation.bar.markLimit': 'Ein Durchgang kann bis zu {max} Markierungen enthalten.',
+  'liveAnnotation.bar.interactHint':
+    'Interagieren: Die Seite funktioniert normal. Klicks setzen keine Markierungen. Drücken Sie I, um wieder zu markieren.',
+  'liveAnnotation.bar.interactHintTouch':
+    'Interagieren: Die Seite funktioniert normal. Tippen setzt keine Markierungen. Wählen Sie Element oder Rahmen, um wieder zu markieren.',
+  'liveAnnotation.bar.markHint':
+    'Markieren: Klicken Sie auf ein Element oder ziehen Sie einen Rahmen auf.',
+  'liveAnnotation.bar.markHintTouch':
+    'Markieren: Tippen Sie mit Element auf ein Element oder ziehen Sie mit Rahmen einen Rahmen auf.',
   'liveAnnotation.bar.retrySmaller': 'Erneut mit 1x versuchen',
   'liveAnnotation.note.label': 'Notiz zu Markierung {number}',
   'liveAnnotation.note.placeholder': 'Notiz hinzufügen (optional)',

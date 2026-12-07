@@ -354,9 +354,19 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
       {hint && !suspended && (
         <BarMessage>
           <p data-live-annotation-hint={hint} class="text-xs text-inherit">
-            {hint === 'scrollLocked'
-              ? t('liveAnnotation.bar.scrollLocked')
-              : t('liveAnnotation.bar.markLimit', { max: maxMarks })}
+            {hint === 'markLimit'
+              ? t('liveAnnotation.bar.markLimit', { max: maxMarks })
+              : t(
+                  hint === 'scrollLocked'
+                    ? 'liveAnnotation.bar.scrollLocked'
+                    : hint === 'interact'
+                      ? isTouch
+                        ? 'liveAnnotation.bar.interactHintTouch'
+                        : 'liveAnnotation.bar.interactHint'
+                      : isTouch
+                        ? 'liveAnnotation.bar.markHintTouch'
+                        : 'liveAnnotation.bar.markHint'
+                )}
           </p>
         </BarMessage>
       )}

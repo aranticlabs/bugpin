@@ -103,6 +103,13 @@ const it: WidgetCatalog = {
   'liveAnnotation.bar.suspended': 'Torna a {path} per continuare',
   'liveAnnotation.bar.scrollLocked': 'Lo scorrimento è bloccato mentre ci sono segni.',
   'liveAnnotation.bar.markLimit': 'Questa sessione può contenere fino a {max} segni.',
+  'liveAnnotation.bar.interactHint':
+    'Modalità Interagisci: la pagina funziona normalmente. I clic non aggiungono segni. Premi I per segnare di nuovo.',
+  'liveAnnotation.bar.interactHintTouch':
+    'Modalità Interagisci: la pagina funziona normalmente. I tocchi non aggiungono segni. Scegli Elemento o Riquadro per segnare di nuovo.',
+  'liveAnnotation.bar.markHint': 'Modalità Segna: fai clic su un elemento o trascina un riquadro.',
+  'liveAnnotation.bar.markHintTouch':
+    'Modalità Segna: tocca un elemento con Elemento o trascina un riquadro con Riquadro.',
   'liveAnnotation.bar.retrySmaller': 'Riprova a 1x',
   'liveAnnotation.note.label': 'Nota per il segno {number}',
   'liveAnnotation.note.placeholder': 'Aggiungi una nota (facoltativa)',

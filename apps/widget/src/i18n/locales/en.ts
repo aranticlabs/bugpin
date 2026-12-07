@@ -101,6 +101,13 @@ const en = {
   'liveAnnotation.bar.suspended': 'Go back to {path} to continue',
   'liveAnnotation.bar.scrollLocked': 'Scrolling is locked while marks are placed.',
   'liveAnnotation.bar.markLimit': 'This pass can hold up to {max} marks.',
+  'liveAnnotation.bar.interactHint':
+    'Interact mode: the page works normally. Clicks do not place marks. Press I to mark again.',
+  'liveAnnotation.bar.interactHintTouch':
+    'Interact mode: the page works normally. Taps do not place marks. Choose Element or Box to mark again.',
+  'liveAnnotation.bar.markHint': 'Mark mode: click an element or drag a box.',
+  'liveAnnotation.bar.markHintTouch':
+    'Mark mode: tap an element with Element or drag a box with Box.',
   'liveAnnotation.bar.retrySmaller': 'Retry at 1x',
   'liveAnnotation.note.label': 'Note for mark {number}',
   'liveAnnotation.note.placeholder': 'Add a note (optional)',

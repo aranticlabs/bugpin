@@ -17,8 +17,11 @@ import {
 } from '../storage/live-annotation-session.js';
 
 const HINT_MS = 2500;
+/** A mode hint is a longer sentence, so it stays a little longer. */
+const MODE_HINT_MS = 4000;
 
-export type LiveAnnotationHint = 'scrollLocked' | 'markLimit';
+/** `interact` and `mark` say which mode a switch entered. */
+export type LiveAnnotationHint = 'scrollLocked' | 'markLimit' | LiveAnnotationMode;
 
 /** What a confirmation row in the bar asks before marks are lost: Clear or Cancel */
 export type LiveAnnotationConfirm = 'clear' | 'discard';
@@ -136,10 +139,10 @@ export function useLiveAnnotationPass({
     setSuspendedState(next);
   }, []);
 
-  const showHint = useCallback((next: LiveAnnotationHint) => {
+  const showHint = useCallback((next: LiveAnnotationHint, ms = HINT_MS) => {
     setHint(next);
     if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
-    hintTimerRef.current = setTimeout(() => setHint(null), HINT_MS);
+    hintTimerRef.current = setTimeout(() => setHint(null), ms);
   }, []);
 
   useEffect(
@@ -249,12 +252,14 @@ export function useLiveAnnotationPass({
   const setMode = useCallback(
     (next: LiveAnnotationMode) => {
       setPendingLink(null);
+      // A switch says which mode it entered; the mode a pass starts or resumes in does not.
+      if (next !== modeRef.current) showHint(next, MODE_HINT_MS);
       modeRef.current = next;
       setModeState(next);
       // A suspended pass is on another page, where its elements say nothing about its marks.
       if (!suspendedRef.current) setMarks(measureMarks(marksRef.current));
     },
-    [setMarks]
+    [setMarks, showHint]
   );
 
   const toggleMode = useCallback(
