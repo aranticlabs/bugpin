@@ -212,21 +212,25 @@ function findSelector(
 }
 
 function visibleText(element: Element): string | undefined {
-  if (closestAcrossShadow(element, OMIT_TEXT)) return undefined;
-  const view = element.ownerDocument.defaultView;
+  // Only collect text that can be redacted in full within the extraction budget.
+  let remainingNodes = MAX_TEXT_NODES - 1;
+  let remainingTextLength = MAX_TEXT_SCAN_LENGTH;
+  const ancestors: Element[] = [];
   for (
     let ancestor = parentInFlatTree(element, true);
     ancestor;
     ancestor = parentInFlatTree(ancestor, true)
   ) {
-    if (view?.getComputedStyle(ancestor).display === 'none') return undefined;
+    if (--remainingNodes < 0) return undefined;
+    ancestors.push(ancestor);
   }
+  if (closestAcrossShadow(element, OMIT_TEXT)) return undefined;
+  const view = element.ownerDocument.defaultView;
+  if (ancestors.some((ancestor) => view?.getComputedStyle(ancestor).display === 'none'))
+    return undefined;
 
   const fragments: string[] = [];
   const pending: Node[] = [element];
-  // Only collect text that can be redacted in full within the extraction budget.
-  let remainingNodes = MAX_TEXT_NODES - 1;
-  let remainingTextLength = MAX_TEXT_SCAN_LENGTH;
   while (pending.length) {
     const node = pending.pop()!;
     if (node.nodeType === Node.TEXT_NODE) {
@@ -246,11 +250,27 @@ function visibleText(element: Element): string | undefined {
     )
       continue;
     const slot = view && container instanceof view.HTMLSlotElement ? container : null;
-    const assigned = slot?.assignedNodes();
-    const children = assigned?.length ? assigned : (container.shadowRoot ?? container).childNodes;
-    remainingNodes -= children.length;
-    if (remainingNodes < 0) return undefined;
-    for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
+    const slotRoot = slot?.getRootNode();
+    if (slot && slotRoot && 'host' in slotRoot) {
+      // The slot's assigned nodes can only come from the host's direct children.
+      const { host } = slotRoot as ShadowRoot;
+      for (let child = host.firstChild; child; child = child.nextSibling) {
+        if (--remainingNodes < 0) return undefined;
+      }
+      const assigned = slot.assignedNodes();
+      if (assigned.length) {
+        for (let index = assigned.length - 1; index >= 0; index--) pending.push(assigned[index]);
+        continue;
+      }
+    }
+    for (
+      let child = (container.shadowRoot ?? container).lastChild;
+      child;
+      child = child.previousSibling
+    ) {
+      if (--remainingNodes < 0) return undefined;
+      pending.push(child);
+    }
   }
   const text = fragments.join('').replace(/\s+/g, ' ').trim();
   return text ? redactSensitiveText(text).slice(0, PAGE_MARK_LIMITS.maxTextLength) : undefined;

@@ -298,6 +298,42 @@ describe('describeElement', () => {
     expect(resolveMarkElement(description)).toBe(target);
   });
 
+  it('omits text before reading computed styles when the ancestor chain exceeds the node budget', () => {
+    document.body.innerHTML = `${'<div>'.repeat(1100)}<span id="deep">Text</span>${'</div>'.repeat(1100)}`;
+    Object.defineProperty(window, 'getComputedStyle', {
+      value: () => {
+        throw new Error('Read a computed style after exhausting the node budget');
+      },
+    });
+    const target = document.getElementById('deep')!;
+    const description = describeTarget(target);
+    expect(description.text).toBeUndefined();
+    expect(resolveMarkElement(description)).toBe(target);
+  });
+
+  it('omits text before materializing the assigned list of an oversized slot', () => {
+    const host = shadowHost(document.body, 'host');
+    host.innerHTML = '<span>Assigned</span>'.repeat(1100);
+    host.shadowRoot!.innerHTML = '<div>Safe beginning <slot></slot></div>';
+    const target = host.shadowRoot!.firstElementChild!;
+    const slot = target.querySelector('slot')!;
+    Object.defineProperty(slot, 'assignedNodes', {
+      value: () => {
+        throw new Error('Read slot assignments after exhausting the node budget');
+      },
+    });
+    const description = describeTarget(target);
+    expect(description.text).toBeUndefined();
+    expect(resolveMarkElement(description)).toBe(target);
+  });
+
+  it('includes assigned slot text and fallback text within the budget', () => {
+    const host = shadowHost(document.body, 'host');
+    host.innerHTML = '<span>Assigned</span>';
+    host.shadowRoot!.innerHTML = '<div><slot></slot> <slot name="empty">Fallback</slot></div>';
+    expect(describeTarget(host.shadowRoot!.firstElementChild!).text).toBe('Assigned Fallback');
+  });
+
   it('extracts visible container text without excluded, editable, and form content', () => {
     document.body.innerHTML = `
       <section>Keep <span>this</span>
