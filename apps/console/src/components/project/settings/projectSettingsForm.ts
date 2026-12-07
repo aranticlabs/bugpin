@@ -28,6 +28,8 @@ export interface ProjectSettingsForm {
   screenshotSettings: ScreenshotSettings;
   useCustomRecording: boolean;
   recordingSettings: ScreenshotSettings;
+  useCustomLiveAnnotation: boolean;
+  liveAnnotationSettings: ScreenshotSettings;
   useCustomDiagnostics: boolean;
   diagnosticSettings: Partial<DiagnosticSettings>;
   useCustomNotifications: boolean;
@@ -76,6 +78,10 @@ export function projectSettingsToForm(
     maxRecordingDurationSeconds: screenshot?.maxRecordingDurationSeconds,
     recordingQuality: screenshot?.recordingQuality,
   };
+  const liveAnnotationSettings: ScreenshotSettings = {
+    enableLiveAnnotation: screenshot?.enableLiveAnnotation,
+    liveAnnotationSelectorAttributes: screenshot?.liveAnnotationSelectorAttributes,
+  };
   const diagnosticSettings: Partial<DiagnosticSettings> = {
     activityCapture: settings?.activityCapture,
     consoleCapture: settings?.consoleCapture,
@@ -96,6 +102,8 @@ export function projectSettingsToForm(
     screenshotSettings,
     useCustomRecording: hasDefinedValue(recordingSettings),
     recordingSettings,
+    useCustomLiveAnnotation: hasDefinedValue(liveAnnotationSettings),
+    liveAnnotationSettings,
     useCustomDiagnostics: hasDefinedValue(diagnosticSettings),
     diagnosticSettings,
     useCustomNotifications: !!notificationDefaults,
@@ -188,10 +196,11 @@ export function buildProjectSettingsUpdate(
     form.useCustomButton && hasKeys(form.buttonSettings) ? form.buttonSettings : undefined
   );
 
-  // Screenshot and recording settings are stored together.
+  // Screenshot, recording and Live annotation settings are stored together.
   const captureSettings: ScreenshotSettings = {
     ...(form.useCustomScreenshot ? form.screenshotSettings : {}),
     ...(form.useCustomRecording ? form.recordingSettings : {}),
+    ...(form.useCustomLiveAnnotation ? form.liveAnnotationSettings : {}),
   };
   setOverride('screenshot', hasDefinedValue(captureSettings) ? captureSettings : undefined);
 

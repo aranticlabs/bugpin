@@ -76,6 +76,8 @@ const catalog = {
   showLess: '收起',
   media: '媒体',
   mediaCount: '媒体（{count}）',
+  markNotes: '{label}的备注',
+  markNumber: '#{number}',
   fileCount: '文件（{count}）',
   screenshot: '截图 {number}',
   video: '视频 {number}',

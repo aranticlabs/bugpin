@@ -15,6 +15,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { absoluteTime } from '../../lib/time';
 import { PersonAvatar } from '../PersonAvatar';
 import { PlainText } from '../PlainText';
+import { useMarkNotes } from './MarkNotes';
 import { usePortalMedia } from './media';
 
 export function ReportCard({
@@ -32,6 +33,7 @@ export function ReportCard({
   const [collapsedState, setCollapsed] = useState(defaultCollapsed);
   const collapsed = collapsible && collapsedState;
   const items = media.items(report.files);
+  const renderMarkNotes = useMarkNotes(report.pageMarkNotes);
   return (
     <Card>
       <CardHeader className="flex-row items-center gap-3 space-y-0 border-b py-4">
@@ -78,7 +80,11 @@ export function ReportCard({
               <p className="text-sm font-medium">
                 {items.length === 1 ? t('media') : t('mediaCount', { count: items.length })}
               </p>
-              <MediaThumbnails items={items} labels={media.labels} />
+              <MediaThumbnails
+                items={items}
+                labels={media.labels}
+                renderItemFooter={renderMarkNotes}
+              />
             </div>
           )}
         </CardContent>

@@ -1632,3 +1632,51 @@ it('shows the list without a view switch when no status has a board column', asy
   expect(await screen.findByText(summary.title)).toBeInTheDocument();
   expect(screen.queryByRole('tab', { name: 'Board' })).not.toBeInTheDocument();
 });
+
+it('lists the reporter’s numbered notes below each marked screenshot', async () => {
+  const screenshot = (id: string) => ({
+    id,
+    type: 'screenshot' as const,
+    mimeType: 'image/png',
+    sizeBytes: 100,
+    width: 800,
+    height: 600,
+    url: `/api/v2/portal/files/${id}`,
+  });
+  server.use(
+    http.get('/api/v2/portal/reports/report', () =>
+      HttpResponse.json({
+        success: true,
+        report: {
+          ...detail,
+          messages: [],
+          files: [screenshot('noted'), screenshot('plain'), screenshot('unnoted')],
+          pageMarkNotes: [
+            {
+              fileId: 'noted',
+              marks: [
+                { number: 3, note: 'Footer <b>cut off</b>' },
+                { number: 1, note: 'Button overlaps price' },
+              ],
+            },
+            { fileId: 'unnoted', marks: [] },
+          ],
+        },
+      })
+    )
+  );
+  mount('/reports/report');
+  await screen.findByRole('heading', { name: detail.title });
+
+  const notes = screen.getByRole('list', { name: 'Notes on Screenshot 1' });
+  expect(
+    within(notes)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual(['#1Button overlaps price', '#3Footer <b>cut off</b>']);
+  expect(within(notes).getByText('#1').nextSibling).toHaveTextContent('Button overlaps price');
+  expect(notes.querySelector('b')).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Notes on Screenshot 2' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Notes on Screenshot 3' })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('list', { name: /^Notes on / })).toHaveLength(1);
+});

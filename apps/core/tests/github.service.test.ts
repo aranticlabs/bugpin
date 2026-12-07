@@ -15,7 +15,13 @@ import {
 import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { logger } from '../src/utils/logger';
 import {
+  buildLiveAnnotationSection,
+  GITHUB_ISSUE_BODY_MAX_LENGTH,
+  LIVE_ANNOTATION_SECTION_MAX_LENGTH,
+} from '../src/services/integrations/github-live-annotation';
+import {
   DEFAULT_WORKFLOW_SETTINGS,
+  PAGE_MARK_LIMITS,
   type FileRecord,
   type Report,
   type WorkflowSettings,
@@ -275,6 +281,363 @@ describe('github service', () => {
       }
     });
   }
+
+  describe('Live annotation section', () => {
+    const page = {
+      url: 'https://shop.example/checkout',
+      scrollX: 0,
+      scrollY: 0,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      devicePixelRatio: 1,
+    };
+    const screenshot: FileRecord = {
+      id: 'file_1',
+      reportId: baseReport.id,
+      messageId: null,
+      uploadedByReporterId: null,
+      type: 'screenshot',
+      filename: 'checkout.png',
+      path: '/checkout.png',
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      createdAt: baseReport.createdAt,
+    };
+
+    async function issueBodyFor(report: Report & { files?: FileRecord[] }): Promise<string> {
+      let issueBody = '';
+      fetchStub = async (_url, init) => {
+        issueBody = (JSON.parse(init?.body as string) as { body: string }).body;
+        return Response.json({ number: 1, html_url: 'https://github.com/org/repo/issues/1' });
+      };
+      const result = await createGitHubIssue(report, {
+        owner: 'org',
+        repo: 'repo',
+        accessToken: 'token',
+      });
+      expect(result.success).toBe(true);
+      return issueBody;
+    }
+
+    function sectionOf(body: string): string {
+      const start = body.indexOf('### Live annotation');
+      expect(start).toBeGreaterThanOrEqual(0);
+      // The section ends where the next section, the report link, or the footer starts.
+      const ends = ['\n### ', '\n> [View full report', '\n---\n']
+        .map((marker) => body.indexOf(marker, start + 1))
+        .filter((index) => index !== -1);
+      return body.slice(start - 1, Math.min(...ends));
+    }
+
+    it('lists each marked screenshot with numbered marks, notes, test attributes and selectors', async () => {
+      const body = await issueBodyFor({
+        ...baseReport,
+        files: [screenshot],
+        annotations: {
+          version: 1,
+          pageMarks: [
+            {
+              fileId: 'file_1',
+              filename: 'submitted.png',
+              page,
+              marks: [
+                { number: 2, note: 'Wrong spacing', rect: { x: 0, y: 0, width: 1, height: 1 } },
+                {
+                  number: 1,
+                  note: 'Button overlaps price',
+                  rect: { x: 0, y: 0, width: 0.5, height: 0.5 },
+                  element: {
+                    selector: 'button.buy-now',
+                    shadowHostSelectors: ['shop-app'],
+                    tag: 'button',
+                    testAttribute: { name: 'data-testid', value: 'buy-now' },
+                  },
+                },
+              ],
+            },
+            {
+              fileId: 'file_gone',
+              filename: 'cart.png',
+              page,
+              marks: [
+                {
+                  number: 1,
+                  rect: { x: 0, y: 0, width: 1, height: 1 },
+                  element: { selector: 'li', tag: 'li' },
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const section = sectionOf(body);
+      expect(section).toContain('**Screenshot:** checkout.png');
+      expect(section).toContain('**Screenshot:** cart.png');
+      expect(section).toContain('**Page:** <code>https://shop.example/checkout</code>');
+      expect(section).toContain('| # | Note | Element | Selector |');
+      expect(section).toContain(
+        '| 1 | Button overlaps price | <code>button</code> <code>data-testid=&#34;buy-now&#34;</code> | <code>shop-app</code> › <code>button.buy-now</code> |'
+      );
+      expect(section).toContain('| 2 | Wrong spacing | Region |  |');
+      expect(section.indexOf('| 1 | Button')).toBeLessThan(section.indexOf('| 2 | Wrong'));
+      expect(body.indexOf('### Live annotation')).toBeLessThan(body.indexOf('*Reported via'));
+    });
+
+    function maxLengthReport(char: string): Report {
+      const long = (length: number, fill = char) => fill.repeat(length);
+      const marks = Array.from({ length: PAGE_MARK_LIMITS.maxMarksPerPass }, (_, index) => ({
+        number: index + 1,
+        note: long(PAGE_MARK_LIMITS.maxNoteLength),
+        rect: { x: 0, y: 0, width: 1, height: 1 },
+        element: {
+          selector: long(PAGE_MARK_LIMITS.maxSelectorLength),
+          shadowHostSelectors: Array.from({ length: PAGE_MARK_LIMITS.maxShadowHostSelectors }, () =>
+            long(PAGE_MARK_LIMITS.maxShadowHostSelectorLength)
+          ),
+          tag: long(PAGE_MARK_LIMITS.maxTagLength, 'a'),
+          testAttribute: {
+            name: `data-${long(PAGE_MARK_LIMITS.maxAttributeNameLength - 5, 'a')}`,
+            value: long(PAGE_MARK_LIMITS.maxAttributeValueLength),
+          },
+        },
+      }));
+      return {
+        ...baseReport,
+        annotations: {
+          version: 1,
+          // 4 passes of 25 marks: the server maximum of 100 marks per report.
+          pageMarks: Array.from({ length: 4 }, (_, index) => ({
+            fileId: `file_${index}`,
+            filename: `shot-${index}.png`,
+            page: {
+              ...page,
+              url: `https://shop.example/?q=${long(PAGE_MARK_LIMITS.maxUrlLength - 24)}`,
+            },
+            marks,
+          })),
+        },
+      };
+    }
+
+    const noticeFor = (hidden: number, more = ' more') =>
+      `_${hidden}${more} marks are not shown. The full list is in the [Admin Console](https://app.example.com/console/reports/${baseReport.id})._`;
+
+    it('caps the section at 20,000 characters by dropping whole rows from the end', async () => {
+      const section = sectionOf(await issueBodyFor(maxLengthReport('x')));
+      expect(section.length).toBeLessThanOrEqual(LIVE_ANNOTATION_SECTION_MAX_LENGTH);
+      const lines = section.trimEnd().split('\n');
+      const shownRows = lines.filter((line) => /^\| \d+ \|/.test(line));
+      expect(shownRows.length).toBeGreaterThan(0);
+      expect(lines[lines.length - 1]).toBe(noticeFor(100 - shownRows.length));
+      const lastRow = lines[lines.length - 3];
+      expect(lastRow).toBe(shownRows[shownRows.length - 1]);
+      expect(lastRow).toMatch(/^\| \d+ \| x{500} \| .* \| .*<code>x{500}<\/code> \|$/);
+      expect(lastRow.split('|')).toHaveLength(6);
+      // Rows are dropped from the end, so the kept rows are the first ones in order.
+      expect(shownRows.map((row) => Number(row.split('|')[1]))).toEqual(
+        shownRows.map((_, index) => (index % 25) + 1)
+      );
+      // Every kept table still has its header and separator row.
+      expect(section.split('| # | Note | Element | Selector |').length - 1).toBe(
+        section.split('**Screenshot:**').length - 1
+      );
+    });
+
+    it('stays within the cap when escaping expands every character', async () => {
+      const section = sectionOf(await issueBodyFor(maxLengthReport('|')));
+      expect(section.length).toBeLessThanOrEqual(LIVE_ANNOTATION_SECTION_MAX_LENGTH);
+      const lines = section.trimEnd().split('\n');
+      // Escaping makes every row too long, so only the heading and the notice remain.
+      expect(lines.filter((line) => line.startsWith('|'))).toEqual([]);
+      expect(lines[lines.length - 1]).toBe(noticeFor(100, ''));
+      expect(section).toBe(`\n### Live annotation\n\n${noticeFor(100, '')}\n`);
+    });
+
+    it('fits the section into the space other sections leave under the body limit', async () => {
+      const report = maxLengthReport('x');
+      const consoleErrors = [
+        { type: 'error' as const, message: 'e'.repeat(50_000), timestamp: '' },
+      ];
+      const body = await issueBodyFor({
+        ...report,
+        metadata: { ...report.metadata, consoleErrors },
+      });
+      expect(body.length).toBeLessThanOrEqual(GITHUB_ISSUE_BODY_MAX_LENGTH);
+      const section = sectionOf(body);
+      expect(section.length).toBeLessThan(LIVE_ANNOTATION_SECTION_MAX_LENGTH);
+      const lines = section.trimEnd().split('\n');
+      const shownRows = lines.filter((line) => /^\| \d+ \|/.test(line)).length;
+      expect(shownRows).toBeGreaterThan(0);
+      expect(lines[lines.length - 1]).toBe(noticeFor(100 - shownRows));
+      expect(body).toContain('e'.repeat(50_000));
+    });
+
+    it('leaves the section out when the other sections already fill the body', async () => {
+      const consoleErrors = [
+        { type: 'error' as const, message: 'e'.repeat(66_000), timestamp: '' },
+      ];
+      const report = maxLengthReport('x');
+      const body = await issueBodyFor({
+        ...report,
+        metadata: { ...report.metadata, consoleErrors },
+      });
+      expect(body).not.toContain('Live annotation');
+    });
+
+    it('leaves the section out when the space left is positive but too small for heading and notice', async () => {
+      const report = maxLengthReport('x');
+      const bodyWithConsole = (length: number, annotations = report.annotations) =>
+        issueBodyFor({
+          ...report,
+          annotations,
+          metadata: {
+            ...report.metadata,
+            consoleErrors: [{ type: 'error' as const, message: 'e'.repeat(length), timestamp: '' }],
+          },
+        });
+      const noMarks = { version: 1 as const };
+      const heading = '\n### Live annotation\n';
+      const longestNotice = `\n${noticeFor(100)}\n`;
+      // The console message length that leaves exactly `space` characters for the section.
+      const base = (await bodyWithConsole(1_000, noMarks)).length;
+      const consoleLengthFor = (space: number) =>
+        1_000 + GITHUB_ISSUE_BODY_MAX_LENGTH - base - space;
+
+      const minimum = heading.length + longestNotice.length;
+      const tooSmall = consoleLengthFor(minimum - 1);
+      expect((await bodyWithConsole(tooSmall, noMarks)).length).toBe(
+        GITHUB_ISSUE_BODY_MAX_LENGTH - minimum + 1
+      );
+      const omitted = await bodyWithConsole(tooSmall);
+      expect(omitted).not.toContain('Live annotation');
+      expect(omitted.length).toBeLessThanOrEqual(GITHUB_ISSUE_BODY_MAX_LENGTH);
+
+      // With just enough room, only the heading and the notice remain.
+      const justEnough = await bodyWithConsole(consoleLengthFor(minimum));
+      expect(sectionOf(justEnough)).toBe(`${heading}\n${noticeFor(100, '')}\n`);
+      expect(justEnough.length).toBeLessThanOrEqual(GITHUB_ISSUE_BODY_MAX_LENGTH);
+    });
+
+    describe('closing line for a single hidden mark', () => {
+      const reportUrl = 'https://app.example.com/console/reports/r1';
+      const singular = (more: string) =>
+        `\n_1${more} mark is not shown. The full list is in the [Admin Console](${reportUrl})._\n`;
+      const annotationsWith = (count: number): Report['annotations'] => ({
+        version: 1,
+        pageMarks: [
+          {
+            fileId: 'file_1',
+            filename: 'checkout.png',
+            page,
+            marks: Array.from({ length: count }, (_, index) => ({
+              number: index + 1,
+              note: 'n'.repeat(300),
+              rect: { x: 0, y: 0, width: 1, height: 1 },
+            })),
+          },
+        ],
+      });
+
+      it('says "1 more mark" when the last of several rows does not fit', () => {
+        const annotations = annotationsWith(2);
+        const full = buildLiveAnnotationSection(annotations, { reportUrl });
+        const section = buildLiveAnnotationSection(annotations, {
+          reportUrl,
+          maxLength: full.length - 1,
+        });
+        expect(
+          section.endsWith(`| 1 | ${'n'.repeat(300)} | Region |  |\n${singular(' more')}`)
+        ).toBe(true);
+        expect(section).not.toContain('| 2 |');
+        expect(section.length).toBeLessThan(full.length);
+      });
+
+      it('says "1 mark" when the only row does not fit', () => {
+        const annotations = annotationsWith(1);
+        const heading = '\n### Live annotation\n';
+        const section = buildLiveAnnotationSection(annotations, {
+          reportUrl,
+          maxLength: heading.length + singular(' more').length,
+        });
+        expect(section).toBe(`${heading}${singular('')}`);
+      });
+    });
+
+    it('ignores annotations that are not version 1 or have no mark arrays', async () => {
+      for (const annotations of [
+        { pageMarks: [{ fileId: 'file_1', marks: [] }] },
+        { version: 1, pageMarks: 'broken' },
+        { version: 1, pageMarks: [{ fileId: 'file_1', filename: 'x.png', page, marks: null }] },
+      ]) {
+        const body = await issueBodyFor({
+          ...baseReport,
+          annotations: annotations as unknown as Report['annotations'],
+        });
+        expect(body).not.toContain('Live annotation');
+      }
+    });
+
+    it('adds no section to reports without marks', async () => {
+      for (const annotations of [
+        undefined,
+        { version: 1 as const },
+        { version: 1 as const, pageMarks: [] },
+      ]) {
+        const body = await issueBodyFor({ ...baseReport, annotations });
+        expect(body).not.toContain('Live annotation');
+      }
+    });
+
+    it('escapes hostile values so they cannot break the table or inject markup', async () => {
+      const hostile =
+        'a | b `code` **bold** [x](javascript:alert(1)) <img src=x onerror=alert(1)>\n| 9 | injected | row |\r\n# Heading $x$ ~~s~~ \\|';
+      const body = await issueBodyFor({
+        ...baseReport,
+        files: [{ ...screenshot, filename: '<b>shot</b>|.png' }],
+        annotations: {
+          version: 1,
+          pageMarks: [
+            {
+              fileId: 'file_1',
+              filename: 'x.png',
+              page: { ...page, url: `https://shop.example/?q=${hostile}` },
+              marks: [
+                {
+                  number: 1,
+                  note: hostile,
+                  rect: { x: 0, y: 0, width: 1, height: 1 },
+                  element: {
+                    selector: hostile,
+                    shadowHostSelectors: [hostile],
+                    tag: 'div',
+                    testAttribute: { name: 'data-testid', value: hostile },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const section = sectionOf(body);
+      const rows = section.split('\n').filter((line) => line.startsWith('|'));
+      expect(rows).toHaveLength(3);
+      // Every row keeps exactly the five column separators of the four columns.
+      for (const row of rows) expect(row.split('|')).toHaveLength(6);
+      expect(section).not.toContain('<img');
+      expect(section).not.toContain('<b>');
+      expect(section).not.toContain('**bold**');
+      expect(section).not.toContain('`');
+      expect(section).not.toContain('](');
+      expect(section).not.toContain('\n# Heading');
+      expect(section).not.toContain('$x$');
+      expect(section).not.toMatch(/\| 9 \| injected/);
+      expect(section).toContain('&#124; 9 &#124; injected');
+      expect(section).toContain('&#60;img src=x onerror=alert&#40;1&#41;&#62;');
+      expect(section).toContain('**Screenshot:** &#60;b&#62;shot&#60;/b&#62;&#124;.png');
+      const sectionLines = section.split('\n');
+      expect(sectionLines.filter((line) => line.startsWith('**')).length).toBe(2);
+    });
+  });
 
   it('treats a non-boolean public video setting as disabled', async () => {
     let issueBody = '';

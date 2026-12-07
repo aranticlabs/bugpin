@@ -40,6 +40,10 @@ export const SETTINGS_SECTIONS = {
     title: 'Diagnostics',
     description: 'Technical context attached to every report.',
   },
+  liveAnnotation: {
+    title: 'Live annotation',
+    description: 'Numbered marks and notes that reporters add on the live page.',
+  },
   notifications: {
     title: 'Notifications',
     description: 'Default email notifications for the team and for reporters.',

@@ -49,6 +49,25 @@ export interface ReportAnnotations {
   canvasAnnotations?: Array<{ fileId?: string; filename?: string; objects: unknown[] }>;
 }
 
+/**
+ * The stored Live annotation passes that have marks. Tolerates values stored by other versions,
+ * so readers never throw on an unexpected shape.
+ */
+export function storedPageMarkGroups(
+  annotations: ReportAnnotations | null | undefined
+): StoredPageMarkGroup[] {
+  if (annotations?.version !== 1 || !Array.isArray(annotations.pageMarks)) return [];
+  return annotations.pageMarks.filter(
+    (group) =>
+      typeof group === 'object' &&
+      group !== null &&
+      Array.isArray(group.marks) &&
+      group.marks.length > 0 &&
+      typeof group.page === 'object' &&
+      group.page !== null
+  );
+}
+
 export type SubmittedPageMarkGroup = Omit<StoredPageMarkGroup, 'fileId'>;
 export type SubmittedCanvasAnnotation = Omit<
   NonNullable<ReportAnnotations['canvasAnnotations']>[number],
