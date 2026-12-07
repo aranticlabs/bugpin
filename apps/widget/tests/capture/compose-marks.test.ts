@@ -3,7 +3,8 @@ import type { PageMark, PageMarkRect } from '@shared/page-marks';
 import {
   composeMarks,
   layoutMarks,
-  reducedScales,
+  pagePixelRatio,
+  reducedPixelRatios,
   type MarkLayout,
 } from '../../src/capture/compose-marks';
 import { installDom } from '../helpers/dom';
@@ -183,17 +184,8 @@ describe('composeMarks', () => {
       return BAKED_DATA_URL;
     });
     // At pixel ratio 2, the 1280px image shows a container half as wide as the viewport.
-    const page = {
-      url: 'https://shop.example.com/',
-      scrollX: 0,
-      scrollY: 0,
-      viewportWidth: WIDTH,
-      viewportHeight: HEIGHT,
-      devicePixelRatio: 2,
-    };
-
-    for (const scale of reducedScales(page)) {
-      await composeMarks({ dataUrl: INPUT_DATA_URL }, [], scale);
+    for (const ratio of reducedPixelRatios(2)) {
+      await composeMarks({ dataUrl: INPUT_DATA_URL }, [], ratio / 2);
     }
 
     expect(sizes).toEqual([
@@ -280,19 +272,21 @@ describe('composeMarks', () => {
   });
 });
 
-describe('reducedScales', () => {
+describe('pass pixel ratios', () => {
   const page = { url: 'https://shop.example.com/', scrollX: 0, scrollY: 0, viewportHeight: 600 };
 
-  it('steps down from the capture ratio, which is never below 1', () => {
-    expect(reducedScales({ ...page, viewportWidth: 800, devicePixelRatio: 2 })).toEqual([
-      0.5, 0.375, 0.25,
-    ]);
-    expect(reducedScales({ ...page, viewportWidth: 800, devicePixelRatio: 1 })).toEqual([
-      0.75, 0.5,
-    ]);
-    // A zoomed-out window on a 1x display still captures at ratio 1.
-    expect(reducedScales({ ...page, viewportWidth: 1600, devicePixelRatio: 0.5 })).toEqual([
-      0.75, 0.5,
-    ]);
+  it('takes the ratio a capture renders at when the image has none stored', () => {
+    expect(pagePixelRatio({ ...page, viewportWidth: 800, devicePixelRatio: 2 })).toBe(2);
+    // A capture renders at ratio 2 at most, and at 1 at least (a zoomed-out window).
+    expect(pagePixelRatio({ ...page, viewportWidth: 800, devicePixelRatio: 3 })).toBe(2);
+    expect(pagePixelRatio({ ...page, viewportWidth: 1600, devicePixelRatio: 0.5 })).toBe(1);
+  });
+
+  it('steps down to 1, 0.75 and 0.5 below the current ratio', () => {
+    expect(reducedPixelRatios(2)).toEqual([1, 0.75, 0.5]);
+    expect(reducedPixelRatios(1.5)).toEqual([1, 0.75, 0.5]);
+    expect(reducedPixelRatios(1)).toEqual([0.75, 0.5]);
+    expect(reducedPixelRatios(0.75)).toEqual([0.5]);
+    expect(reducedPixelRatios(0.5)).toEqual([]);
   });
 });

@@ -17,6 +17,8 @@ export type MediaItem = MediaData &
     annotations?: object;
     /** Live annotation marks. The submitted image already shows them. */
     pageMarks?: Pick<SubmittedPageMarkGroup, 'page' | 'marks'>;
+    /** The pixel ratio of a Live annotation pass image, for reducing it further. Not submitted. */
+    imagePixelRatio?: number;
     source?: 'recording';
   };
 

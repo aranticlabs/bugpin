@@ -281,6 +281,8 @@ describe('finishing a pass', () => {
     const [item] = dialogProps()?.media as CapturedMedia[];
     expect(item.dataUrl).toBe('data:image/png;base64,YQ==');
     expect(item.pageMarks?.page.devicePixelRatio).toBe(2);
+    // A later bake at submit continues below this ratio.
+    expect(item.imagePixelRatio).toBe(0.75);
     const [mark] = item.pageMarks?.marks ?? [];
     expect(mark).toMatchObject({ number: 1, note: 'Note' });
     const expected = { x: 0.125, y: 1 / 6, width: 0.1, height: 0.05 };
@@ -311,6 +313,30 @@ describe('finishing a pass', () => {
     await settle();
     expect(captureScreenshotWithArea).toHaveBeenCalledTimes(2);
     expect(pins()).toHaveLength(1);
+  });
+
+  it('reduces to 1x, 0.75x and 0.5x of the ratio the capture rendered at', async () => {
+    // The window has pixel ratio 3, but a capture renders at ratio 2 at most.
+    window.devicePixelRatio = 3;
+    Object.defineProperty(document.documentElement, 'clientWidth', { value: 800 });
+    await renderApp({ maxScreenshotSize: 1 });
+    await openDialogAndStartPass();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+    expect(composeMarks.mock.calls.map(([, , scale]) => scale)).toEqual([0.5, 0.375, 0.25]);
+
+    // A capture that reports its own ratio, lowered for canvas limits, steps down from it.
+    composeMarks.mockClear();
+    captureScreenshotWithArea.mockImplementationOnce(async () => ({
+      dataUrl: 'data:image/png;base64,abc',
+      area: { left: 0, top: 0, width: 800, height: 600 },
+      pixelRatio: 1.5,
+    }));
+    press(t('liveAnnotation.bar.tryAgain'));
+    await settle();
+    expect(composeMarks.mock.calls.map(([, , scale]) => scale)).toEqual([1 / 1.5, 0.5, 0.5 / 1.5]);
   });
 
   it('saves the draft with the captured pass before following a link', async () => {

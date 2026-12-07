@@ -61,8 +61,10 @@ interface LiveAnnotationBarProps {
   /** Confirms the open row: removes every mark, or discards the pass */
   onConfirm: () => void;
   onCaptureFirst: () => void;
-  /** Closes an open row and keeps the marks */
+  /** Declines the leave-page row: the pass stays on this page */
   onStay: () => void;
+  /** Closes the Clear or Cancel row and keeps the marks */
+  onCloseRow: () => void;
   onRetry: () => void;
   onDismissOversizedCapture: () => void;
 }
@@ -179,6 +181,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   onConfirm,
   onCaptureFirst,
   onStay,
+  onCloseRow,
   onRetry,
   onDismissOversizedCapture,
   elementRef,
@@ -346,7 +349,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
             confirm === 'clear' ? 'liveAnnotation.bar.removeAll' : 'liveAnnotation.bar.discard'
           )}
           destructive
-          onSafe={onStay}
+          onSafe={onCloseRow}
           onAction={onConfirm}
         />
       )}

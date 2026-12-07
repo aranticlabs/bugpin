@@ -201,6 +201,50 @@ describe('bakePasses', () => {
     expect(result.ok && result.media[0].blob?.size).toBe(3);
   });
 
+  it('continues a pass reduced at Done from its own ratio and stops at 0.5', async () => {
+    const tooLarge = mock(
+      async (_image: MediaData, _marks: readonly PageMark[], _scale?: number) => ({
+        blob: new Blob([new Uint8Array(9)]),
+      })
+    );
+    // The page has pixel ratio 2, but Done already stored the image at 1 or at 0.75.
+    const atOne = { ...pass(1), imagePixelRatio: 1 };
+    expect(await bakePasses([atOne], 4, tooLarge)).toEqual({ ok: false, index: 0, size: 9 });
+    expect(tooLarge.mock.calls.map(([, , scale]) => scale)).toEqual([undefined, 0.75, 0.5]);
+
+    tooLarge.mockClear();
+    await bakePasses([{ ...pass(1), imagePixelRatio: 0.75 }], 4, tooLarge);
+    expect(tooLarge.mock.calls.map(([, , scale]) => scale)).toEqual([undefined, 0.5 / 0.75]);
+
+    // An image already at 0.5 has no step left.
+    tooLarge.mockClear();
+    await bakePasses([{ ...pass(1), imagePixelRatio: 0.5 }], 4, tooLarge);
+    expect(tooLarge.mock.calls.map(([, , scale]) => scale)).toEqual([undefined]);
+  });
+
+  it('steps down from ratio 2 when the window ratio is higher', async () => {
+    const compose = mock(
+      async (_image: MediaData, _marks: readonly PageMark[], _scale?: number) => ({
+        blob: new Blob([new Uint8Array(9)]),
+      })
+    );
+    const marked = pass(1);
+    const highDensity: MediaItem = {
+      ...marked,
+      pageMarks: { page: { ...page, devicePixelRatio: 3 }, marks: marked.pageMarks?.marks ?? [] },
+    };
+
+    await bakePasses([highDensity], 4, compose);
+
+    // The capture rendered at ratio 2, its maximum: 1x, 0.75x and 0.5x of CSS pixels.
+    expect(compose.mock.calls.map(([, , scale]) => scale)).toEqual([undefined, 0.5, 0.375, 0.25]);
+  });
+
+  it('never submits the stored pixel ratio of a pass image', () => {
+    const { data } = submittedData([{ ...pass(1), imagePixelRatio: 0.75 }]);
+    expect(JSON.stringify(data)).not.toContain('imagePixelRatio');
+  });
+
   it('reports the first baked image over the screenshot size limit', async () => {
     const result = await bakePasses([pass(1), pass(1)], 4, async () => ({
       blob: new Blob([new Uint8Array(5)]),

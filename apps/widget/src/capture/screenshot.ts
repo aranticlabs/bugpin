@@ -4,6 +4,7 @@ import { withCaptureClone } from './capture-clone';
 import { prepareClone } from './clone-preparation';
 import { copiedStyleProperties, recordCustomProperties } from './clone-styles';
 import { recordFrames } from './frames';
+import { MAX_PIXEL_RATIO } from './pixel-ratio';
 import { recordScrollPositions, type ScrollState } from './scroll-positions';
 import { canRenderScrollPositions } from './scroll-support';
 import { isScrollOverflow, recordScrollbars } from './scrollbars';
@@ -31,7 +32,6 @@ export interface CaptureOptions {
 
 // Guardrails to prevent crashes
 const IMAGE_WAIT_TIMEOUT_MS = 3000;
-const MAX_PIXEL_RATIO = 2;
 const MAX_CANVAS_DIMENSION = 16384;
 const MAX_TOTAL_PIXELS = 40_000_000;
 // HTMLMediaElement.HAVE_CURRENT_DATA
@@ -490,6 +490,8 @@ export interface CapturedScreenshot {
    * this shift in the coordinates of `area`.
    */
   shift?: { x: number; y: number };
+  /** The pixel ratio a DOM capture rendered at. A tab frame has none. */
+  pixelRatio?: number;
 }
 
 /**
@@ -656,7 +658,13 @@ export async function captureScreenshotWithArea(
           height: viewportHeight / zoom,
         };
         const canvas = await renderToCanvas(element, toCanvasOptions, viewport, renderReady);
-        return { dataUrl: canvas.toDataURL('image/png'), area: visibleArea, windowScroll, shift };
+        return {
+          dataUrl: canvas.toDataURL('image/png'),
+          area: visibleArea,
+          windowScroll,
+          shift,
+          pixelRatio: dpr,
+        };
       }
 
       // Without scroll support, render from the origin and crop to the visible area.
@@ -698,6 +706,7 @@ export async function captureScreenshotWithArea(
         area: visibleArea,
         windowScroll,
         shift,
+        pixelRatio: dpr,
       };
     }
 
@@ -734,6 +743,7 @@ export async function captureScreenshotWithArea(
         dataUrl: canvas.toDataURL('image/png'),
         area: { left: -pageScroll.x, top: -pageScroll.y, width: fullWidth, height: fullHeight },
         shift,
+        pixelRatio: dpr,
       };
     }
 
@@ -752,7 +762,7 @@ export async function captureScreenshotWithArea(
     };
 
     const canvas = await renderToCanvas(element, toCanvasOptions, null, renderReady);
-    return { dataUrl: canvas.toDataURL('image/png'), area: elementArea, shift };
+    return { dataUrl: canvas.toDataURL('image/png'), area: elementArea, shift, pixelRatio: dpr };
   } finally {
     // Restore visibility of all BugPin elements
     bugpinElements.forEach((el) => {

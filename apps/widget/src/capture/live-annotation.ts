@@ -98,12 +98,12 @@ export async function captureLiveAnnotation(
   marks: readonly LiveMark[],
   passUrl: string,
   { capture }: CaptureLiveAnnotationOptions
-): Promise<{ dataUrl: string; pageMarks: CapturedPageMarks }> {
+): Promise<{ dataUrl: string; pixelRatio?: number; pageMarks: CapturedPageMarks }> {
   let measured = measureMarks(marks);
   let page = snapshotPage(passUrl);
   /** Marks measured again right before rendering, in the coordinates of the captured area */
   let remeasured = marks.map(() => false);
-  const { dataUrl, area, windowScroll, shift } = await capture({
+  const { dataUrl, area, windowScroll, shift, pixelRatio } = await capture({
     method: 'visible',
     useScreenCaptureAPI: false,
     // The capture waits for fonts and images, which can move marked elements. Measuring right
@@ -129,5 +129,5 @@ export async function captureLiveAnnotation(
   }
   // The page state describes the scroll offset the image shows, which the marks are placed on.
   if (windowScroll) page = { ...page, scrollX: windowScroll.x, scrollY: windowScroll.y };
-  return { dataUrl, pageMarks: { page, marks: toPageMarks(measured, area) } };
+  return { dataUrl, pixelRatio, pageMarks: { page, marks: toPageMarks(measured, area) } };
 }

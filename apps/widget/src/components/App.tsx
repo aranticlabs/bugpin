@@ -22,7 +22,7 @@ import {
   type ScreenCaptureSession,
 } from '../capture/screenshot.js';
 import { captureLiveAnnotation, type LiveMark } from '../capture/live-annotation.js';
-import { composeMarks, reducedScales } from '../capture/compose-marks.js';
+import { composeMarks, pagePixelRatio, reducedPixelRatios } from '../capture/compose-marks.js';
 import { bakePasses } from '../capture/bake-passes.js';
 import { isCapturedPass, nextPassMarkCap } from '../lib/live-annotation-passes.js';
 import { dataUrlToBlob } from '../lib/data-url.js';
@@ -886,9 +886,11 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       // Let the bar, pins and highlights unmount so they are not part of the capture.
       await wait(100);
       try {
-        const { dataUrl: captureUrl, pageMarks } = await captureLiveAnnotation(marks, passUrl, {
-          capture: captureScreenshotWithAreaFn,
-        });
+        const {
+          dataUrl: captureUrl,
+          pixelRatio,
+          pageMarks,
+        } = await captureLiveAnnotation(marks, passUrl, { capture: captureScreenshotWithAreaFn });
         let dataUrl = captureUrl;
         // The page may change route while the capture waits for fonts and images. Its image
         // would then show another page than its marks, so the pass stays open instead.
@@ -898,10 +900,14 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         }
         let blob = dataUrlToBlob(dataUrl);
         // Too large: the same image at lower resolutions, with the same marks, until one fits.
-        for (const scale of reducedScales(pageMarks.page)) {
+        const captureRatio = pixelRatio ?? pagePixelRatio(pageMarks.page);
+        let imagePixelRatio = captureRatio;
+        for (const ratio of reducedPixelRatios(captureRatio)) {
           if (blob.size <= config.maxScreenshotSize) break;
-          dataUrl = (await composeMarksFn({ dataUrl: captureUrl }, [], scale)).dataUrl ?? '';
+          const scaled = await composeMarksFn({ dataUrl: captureUrl }, [], ratio / captureRatio);
+          dataUrl = scaled.dataUrl ?? '';
           blob = dataUrlToBlob(dataUrl);
+          imagePixelRatio = ratio;
         }
         if (blob.size > config.maxScreenshotSize) {
           setOversizedCapture({
@@ -920,6 +926,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           mimeType: 'image/png',
           ...(size ?? {}),
           pageMarks,
+          imagePixelRatio,
         };
         const nextMedia = [...mediaRef.current, item];
         mediaRef.current = nextMedia;

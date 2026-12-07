@@ -1,6 +1,7 @@
 import type { PageMark, PageMarkPage } from '@shared/page-marks';
 import type { MediaData } from '../api/submit-form';
 import type { Box } from '../lib/page-geometry';
+import { MAX_PIXEL_RATIO } from './pixel-ratio';
 
 // Match --bugpin-primary-700 in the widget styles.
 const BRAND = '#02658d';
@@ -110,16 +111,20 @@ function drawMarks(context: CanvasRenderingContext2D, layout: readonly MarkLayou
 const REDUCED_PIXEL_RATIOS = [1, 0.75, 0.5];
 
 /**
- * The scale factors that take a pass image to each reduced pixel ratio below its capture ratio,
- * largest first. They apply to the image itself, so a capture of a scrolled container, narrower
- * than the viewport, shrinks as much as a full one. A capture never renders below pixel ratio 1,
- * even where the window's ratio is lower (zoomed out).
+ * The reduced pixel ratios below a pass image's current one, largest first. The image is scaled
+ * by `ratio / current` for each, so a capture of a scrolled container, narrower than the
+ * viewport, shrinks as much as a full one. An image already at 0.5 has no step left.
  */
-export function reducedScales({ devicePixelRatio }: PageMarkPage): number[] {
-  const captureRatio = Math.max(1, devicePixelRatio);
-  return REDUCED_PIXEL_RATIOS.filter((ratio) => ratio < captureRatio).map(
-    (ratio) => ratio / captureRatio
-  );
+export function reducedPixelRatios(current: number): number[] {
+  return REDUCED_PIXEL_RATIOS.filter((ratio) => ratio < current);
+}
+
+/**
+ * The pixel ratio of a pass image without a stored one: a DOM capture renders at the window's
+ * ratio, but never below 1 or above the capture's maximum.
+ */
+export function pagePixelRatio({ devicePixelRatio }: PageMarkPage): number {
+  return Math.min(MAX_PIXEL_RATIO, Math.max(1, devicePixelRatio));
 }
 
 /**

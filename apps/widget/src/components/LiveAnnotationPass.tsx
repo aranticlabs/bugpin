@@ -184,6 +184,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
         onConfirm={pass.confirmRow}
         onCaptureFirst={() => void capture({ followHref: pass.pendingLink ?? undefined })}
         onStay={pass.stay}
+        onCloseRow={pass.closeRow}
         onRetry={() => void capture(lastCaptureRef.current)}
         onDismissOversizedCapture={onDismissOversizedCapture}
       />

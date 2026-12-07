@@ -960,6 +960,34 @@ describe('Try again after an oversized capture', () => {
       followHref: 'https://shop.example.com/orders',
     });
   });
+
+  it('keeps the link of Capture first when Keep marks closes a confirmation row', async () => {
+    await oversizedPass(null);
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+    // The capture was too large. The reporter opens Clear and keeps the marks.
+    await oversizedPass({ sizeMb: 12, limitMb: 10 });
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    press(t('liveAnnotation.bar.keepMarks'));
+    await settle();
+    expect(container.querySelector('[data-live-annotation-row]')).toBeNull();
+
+    press(t('liveAnnotation.bar.tryAgain'));
+    await settle();
+
+    expect(onCapture.mock.calls[1][2]).toEqual({
+      followHref: 'https://shop.example.com/orders',
+    });
+  });
 });
 
 describe('Space on host controls', () => {
