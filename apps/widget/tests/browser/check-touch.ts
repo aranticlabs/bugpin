@@ -129,6 +129,113 @@ async function driveLiveAnnotationHostModal(page: Page) {
   expectState(await check.state(), { backdropClicks: 1 }, 'Backdrop click after Cancel');
 }
 
+interface TouchCheckMark {
+  selector?: string;
+  testAttribute?: string;
+  rect: { left: number; top: number; width: number; height: number };
+}
+
+interface LiveAnnotationTouchCheck {
+  center: (label: string) => Point;
+  target: () => Point;
+  hasTouchTools: () => boolean;
+  pins: () => number;
+  editing: () => boolean;
+  captured: () => TouchCheckMark[] | null;
+}
+
+type TouchCheckWindow = { liveAnnotationTouchCheck: LiveAnnotationTouchCheck };
+
+const liveAnnotationTouch = (page: Page) => ({
+  center: (label: string) =>
+    page.evaluate(
+      (name) => (window as unknown as TouchCheckWindow).liveAnnotationTouchCheck.center(name),
+      label
+    ),
+  target: () =>
+    page.evaluate(() => (window as unknown as TouchCheckWindow).liveAnnotationTouchCheck.target()),
+  hasTouchTools: () =>
+    page.evaluate(() =>
+      (window as unknown as TouchCheckWindow).liveAnnotationTouchCheck.hasTouchTools()
+    ),
+  pins: () =>
+    page.evaluate(() => (window as unknown as TouchCheckWindow).liveAnnotationTouchCheck.pins()),
+  editing: () =>
+    page.evaluate(() => (window as unknown as TouchCheckWindow).liveAnnotationTouchCheck.editing()),
+  captured: () =>
+    page.evaluate(() =>
+      (window as unknown as TouchCheckWindow).liveAnnotationTouchCheck.captured()
+    ),
+});
+
+/** A finger drag. Playwright's touchscreen only taps, so the touch points go through CDP. */
+async function touchDrag(page: Page, from: Point, to: Point) {
+  const cdp = await page.context().newCDPSession(page);
+  const point = (x: number, y: number) => [{ x, y, id: 1, radiusX: 1, radiusY: 1, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: point(from.x, from.y),
+  });
+  const steps = 8;
+  for (let step = 1; step <= steps; step++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: point(
+        from.x + ((to.x - from.x) * step) / steps,
+        from.y + ((to.y - from.y) * step) / steps
+      ),
+    });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+/** Element mode places an element mark on a tap, and Box mode draws a rectangle on a drag. */
+async function driveLiveAnnotationTouch(page: Page) {
+  const check = liveAnnotationTouch(page);
+  if (!(await check.hasTouchTools())) {
+    throw new Error('The pass did not show the Element and Box tools for a coarse pointer');
+  }
+  const tap = async (point: Point) => {
+    await page.touchscreen.tap(point.x, point.y);
+    await page.waitForTimeout(100);
+  };
+  const saveNote = async (step: string) => {
+    if (!(await check.editing())) {
+      throw new Error(`${step}: no note input opened for the new mark`);
+    }
+    await tap(await check.center('Save note'));
+  };
+
+  // Element is the default touch tool.
+  await tap(await check.target());
+  await saveNote('Element tap');
+  const afterTap = await check.pins();
+  if (afterTap !== 1) throw new Error(`Element tap: ${afterTap} marks, expected 1`);
+
+  await tap(await check.center('Box'));
+  await touchDrag(page, { x: 300, y: 300 }, { x: 420, y: 380 });
+  await page.waitForTimeout(100);
+  await saveNote('Box drag');
+  const afterDrag = await check.pins();
+  if (afterDrag !== 2) throw new Error(`Box drag: ${afterDrag} marks, expected 2`);
+
+  await tap(await check.center('Done'));
+  await page.waitForTimeout(100);
+  const marks = await check.captured();
+  const [element, box] = marks ?? [];
+  if (marks?.length !== 2 || !element || !box) {
+    throw new Error(`Done: captured ${JSON.stringify(marks)}`);
+  }
+  if (element.testAttribute !== 'data-testid=buy' || element.rect.width !== 160) {
+    throw new Error(`Element tap did not mark the element: ${JSON.stringify(element)}`);
+  }
+  const { left, top, width, height } = box.rect;
+  if (box.selector !== undefined || left !== 300 || top !== 300 || width !== 120 || height !== 80) {
+    throw new Error(`Box drag did not draw the dragged rectangle: ${JSON.stringify(box)}`);
+  }
+}
+
 const checks: Check[] = [
   { entry: 'annotation-touch.tsx', passed: 'Mouse drag passed after touchend and touchcancel.' },
   {
@@ -153,6 +260,12 @@ const checks: Check[] = [
     passed:
       'The inert marking bar took mouse and touch presses under a host modal in Interact mode.',
     drive: driveLiveAnnotationHostModal,
+    hasTouch: true,
+  },
+  {
+    entry: 'live-annotation-touch.tsx',
+    passed: 'A touch tap in Element mode marked the element and a drag in Box mode drew a box.',
+    drive: driveLiveAnnotationTouch,
     hasTouch: true,
   },
 ];

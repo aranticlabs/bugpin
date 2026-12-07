@@ -1,15 +1,16 @@
 import { FunctionComponent } from 'preact';
 import { useState, useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 import { Check, FileText, Image, MousePointerClick, Video, X } from 'lucide-preact';
-import { ScreenshotManager, CapturedMedia } from './ScreenshotManager.js';
+import { ScreenshotManager, CapturedMedia, type CapturedPageMarks } from './ScreenshotManager.js';
 import { Button, buttonVariants, Input, Textarea, Select, Label, Tabs } from './ui';
 import { ScreenCaptureConsentDialog, type ConsentMode } from './ScreenCaptureConsentDialog.js';
 import { ScreenRecordingPanel } from './ScreenRecordingPanel.js';
-import { LiveAnnotationPanel } from './LiveAnnotationPanel.js';
+import { LiveAnnotationPanel, type OversizedPass } from './LiveAnnotationPanel.js';
 import type { LauncherTextBundle } from '@shared/types';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import type { WidgetPriorityOption } from '../config.js';
 import { useLocale } from '../hooks/use-locale.js';
+import { isCapturedPass } from '../lib/live-annotation-passes.js';
 import { t } from '../i18n/index.js';
 import { resolveLauncherText } from '../i18n/resolve-launcher-text.js';
 
@@ -89,6 +90,11 @@ interface WidgetDialogProps {
   onDismissOversizedRecording?: () => void;
   liveAnnotationEnabled?: boolean;
   onStartLiveAnnotation?: () => void;
+  /** Marks the next Live annotation pass may hold */
+  liveAnnotationMarksLeft?: number;
+  onChangePassMarks?: (id: string, pageMarks: CapturedPageMarks, persist: boolean) => void;
+  oversizedPass?: OversizedPass | null;
+  onDismissOversizedPass?: () => void;
 }
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -138,6 +144,10 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
   onDismissOversizedRecording = () => undefined,
   liveAnnotationEnabled = false,
   onStartLiveAnnotation = () => undefined,
+  liveAnnotationMarksLeft,
+  onChangePassMarks,
+  oversizedPass = null,
+  onDismissOversizedPass,
 }) => {
   const locale = useLocale();
   const dialog = useRef<HTMLDivElement>(null);
@@ -151,7 +161,12 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
     content?.priorities && content.priorities.length > 0 ? content.priorities : DEFAULT_PRIORITIES;
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
 
-  const images = media.filter((item) => item.mimeType.startsWith('image/'));
+  // Marked screenshots belong to the Live annotation tab. With the feature off they are plain
+  // screenshots, as App submits them.
+  const images = media.filter(
+    (item) => item.mimeType.startsWith('image/') && !(liveAnnotationEnabled && isCapturedPass(item))
+  );
+  const passes = liveAnnotationEnabled ? media.filter(isCapturedPass) : [];
   const videos = media.filter(
     (item) =>
       item.mimeType.startsWith('video/') && (recordingEnabled || item.source !== 'recording')
@@ -219,6 +234,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
             id: LIVE_ANNOTATION_TAB,
             label: t('dialog.tabs.liveAnnotation'),
             icon: TAB_ICONS.liveAnnotation,
+            count: passes.length,
           },
         ]
       : []),
@@ -454,7 +470,18 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
               )}
 
               {currentTab === LIVE_ANNOTATION_TAB && (
-                <LiveAnnotationPanel onStart={onStartLiveAnnotation} disabled={isSubmitting} />
+                <LiveAnnotationPanel
+                  passes={passes}
+                  onStart={onStartLiveAnnotation}
+                  disabled={isSubmitting}
+                  marksLeft={liveAnnotationMarksLeft}
+                  enableAnnotation={enableAnnotation}
+                  onAnnotate={onAnnotateMedia}
+                  onRemove={onRemoveMedia}
+                  onChangeMarks={onChangePassMarks}
+                  oversizedPass={oversizedPass}
+                  onDismissOversizedPass={onDismissOversizedPass}
+                />
               )}
 
               {/* Videos Tab */}

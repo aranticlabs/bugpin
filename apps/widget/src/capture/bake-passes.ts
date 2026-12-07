@@ -1,0 +1,36 @@
+import { composeMarks } from './compose-marks';
+import { dataUrlToBlob } from '../lib/data-url';
+import type { MediaItem } from '../api/submit-form';
+
+type BakeResult =
+  | { ok: true; media: MediaItem[] }
+  /** The baked image at `index` is larger than the screenshot size limit */
+  | { ok: false; index: number; size: number };
+
+/**
+ * Draws the marks of every Live annotation pass onto a copy of its image, after any Annotation
+ * Editor output, so only the numbered version is uploaded. The items passed in keep their clean
+ * images. Runs once per submit: a queued report holds the baked images and is never baked again.
+ */
+export async function bakePasses(
+  media: readonly MediaItem[],
+  maxScreenshotSize: number,
+  compose: typeof composeMarks = composeMarks
+): Promise<BakeResult> {
+  const baked: MediaItem[] = [];
+  for (const [index, item] of media.entries()) {
+    if (!item.pageMarks || item.pageMarks.marks.length === 0) {
+      baked.push(item);
+      continue;
+    }
+    const image = await compose(item, item.pageMarks.marks);
+    const size = image.blob ? image.blob.size : dataUrlToBlob(image.dataUrl).size;
+    if (size > maxScreenshotSize) return { ok: false, index, size };
+    baked.push(
+      image.blob
+        ? { ...item, mimeType: 'image/png', blob: image.blob, dataUrl: undefined }
+        : { ...item, mimeType: 'image/png', dataUrl: image.dataUrl, blob: undefined }
+    );
+  }
+  return { ok: true, media: baked };
+}

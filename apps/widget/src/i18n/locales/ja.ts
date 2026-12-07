@@ -103,6 +103,17 @@ const ja: WidgetCatalog = {
   'liveAnnotation.note.save': 'メモを保存',
   'liveAnnotation.note.delete': 'マークを削除',
   'liveAnnotation.pin.label': 'マーク{number}',
+  'liveAnnotation.limitReached':
+    'このレポートにはすでに上限の{max}個のマークがあります。別の注釈を追加するにはマークを削除してください。',
+  'liveAnnotation.pass.label': 'ライブ注釈 {number}',
+  'liveAnnotation.pass.alt': '番号付きマークのある{path}のスクリーンショット',
+  'liveAnnotation.pass.box': '枠',
+  'liveAnnotation.pass.delete': 'この注釈を削除',
+  'liveAnnotation.pass.deleteConfirm': 'この注釈とすべてのマークを削除しますか？',
+  'liveAnnotation.pass.deleteButton': '削除',
+  'liveAnnotation.pass.deleteMark': 'マーク{number}を削除',
+  'liveAnnotation.pass.tooLargeHint':
+    '番号付きマークを含めると、この注釈は大きすぎて送信できません。削除して、小さいブラウザウィンドウでページをもう一度キャプチャしてください。',
   'screenshot.addMore': 'さらに追加',
   'screenshot.alt': 'スクリーンショット',
   'screenshot.badge.annotated': '注釈済み',

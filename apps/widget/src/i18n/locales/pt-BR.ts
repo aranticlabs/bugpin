@@ -105,6 +105,17 @@ const ptBR: WidgetCatalog = {
   'liveAnnotation.note.save': 'Salvar nota',
   'liveAnnotation.note.delete': 'Excluir marcação',
   'liveAnnotation.pin.label': 'Marcação {number}',
+  'liveAnnotation.limitReached':
+    'Este relato já tem {max} marcações, o máximo permitido. Exclua marcações para adicionar outra sessão.',
+  'liveAnnotation.pass.label': 'Sessão de anotação ao vivo {number}',
+  'liveAnnotation.pass.alt': 'Captura de tela de {path} com marcações numeradas',
+  'liveAnnotation.pass.box': 'Caixa',
+  'liveAnnotation.pass.delete': 'Excluir sessão',
+  'liveAnnotation.pass.deleteConfirm': 'Excluir esta sessão e todas as suas marcações?',
+  'liveAnnotation.pass.deleteButton': 'Excluir',
+  'liveAnnotation.pass.deleteMark': 'Excluir marcação {number}',
+  'liveAnnotation.pass.tooLargeHint':
+    'Com as marcações numeradas, esta sessão ficou grande demais para enviar. Exclua-a e capture a página novamente em uma janela do navegador menor.',
   'screenshot.addMore': 'Adicionar mais',
   'screenshot.alt': 'Captura de tela',
   'screenshot.badge.annotated': 'Anotada',

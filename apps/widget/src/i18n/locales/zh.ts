@@ -98,6 +98,17 @@ const zh: WidgetCatalog = {
   'liveAnnotation.note.save': '保存备注',
   'liveAnnotation.note.delete': '删除标记',
   'liveAnnotation.pin.label': '标记 {number}',
+  'liveAnnotation.limitReached':
+    '此报告已有 {max} 个标记，已达上限。请删除一些标记后再添加新的标注。',
+  'liveAnnotation.pass.label': '实时标注 {number}',
+  'liveAnnotation.pass.alt': '带编号标记的 {path} 截图',
+  'liveAnnotation.pass.box': '方框',
+  'liveAnnotation.pass.delete': '删除此标注',
+  'liveAnnotation.pass.deleteConfirm': '删除此标注及其所有标记？',
+  'liveAnnotation.pass.deleteButton': '删除',
+  'liveAnnotation.pass.deleteMark': '删除标记 {number}',
+  'liveAnnotation.pass.tooLargeHint':
+    '加上编号标记后，此标注过大，无法发送。请删除它，并在较小的浏览器窗口中重新截取页面。',
   'screenshot.addMore': '添加更多',
   'screenshot.alt': '截图',
   'screenshot.badge.annotated': '已标注',

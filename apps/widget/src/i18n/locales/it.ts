@@ -104,6 +104,17 @@ const it: WidgetCatalog = {
   'liveAnnotation.note.save': 'Salva nota',
   'liveAnnotation.note.delete': 'Elimina segno',
   'liveAnnotation.pin.label': 'Segno {number}',
+  'liveAnnotation.limitReached':
+    'Questa segnalazione contiene già {max} segni, il massimo consentito. Elimina dei segni per aggiungere un’altra sessione.',
+  'liveAnnotation.pass.label': 'Sessione di annotazione dal vivo {number}',
+  'liveAnnotation.pass.alt': 'Screenshot di {path} con segni numerati',
+  'liveAnnotation.pass.box': 'Riquadro',
+  'liveAnnotation.pass.delete': 'Elimina sessione',
+  'liveAnnotation.pass.deleteConfirm': 'Eliminare questa sessione e tutti i suoi segni?',
+  'liveAnnotation.pass.deleteButton': 'Elimina',
+  'liveAnnotation.pass.deleteMark': 'Elimina segno {number}',
+  'liveAnnotation.pass.tooLargeHint':
+    'Con i segni numerati questa sessione è troppo grande per essere inviata. Eliminala e acquisisci di nuovo la pagina in una finestra del browser più piccola.',
   'screenshot.addMore': 'Aggiungi altri',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Annotato',

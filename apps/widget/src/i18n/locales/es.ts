@@ -105,6 +105,17 @@ const es: WidgetCatalog = {
   'liveAnnotation.note.save': 'Guardar nota',
   'liveAnnotation.note.delete': 'Eliminar marca',
   'liveAnnotation.pin.label': 'Marca {number}',
+  'liveAnnotation.limitReached':
+    'Este informe ya tiene {max} marcas, el máximo permitido. Elimina marcas para añadir otra sesión.',
+  'liveAnnotation.pass.label': 'Sesión de anotación en vivo {number}',
+  'liveAnnotation.pass.alt': 'Captura de {path} con marcas numeradas',
+  'liveAnnotation.pass.box': 'Recuadro',
+  'liveAnnotation.pass.delete': 'Eliminar sesión',
+  'liveAnnotation.pass.deleteConfirm': '¿Eliminar esta sesión y todas sus marcas?',
+  'liveAnnotation.pass.deleteButton': 'Eliminar',
+  'liveAnnotation.pass.deleteMark': 'Eliminar marca {number}',
+  'liveAnnotation.pass.tooLargeHint':
+    'Con sus marcas numeradas, esta sesión es demasiado grande para enviarla. Elimínala y vuelve a capturar la página en una ventana del navegador más pequeña.',
   'screenshot.addMore': 'Añadir más',
   'screenshot.alt': 'Captura de pantalla',
   'screenshot.badge.annotated': 'Anotado',
