@@ -168,6 +168,54 @@ describe('Live annotation lightbox', () => {
     });
   });
 
+  it('stacks smaller rects above a larger region that comes after them', async () => {
+    // jsdom does not apply the dialog layer's pointer-events reset that browsers do.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderLightbox({
+      ...group,
+      marks: [
+        { number: 1, rect: { x: 0.4, y: 0.4, width: 0.1, height: 0.1 } },
+        { number: 2, rect: { x: 0, y: 0, width: 1, height: 1 } },
+        { number: 3, rect: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 } },
+      ],
+    });
+    resize(800, 600);
+    const rects = [...screen.getByTestId('marked-image-frame').querySelectorAll('[data-testid]')];
+    // Later siblings paint on top, so the smallest rect is last.
+    expect(rects.map((rect) => rect.getAttribute('data-testid'))).toEqual([
+      'mark-rect-2',
+      'mark-rect-3',
+      'mark-rect-1',
+    ]);
+    await user.hover(screen.getByTestId('mark-rect-1'));
+    expect(screen.getByRole('listitem', { name: 'Mark 1' })).toHaveAttribute('data-active', 'true');
+  });
+
+  it('ignores the loaded size of a previous image when the source changes', () => {
+    const view = renderLightbox();
+    const image = within(screen.getByTestId('marked-image-frame')).getByRole('img');
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1000, configurable: true },
+      naturalHeight: { value: 1000, configurable: true },
+    });
+    fireEvent.load(image);
+    view.rerender(
+      <ImageLightbox
+        image={{
+          url: '/api/v2/reports/r1/files/file-2',
+          filename: 'other.png',
+          pageMarks: group,
+          naturalSize: { width: 800, height: 400 },
+        }}
+        onClose={vi.fn()}
+      />
+    );
+    resize(800, 800);
+    const frame = screen.getByTestId('marked-image-frame');
+    expect(frame.style.width).toBe('800px');
+    expect(frame.style.height).toBe('400px');
+  });
+
   it('uses the loaded image size instead of the stored one', () => {
     renderLightbox();
     const frame = screen.getByTestId('marked-image-frame');

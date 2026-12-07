@@ -1,5 +1,11 @@
 import type { CSSProperties } from 'react';
-import type { PageMark, PageMarkRect, ReportAnnotations, StoredPageMarkGroup } from '@shared/types';
+import {
+  storedPageMarkGroups,
+  type PageMark,
+  type PageMarkRect,
+  type ReportAnnotations,
+  type StoredPageMarkGroup,
+} from '@shared/types';
 
 export interface Size {
   width: number;
@@ -11,9 +17,7 @@ export function pageMarkGroupsByFile(
   annotations: ReportAnnotations | null | undefined
 ): Map<string, StoredPageMarkGroup> {
   const groups = new Map<string, StoredPageMarkGroup>();
-  for (const group of annotations?.pageMarks ?? []) {
-    if (group.marks.length > 0) groups.set(group.fileId, group);
-  }
+  for (const group of storedPageMarkGroups(annotations)) groups.set(group.fileId, group);
   return groups;
 }
 
@@ -23,6 +27,12 @@ export function formatMarkCount(count: number): string {
 
 export function sortMarks(marks: PageMark[]): PageMark[] {
   return [...marks].sort((a, b) => a.number - b.number);
+}
+
+/** Largest first, so smaller marks render on top and keep their hover target */
+export function marksByDescendingArea(marks: PageMark[]): PageMark[] {
+  const area = (mark: PageMark) => mark.rect.width * mark.rect.height;
+  return [...marks].sort((a, b) => area(b) - area(a) || a.number - b.number);
 }
 
 /**

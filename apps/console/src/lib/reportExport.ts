@@ -1,3 +1,4 @@
+import { storedPageMarkGroups } from '@shared/types';
 import type {
   ConsoleError,
   ExportFormat,
@@ -142,14 +143,14 @@ function normalizeReport(report: Report, opts: ExportOptions): NormalizedReport 
     return next;
   });
 
-  const pageMarks: ExportPageMarkGroup[] = (report.annotations?.pageMarks ?? [])
-    .filter((group) => group.marks.length > 0)
-    .map((group) => ({
+  const pageMarks: ExportPageMarkGroup[] = storedPageMarkGroups(report.annotations).map(
+    (group) => ({
       fileId: group.fileId,
       filename: group.filename,
       page: { ...group.page, url: stripQs ? stripQueryString(group.page.url) : group.page.url },
       marks: [...group.marks].sort((a, b) => a.number - b.number),
-    }));
+    })
+  );
 
   const storageKeys: StorageKeys = {
     cookies: metadata.storageKeys?.cookies ?? [],
@@ -259,7 +260,7 @@ function liveAnnotationMarkdown(groups: ExportPageMarkGroup[]): string {
     lines.push(`- **Page:** ${inlineCode(group.page.url)}`);
     lines.push('');
     for (const mark of group.marks) {
-      const note = mark.note ? singleLine(mark.note) : '_No note_';
+      const note = singleLine(mark.note ?? '') || '_No note_';
       lines.push(`${mark.number}. ${note}`);
       const element = mark.element;
       if (!element) {
@@ -289,7 +290,7 @@ function liveAnnotationPlain(groups: ExportPageMarkGroup[]): string {
     lines.push(`Screenshot: ${singleLine(group.filename)}`);
     lines.push(`Page: ${singleLine(group.page.url)}`);
     for (const mark of group.marks) {
-      lines.push(`#${mark.number} ${mark.note ? singleLine(mark.note) : '(no note)'}`);
+      lines.push(`#${mark.number} ${singleLine(mark.note ?? '') || '(no note)'}`);
       const element = mark.element;
       if (!element) {
         lines.push('   Element: Region');
@@ -669,7 +670,7 @@ export function sectionCount(report: Report, section: ExportSection): number | n
   const metadata = report.metadata ?? ({} as Report['metadata']);
   switch (section) {
     case 'liveAnnotation':
-      return (report.annotations?.pageMarks ?? []).reduce(
+      return storedPageMarkGroups(report.annotations).reduce(
         (total, group) => total + group.marks.length,
         0
       );

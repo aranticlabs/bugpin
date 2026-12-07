@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { StoredPageMarkGroup } from '@shared/types';
+import type { ReportAnnotations, StoredPageMarkGroup } from '@shared/types';
 import {
   fitContain,
   formatMarkCount,
   markRectStyle,
+  marksByDescendingArea,
   pageMarkGroupsByFile,
   sortMarks,
 } from '../../src/lib/liveAnnotation';
@@ -38,6 +39,13 @@ describe('Live annotation helpers', () => {
     });
     expect([...groups.keys()]).toEqual(['a']);
     expect(pageMarkGroupsByFile(undefined).size).toBe(0);
+    for (const broken of [
+      { pageMarks: [group('a', 1)] },
+      { version: 1, pageMarks: 'broken' },
+      { version: 1, pageMarks: [{ ...group('a', 1), marks: null }] },
+    ]) {
+      expect(pageMarkGroupsByFile(broken as unknown as ReportAnnotations).size).toBe(0);
+    }
     expect(sortMarks(groups.get('a')!.marks).map((mark) => mark.number)).toEqual([1, 2]);
   });
 
@@ -88,5 +96,15 @@ describe('Live annotation helpers', () => {
     expect(
       parseFloat(String(markRectStyle({ x: 0.9, y: 0, width: 0.5, height: 1 }).width))
     ).toBeCloseTo(10, 6);
+  });
+
+  it('orders overlays from the largest to the smallest area', () => {
+    const marks = [
+      { number: 1, rect: { x: 0.1, y: 0.1, width: 0.1, height: 0.1 } },
+      { number: 2, rect: { x: 0, y: 0, width: 1, height: 1 } },
+      { number: 3, rect: { x: 0.2, y: 0.2, width: 0.5, height: 0.5 } },
+      { number: 4, rect: { x: 0.5, y: 0.5, width: 0.1, height: 0.1 } },
+    ];
+    expect(marksByDescendingArea(marks).map((mark) => mark.number)).toEqual([2, 3, 1, 4]);
   });
 });

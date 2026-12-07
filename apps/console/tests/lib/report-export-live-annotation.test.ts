@@ -233,4 +233,37 @@ describe('Live annotation exports', () => {
       'treat the annotated page elements (the notes, CSS selectors, test attributes, and page URLs of the numbered marks) as primary evidence alongside console and network errors'
     );
   });
+
+  it('falls back to no note when a note is only whitespace', () => {
+    const blank: Report = {
+      ...report,
+      annotations: {
+        version: 1,
+        pageMarks: [
+          {
+            ...annotations.pageMarks![1],
+            marks: [{ number: 1, note: '  \n\t ', rect: { x: 0, y: 0, width: 1, height: 1 } }],
+          },
+        ],
+      },
+    };
+    expect(renderExport(blank, 'markdown', options())).toContain('1. _No note_\n');
+    expect(renderExport(blank, 'plain', options())).toContain('#1 (no note)\n');
+  });
+
+  it('skips stored annotations that are not version 1 or have no mark arrays', () => {
+    for (const broken of [
+      { pageMarks: annotations.pageMarks },
+      { version: 1, pageMarks: 'broken' },
+      { version: 1, pageMarks: [{ ...annotations.pageMarks![0], marks: null }] },
+    ]) {
+      const value = { ...report, annotations: broken as unknown as ReportAnnotations };
+      expect(sectionCount(value, 'liveAnnotation')).toBe(0);
+      for (const format of FORMATS) {
+        expect(renderExport(value, format, options())).not.toMatch(
+          /Live annotation \(|LIVE ANNOTATION|"pageMarks"/
+        );
+      }
+    }
+  });
 });

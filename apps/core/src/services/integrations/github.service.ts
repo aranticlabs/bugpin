@@ -339,7 +339,7 @@ ${report.description || 'No description provided.'}
 | Priority | ${report.priority} |
 `;
 
-  body += buildLiveAnnotationSection(report.annotations, report.files);
+  body += buildLiveAnnotationSection(report.annotations, { files: report.files, reportUrl });
 
   // Add console errors if present
   if (metadata.consoleErrors && metadata.consoleErrors.length > 0) {

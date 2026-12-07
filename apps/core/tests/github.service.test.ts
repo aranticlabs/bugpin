@@ -14,8 +14,10 @@ import {
 } from '../src/services/integrations/github.service';
 import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { logger } from '../src/utils/logger';
+import { LIVE_ANNOTATION_SECTION_MAX_LENGTH } from '../src/services/integrations/github-live-annotation';
 import {
   DEFAULT_WORKFLOW_SETTINGS,
+  PAGE_MARK_LIMITS,
   type FileRecord,
   type Report,
   type WorkflowSettings,
@@ -316,8 +318,11 @@ describe('github service', () => {
     function sectionOf(body: string): string {
       const start = body.indexOf('### Live annotation');
       expect(start).toBeGreaterThanOrEqual(0);
-      const end = body.indexOf('\n### ', start + 1);
-      return body.slice(start, end === -1 ? undefined : end);
+      // The section ends where the next section, the report link, or the footer starts.
+      const ends = ['\n### ', '\n> [View full report', '\n---\n']
+        .map((marker) => body.indexOf(marker, start + 1))
+        .filter((index) => index !== -1);
+      return body.slice(start - 1, Math.min(...ends));
     }
 
     it('lists each marked screenshot with numbered marks, notes, test attributes and selectors', async () => {
@@ -372,6 +377,88 @@ describe('github service', () => {
       expect(section).toContain('| 2 | Wrong spacing | Region |  |');
       expect(section.indexOf('| 1 | Button')).toBeLessThan(section.indexOf('| 2 | Wrong'));
       expect(body.indexOf('### Live annotation')).toBeLessThan(body.indexOf('*Reported via'));
+    });
+
+    function maxLengthReport(char: string): Report {
+      const long = (length: number, fill = char) => fill.repeat(length);
+      const marks = Array.from({ length: PAGE_MARK_LIMITS.maxMarksPerPass }, (_, index) => ({
+        number: index + 1,
+        note: long(PAGE_MARK_LIMITS.maxNoteLength),
+        rect: { x: 0, y: 0, width: 1, height: 1 },
+        element: {
+          selector: long(PAGE_MARK_LIMITS.maxSelectorLength),
+          shadowHostSelectors: Array.from({ length: PAGE_MARK_LIMITS.maxShadowHostSelectors }, () =>
+            long(PAGE_MARK_LIMITS.maxShadowHostSelectorLength)
+          ),
+          tag: long(PAGE_MARK_LIMITS.maxTagLength, 'a'),
+          testAttribute: {
+            name: `data-${long(PAGE_MARK_LIMITS.maxAttributeNameLength - 5, 'a')}`,
+            value: long(PAGE_MARK_LIMITS.maxAttributeValueLength),
+          },
+        },
+      }));
+      return {
+        ...baseReport,
+        annotations: {
+          version: 1,
+          // 4 passes of 25 marks: the server maximum of 100 marks per report.
+          pageMarks: Array.from({ length: 4 }, (_, index) => ({
+            fileId: `file_${index}`,
+            filename: `shot-${index}.png`,
+            page: {
+              ...page,
+              url: `https://shop.example/?q=${long(PAGE_MARK_LIMITS.maxUrlLength - 24)}`,
+            },
+            marks,
+          })),
+        },
+      };
+    }
+
+    const noticeFor = (hidden: number) =>
+      `_${hidden} more marks are not shown. The full list is in the [Admin Console](https://app.example.com/console/reports/${baseReport.id})._`;
+
+    it('caps the section at 20,000 characters by dropping whole rows from the end', async () => {
+      const section = sectionOf(await issueBodyFor(maxLengthReport('x')));
+      expect(section.length).toBeLessThanOrEqual(LIVE_ANNOTATION_SECTION_MAX_LENGTH);
+      const lines = section.trimEnd().split('\n');
+      const shownRows = lines.filter((line) => /^\| \d+ \|/.test(line));
+      expect(shownRows.length).toBeGreaterThan(0);
+      expect(lines[lines.length - 1]).toBe(noticeFor(100 - shownRows.length));
+      const lastRow = lines[lines.length - 3];
+      expect(lastRow).toBe(shownRows[shownRows.length - 1]);
+      expect(lastRow).toMatch(/^\| \d+ \| x{500} \| .* \| .*<code>x{500}<\/code> \|$/);
+      expect(lastRow.split('|')).toHaveLength(6);
+      // Rows are dropped from the end, so the kept rows are the first ones in order.
+      expect(shownRows.map((row) => Number(row.split('|')[1]))).toEqual(
+        shownRows.map((_, index) => (index % 25) + 1)
+      );
+      // Every kept table still has its header and separator row.
+      expect(section.split('| # | Note | Element | Selector |').length - 1).toBe(
+        section.split('**Screenshot:**').length - 1
+      );
+    });
+
+    it('stays within the cap when escaping expands every character', async () => {
+      const section = sectionOf(await issueBodyFor(maxLengthReport('|')));
+      expect(section.length).toBeLessThanOrEqual(LIVE_ANNOTATION_SECTION_MAX_LENGTH);
+      const lines = section.trimEnd().split('\n');
+      const shownRows = lines.filter((line) => /^\| \d+ \|/.test(line)).length;
+      expect(lines[lines.length - 1]).toBe(noticeFor(100 - shownRows));
+    });
+
+    it('ignores annotations that are not version 1 or have no mark arrays', async () => {
+      for (const annotations of [
+        { pageMarks: [{ fileId: 'file_1', marks: [] }] },
+        { version: 1, pageMarks: 'broken' },
+        { version: 1, pageMarks: [{ fileId: 'file_1', filename: 'x.png', page, marks: null }] },
+      ]) {
+        const body = await issueBodyFor({
+          ...baseReport,
+          annotations: annotations as unknown as Report['annotations'],
+        });
+        expect(body).not.toContain('Live annotation');
+      }
     });
 
     it('adds no section to reports without marks', async () => {

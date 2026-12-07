@@ -1,6 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { PageMark } from '@shared/types';
-import { fitContain, markRectStyle, type Size } from '../../lib/liveAnnotation';
+import {
+  fitContain,
+  markRectStyle,
+  marksByDescendingArea,
+  type Size,
+} from '../../lib/liveAnnotation';
 import { cn } from '../../lib/utils';
 
 interface MarkedImageProps {
@@ -27,7 +32,7 @@ export function MarkedImage({
 }: MarkedImageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [container, setContainer] = useState<Size>({ width: 0, height: 0 });
-  const [loaded, setLoaded] = useState<Size | null>(null);
+  const [loaded, setLoaded] = useState<{ src: string; size: Size } | null>(null);
 
   useLayoutEffect(() => {
     const element = containerRef.current;
@@ -42,7 +47,7 @@ export function MarkedImage({
     return () => observer.disconnect();
   }, []);
 
-  const natural = loaded ?? naturalSize ?? null;
+  const natural = (loaded?.src === src ? loaded.size : null) ?? naturalSize ?? null;
   const fitted = natural ? fitContain(container, natural) : null;
 
   return (
@@ -59,12 +64,12 @@ export function MarkedImage({
           onLoad={(event) => {
             const { naturalWidth, naturalHeight } = event.currentTarget;
             if (naturalWidth > 0 && naturalHeight > 0) {
-              setLoaded({ width: naturalWidth, height: naturalHeight });
+              setLoaded({ src, size: { width: naturalWidth, height: naturalHeight } });
             }
           }}
         />
         {fitted &&
-          marks.map((mark) => (
+          marksByDescendingArea(marks).map((mark) => (
             <div
               key={mark.number}
               data-testid={`mark-rect-${mark.number}`}
