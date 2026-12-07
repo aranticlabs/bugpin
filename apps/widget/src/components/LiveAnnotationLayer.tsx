@@ -260,7 +260,8 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
         start: { x: event.clientX, y: event.clientY },
         moved: false,
       };
-      onPlacingChangeRef.current(true);
+      // Only a press that can become a Box drag is placing; an Element press may be a scroll.
+      if (allowsBox) onPlacingChangeRef.current(true);
       setHover(null);
     };
 

@@ -16,7 +16,7 @@ interface Point {
 interface LiveAnnotationState {
   hostClicks: number;
   backdropClicks: number;
-  cancelled: number;
+  canceled: number;
   layer: string | undefined;
 }
 
@@ -25,6 +25,7 @@ interface LiveAnnotationCheck {
   hostButton: () => Point;
   barIsHitTested: (label: string) => boolean;
   state: () => LiveAnnotationState;
+  restart: () => Promise<void>;
 }
 
 const liveAnnotation = (page: Page) => ({
@@ -55,6 +56,12 @@ const liveAnnotation = (page: Page) => ({
       (
         window as unknown as { liveAnnotationCheck: LiveAnnotationCheck }
       ).liveAnnotationCheck.state()
+    ),
+  restart: () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { liveAnnotationCheck: LiveAnnotationCheck }
+      ).liveAnnotationCheck.restart()
     ),
 });
 
@@ -90,14 +97,31 @@ async function driveLiveAnnotationHostModal(page: Page) {
   await page.waitForTimeout(50);
   expectState(await check.state(), { layer: 'popover' }, 'Interact in the widget dialog');
 
+  // Cancel unmounts the pass before the browser sends the click of the press, and that click
+  // must not reach the host modal's backdrop under the bar.
   const cancel = await check.center('Cancel');
-  await page.touchscreen.tap(cancel.x, cancel.y);
-  await page.waitForTimeout(50);
+  await page.mouse.click(cancel.x, cancel.y);
+  await page.waitForTimeout(100);
   expectState(
     await check.state(),
-    { cancelled: 1, hostClicks: 1, backdropClicks: 0 },
+    { canceled: 1, hostClicks: 1, backdropClicks: 0, layer: undefined },
+    'Cancel by mouse'
+  );
+
+  await check.restart();
+  expectState(await check.state(), { layer: 'popover' }, 'Restart in Interact');
+  const tapped = await check.center('Cancel');
+  await page.touchscreen.tap(tapped.x, tapped.y);
+  await page.waitForTimeout(100);
+  expectState(
+    await check.state(),
+    { canceled: 2, hostClicks: 1, backdropClicks: 0, layer: undefined },
     'Cancel by touch'
   );
+
+  // The swallowed click ends the guard, so the next press on the backdrop is the host's again.
+  await page.mouse.click(tapped.x, tapped.y);
+  expectState(await check.state(), { backdropClicks: 1 }, 'Backdrop click after Cancel');
 }
 
 const checks: Check[] = [

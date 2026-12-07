@@ -20,14 +20,91 @@ export function inertBarControl(
   return point ? controlAtPoint(bar, point.x, point.y) : null;
 }
 
+/** How long a press may take to produce its click, after which a click is a new one */
+const TRAILING_CLICK_MS = 600;
+
+/** True while a bar control runs its own click, which must reach the control. */
+let activating = false;
+/** Counts presses on the page, so a guard can tell its own click from a later press's. */
+let pressCount = 0;
+let pressTrackerTarget: Window | null = null;
+/** The press whose trailing click is being absorbed, if any */
+let absorbedPress: number | null = null;
+
+/**
+ * Whether a click is the trailing click of a press on an inert bar control. Listeners that
+ * were added before the guard see it first, so they use this to leave it alone.
+ */
+export function isTrailingBarClick(event: Event): boolean {
+  return event.type === 'click' && !activating && absorbedPress === pressCount;
+}
+
+/**
+ * Counts every `pointerdown` on `window`. It must run before the pass listeners, which stop
+ * propagation, so it is installed during the first render of a pass, before any effect, and is
+ * never removed.
+ */
+export function trackPresses(): void {
+  if (pressTrackerTarget === window) return;
+  pressTrackerTarget = window;
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      pressCount += 1;
+    },
+    true
+  );
+}
+
 function stopEvent(event: Event): void {
   if (event.cancelable) event.preventDefault();
   event.stopImmediatePropagation();
 }
 
 /**
+ * Keeps the `mouseup` and `click` that follow a press from reaching the host page. Activating a
+ * control can remove it, the bar or the whole pass before the browser sends them, so this
+ * listener relies on none of them. The browser does not always send a click (Chromium skips it
+ * when the press opened a modal dialog), so the guard ends with the first swallowed click, the
+ * next press, or after a moment, and a later press on the page is never lost.
+ */
+function absorbTrailingClick(): void {
+  const press = pressCount;
+  absorbedPress = press;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    if (absorbedPress === press) absorbedPress = null;
+    window.removeEventListener('mouseup', absorbMouseUp, true);
+    window.removeEventListener('click', absorbClick, true);
+    if (timer !== undefined) clearTimeout(timer);
+  };
+  function absorbMouseUp(event: MouseEvent) {
+    if (pressCount !== press) stop();
+    else if (!activating) stopEvent(event);
+  }
+  function absorbClick(event: MouseEvent) {
+    if (activating) return;
+    if (pressCount === press) stopEvent(event);
+    stop();
+  }
+  window.addEventListener('mouseup', absorbMouseUp, true);
+  window.addEventListener('click', absorbClick, true);
+  timer = setTimeout(stop, TRAILING_CLICK_MS);
+}
+
+function activate(control: HTMLButtonElement): void {
+  activating = true;
+  try {
+    // click() does nothing on a disabled control, so Done and Undo keep their disabled state.
+    control.click();
+  } finally {
+    activating = false;
+  }
+}
+
+/**
  * Keeps the pass bar usable under a host modal dialog, which makes every popover inert, the bar
- * included. A press over a bar control is cancelled on `window` in the capture phase, so the host
+ * included. A press over a bar control is canceled on `window` in the capture phase, so the host
  * dialog never sees it, and the control is activated when the press ends over it. Presses
  * anywhere else belong to the host dialog and pass through untouched.
  */
@@ -46,7 +123,10 @@ export function useInertBarPresses(
       const control = controlFor(event);
       if (!control) return;
       stopEvent(event);
-      pressRef.current = { pointerId: event.pointerId, control };
+      // Other buttons are kept from the page too, but only the primary one activates a control.
+      if (event.button === 0 && event.isPrimary) {
+        pressRef.current = { pointerId: event.pointerId, control };
+      }
     };
 
     const handlePointerUp = (event: PointerEvent) => {
@@ -57,18 +137,19 @@ export function useInertBarPresses(
       }
       pressRef.current = null;
       stopEvent(event);
-      // click() does nothing on a disabled control, so Done and Undo keep their disabled state.
-      if (controlFor(event) === press.control) press.control.click();
+      // The click of a press that ended off the control goes to the page under it as well.
+      absorbTrailingClick();
+      if (controlFor(event) === press.control) activate(press.control);
     };
 
     const handlePointerCancel = () => {
       pressRef.current = null;
     };
 
-    // Compatibility mouse events and the click a press produces would otherwise reach the host
-    // dialog under the bar. The click that activates the control is not trusted and passes.
+    // Compatibility mouse events and other buttons' events would otherwise reach the host dialog
+    // under the bar. The click that activates the control passes.
     const swallow = (event: MouseEvent) => {
-      if (event.isTrusted && controlFor(event)) stopEvent(event);
+      if (!activating && controlFor(event)) stopEvent(event);
     };
     // Touch events are only kept from host listeners: canceling them would cancel the press.
     const swallowTouch = (event: TouchEvent) => {
@@ -81,6 +162,8 @@ export function useInertBarPresses(
     window.addEventListener('mousedown', swallow, true);
     window.addEventListener('mouseup', swallow, true);
     window.addEventListener('click', swallow, true);
+    window.addEventListener('auxclick', swallow, true);
+    window.addEventListener('contextmenu', swallow, true);
     window.addEventListener('touchstart', swallowTouch, true);
     window.addEventListener('touchend', swallowTouch, true);
     return () => {
@@ -90,6 +173,8 @@ export function useInertBarPresses(
       window.removeEventListener('mousedown', swallow, true);
       window.removeEventListener('mouseup', swallow, true);
       window.removeEventListener('click', swallow, true);
+      window.removeEventListener('auxclick', swallow, true);
+      window.removeEventListener('contextmenu', swallow, true);
       window.removeEventListener('touchstart', swallowTouch, true);
       window.removeEventListener('touchend', swallowTouch, true);
       pressRef.current = null;

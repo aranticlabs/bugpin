@@ -477,6 +477,44 @@ describe('touch Mark mode', () => {
   });
 });
 
+describe('scroll hint on touch', () => {
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(pointer: coarse)',
+    })) as unknown as typeof window.matchMedia;
+  });
+
+  const scrollHint = () => container.querySelector('[data-live-annotation-hint="scrollLocked"]');
+
+  async function touchDrag() {
+    pointer('pointerdown', 300, 300);
+    const touchMove = new window.Event('touchmove', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(touchMove);
+    pointer('pointercancel', 300, 300);
+    await settle();
+    return touchMove;
+  }
+
+  it('shows the hint for a blocked scroll in Element mode but not for a Box drag', async () => {
+    const target = pageElement('button', { left: 10, top: 10, width: 50, height: 20 });
+    await renderPass();
+    // Element mode places an element mark with a tap.
+    await clickAt(20, 20, target);
+    expect(pins()).toHaveLength(1);
+    key('Enter', noteInput() as HTMLInputElement);
+
+    press(t('liveAnnotation.bar.box'));
+    await settle();
+    expect((await touchDrag()).defaultPrevented).toBe(true);
+    expect(scrollHint()).toBeNull();
+
+    press(t('liveAnnotation.bar.element'));
+    await settle();
+    expect((await touchDrag()).defaultPrevented).toBe(true);
+    expect(scrollHint()).not.toBeNull();
+  });
+});
+
 describe('notes', () => {
   it('saves a note with Enter and keeps an empty one as no note', async () => {
     await renderPass();
@@ -1067,6 +1105,25 @@ describe('sessionStorage', () => {
     expect(marks.map((mark) => mark.rect.left)).toEqual([10, 20]);
   });
 
+  it('does not suspend for a stored pass whose marks are all over the cap', async () => {
+    await renderPass({
+      maxMarks: 0,
+      initial: {
+        url: 'https://shop.example.com/other',
+        scrollX: 0,
+        scrollY: 0,
+        mode: 'mark',
+        touchTool: 'element',
+        marks: [{ rect: { left: 1, top: 1, width: 5, height: 5 } }],
+      },
+    });
+
+    expect(pins()).toHaveLength(0);
+    expect(container.textContent).not.toContain(
+      t('liveAnnotation.bar.suspended', { path: '/other' })
+    );
+  });
+
   it('shows the suspended bar for a pass restored on another URL', async () => {
     await renderPass({
       initial: {
@@ -1261,6 +1318,8 @@ describe('host modal dialogs', () => {
     await settle();
     expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
 
+    // A new press on the link, not the trailing click of the press on Stay.
+    pointer('pointerdown', 5, 5, link);
     link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
     await settle();
     placeControl(t('liveAnnotation.bar.captureFirst'), {
@@ -1348,6 +1407,121 @@ describe('host modal dialogs', () => {
 
     expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
     expect(showModal).not.toHaveBeenCalled();
+  });
+
+  /** The mouseup and click the browser sends after a press, at the same point. */
+  function trailingClick(target: EventTarget, x: number, y: number) {
+    const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y };
+    const up = new window.MouseEvent('mouseup', init);
+    const click = new window.MouseEvent('click', init);
+    target.dispatchEvent(up);
+    target.dispatchEvent(click);
+    return { up, click };
+  }
+
+  it('keeps the click of a press on Stay from the host link once Stay is gone', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+    const link = hostDialog.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    const linkHandler = mock(() => undefined);
+    link.addEventListener('click', linkHandler);
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    linkHandler.mockClear();
+
+    placeControl(t('liveAnnotation.bar.stay'), { left: 200, top: 650, width: 50, height: 32 });
+    pressThroughHost(210, 660);
+    await settle();
+    // Stay is gone now, so only the press itself can tell where its click belongs.
+    const { up, click } = trailingClick(link, 210, 660);
+    await settle();
+
+    expect(up.defaultPrevented).toBe(true);
+    expect(click.defaultPrevented).toBe(true);
+    expect(linkHandler).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+  });
+
+  it('keeps the click of a press on Cancel from the host after the pass unmounts', async () => {
+    onCancel = mock(() => render(null, container));
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+
+    const { hostHandler } = pressThroughHost(310, 610);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(bar()).toBeNull();
+    trailingClick(hostDialog, 310, 610);
+    expect(hostHandler).not.toHaveBeenCalled();
+
+    // The swallowed click ended the guard: the next press and click are the host's.
+    pointer('pointerdown', 310, 610, hostDialog);
+    trailingClick(hostDialog, 310, 610);
+    expect(hostHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends the guard at the next press when the browser sends no click', async () => {
+    onCancel = mock(() => render(null, container));
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const { hostHandler } = pressThroughHost(310, 610);
+
+    pointer('pointerdown', 310, 610, hostDialog);
+    const { click } = trailingClick(hostDialog, 310, 610);
+
+    expect(click.defaultPrevented).toBe(false);
+    expect(hostHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends the guard after a moment when no click and no press follow', async () => {
+    onCancel = mock(() => render(null, container));
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const { hostHandler } = pressThroughHost(310, 610);
+
+    await new Promise((resolve) => realSetTimeout(resolve, 650));
+    const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+    hostDialog.dispatchEvent(click);
+
+    expect(click.defaultPrevented).toBe(false);
+    expect(hostHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a right or middle press on an inert control from the host without activating it', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const hostHandler = mock(() => undefined);
+    hostDialog.addEventListener('pointerdown', hostHandler);
+    hostDialog.addEventListener('contextmenu', hostHandler);
+    hostDialog.addEventListener('auxclick', hostHandler);
+
+    for (const button of [1, 2]) {
+      const init = {
+        clientX: 310,
+        clientY: 610,
+        button,
+        isPrimary: true,
+        pointerId: 1,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      };
+      const down = new window.PointerEvent('pointerdown', init);
+      hostDialog.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(true);
+      hostDialog.dispatchEvent(new window.PointerEvent('pointerup', init));
+      const after = new window.MouseEvent(button === 2 ? 'contextmenu' : 'auxclick', init);
+      hostDialog.dispatchEvent(after);
+      expect(after.defaultPrevented).toBe(true);
+    }
+    await settle();
+
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(hostHandler).not.toHaveBeenCalled();
   });
 
   it('keeps I and Escape working in Interact mode under a host modal', async () => {

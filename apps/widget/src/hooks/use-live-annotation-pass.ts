@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import { measureMarks, reattachMarks, type LiveMark } from '../capture/live-annotation.js';
 import { isEditableTarget } from '../lib/keyboard.js';
+import { isTrailingBarClick } from './use-inert-bar-presses.js';
 import {
   isLiveAnnotationUiEvent,
   isScrollKey,
@@ -74,10 +75,9 @@ export function useLiveAnnotationPass({
   isPlacing,
   onCancel,
 }: UseLiveAnnotationPassOptions) {
-  const restoredMarks = initial?.marks.length ? initial : null;
-  const [marks, setMarksState] = useState<LiveMark[]>(
-    () => initial?.marks.slice(0, maxMarks) ?? []
-  );
+  const initialMarks = initial?.marks.slice(0, maxMarks) ?? [];
+  const restoredMarks = initial && initialMarks.length ? initial : null;
+  const [marks, setMarksState] = useState<LiveMark[]>(() => initialMarks);
   const marksRef = useRef(marks);
   const [mode, setModeState] = useState<LiveAnnotationMode>(initial?.mode ?? 'mark');
   const modeRef = useRef(mode);
@@ -339,6 +339,7 @@ export function useLiveAnnotationPass({
     if (!guardsLinks) return;
     const handleClick = (event: MouseEvent) => {
       if (isLiveAnnotationUiEvent(event) || isInertBarPressRef.current(event)) return;
+      if (isTrailingBarClick(event)) return;
       const href = navigationTarget(event);
       if (!href) return;
       event.preventDefault();

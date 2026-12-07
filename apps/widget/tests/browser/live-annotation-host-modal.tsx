@@ -19,22 +19,26 @@ async function setUp() {
   const root = host.attachShadow({ mode: 'open' });
   const mount = document.createElement('div');
   root.append(mount);
-  let cancelled = 0;
+  let canceled = 0;
 
-  render(
-    <LiveAnnotationPass
-      apiKey="check"
-      preferredAttributes={[]}
-      initial={null}
-      oversizedCapture={null}
-      onCapture={async () => false}
-      onCancel={() => {
-        cancelled++;
-      }}
-      onDismissOversizedCapture={() => {}}
-    />,
-    mount
-  );
+  // Cancel unmounts the pass, as App.tsx does, so nothing of it is left to catch late events.
+  const mountPass = () =>
+    render(
+      <LiveAnnotationPass
+        apiKey="check"
+        preferredAttributes={[]}
+        initial={null}
+        oversizedCapture={null}
+        onCapture={async () => false}
+        onCancel={() => {
+          canceled++;
+          render(null, mount);
+        }}
+        onDismissOversizedCapture={() => {}}
+      />,
+      mount
+    );
+  mountPass();
   await wait(100);
 
   /** A bar control by label. `a|b` takes either, as touch screens show Element for Mark. */
@@ -83,7 +87,14 @@ async function setUp() {
         const { x, y } = center(control(label));
         return document.elementFromPoint(x, y) === host;
       },
-      state: () => ({ hostClicks, backdropClicks, cancelled, layer: layer() }),
+      state: () => ({ hostClicks, backdropClicks, canceled, layer: layer() }),
+      /** Starts a new pass under the open host modal and switches it to Interact */
+      restart: async () => {
+        mountPass();
+        await wait(100);
+        control('Interact').click();
+        await wait(50);
+      },
     },
   });
 }

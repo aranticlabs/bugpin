@@ -2,7 +2,7 @@ import { FunctionComponent } from 'preact';
 import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import type { LiveMark } from '../capture/live-annotation';
-import { inertBarControl, useInertBarPresses } from '../hooks/use-inert-bar-presses';
+import { inertBarControl, trackPresses, useInertBarPresses } from '../hooks/use-inert-bar-presses';
 import { useLiveAnnotationPass } from '../hooks/use-live-annotation-pass';
 import { hasHostModal } from '../lib/live-annotation-dom';
 import type { PersistedLiveAnnotationPass } from '../storage/live-annotation-session';
@@ -53,6 +53,8 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   onCancel,
   onDismissOversizedCapture,
 }) => {
+  // Runs during the first render, so the press counter precedes every pass listener.
+  useState(trackPresses);
   const [capturing, setCapturing] = useState(false);
   const [isTouch] = useState(isCoarsePointer);
   const [barPosition, setBarPosition] = useState<CaptureBarPosition | null>(null);
