@@ -63,18 +63,40 @@ function resize(width: number, height: number) {
   });
 }
 
+function lightboxImage(fileId = 'file-1', pageMarks: StoredPageMarkGroup | null = group) {
+  return {
+    url: `/api/v2/reports/r1/files/${fileId}`,
+    filename: `${fileId}.png`,
+    pageMarks,
+    naturalSize: { width: 800, height: 600 },
+  };
+}
+
 function renderLightbox(pageMarks: StoredPageMarkGroup | null = group) {
-  return render(
-    <ImageLightbox
-      image={{
-        url: '/api/v2/reports/r1/files/file-1',
-        filename: 'checkout.png',
-        pageMarks,
-        naturalSize: { width: 800, height: 600 },
-      }}
-      onClose={vi.fn()}
-    />
-  );
+  return render(<ImageLightbox image={lightboxImage('file-1', pageMarks)} onClose={vi.fn()} />);
+}
+
+/** Like the report page: the lightbox stays mounted and closing sets the image to null */
+function renderReopenableLightbox() {
+  const onClose = vi.fn();
+  const view = render(<ImageLightbox image={lightboxImage()} onClose={onClose} />);
+  // The mark rects render once the image area has a size.
+  resize(800, 600);
+  const show = (fileId: string | null) => {
+    view.rerender(
+      <ImageLightbox image={fileId ? lightboxImage(fileId) : null} onClose={onClose} />
+    );
+    resize(800, 600);
+  };
+  return { onClose, show };
+}
+
+function rows() {
+  return within(screen.getByRole('list', { name: 'Marks' })).getAllByRole('listitem');
+}
+
+function expectNoActiveMark() {
+  expect(document.querySelectorAll('[data-active]')).toHaveLength(0);
 }
 
 beforeEach(() => {
@@ -135,6 +157,22 @@ describe('Live annotation lightbox', () => {
     const row = screen.getByRole('listitem', { name: 'Mark 1' });
     expect(row.querySelector('p.whitespace-pre-wrap')).toBeNull();
     expect(within(row).getByText('Region')).toBeInTheDocument();
+  });
+
+  it('renders no text snippet for whitespace-only element text', () => {
+    renderLightbox({
+      ...group,
+      marks: [
+        {
+          number: 1,
+          rect: { x: 0, y: 0, width: 1, height: 1 },
+          element: { selector: 'span.empty', tag: 'span', text: ' \n\t ' },
+        },
+      ],
+    });
+    const row = screen.getByRole('listitem', { name: 'Mark 1' });
+    expect(row.querySelector('p.truncate')).toBeNull();
+    expect(within(row).getByText('span.empty')).toBeInTheDocument();
   });
 
   it('shows no panel for an unmarked image', () => {
@@ -307,6 +345,77 @@ describe('Live annotation lightbox', () => {
 
     act(() => row1.blur());
     expect(rect1).not.toHaveAttribute('data-active');
+  });
+
+  it('clears the highlight of the pointer when the lightbox closes and opens again', async () => {
+    // jsdom does not apply the dialog layer's pointer-events reset that browsers do.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { onClose, show } = renderReopenableLightbox();
+    await user.hover(screen.getByTestId('mark-rect-1'));
+    expect(rows()[0]).toHaveAttribute('data-active', 'true');
+
+    // Escape closes the dialog without a mouse leave.
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+    show(null);
+    show('file-1');
+    expectNoActiveMark();
+
+    act(() => rows()[1].focus());
+    expect(rows()[1]).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('mark-rect-2')).toHaveAttribute('data-active', 'true');
+  });
+
+  it('clears the highlight of keyboard focus when the lightbox closes and opens again', async () => {
+    const user = userEvent.setup();
+    const { onClose, show } = renderReopenableLightbox();
+    act(() => rows()[0].focus());
+    expect(screen.getByTestId('mark-rect-1')).toHaveAttribute('data-active', 'true');
+
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+    show(null);
+    show('file-1');
+    expectNoActiveMark();
+
+    act(() => rows()[1].focus());
+    expect(rows()[1]).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('mark-rect-1')).not.toHaveAttribute('data-active');
+  });
+
+  it('clears the highlight when the lightbox shows another image and comes back', async () => {
+    // jsdom does not apply the dialog layer's pointer-events reset that browsers do.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { show } = renderReopenableLightbox();
+    await user.hover(rows()[0]);
+    act(() => rows()[0].focus());
+    expect(rows()[0]).toHaveAttribute('data-active', 'true');
+
+    show('file-2');
+    expectNoActiveMark();
+    show('file-1');
+    expectNoActiveMark();
+
+    act(() => rows()[1].focus());
+    expect(rows()[1]).toHaveAttribute('data-active', 'true');
+    expect(rows()[0]).not.toHaveAttribute('data-active');
+  });
+
+  it('keeps the hovered mark highlighted when the focused row loses focus', async () => {
+    // jsdom does not apply the dialog layer's pointer-events reset that browsers do.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderLightbox();
+    const [row1, row2] = rows();
+    act(() => row1.focus());
+    await user.hover(row2);
+    expect(row2).toHaveAttribute('data-active', 'true');
+
+    act(() => row1.blur());
+    expect(row2).toHaveAttribute('data-active', 'true');
+    expect(row1).not.toHaveAttribute('data-active');
+
+    await user.unhover(row2);
+    expectNoActiveMark();
   });
 
   it('copies the selector and confirms it', async () => {

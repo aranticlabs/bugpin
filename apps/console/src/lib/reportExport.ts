@@ -277,7 +277,8 @@ function liveAnnotationMarkdown(groups: ExportPageMarkGroup[]): string {
         ? ` · ${inlineCode(testAttributeLabel(element.testAttribute))}`
         : '';
       lines.push(`  - **Element:** ${inlineCode(element.tag)}${attribute}`);
-      if (element.text) lines.push(`  - **Text:** "${markdownText(element.text)}"`);
+      const text = markdownText(element.text ?? '');
+      if (text) lines.push(`  - **Text:** "${text}"`);
       if (element.shadowHostSelectors?.length) {
         lines.push(
           `  - **Shadow host path:** ${element.shadowHostSelectors.map(inlineCode).join(' › ')}`
@@ -306,7 +307,8 @@ function liveAnnotationPlain(groups: ExportPageMarkGroup[]): string {
         ? ` [${singleLine(testAttributeLabel(element.testAttribute))}]`
         : '';
       lines.push(`   Element: ${singleLine(element.tag)}${attribute}`);
-      if (element.text) lines.push(`   Text: "${singleLine(element.text)}"`);
+      const text = singleLine(element.text ?? '');
+      if (text) lines.push(`   Text: "${text}"`);
       if (element.shadowHostSelectors?.length) {
         lines.push(
           `   Shadow host path: ${element.shadowHostSelectors.map(singleLine).join(' > ')}`

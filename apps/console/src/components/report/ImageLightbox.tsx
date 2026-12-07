@@ -20,6 +20,13 @@ export interface LightboxImage {
   naturalSize?: Size | null;
 }
 
+interface Highlight {
+  hover: number | null;
+  focus: number | null;
+}
+
+const NO_HIGHLIGHT: Highlight = { hover: null, focus: null };
+
 export function ImageLightbox({
   image,
   onClose,
@@ -30,22 +37,18 @@ export function ImageLightbox({
   const group = image?.pageMarks?.marks.length ? image.pageMarks : null;
   // Hover and keyboard focus are tracked apart, so leaving a row with the pointer keeps the
   // highlight of the row that still has focus.
-  const [highlight, setHighlight] = useState<{
-    url: string;
-    hover: number | null;
-    focus: number | null;
-  } | null>(null);
-  const current = highlight && highlight.url === image?.url ? highlight : null;
-  const activeMark = current?.hover ?? current?.focus ?? null;
-  const update = (change: { hover?: number | null; focus?: number | null }) => {
-    if (!image) return;
-    setHighlight((previous) => ({
-      hover: previous?.url === image.url ? previous.hover : null,
-      focus: previous?.url === image.url ? previous.focus : null,
-      ...change,
-      url: image.url,
-    }));
-  };
+  const [highlight, setHighlight] = useState<Highlight>(NO_HIGHLIGHT);
+  // Closing with Escape fires no mouse leave or blur, so the highlight starts over whenever the
+  // lightbox closes or shows another image.
+  const url = image?.url ?? null;
+  const [shownUrl, setShownUrl] = useState(url);
+  if (url !== shownUrl) {
+    setShownUrl(url);
+    setHighlight(NO_HIGHLIGHT);
+  }
+  const activeMark = highlight.hover ?? highlight.focus;
+  const update = (change: Partial<Highlight>) =>
+    setHighlight((previous) => ({ ...previous, ...change }));
   const setHoverMark = (hover: number | null) => update({ hover });
   const setFocusMark = (focus: number | null) => update({ focus });
 

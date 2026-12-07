@@ -654,7 +654,8 @@ describe('ProjectSettingsPanel', () => {
     );
   });
 
-  it('resolves a project override without its own switch against the global switch', async () => {
+  /** A project override that sets only its selector list, under the given global switch */
+  function setupSelectorOnlyOverride(globalEnabled: boolean) {
     setupMockResponses(notificationDefaults, false, {
       ...baseProject,
       settings: {
@@ -673,11 +674,28 @@ describe('ProjectSettingsPanel', () => {
         data: {
           settings: {
             ...response.data.settings,
-            screenshot: { enableLiveAnnotation: false, liveAnnotationSelectorAttributes: [] },
+            screenshot: {
+              enableLiveAnnotation: globalEnabled,
+              liveAnnotationSelectorAttributes: [],
+            },
           },
         },
       };
     });
+  }
+
+  /** The screenshot settings of the project PATCH as sent, after JSON serialization */
+  function savedScreenshotSettings(): Record<string, unknown> {
+    const call = mockPatch.mock.calls.find(([url]) => url === '/projects/project-1');
+    expect(call).toBeDefined();
+    const body = JSON.parse(JSON.stringify(call![1])) as {
+      settings: { screenshot: Record<string, unknown> };
+    };
+    return body.settings.screenshot;
+  }
+
+  it('resolves a project override without its own switch against the global switch', async () => {
+    setupSelectorOnlyOverride(false);
     const user = userEvent.setup();
     renderWithQuery(<Harness initial="capture" />);
 
@@ -688,6 +706,53 @@ describe('ProjectSettingsPanel', () => {
     await waitFor(() =>
       expect(screen.getByRole('switch', { name: 'Live annotation' })).not.toBeChecked()
     );
+  });
+
+  it('keeps the inherited switch out of the saved override when only the selector list changes', async () => {
+    setupSelectorOnlyOverride(true);
+    const user = userEvent.setup();
+    renderWithQuery(<Harness initial="capture" />);
+
+    await user.click(await screen.findByRole('tab', { name: 'Live annotation' }));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Live annotation' })).toBeChecked()
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Preferred selector attributes' }),
+      'data-qa{Enter}'
+    );
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', expect.anything())
+    );
+    expect(savedScreenshotSettings()).toEqual({
+      ...baseProject.settings.screenshot,
+      liveAnnotationSelectorAttributes: ['data-cy', 'data-qa'],
+    });
+    expect(savedScreenshotSettings()).not.toHaveProperty('enableLiveAnnotation');
+  });
+
+  it('saves an explicit switch value once the project switch is toggled', async () => {
+    setupSelectorOnlyOverride(false);
+    const user = userEvent.setup();
+    renderWithQuery(<Harness initial="capture" />);
+
+    await user.click(await screen.findByRole('tab', { name: 'Live annotation' }));
+    const projectSwitch = screen.getByRole('switch', { name: 'Live annotation' });
+    await waitFor(() => expect(projectSwitch).not.toBeChecked());
+    await user.click(projectSwitch);
+    expect(projectSwitch).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', expect.anything())
+    );
+    expect(savedScreenshotSettings()).toEqual({
+      ...baseProject.settings.screenshot,
+      enableLiveAnnotation: true,
+      liveAnnotationSelectorAttributes: ['data-cy'],
+    });
   });
 
   it('gives the launcher button and the dialog colors their own tab and preview', async () => {

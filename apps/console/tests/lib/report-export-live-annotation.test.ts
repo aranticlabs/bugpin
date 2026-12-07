@@ -251,6 +251,35 @@ describe('Live annotation exports', () => {
     expect(renderExport(blank, 'plain', options())).toContain('#1 (no note)\n');
   });
 
+  it('leaves out the text line when the element text is only whitespace', () => {
+    const blank: Report = {
+      ...report,
+      annotations: {
+        version: 1,
+        pageMarks: [
+          {
+            ...annotations.pageMarks![1],
+            marks: [
+              {
+                number: 1,
+                rect: { x: 0, y: 0, width: 1, height: 1 },
+                element: { selector: 'span.empty', tag: 'span', text: ' \n\t ' },
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const markdown = renderExport(blank, 'markdown', options());
+    expect(markdown).toContain('  - **Element:** `span`\n  - **Selector:** `span.empty`');
+    expect(markdown).not.toContain('**Text:**');
+    for (const format of ['plain', 'aiPrompt'] as const) {
+      const output = renderExport(blank, format, options());
+      expect(output).toContain('   Element: span\n   Selector: span.empty');
+      expect(output).not.toContain('Text:');
+    }
+  });
+
   it('skips stored annotations that are not version 1 or have no mark arrays', () => {
     for (const broken of [
       { pageMarks: annotations.pageMarks },

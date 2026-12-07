@@ -15,6 +15,7 @@ import {
 import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { logger } from '../src/utils/logger';
 import {
+  buildLiveAnnotationSection,
   GITHUB_ISSUE_BODY_MAX_LENGTH,
   LIVE_ANNOTATION_SECTION_MAX_LENGTH,
 } from '../src/services/integrations/github-live-annotation';
@@ -481,6 +482,85 @@ describe('github service', () => {
         metadata: { ...report.metadata, consoleErrors },
       });
       expect(body).not.toContain('Live annotation');
+    });
+
+    it('leaves the section out when the space left is positive but too small for heading and notice', async () => {
+      const report = maxLengthReport('x');
+      const bodyWithConsole = (length: number, annotations = report.annotations) =>
+        issueBodyFor({
+          ...report,
+          annotations,
+          metadata: {
+            ...report.metadata,
+            consoleErrors: [{ type: 'error' as const, message: 'e'.repeat(length), timestamp: '' }],
+          },
+        });
+      const noMarks = { version: 1 as const };
+      const heading = '\n### Live annotation\n';
+      const longestNotice = `\n${noticeFor(100)}\n`;
+      // The console message length that leaves exactly `space` characters for the section.
+      const base = (await bodyWithConsole(1_000, noMarks)).length;
+      const consoleLengthFor = (space: number) =>
+        1_000 + GITHUB_ISSUE_BODY_MAX_LENGTH - base - space;
+
+      const minimum = heading.length + longestNotice.length;
+      const tooSmall = consoleLengthFor(minimum - 1);
+      expect((await bodyWithConsole(tooSmall, noMarks)).length).toBe(
+        GITHUB_ISSUE_BODY_MAX_LENGTH - minimum + 1
+      );
+      const omitted = await bodyWithConsole(tooSmall);
+      expect(omitted).not.toContain('Live annotation');
+      expect(omitted.length).toBeLessThanOrEqual(GITHUB_ISSUE_BODY_MAX_LENGTH);
+
+      // With just enough room, only the heading and the notice remain.
+      const justEnough = await bodyWithConsole(consoleLengthFor(minimum));
+      expect(sectionOf(justEnough)).toBe(`${heading}\n${noticeFor(100, '')}\n`);
+      expect(justEnough.length).toBeLessThanOrEqual(GITHUB_ISSUE_BODY_MAX_LENGTH);
+    });
+
+    describe('closing line for a single hidden mark', () => {
+      const reportUrl = 'https://app.example.com/console/reports/r1';
+      const singular = (more: string) =>
+        `\n_1${more} mark is not shown. The full list is in the [Admin Console](${reportUrl})._\n`;
+      const annotationsWith = (count: number): Report['annotations'] => ({
+        version: 1,
+        pageMarks: [
+          {
+            fileId: 'file_1',
+            filename: 'checkout.png',
+            page,
+            marks: Array.from({ length: count }, (_, index) => ({
+              number: index + 1,
+              note: 'n'.repeat(300),
+              rect: { x: 0, y: 0, width: 1, height: 1 },
+            })),
+          },
+        ],
+      });
+
+      it('says "1 more mark" when the last of several rows does not fit', () => {
+        const annotations = annotationsWith(2);
+        const full = buildLiveAnnotationSection(annotations, { reportUrl });
+        const section = buildLiveAnnotationSection(annotations, {
+          reportUrl,
+          maxLength: full.length - 1,
+        });
+        expect(
+          section.endsWith(`| 1 | ${'n'.repeat(300)} | Region |  |\n${singular(' more')}`)
+        ).toBe(true);
+        expect(section).not.toContain('| 2 |');
+        expect(section.length).toBeLessThan(full.length);
+      });
+
+      it('says "1 mark" when the only row does not fit', () => {
+        const annotations = annotationsWith(1);
+        const heading = '\n### Live annotation\n';
+        const section = buildLiveAnnotationSection(annotations, {
+          reportUrl,
+          maxLength: heading.length + singular(' more').length,
+        });
+        expect(section).toBe(`${heading}${singular('')}`);
+      });
     });
 
     it('ignores annotations that are not version 1 or have no mark arrays', async () => {

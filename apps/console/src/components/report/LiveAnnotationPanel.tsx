@@ -112,7 +112,7 @@ function MarkRow({
               <Badge variant="secondary">Region</Badge>
             )}
           </div>
-          {element?.text && (
+          {element?.text?.trim() && (
             <p className="truncate text-xs text-muted-foreground" title={element.text}>
               “{element.text}”
             </p>
