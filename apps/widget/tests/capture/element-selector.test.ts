@@ -273,6 +273,27 @@ describe('describeElement', () => {
     }
   });
 
+  it.each(['host', 'slotted element'] as const)(
+    'omits text and semantic attributes when the closed shadow %s is marked private',
+    (placement) => {
+      const host = document.createElement('div');
+      const root = host.attachShadow({ mode: 'closed' });
+      root.innerHTML = '<slot></slot>';
+      host.innerHTML =
+        '<button name="person" aria-label="Secret">Private text</button><button></button>';
+      document.body.append(host);
+      const target = host.firstElementChild!;
+      (placement === 'host' ? host : target).setAttribute('data-bugpin-private', '');
+      expect(root.querySelector('slot')!.assignedElements()[0]).toBe(target);
+      expect(target.assignedSlot).toBeNull();
+
+      const description = describeTarget(target);
+      expect(description.text).toBeUndefined();
+      expect(description.selector).toBe('button:nth-of-type(1)');
+      expect(resolveMarkElement(description)).toBe(target);
+    }
+  );
+
   it('omits text when a CSS rule hides a light DOM or shadow DOM ancestor', () => {
     document.head.insertAdjacentHTML('beforeend', '<style>.collapsed { display: none; }</style>');
     document.body.innerHTML = '<div class="collapsed"><span id="light">Hidden</span></div>';
