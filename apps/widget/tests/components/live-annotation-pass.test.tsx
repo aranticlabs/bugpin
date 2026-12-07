@@ -874,12 +874,16 @@ describe('sessionStorage', () => {
 });
 
 describe('host modal dialogs', () => {
-  it('moves the layer into a modal dialog of its own while the host shows one', async () => {
-    const showModal = mock(() => undefined);
+  let hostDialog: HTMLDialogElement;
+  let hostModalOpen: boolean;
+  let showModal: ReturnType<typeof mock>;
+
+  beforeEach(() => {
+    showModal = mock(() => undefined);
     (window.HTMLDialogElement.prototype as unknown as { showModal: () => void }).showModal =
       showModal;
-    const hostDialog = document.body.appendChild(document.createElement('dialog'));
-    let hostModalOpen = false;
+    hostDialog = document.body.appendChild(document.createElement('dialog'));
+    hostModalOpen = false;
     const querySelector = document.querySelector.bind(document);
     document.querySelector = ((selector: string) =>
       selector === 'dialog:modal'
@@ -887,9 +891,45 @@ describe('host modal dialogs', () => {
           ? hostDialog
           : null
         : querySelector(selector)) as typeof document.querySelector;
-    await renderPass();
+  });
 
-    const layer = () => container.querySelector('[data-live-annotation-layer]') as HTMLElement;
+  const layer = () => container.querySelector('[data-live-annotation-layer]') as HTMLElement;
+
+  /** Gives a bar control a position, as jsdom does no layout. */
+  function placeControl(label: string, box: Box) {
+    button(label).getBoundingClientRect = () =>
+      ({
+        ...box,
+        x: box.left,
+        y: box.top,
+        right: box.left + box.width,
+        bottom: box.top + box.height,
+      }) as DOMRect;
+  }
+
+  /**
+   * A press the browser sends to the host modal, because an inert bar is not hit-tested. The
+   * host dialog's own listeners record whatever reaches it.
+   */
+  function pressThroughHost(x: number, y: number) {
+    const hostHandler = mock(() => undefined);
+    for (const type of ['pointerdown', 'pointerup', 'click']) {
+      hostDialog.addEventListener(type, hostHandler);
+    }
+    const down = pointer('pointerdown', x, y, hostDialog);
+    const up = pointer('pointerup', x, y, hostDialog);
+    return { down, up, hostHandler };
+  }
+
+  async function interactWithHostModalOpenedLater() {
+    await renderPass();
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+  }
+
+  it('moves the layer into a modal dialog of its own in Mark mode while the host shows one', async () => {
+    await renderPass();
     expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
 
     hostModalOpen = true;
@@ -917,6 +957,161 @@ describe('host modal dialogs', () => {
     expect(layer().querySelector('[data-live-annotation-pin]')).not.toBeNull();
     const [mark] = await capturedMarks();
     expect(mark.target).toBe(target);
+  });
+
+  it('never makes Interact mode a modal dialog, so the host modal stays usable', async () => {
+    hostModalOpen = true;
+    await renderPass();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+
+    expect(layer().tagName).not.toBe('DIALOG');
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+    // A press on the host modal, away from the bar, reaches it untouched.
+    const { down, up, hostHandler } = pressThroughHost(500, 500);
+    expect(down.defaultPrevented).toBe(false);
+    expect(up.defaultPrevented).toBe(false);
+    expect(hostHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it('activates a bar control by position when the host modal opened after Interact', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+
+    const { down, up, hostHandler } = pressThroughHost(310, 610);
+
+    expect(down.defaultPrevented).toBe(true);
+    expect(up.defaultPrevented).toBe(true);
+    expect(hostHandler).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches to Mark by position and then opens the widget dialog', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.mark'), { left: 100, top: 600, width: 60, height: 32 });
+
+    pressThroughHost(120, 610);
+    await settle();
+
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+    expect(showModal).toHaveBeenCalled();
+  });
+
+  it('runs Undo, Clear and Done by position and keeps disabled controls inactive', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await clickAt(100, 100, document.body, 140, 140);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+    placeControl(t('liveAnnotation.bar.undo'), { left: 200, top: 600, width: 32, height: 32 });
+    placeControl(t('liveAnnotation.bar.clear'), { left: 240, top: 600, width: 32, height: 32 });
+    placeControl(t('liveAnnotation.bar.done'), { left: 280, top: 600, width: 60, height: 32 });
+
+    pressThroughHost(210, 610);
+    await settle();
+    expect(pins()).toHaveLength(1);
+    pressThroughHost(250, 610);
+    await settle();
+    expect(pins()).toHaveLength(0);
+
+    // Done is disabled at zero marks: the press is still the bar's, but nothing runs.
+    placeControl(t('liveAnnotation.bar.done'), { left: 280, top: 600, width: 60, height: 32 });
+    const { down, hostHandler } = pressThroughHost(300, 610);
+    await settle();
+    expect(down.defaultPrevented).toBe(true);
+    expect(hostHandler).not.toHaveBeenCalled();
+    expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('keeps Stay and Capture first of the link guard usable by position', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+    const link = hostDialog.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(container.textContent).toContain(t('liveAnnotation.bar.leavePage'));
+
+    placeControl(t('liveAnnotation.bar.stay'), { left: 200, top: 650, width: 50, height: 32 });
+    pressThroughHost(210, 660);
+    await settle();
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    placeControl(t('liveAnnotation.bar.captureFirst'), {
+      left: 260,
+      top: 650,
+      width: 90,
+      height: 32,
+    });
+    pressThroughHost(270, 660);
+    await settle();
+    expect(onCapture).toHaveBeenCalledTimes(1);
+    expect(onCapture.mock.calls[0][2]).toEqual({
+      reduce: false,
+      followHref: 'https://shop.example.com/orders',
+    });
+  });
+
+  it('does not take a press on an inert bar over a host link for leaving the page', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const link = hostDialog.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    // jsdom cannot navigate, so the host keeps the click on the page.
+    link.addEventListener('click', (event) => event.preventDefault());
+
+    link.dispatchEvent(
+      new window.MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 310,
+        clientY: 610,
+      })
+    );
+    await settle();
+
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+  });
+
+  it('keeps a popover bar usable in Mark mode when the host modal opens later', async () => {
+    await renderPass();
+    hostModalOpen = true;
+    placeControl(t('liveAnnotation.bar.interact'), { left: 100, top: 600, width: 60, height: 32 });
+
+    pressThroughHost(120, 610);
+    await settle();
+
+    expect(pins()).toHaveLength(0);
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps I and Escape working in Interact mode under a host modal', async () => {
+    await interactWithHostModalOpenedLater();
+    const hostTarget = hostDialog.appendChild(document.createElement('div'));
+
+    key('i', hostTarget);
+    await settle();
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+    key('Escape', hostTarget);
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });
 

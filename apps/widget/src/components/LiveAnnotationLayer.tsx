@@ -6,7 +6,7 @@ import { describeElement } from '../capture/element-selector';
 import { boxBetween, boxOf, movedPastThreshold, type LiveMark } from '../capture/live-annotation';
 import type { EditingNote } from '../hooks/use-live-annotation-pass';
 import { closestAcrossShadow, pageElementAtPoint, type Box } from '../lib/page-geometry';
-import { hasHostModal, isLiveAnnotationUiEvent } from '../lib/live-annotation-dom';
+import { isLiveAnnotationUiEvent } from '../lib/live-annotation-dom';
 import { cn } from '../lib/utils';
 import { t } from '../i18n/index.js';
 import type {
@@ -45,6 +45,13 @@ interface LiveAnnotationLayerProps {
   isTouch: boolean;
   preferredAttributes: readonly string[];
   editing: EditingNote | null;
+  /**
+   * Renders the layer in a modal `<dialog>` of its own. Only Mark mode with a host modal dialog
+   * open does this: everything outside a modal dialog is inert, top-layer popovers included.
+   */
+  modal: boolean;
+  /** A press on the bar while a host modal makes it inert. It belongs to the bar, not the page. */
+  isInertBarPress: (event: MouseEvent) => boolean;
   onPlaceMark: (mark: LiveMark) => void;
   onEditMark: (index: number) => void;
   onDraftChange: (draft: string) => void;
@@ -126,6 +133,8 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   isTouch,
   preferredAttributes,
   editing,
+  modal,
+  isInertBarPress,
   onPlaceMark,
   onEditMark,
   onDraftChange,
@@ -140,16 +149,11 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   const [hover, setHover] = useState<Box | null>(null);
   const [draftBox, setDraftBox] = useState<Box | null>(null);
   const [shields, setShields] = useState<Box[]>([]);
-  // A host <dialog> opened with showModal() makes everything outside it inert, top-layer
-  // popovers included, so the pass then lives in a modal dialog of its own.
-  const [modal, setModal] = useState(hasHostModal);
   const onPlaceMarkRef = useRef(onPlaceMark);
   onPlaceMarkRef.current = onPlaceMark;
+  const isInertBarPressRef = useRef(isInertBarPress);
+  isInertBarPressRef.current = isInertBarPress;
   const picking = mode === 'mark' && !marksHidden;
-
-  useEffect(() => {
-    setModal(hasHostModal());
-  }, [mode]);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -222,8 +226,12 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
       onPlaceMarkRef.current(described ? { rect, element: described, target: element } : { rect });
     };
 
+    // Presses on the pass UI are its own. An inert bar is found by position instead.
+    const isPassUi = (event: MouseEvent) =>
+      isLiveAnnotationUiEvent(event) || isInertBarPressRef.current(event);
+
     const handlePointerDown = (event: PointerEvent) => {
-      if (isLiveAnnotationUiEvent(event)) return;
+      if (isPassUi(event)) return;
       stopEvent(event);
       if (event.button !== 0 || !event.isPrimary) return;
       dragRef.current = {
@@ -236,7 +244,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
 
     const handlePointerMove = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag && isLiveAnnotationUiEvent(event)) {
+      if (!drag && isPassUi(event)) {
         setHover(null);
         return;
       }
@@ -255,7 +263,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
 
     const handlePointerUp = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag && isLiveAnnotationUiEvent(event)) return;
+      if (!drag && isPassUi(event)) return;
       stopEvent(event);
       if (!drag || event.pointerId !== drag.pointerId) return;
       dragRef.current = null;
@@ -264,7 +272,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
     };
 
     const handleClick = (event: MouseEvent) => {
-      if (isLiveAnnotationUiEvent(event)) return;
+      if (isPassUi(event)) return;
       stopEvent(event);
     };
 

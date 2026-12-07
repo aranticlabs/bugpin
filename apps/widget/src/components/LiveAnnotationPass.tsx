@@ -1,8 +1,10 @@
 import { FunctionComponent } from 'preact';
-import { useCallback, useState } from 'preact/hooks';
+import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import type { LiveMark } from '../capture/live-annotation';
+import { inertBarControl, useInertBarPresses } from '../hooks/use-inert-bar-presses';
 import { useLiveAnnotationPass } from '../hooks/use-live-annotation-pass';
+import { hasHostModal } from '../lib/live-annotation-dom';
 import type { PersistedLiveAnnotationPass } from '../storage/live-annotation-session';
 import type { CaptureBarPosition } from './CaptureBar';
 import { LiveAnnotationBar } from './LiveAnnotationBar';
@@ -54,15 +56,28 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   const [capturing, setCapturing] = useState(false);
   const [isTouch] = useState(isCoarsePointer);
   const [barPosition, setBarPosition] = useState<CaptureBarPosition | null>(null);
+  const barRef = useRef<HTMLElement | null>(null);
+  const layerIsModalRef = useRef(false);
+  const isInertBarPress = useCallback(
+    (event: MouseEvent) => inertBarControl(barRef.current, layerIsModalRef.current, event) !== null,
+    []
+  );
   const cap = Math.max(0, Math.min(maxMarks, PAGE_MARK_LIMITS.maxMarksPerPass));
   const pass = useLiveAnnotationPass({
     apiKey,
     maxMarks: cap,
     initial,
     paused: capturing,
+    isInertBarPress,
     onCancel,
   });
   const { finish, passUrl } = pass;
+  // Mark mode needs the pass UI above a host modal dialog, so it opens a modal dialog of its own.
+  // Interact mode never does: the page behaves normally, so the host's modal stays usable, and
+  // the bar is then reached by position (useInertBarPresses). Checked on each mode switch.
+  const layerIsModal = useMemo(() => pass.mode === 'mark' && hasHostModal(), [pass.mode]);
+  layerIsModalRef.current = layerIsModal;
+  useInertBarPresses(barRef, layerIsModal, !capturing);
 
   const capture = useCallback(
     async (options: LiveAnnotationCaptureOptions) => {
@@ -87,6 +102,8 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
       isTouch={isTouch}
       preferredAttributes={preferredAttributes}
       editing={pass.editing}
+      modal={layerIsModal}
+      isInertBarPress={isInertBarPress}
       onPlaceMark={pass.placeMark}
       onEditMark={pass.editMark}
       onDraftChange={pass.setDraft}
@@ -95,6 +112,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
       onDeleteMark={pass.removeMark}
     >
       <LiveAnnotationBar
+        elementRef={barRef}
         isTouch={isTouch}
         mode={pass.mode}
         touchTool={pass.touchTool}

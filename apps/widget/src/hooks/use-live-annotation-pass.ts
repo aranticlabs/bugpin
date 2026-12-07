@@ -38,6 +38,8 @@ interface UseLiveAnnotationPassOptions {
   initial: PersistedLiveAnnotationPass | null;
   /** While true (during capture) the pass ignores keys and does not guard links */
   paused: boolean;
+  /** A click on the bar while a host modal makes it inert. The link guard leaves it alone. */
+  isInertBarPress: (event: MouseEvent) => boolean;
   onCancel: () => void;
 }
 
@@ -66,6 +68,7 @@ export function useLiveAnnotationPass({
   maxMarks,
   initial,
   paused,
+  isInertBarPress,
   onCancel,
 }: UseLiveAnnotationPassOptions) {
   const restoredMarks = initial?.marks.length ? initial : null;
@@ -92,6 +95,8 @@ export function useLiveAnnotationPass({
   const [pendingLink, setPendingLink] = useState<string | null>(null);
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
+  const isInertBarPressRef = useRef(isInertBarPress);
+  isInertBarPressRef.current = isInertBarPress;
 
   const setMarks = useCallback((next: LiveMark[]) => {
     marksRef.current = next;
@@ -312,7 +317,7 @@ export function useLiveAnnotationPass({
   useEffect(() => {
     if (!guardsLinks) return;
     const handleClick = (event: MouseEvent) => {
-      if (isLiveAnnotationUiEvent(event)) return;
+      if (isLiveAnnotationUiEvent(event) || isInertBarPressRef.current(event)) return;
       const href = navigationTarget(event);
       if (!href) return;
       event.preventDefault();

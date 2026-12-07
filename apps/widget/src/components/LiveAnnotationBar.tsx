@@ -1,4 +1,5 @@
 import { FunctionComponent } from 'preact';
+import type { MutableRef } from 'preact/hooks';
 import { Check, GripVertical, Hand, Info, TriangleAlert, Undo2, Eraser, X } from 'lucide-preact';
 import { cn } from '../lib/utils';
 import { Alert, Button, Card, Separator, Tooltip } from './ui';
@@ -21,6 +22,8 @@ import type {
 const MODE_SHORTCUT = 'I';
 
 interface LiveAnnotationBarProps {
+  /** Receives the bar element, so presses on it can be found by position while it is inert */
+  elementRef?: MutableRef<HTMLElement | null>;
   isTouch: boolean;
   mode: LiveAnnotationMode;
   touchTool: LiveAnnotationTouchTool;
@@ -117,6 +120,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   onStay,
   onRetrySmaller,
   onDismissOversizedCapture,
+  elementRef,
 }) => {
   useLocale();
   const { barRef, style, positionClass, tooltipSide, handlePointerDown, barHandlers } =
@@ -135,7 +139,10 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
 
   return (
     <Card
-      cardRef={barRef}
+      cardRef={(element) => {
+        barRef.current = element;
+        if (elementRef) elementRef.current = element;
+      }}
       data-bugpin-exclude
       data-live-annotation-ui
       data-live-annotation-bar

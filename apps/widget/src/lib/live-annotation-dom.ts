@@ -41,6 +41,24 @@ export function hasHostModal(): boolean {
 }
 
 /**
+ * The bar control under a point, found by its bounding rect. A host modal dialog makes the pass bar
+ * inert, so the browser no longer targets it and only the position tells that it was pressed.
+ */
+export function controlAtPoint(
+  container: Element | null,
+  x: number,
+  y: number
+): HTMLButtonElement | null {
+  if (!container) return null;
+  for (const control of Array.from(container.querySelectorAll('button'))) {
+    const rect = control.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return control;
+  }
+  return null;
+}
+
+/**
  * The URL a click would navigate this page to, or null when it stays on the page or opens
  * another browsing context (new tab, download, modifier keys).
  */
