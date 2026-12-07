@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { ScrollArea } from '../components/ui/scroll-area';
 import { cn } from '../lib/utils';
 import { apiUrl } from '../api/base';
@@ -45,6 +45,7 @@ import {
   MessageSquare,
   BookOpen,
 } from 'lucide-react';
+import { LiveAnnotationFixtures } from './TestWidgetLiveAnnotationFixtures';
 
 const STORAGE_KEY = 'bugpin_test_api_key';
 const REPORTER_NAME_STORAGE_KEY = 'bugpin_test_reporter_name';
@@ -185,6 +186,15 @@ function getStatusBadgeClasses(status: string): string {
   }
 }
 
+function MainScroll({ windowScroll, children }: { windowScroll: boolean; children: ReactNode }) {
+  if (windowScroll) return <div className="p-8">{children}</div>;
+  return (
+    <ScrollArea className="flex-1" contentClassName="p-8" data-qa-scroll-container>
+      {children}
+    </ScrollArea>
+  );
+}
+
 export function TestWidgetPage() {
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -204,6 +214,20 @@ export function TestWidgetPage() {
   );
 
   const { resolvedTheme, setTheme } = useTheme();
+  // Live annotation QA: let the window scroll instead of the inner area, and set a root zoom.
+  const [qaPage] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return { windowScroll: params.get('layout') === 'window', zoom: params.get('zoom') };
+  });
+
+  useEffect(() => {
+    if (!qaPage.zoom) return;
+    const root = document.documentElement;
+    root.style.zoom = qaPage.zoom;
+    return () => {
+      root.style.zoom = '';
+    };
+  }, [qaPage.zoom]);
 
   // Get API key from URL params or localStorage
   const getApiKey = useCallback(() => {
@@ -358,7 +382,12 @@ export function TestWidgetPage() {
   }
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-muted/50">
+    <div
+      className={cn(
+        'flex flex-col bg-muted/50',
+        qaPage.windowScroll ? 'min-h-screen' : 'fixed inset-0'
+      )}
+    >
       {/* API Key Modal */}
       <Dialog
         open={showApiKeyModal}
@@ -542,7 +571,7 @@ export function TestWidgetPage() {
           </header>
 
           {/* Scrollable Content Area */}
-          <ScrollArea className="flex-1" contentClassName="p-8">
+          <MainScroll windowScroll={qaPage.windowScroll}>
             {/* Stats Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
               {STATS.map((stat) => (
@@ -885,6 +914,8 @@ export function TestWidgetPage() {
               </CardContent>
             </Card>
 
+            <LiveAnnotationFixtures />
+
             {/* Screenshot Mode Toggle */}
             <div className="flex justify-center py-8">
               <Button
@@ -896,7 +927,7 @@ export function TestWidgetPage() {
                 Enter Screenshot Mode (White Background)
               </Button>
             </div>
-          </ScrollArea>
+          </MainScroll>
         </main>
       </div>
     </div>
