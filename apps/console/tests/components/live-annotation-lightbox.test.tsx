@@ -127,6 +127,16 @@ describe('Live annotation lightbox', () => {
     expect(image.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('renders no note paragraph for a whitespace-only note', () => {
+    renderLightbox({
+      ...group,
+      marks: [{ number: 1, note: ' \n\t ', rect: { x: 0, y: 0, width: 1, height: 1 } }],
+    });
+    const row = screen.getByRole('listitem', { name: 'Mark 1' });
+    expect(row.querySelector('p.whitespace-pre-wrap')).toBeNull();
+    expect(within(row).getByText('Region')).toBeInTheDocument();
+  });
+
   it('shows no panel for an unmarked image', () => {
     renderLightbox(null);
     const dialog = screen.getByRole('dialog');

@@ -51,8 +51,9 @@ function markRow(mark: PageMark): string {
   return `| ${mark.number} | ${note} | ${elementCell(mark)} | ${selectorCell(mark)} |`;
 }
 
-function hiddenMarksLine(hidden: number, reportUrl?: string): string {
-  const what = hidden === 1 ? '1 more mark is' : `${hidden} more marks are`;
+function hiddenMarksLine(hidden: number, someShown: boolean, reportUrl?: string): string {
+  const more = someShown ? ' more' : '';
+  const what = hidden === 1 ? `1${more} mark is` : `${hidden}${more} marks are`;
   const where = reportUrl ? `[Admin Console](${reportUrl})` : 'Admin Console';
   return `
 _${what} not shown. The full list is in the ${where}._
@@ -92,7 +93,8 @@ export function buildLiveAnnotationSection(
 
   const total = tables.reduce((count, table) => count + table.rows.length, 0);
   // The longest possible notice, so the rows kept always leave room for the real one.
-  const budget = LIVE_ANNOTATION_SECTION_MAX_LENGTH - hiddenMarksLine(total, reportUrl).length;
+  const budget =
+    LIVE_ANNOTATION_SECTION_MAX_LENGTH - hiddenMarksLine(total, true, reportUrl).length;
   const kept: typeof tables = [];
   let length = SECTION_HEADING.length;
   let shown = 0;
@@ -110,5 +112,5 @@ export function buildLiveAnnotationSection(
     }
     kept.push({ header: table.header, rows });
   }
-  return render(kept) + hiddenMarksLine(total - shown, reportUrl);
+  return render(kept) + hiddenMarksLine(total - shown, shown > 0, reportUrl);
 }

@@ -88,7 +88,7 @@ function MarkRow({
           {mark.number}
         </span>
         <div className="min-w-0 flex-1 space-y-1.5">
-          {mark.note && <p className="whitespace-pre-wrap break-words">{mark.note}</p>}
+          {mark.note?.trim() && <p className="whitespace-pre-wrap break-words">{mark.note}</p>}
           <div className="flex flex-wrap items-center gap-1.5">
             {element ? (
               <>

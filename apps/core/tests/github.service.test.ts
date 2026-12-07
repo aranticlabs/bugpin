@@ -415,8 +415,8 @@ describe('github service', () => {
       };
     }
 
-    const noticeFor = (hidden: number) =>
-      `_${hidden} more marks are not shown. The full list is in the [Admin Console](https://app.example.com/console/reports/${baseReport.id})._`;
+    const noticeFor = (hidden: number, more = ' more') =>
+      `_${hidden}${more} marks are not shown. The full list is in the [Admin Console](https://app.example.com/console/reports/${baseReport.id})._`;
 
     it('caps the section at 20,000 characters by dropping whole rows from the end', async () => {
       const section = sectionOf(await issueBodyFor(maxLengthReport('x')));
@@ -443,8 +443,10 @@ describe('github service', () => {
       const section = sectionOf(await issueBodyFor(maxLengthReport('|')));
       expect(section.length).toBeLessThanOrEqual(LIVE_ANNOTATION_SECTION_MAX_LENGTH);
       const lines = section.trimEnd().split('\n');
-      const shownRows = lines.filter((line) => /^\| \d+ \|/.test(line)).length;
-      expect(lines[lines.length - 1]).toBe(noticeFor(100 - shownRows));
+      // Escaping makes every row too long, so only the heading and the notice remain.
+      expect(lines.filter((line) => line.startsWith('|'))).toEqual([]);
+      expect(lines[lines.length - 1]).toBe(noticeFor(100, ''));
+      expect(section).toBe(`\n### Live annotation\n\n${noticeFor(100, '')}\n`);
     });
 
     it('ignores annotations that are not version 1 or have no mark arrays', async () => {
