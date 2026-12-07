@@ -290,7 +290,11 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
             })}
           </p>
           <div class="mt-1.5 flex gap-1.5">
-            <Button class="h-7 px-2.5 text-xs" disabled={suspended} onClick={onRetrySmaller}>
+            <Button
+              class="h-7 px-2.5 text-xs"
+              disabled={markCount === 0 || suspended}
+              onClick={onRetrySmaller}
+            >
               {t('liveAnnotation.bar.retrySmaller')}
             </Button>
             <Button

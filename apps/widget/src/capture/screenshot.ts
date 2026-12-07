@@ -473,8 +473,13 @@ function tabFrameArea(): Box {
 
 export interface CapturedScreenshot {
   dataUrl: string;
-  /** The captured part of the page in viewport CSS pixels; the image shows exactly this box. */
+  /**
+   * The captured part of the page in viewport CSS pixels, as the page is laid out when
+   * `beforeRender` runs; the image shows exactly this box.
+   */
   area: Box;
+  /** The window scroll offset the image shows, for captures of the visible page */
+  windowScroll?: { x: number; y: number };
 }
 
 /**
@@ -548,6 +553,7 @@ export async function captureScreenshotWithArea(
   let viewportWidth = viewportElement.clientWidth;
   let viewportHeight = viewportElement.clientHeight;
   let visibleArea: Box = { left: 0, top: 0, width: viewportWidth, height: viewportHeight };
+  const triggerScroll = { x: scrollX, y: scrollY };
 
   const scrollSupport = method === 'visible' && (await canRenderScrollPositions());
   // Without scroll support, a scrolled area of an unscrolled window is captured by itself.
@@ -561,9 +567,28 @@ export async function captureScreenshotWithArea(
     viewportHeight = scrolledArea.clientHeight;
     visibleArea = { ...areaOrigin(scrolledArea), width: viewportWidth, height: viewportHeight };
   }
-  // The area is read again right before rendering: the asset waits can move a scrolled area.
+  // The image keeps the scroll offsets taken above, while `beforeRender` measures the page as it
+  // is right before rendering. Scrolling or a moved area during the asset waits therefore shifts
+  // the area by the change, so it stays in the coordinates of that measurement.
+  let windowScroll = triggerScroll;
+  let pageScroll = triggerScroll;
   const renderReady = () => {
-    if (scrolledArea) visibleArea = { ...visibleArea, ...areaOrigin(scrolledArea) };
+    const liveX = window.scrollX || window.pageXOffset || 0;
+    const liveY = window.scrollY || window.pageYOffset || 0;
+    if (scrolledArea) {
+      const origin = areaOrigin(scrolledArea);
+      visibleArea = {
+        ...visibleArea,
+        left: origin.left + scrollX - scrolledArea.scrollLeft,
+        top: origin.top + scrollY - scrolledArea.scrollTop,
+      };
+      // The image shows the area by itself, so the window is wherever it is now.
+      windowScroll = { x: liveX, y: liveY };
+    } else if (method === 'visible') {
+      visibleArea = { ...visibleArea, left: scrollX - liveX, top: scrollY - liveY };
+    } else if (method === 'fullpage') {
+      pageScroll = { x: liveX, y: liveY };
+    }
     beforeRender?.();
   };
 
@@ -607,7 +632,7 @@ export async function captureScreenshotWithArea(
           height: viewportHeight / zoom,
         };
         const canvas = await renderToCanvas(element, toCanvasOptions, viewport, renderReady);
-        return { dataUrl: canvas.toDataURL('image/png'), area: visibleArea };
+        return { dataUrl: canvas.toDataURL('image/png'), area: visibleArea, windowScroll };
       }
 
       // Without scroll support, render from the origin and crop to the visible area.
@@ -644,7 +669,7 @@ export async function captureScreenshotWithArea(
         viewportHeight * dpr // dest height
       );
 
-      return { dataUrl: croppedCanvas.toDataURL('image/png'), area: visibleArea };
+      return { dataUrl: croppedCanvas.toDataURL('image/png'), area: visibleArea, windowScroll };
     }
 
     // For fullpage mode: capture the entire document
@@ -678,7 +703,7 @@ export async function captureScreenshotWithArea(
       const canvas = await renderToCanvas(element, toCanvasOptions, null, beforeRender);
       return {
         dataUrl: canvas.toDataURL('image/png'),
-        area: { left: -scrollX, top: -scrollY, width: fullWidth, height: fullHeight },
+        area: { left: -pageScroll.x, top: -pageScroll.y, width: fullWidth, height: fullHeight },
       };
     }
 

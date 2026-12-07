@@ -577,6 +577,18 @@ describe('Retry at 1x', () => {
     expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(false);
   });
 
+  it('is disabled once Undo or Clear leaves no marks', async () => {
+    await oversizedPass({ sizeMb: 12, limitMb: 10 });
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(false);
+
+    press(t('liveAnnotation.bar.undo'));
+    await settle();
+
+    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(true);
+  });
+
   it('keeps the link of Capture first for the retry', async () => {
     await oversizedPass(null);
     await clickAt(10, 10, document.body, 40, 40);
@@ -1259,13 +1271,13 @@ describe('host modal dialogs', () => {
       showModal;
     hostDialog = document.body.appendChild(document.createElement('dialog'));
     hostModalOpen = false;
-    const querySelector = document.querySelector.bind(document);
-    document.querySelector = ((selector: string) =>
+    const querySelectorAll = document.querySelectorAll.bind(document);
+    document.querySelectorAll = ((selector: string) =>
       selector === 'dialog:modal'
         ? hostModalOpen
-          ? hostDialog
-          : null
-        : querySelector(selector)) as typeof document.querySelector;
+          ? [hostDialog]
+          : []
+        : querySelectorAll(selector)) as typeof document.querySelectorAll;
   });
 
   const layer = () => container.querySelector('[data-live-annotation-layer]') as HTMLElement;
@@ -1373,6 +1385,46 @@ describe('host modal dialogs', () => {
     expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
     expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
     expect(showModal).toHaveBeenCalled();
+  });
+
+  it('uses the modal dialog on the first Mark render after the host opened one in Interact', async () => {
+    await interactWithHostModalOpenedLater();
+    hostDialog.setAttribute('open', '');
+    placeControl(t('liveAnnotation.bar.mark'), { left: 100, top: 600, width: 60, height: 32 });
+    // Records the layer each time a render shows Mark, before any effect could correct it.
+    const layersInMark: string[] = [];
+    const observer = new window.MutationObserver(() => {
+      if (button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed') !== 'true') return;
+      layersInMark.push(layer().getAttribute('data-live-annotation-layer') ?? '');
+    });
+    observer.observe(container, { subtree: true, childList: true, attributes: true });
+
+    pressThroughHost(120, 610);
+    await settle();
+    observer.disconnect();
+
+    expect(layersInMark.length).toBeGreaterThan(0);
+    expect(layersInMark.every((value) => value === 'modal')).toBe(true);
+  });
+
+  it('never opens the modal dialog on returning to Mark after the host modal closed', async () => {
+    await renderPass();
+    hostModalOpen = true;
+    hostDialog.setAttribute('open', '');
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    // The host closes its modal while the pass is in Interact mode, where it is not watched.
+    hostModalOpen = false;
+    hostDialog.removeAttribute('open');
+    const shown = showModal.mock.calls.length;
+
+    press(t('liveAnnotation.bar.mark'));
+    await settle();
+
+    expect(showModal.mock.calls.length).toBe(shown);
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
   });
 
   it('runs Undo, Clear and Done by position and keeps disabled controls inactive', async () => {
@@ -2005,13 +2057,13 @@ describe('host modal dialogs', () => {
     const shadow = host.attachShadow({ mode: 'open' });
     const shadowDialog = shadow.appendChild(document.createElement('dialog'));
     let shadowModalOpen = false;
-    const querySelector = shadow.querySelector.bind(shadow);
-    shadow.querySelector = ((selector: string) =>
+    const querySelectorAll = shadow.querySelectorAll.bind(shadow);
+    shadow.querySelectorAll = ((selector: string) =>
       selector === 'dialog:modal'
         ? shadowModalOpen
-          ? shadowDialog
-          : null
-        : querySelector(selector)) as typeof shadow.querySelector;
+          ? [shadowDialog]
+          : []
+        : querySelectorAll(selector)) as typeof shadow.querySelectorAll;
     await renderPass();
 
     // Showing the dialog moves focus into it.
@@ -2025,6 +2077,29 @@ describe('host modal dialogs', () => {
     shadowDialog.remove();
     await settle();
     expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+  });
+
+  it('follows a dialog that opens in a shadow root added during Mark mode', async () => {
+    await renderPass();
+    const host = document.createElement('app-shell');
+    const shadow = host.attachShadow({ mode: 'open' });
+    const shadowDialog = shadow.appendChild(document.createElement('dialog'));
+    let shadowModalOpen = false;
+    const querySelectorAll = shadow.querySelectorAll.bind(shadow);
+    shadow.querySelectorAll = ((selector: string) =>
+      selector === 'dialog:modal'
+        ? shadowModalOpen
+          ? [shadowDialog]
+          : []
+        : querySelectorAll(selector)) as typeof shadow.querySelectorAll;
+    document.body.appendChild(host);
+    await settle();
+
+    // It opens without a focus change.
+    shadowModalOpen = true;
+    shadowDialog.setAttribute('open', '');
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
   });
 
   it('follows a host modal that opens and closes during Mark mode', async () => {
@@ -2182,6 +2257,43 @@ describe('host modal dialogs', () => {
 
     // The bar finger's own move stays with the bar.
     expect(seen).toEqual(['mousemove', 'touchmove 3+4']);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a tap's compatibility mouse moves from the host after its release", async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['mousemove', 'click']);
+    const pointerClick = () =>
+      hostDialog.dispatchEvent(
+        new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+      );
+
+    pointerOf('pointerdown', 310, 610);
+    pointerOf('pointerup', 310, 610);
+    hostDialog.dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true, clientX: 310 }));
+    pointerClick();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
+  });
+
+  it("lets a finger's click reach the host during a held mouse press on the bar", async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['click']);
+    const mouse = { pointerId: 1, pointerType: 'mouse' };
+    const finger = { pointerId: 2, pointerType: 'touch' };
+
+    pointerOf('pointerdown', 310, 610, mouse);
+    pointerOf('pointerdown', 50, 50, finger);
+    pointerOf('pointerup', 50, 50, finger);
+    hostDialog.dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    );
+    expect(seen).toEqual(['click']);
+
+    // The mouse press is still the bar's and activates its control.
+    pointerOf('pointerup', 310, 610, mouse);
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 

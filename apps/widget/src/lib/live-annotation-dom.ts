@@ -54,10 +54,15 @@ export function isScrollKey(event: KeyboardEvent): boolean {
 const MODAL_SELECTOR = 'dialog:modal';
 const WIDGET_SELECTOR = '[data-bugpin-exclude]';
 
-/** The open shadow roots of the page, nested ones included, skipping the widget's own subtrees. */
-export function hostShadowRoots(root: Document | ShadowRoot = document): ShadowRoot[] {
+/**
+ * The open shadow roots under `root`, its own included when it is an element, nested ones too,
+ * skipping the widget's own subtrees.
+ */
+export function hostShadowRoots(root: Document | ShadowRoot | Element = document): ShadowRoot[] {
   const roots: ShadowRoot[] = [];
-  for (const element of Array.from(root.querySelectorAll('*'))) {
+  const elements = Array.from(root.querySelectorAll('*'));
+  if (isElementNode(root)) elements.unshift(root);
+  for (const element of elements) {
     const shadow = element.shadowRoot;
     if (!shadow || element.matches(WIDGET_SELECTOR)) continue;
     roots.push(shadow, ...hostShadowRoots(shadow));
@@ -65,16 +70,22 @@ export function hostShadowRoots(root: Document | ShadowRoot = document): ShadowR
   return roots;
 }
 
+/** A modal dialog under `root` that is not the widget's own, such as the pass layer's dialog */
+function hasModalIn(root: Document | ShadowRoot): boolean {
+  return Array.from(root.querySelectorAll(MODAL_SELECTOR)).some(
+    (dialog) => !dialog.closest(WIDGET_SELECTOR)
+  );
+}
+
 /**
  * Whether the host page shows a `<dialog>` opened with `showModal()`, which makes the rest inert.
- * Open shadow roots of the page count as well. The widget's own dialogs live in its shadow root,
- * which is skipped, so they never count as the host's. A caller that already has the shadow
- * roots passes them in.
+ * Open shadow roots of the page count as well. The widget's own dialogs, in its shadow root or
+ * marked as excluded, never count as the host's. A caller that already has the shadow roots
+ * passes them in.
  */
 export function hasHostModal(shadowRoots?: readonly ShadowRoot[]): boolean {
   try {
-    if (document.querySelector(MODAL_SELECTOR)) return true;
-    return (shadowRoots ?? hostShadowRoots()).some((root) => root.querySelector(MODAL_SELECTOR));
+    return hasModalIn(document) || (shadowRoots ?? hostShadowRoots()).some(hasModalIn);
   } catch {
     // Engines without :modal support have no way to report a modal dialog.
     return false;

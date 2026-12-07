@@ -63,15 +63,22 @@ describe('navigationTarget', () => {
 
     link.setAttribute('target', '_self');
     expect(clickTarget(link)).toBe('https://shop.example.com/orders');
+
+    // HTML takes an element's own target attribute even when empty, and an empty target opens
+    // in the current page; <base target> applies only without the attribute.
+    link.setAttribute('target', '');
+    expect(clickTarget(link)).toBe('https://shop.example.com/orders');
   });
 });
 
 describe('hasHostModal', () => {
   /** jsdom has no modal dialogs, so a root reports one through its querySelector. */
   function withModal(root: Document | ShadowRoot, dialog: Element) {
-    const querySelector = root.querySelector.bind(root);
-    root.querySelector = ((selector: string) =>
-      selector === 'dialog:modal' ? dialog : querySelector(selector)) as typeof root.querySelector;
+    const querySelectorAll = root.querySelectorAll.bind(root);
+    root.querySelectorAll = ((selector: string) =>
+      selector === 'dialog:modal'
+        ? [dialog]
+        : querySelectorAll(selector)) as typeof root.querySelectorAll;
   }
 
   it('finds a modal dialog in an open shadow root of the page', () => {
@@ -82,6 +89,22 @@ describe('hasHostModal', () => {
     expect(hasHostModal()).toBe(false);
 
     withModal(nested, nested.appendChild(document.createElement('dialog')));
+    expect(hasHostModal()).toBe(true);
+  });
+
+  it('never counts a dialog of the widget in the light DOM', () => {
+    const widget = document.body.appendChild(document.createElement('div'));
+    widget.setAttribute('data-bugpin-exclude', 'true');
+    const own = widget.appendChild(document.createElement('dialog'));
+    const querySelectorAll = document.querySelectorAll.bind(document);
+    let modals: Element[] = [own];
+    document.querySelectorAll = ((selector: string) =>
+      selector === 'dialog:modal'
+        ? modals
+        : querySelectorAll(selector)) as typeof document.querySelectorAll;
+    expect(hasHostModal()).toBe(false);
+
+    modals = [own, document.body.appendChild(document.createElement('dialog'))];
     expect(hasHostModal()).toBe(true);
   });
 

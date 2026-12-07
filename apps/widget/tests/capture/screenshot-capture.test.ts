@@ -504,9 +504,36 @@ describe('captureScreenshot', () => {
     expect(await captureScreenshotWithArea({ method: 'visible' })).toEqual({
       dataUrl: 'data:image/png;base64,stub',
       area: { left: 0, top: 0, width: 800, height: 600 },
+      windowScroll: { x: 0, y: 0 },
     });
     // Existing callers still receive only the data URL.
     expect(await captureScreenshot({ method: 'visible' })).toBe('data:image/png;base64,stub');
+  });
+
+  it('shifts the area by a window scroll during the asset waits', async () => {
+    setupDom();
+    const view = window as unknown as { scrollX: number; scrollY: number };
+    view.scrollY = 100;
+    // Scroll anchoring moves the window from 100 to 160 while a font loads.
+    const fakeDocument = globalThis.document as unknown as { fonts: object };
+    fakeDocument.fonts = {
+      get ready() {
+        view.scrollY = 160;
+        return Promise.resolve();
+      },
+    };
+    let measuredScroll = 0;
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const result = await captureScreenshotWithArea({
+      method: 'visible',
+      beforeRender: () => (measuredScroll = view.scrollY),
+    });
+
+    expect(measuredScroll).toBe(160);
+    // The image shows the page at 100: what is measured at y lies at y + 60 in the image.
+    expect(result.area).toEqual({ left: 0, top: -60, width: 800, height: 600 });
+    expect(result.windowScroll).toEqual({ x: 0, y: 100 });
   });
 
   it('renders only the viewport when the browser can show scroll positions', async () => {
@@ -622,7 +649,35 @@ describe('captureScreenshot', () => {
       expect(result).toEqual({
         dataUrl: 'data:image/png;base64,stub',
         area: { left: 50, top: 80, width: 400, height: 300 },
+        windowScroll: { x: 0, y: 0 },
       });
+    });
+
+    it('shifts the area by a scroll of the area during the asset waits', async () => {
+      const { area, drawn } = setupScrolledArea(false);
+      area.getBoundingClientRect = () => ({
+        width: 404,
+        height: 304,
+        top: 80,
+        left: 50,
+        right: 454,
+        bottom: 384,
+      });
+      // The area scrolls from 120 to 180 while a font loads.
+      const fakeDocument = globalThis.document as unknown as { fonts: object };
+      fakeDocument.fonts = {
+        get ready() {
+          area.scrollTop = 180;
+          return Promise.resolve();
+        },
+      };
+      const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+      const result = await captureScreenshotWithArea({ method: 'visible' });
+
+      // The image still shows the area at 120, which is 60px above where the live page is now.
+      expect(drawn[drawn.length - 1]?.slice(0, 4)).toEqual([0, 240, 800, 600]);
+      expect(result.area).toEqual({ left: 50, top: 20, width: 400, height: 300 });
     });
 
     it('reads the area where it is when rendering, after the asset waits', async () => {

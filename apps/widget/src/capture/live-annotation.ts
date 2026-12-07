@@ -98,7 +98,7 @@ export async function captureLiveAnnotation(
 ): Promise<{ dataUrl: string; pageMarks: CapturedPageMarks }> {
   let measured = measureMarks(marks);
   let page = snapshotPage(passUrl);
-  const { dataUrl, area } = await capture({
+  const { dataUrl, area, windowScroll } = await capture({
     method: 'visible',
     useScreenCaptureAPI: false,
     pixelRatioOverride: reduce ? 1 : undefined,
@@ -109,5 +109,7 @@ export async function captureLiveAnnotation(
       page = snapshotPage(passUrl);
     },
   });
+  // The page state describes the scroll offset the image shows, which the marks are placed on.
+  if (windowScroll) page = { ...page, scrollX: windowScroll.x, scrollY: windowScroll.y };
   return { dataUrl, pageMarks: { page, marks: toPageMarks(measured, area) } };
 }

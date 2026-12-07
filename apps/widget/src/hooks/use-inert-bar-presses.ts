@@ -143,9 +143,11 @@ function handlePointerCancel(event: PointerEvent): void {
 function handleMouse(event: MouseEvent): void {
   const owned = presses.owned;
   if (!owned || presses.activating) return;
-  // Moves belong to a mouse or pen press while it is down. A touch press makes no mouse moves
-  // until it is released, so any during it come from another mouse and are the page's.
-  if (event.type === 'mousemove' && (owned.released || owned.pointerType === 'touch')) return;
+  // Moves belong to a mouse or pen press while it is down; later ones are hovers for the page. A
+  // touch press makes its compatibility moves after its release, with the tap's mousedown and
+  // click, so any while it is down come from another mouse and are the page's.
+  const pressMove = owned.pointerType === 'touch' ? owned.released : !owned.released;
+  if (event.type === 'mousemove' && !pressMove) return;
   stopEvent(event);
   // No click follows a middle or right press. A middle press ends with auxclick. A right press
   // ends with its contextmenu after release, as on Windows, where auxclick comes first;
@@ -200,7 +202,8 @@ function isPointerClick(event: MouseEvent): boolean {
 }
 
 function handleClick(event: MouseEvent): void {
-  if (!presses.owned || presses.activating || !isPointerClick(event)) return;
+  // A press makes its click after its release, so a click while it is down is another pointer's.
+  if (!presses.owned?.released || presses.activating || !isPointerClick(event)) return;
   stopEvent(event);
   endOwnedPress();
 }

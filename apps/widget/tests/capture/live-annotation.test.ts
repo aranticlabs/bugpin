@@ -171,6 +171,26 @@ describe('captureLiveAnnotation', () => {
     expect(pageMarks.marks[0].rect.y).toBeCloseTo(300 / 600, 10);
   });
 
+  it('describes the scroll offset the image shows', async () => {
+    const capture = mock(async (options?: CaptureOptions) => {
+      options?.beforeRender?.();
+      return {
+        dataUrl: 'data:image/png;base64,clean',
+        area: { left: 0, top: -60, width: 800, height: 600 },
+        windowScroll: { x: 0, y: 100 },
+      };
+    }) as unknown as typeof captureScreenshotWithArea;
+
+    const { pageMarks } = await captureLiveAnnotation(
+      [{ rect: { left: 0, top: 0, width: 800, height: 60 } }],
+      window.location.href,
+      { reduce: false, capture }
+    );
+
+    expect(pageMarks.page).toMatchObject({ scrollX: 0, scrollY: 100 });
+    expect(pageMarks.marks[0].rect.y).toBeCloseTo(60 / 600, 10);
+  });
+
   it('always takes a visible DOM capture and retries at 1x when reduced', async () => {
     const capture = captureReturning({ left: 0, top: 0, width: 800, height: 600 });
     const marks: LiveMark[] = [{ rect: { left: 10, top: 10, width: 10, height: 10 } }];
