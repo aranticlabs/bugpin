@@ -129,7 +129,7 @@ const ptBR: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Excluir',
   'liveAnnotation.pass.deleteMark': 'Excluir marcação {number}',
   'liveAnnotation.pass.tooLargeHint':
-    'Mesmo na menor resolução, esta sessão com as marcações numeradas ficou grande demais para enviar. Suas marcações e notas foram mantidas. Diminua a janela do navegador e capture a página novamente.',
+    'Mesmo na menor resolução, esta sessão com as marcações numeradas ficou grande demais para enviar. Exclua-a e capture a página novamente em uma janela do navegador menor.',
   'screenshot.addMore': 'Adicionar mais',
   'screenshot.alt': 'Captura de tela',
   'screenshot.badge.annotated': 'Anotada',

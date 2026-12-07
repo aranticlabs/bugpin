@@ -120,7 +120,7 @@ const zh: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': '删除',
   'liveAnnotation.pass.deleteMark': '删除标记 {number}',
   'liveAnnotation.pass.tooLargeHint':
-    '即使使用最低分辨率，加上编号标记后此标注仍过大，无法发送。其标记和备注已保留。请缩小浏览器窗口，然后重新截取页面。',
+    '即使使用最低分辨率，加上编号标记后此标注仍过大，无法发送。请删除它，并在较小的浏览器窗口中重新截取页面。',
   'screenshot.addMore': '添加更多',
   'screenshot.alt': '截图',
   'screenshot.badge.annotated': '已标注',

@@ -129,7 +129,7 @@ const fr: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Supprimer',
   'liveAnnotation.pass.deleteMark': 'Supprimer la marque {number}',
   'liveAnnotation.pass.tooLargeHint':
-    'Même à la résolution la plus basse, cette session est trop volumineuse pour être envoyée avec ses marques numérotées. Ses marques et notes sont conservées. Réduisez la fenêtre du navigateur et capturez de nouveau la page.',
+    'Même à la résolution la plus basse, cette session est trop volumineuse pour être envoyée avec ses marques numérotées. Supprimez-la et capturez de nouveau la page dans une fenêtre de navigateur plus petite.',
   'screenshot.addMore': "Ajouter d'autres",
   'screenshot.alt': "Capture d'écran",
   'screenshot.badge.annotated': 'Annoté',

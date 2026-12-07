@@ -22,7 +22,7 @@ import {
   type ScreenCaptureSession,
 } from '../capture/screenshot.js';
 import { captureLiveAnnotation, type LiveMark } from '../capture/live-annotation.js';
-import { composeMarks, reducedWidths } from '../capture/compose-marks.js';
+import { composeMarks, reducedScales } from '../capture/compose-marks.js';
 import { bakePasses } from '../capture/bake-passes.js';
 import { isCapturedPass, nextPassMarkCap } from '../lib/live-annotation-passes.js';
 import { dataUrlToBlob } from '../lib/data-url.js';
@@ -898,9 +898,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         }
         let blob = dataUrlToBlob(dataUrl);
         // Too large: the same image at lower resolutions, with the same marks, until one fits.
-        for (const width of reducedWidths(pageMarks.page)) {
+        for (const scale of reducedScales(pageMarks.page)) {
           if (blob.size <= config.maxScreenshotSize) break;
-          dataUrl = (await composeMarksFn({ dataUrl: captureUrl }, [], width)).dataUrl ?? '';
+          dataUrl = (await composeMarksFn({ dataUrl: captureUrl }, [], scale)).dataUrl ?? '';
           blob = dataUrlToBlob(dataUrl);
         }
         if (blob.size > config.maxScreenshotSize) {

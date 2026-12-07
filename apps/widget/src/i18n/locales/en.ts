@@ -126,7 +126,7 @@ const en = {
   'liveAnnotation.pass.deleteButton': 'Delete',
   'liveAnnotation.pass.deleteMark': 'Delete mark {number}',
   'liveAnnotation.pass.tooLargeHint':
-    'Even at the lowest resolution, this pass is too large to send with its numbered marks. Its marks and notes are kept. Make the browser window smaller and capture the page again.',
+    'Even at the lowest resolution, this pass is too large to send with its numbered marks. Delete it and capture the page again in a smaller browser window.',
   'screenshot.addMore': 'Add more',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Annotated',

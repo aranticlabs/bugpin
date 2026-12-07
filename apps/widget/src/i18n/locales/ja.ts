@@ -127,7 +127,7 @@ const ja: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': '削除',
   'liveAnnotation.pass.deleteMark': 'マーク{number}を削除',
   'liveAnnotation.pass.tooLargeHint':
-    '最も低い解像度でも、番号付きマークを含めたこの注釈は大きすぎて送信できません。マークとメモは保持されています。ブラウザウィンドウを小さくして、ページをもう一度キャプチャしてください。',
+    '最も低い解像度でも、番号付きマークを含めたこの注釈は大きすぎて送信できません。削除して、小さいブラウザウィンドウでページをもう一度キャプチャしてください。',
   'screenshot.addMore': 'さらに追加',
   'screenshot.alt': 'スクリーンショット',
   'screenshot.badge.annotated': '注釈済み',

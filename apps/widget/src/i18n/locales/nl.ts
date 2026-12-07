@@ -130,7 +130,7 @@ const nl: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Verwijderen',
   'liveAnnotation.pass.deleteMark': 'Markering {number} verwijderen',
   'liveAnnotation.pass.tooLargeHint':
-    'Zelfs bij de laagste resolutie is deze sessie met de genummerde markeringen te groot om te verzenden. Haar markeringen en notities blijven bewaard. Maak het browservenster kleiner en leg de pagina opnieuw vast.',
+    'Zelfs bij de laagste resolutie is deze sessie met de genummerde markeringen te groot om te verzenden. Verwijder haar en leg de pagina opnieuw vast in een kleiner browservenster.',
   'screenshot.addMore': 'Meer toevoegen',
   'screenshot.alt': 'Schermafbeelding',
   'screenshot.badge.annotated': 'Geannoteerd',

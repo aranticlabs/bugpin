@@ -350,11 +350,19 @@ describe('marking bar', () => {
   it('saves an open note before a row opens, so Escape and I still work', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    // The note input of the new mark stays open with typed text.
-    await typeNote('Typed, not saved');
     const row = () => container.querySelector('[data-live-annotation-row]');
 
-    for (const action of ['clear', 'cancel'] as const) {
+    // A note input stays open with typed text: of the new mark for Clear, of its pin for Cancel.
+    const steps = [
+      ['clear', 'Typed, not saved'],
+      ['cancel', 'Edited, not saved'],
+    ] as const;
+    for (const [action, note] of steps) {
+      if (!noteInput()) {
+        pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        await settle();
+      }
+      await typeNote(note);
       press(t(`liveAnnotation.bar.${action}`));
       await settle();
       expect(noteInput()).toBeNull();
@@ -365,15 +373,6 @@ describe('marking bar', () => {
       expect(row()).toBeNull();
       expect(pins()).toHaveLength(1);
     }
-
-    // The same for a pin whose note is being edited.
-    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-    await settle();
-    await typeNote('Edited, not saved');
-    press(t('liveAnnotation.bar.cancel'));
-    await settle();
-    press(t('liveAnnotation.bar.keepMarks'));
-    await settle();
 
     key('i');
     await settle();
@@ -407,6 +406,15 @@ describe('marking bar', () => {
     press(t('liveAnnotation.bar.undo'));
     await settle();
     expect(row()).toBeNull();
+
+    // Opening a pin to edit its note closes the row as well.
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(row()).toBeNull();
+    expect(noteInput()).not.toBeNull();
+    key('Enter', noteInput() as HTMLInputElement);
 
     // A failed capture brings the pass back without the stale row.
     press(t('liveAnnotation.bar.clear'));
@@ -900,6 +908,35 @@ describe('Try again after an oversized capture', () => {
     expect(onCapture.mock.calls[1][2]).toEqual({});
   });
 
+  it('does not follow a link dismissed with Escape on a retry', async () => {
+    await oversizedPass(null);
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    const clickLink = async () => {
+      link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      await settle();
+    };
+    await clickLink();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+    // The capture was too large. The reporter clicks the link again and presses Escape.
+    await oversizedPass({ sizeMb: 12, limitMb: 10 });
+    await clickLink();
+    key('Escape');
+    await settle();
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+
+    press(t('liveAnnotation.bar.tryAgain'));
+    await settle();
+
+    expect(onCapture).toHaveBeenCalledTimes(2);
+    expect(onCapture.mock.calls[1][2]).toEqual({});
+  });
+
   it('keeps the link of Capture first for the retry', async () => {
     await oversizedPass(null);
     await clickAt(10, 10, document.body, 40, 40);
@@ -1279,6 +1316,25 @@ describe('link guard', () => {
     expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
     expect(onCancel).not.toHaveBeenCalled();
     expect(pins()).toHaveLength(1);
+  });
+
+  it('saves and closes an open note before the leave-page prompt opens', async () => {
+    await markThenInteract();
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    await typeNote('Typed, not saved');
+
+    clickLink({ href: '/orders' });
+    await settle();
+
+    expect(noteInput()).toBeNull();
+    expect(container.textContent).toContain(t('liveAnnotation.bar.leavePage'));
+    key('Escape');
+    await settle();
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+    expect(onCancel).not.toHaveBeenCalled();
+    const [mark] = await capturedMarks();
+    expect(mark.note).toBe('Typed, not saved');
   });
 
   it('asks before leaving the page and stays on Stay', async () => {

@@ -187,15 +187,15 @@ describe('bakePasses', () => {
   it('bakes again at pixel ratios 1, 0.75 and 0.5 until the image fits', async () => {
     const sizes = [9, 7, 5, 3];
     const compose = mock(
-      async (_image: MediaData, _marks: readonly PageMark[], _width?: number) => ({
+      async (_image: MediaData, _marks: readonly PageMark[], _scale?: number) => ({
         blob: new Blob([new Uint8Array(sizes.shift() ?? 0)]),
       })
     );
     const marked = pass(2);
     const result = await bakePasses([marked], 4, compose);
 
-    // The page is 1280px wide at pixel ratio 2.
-    expect(compose.mock.calls.map(([, , width]) => width)).toEqual([undefined, 1280, 960, 640]);
+    // The page has pixel ratio 2, so ratio 1 is half the image size.
+    expect(compose.mock.calls.map(([, , scale]) => scale)).toEqual([undefined, 0.5, 0.375, 0.25]);
     expect(compose.mock.calls.every(([image]) => image === marked)).toBe(true);
     expect(result.ok && result.media[0]).toMatchObject({ pageMarks: marked.pageMarks });
     expect(result.ok && result.media[0].blob?.size).toBe(3);

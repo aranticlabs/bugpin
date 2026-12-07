@@ -66,6 +66,12 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
     placingRef.current = placing;
   }, []);
   const cap = Math.max(0, Math.min(maxMarks, PAGE_MARK_LIMITS.maxMarksPerPass));
+  /** The options of the last capture, so "Try again" keeps a link to follow */
+  const lastCaptureRef = useRef<LiveAnnotationCaptureOptions>({});
+  // A retry after Stay or Escape on the leave-page row must not follow the declined link.
+  const forgetLink = useCallback(() => {
+    lastCaptureRef.current = {};
+  }, []);
   const pass = useLiveAnnotationPass({
     apiKey,
     maxMarks: cap,
@@ -73,6 +79,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
     paused: capturing,
     isPlacing,
     onCancel,
+    onStay: forgetLink,
   });
   const { finish, passUrl } = pass;
   // Mark mode needs the pass UI above a host modal dialog, so it opens a modal dialog of its own.
@@ -105,8 +112,6 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   const capturingRef = useRef(false);
   const suspendedRef = useRef(pass.suspended);
   suspendedRef.current = pass.suspended;
-  /** The options of the last capture, so "Try again" keeps a link to follow */
-  const lastCaptureRef = useRef<LiveAnnotationCaptureOptions>({});
   const capture = useCallback(
     async (options: LiveAnnotationCaptureOptions) => {
       // A suspended pass is on another page than its marks.
@@ -178,11 +183,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
         onCancel={pass.requestCancel}
         onConfirm={pass.confirmRow}
         onCaptureFirst={() => void capture({ followHref: pass.pendingLink ?? undefined })}
-        onStay={() => {
-          // A retry after Stay must not follow the link the reporter declined.
-          lastCaptureRef.current = {};
-          pass.closeRow();
-        }}
+        onStay={pass.stay}
         onRetry={() => void capture(lastCaptureRef.current)}
         onDismissOversizedCapture={onDismissOversizedCapture}
       />

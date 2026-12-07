@@ -26,7 +26,7 @@ const captureScreenshotWithArea = mock(async (_options?: CaptureOptions) => ({
   area: { left: 0, top: 0, width: 800, height: 600 },
 }));
 const composeMarks = mock(
-  async (_image: MediaData, _marks: readonly PageMark[], _width?: number): Promise<MediaData> => ({
+  async (_image: MediaData, _marks: readonly PageMark[], _scale?: number): Promise<MediaData> => ({
     dataUrl: BAKED,
   })
 );
@@ -523,10 +523,10 @@ describe('submitting passes', () => {
     await openDialog();
     await submit();
 
-    // The page has pixel ratio 1, so the next step is 0.75 of its 800px width.
-    expect(composeMarks.mock.calls.map(([, bakedMarks, width]) => [bakedMarks, width])).toEqual([
+    // The page has pixel ratio 1, so the next step scales the image to 0.75.
+    expect(composeMarks.mock.calls.map(([, bakedMarks, scale]) => [bakedMarks, scale])).toEqual([
       [marks(2), undefined],
-      [marks(2), 600],
+      [marks(2), 0.75],
     ]);
     expect(dialog().oversizedPass).toBeNull();
     const [[input]] = submitReport.mock.calls;
@@ -547,7 +547,7 @@ describe('submitting passes', () => {
     await settle();
     await submit();
 
-    expect(composeMarks.mock.calls.map(([, , width]) => width)).toEqual([undefined, 600, 400]);
+    expect(composeMarks.mock.calls.map(([, , scale]) => scale)).toEqual([undefined, 0.75, 0.5]);
     expect(submitReport).not.toHaveBeenCalled();
     expect(dialog().oversizedPass).toEqual({ id: 'pass', sizeMb: 2, limitMb: 1 });
     expect(dialog().activeTab).toBe('live-annotation');

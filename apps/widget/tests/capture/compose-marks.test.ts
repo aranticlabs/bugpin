@@ -3,7 +3,7 @@ import type { PageMark, PageMarkRect } from '@shared/page-marks';
 import {
   composeMarks,
   layoutMarks,
-  reducedWidths,
+  reducedScales,
   type MarkLayout,
 } from '../../src/capture/compose-marks';
 import { installDom } from '../helpers/dom';
@@ -143,7 +143,7 @@ describe('composeMarks', () => {
     restoreDom();
   });
 
-  it('scales the image down to a smaller width and places the marks on it', async () => {
+  it('scales the image down and places the marks on it', async () => {
     const { context, toDataURL } = canvas;
     const sizes: number[][] = [];
     toDataURL.mockImplementation(function (this: HTMLCanvasElement) {
@@ -152,9 +152,9 @@ describe('composeMarks', () => {
     });
     const [elementLayout] = layoutMarks(marks, WIDTH / 2, HEIGHT / 2);
 
-    await composeMarks({ dataUrl: INPUT_DATA_URL }, marks, WIDTH / 2);
-    // A width at or above the image's own never scales it up.
-    await composeMarks({ dataUrl: INPUT_DATA_URL }, [], WIDTH * 2);
+    await composeMarks({ dataUrl: INPUT_DATA_URL }, marks, 0.5);
+    // A scale above 1 never scales the image up.
+    await composeMarks({ dataUrl: INPUT_DATA_URL }, [], 2);
 
     expect(sizes).toEqual([
       [WIDTH / 2, HEIGHT / 2],
@@ -173,6 +173,33 @@ describe('composeMarks', () => {
       outline.top,
       outline.width,
       outline.height,
+    ]);
+  });
+
+  it('shrinks a capture narrower than the viewport, such as a scrolled container', async () => {
+    const sizes: number[][] = [];
+    canvas.toDataURL.mockImplementation(function (this: HTMLCanvasElement) {
+      sizes.push([this.width, this.height]);
+      return BAKED_DATA_URL;
+    });
+    // At pixel ratio 2, the 1280px image shows a container half as wide as the viewport.
+    const page = {
+      url: 'https://shop.example.com/',
+      scrollX: 0,
+      scrollY: 0,
+      viewportWidth: WIDTH,
+      viewportHeight: HEIGHT,
+      devicePixelRatio: 2,
+    };
+
+    for (const scale of reducedScales(page)) {
+      await composeMarks({ dataUrl: INPUT_DATA_URL }, [], scale);
+    }
+
+    expect(sizes).toEqual([
+      [WIDTH / 2, HEIGHT / 2],
+      [(WIDTH * 3) / 8, (HEIGHT * 3) / 8],
+      [WIDTH / 4, HEIGHT / 4],
     ]);
   });
 
@@ -253,17 +280,19 @@ describe('composeMarks', () => {
   });
 });
 
-describe('reducedWidths', () => {
+describe('reducedScales', () => {
   const page = { url: 'https://shop.example.com/', scrollX: 0, scrollY: 0, viewportHeight: 600 };
 
   it('steps down from the capture ratio, which is never below 1', () => {
-    expect(reducedWidths({ ...page, viewportWidth: 800, devicePixelRatio: 2 })).toEqual([
-      800, 600, 400,
+    expect(reducedScales({ ...page, viewportWidth: 800, devicePixelRatio: 2 })).toEqual([
+      0.5, 0.375, 0.25,
     ]);
-    expect(reducedWidths({ ...page, viewportWidth: 800, devicePixelRatio: 1 })).toEqual([600, 400]);
+    expect(reducedScales({ ...page, viewportWidth: 800, devicePixelRatio: 1 })).toEqual([
+      0.75, 0.5,
+    ]);
     // A zoomed-out window on a 1x display still captures at ratio 1.
-    expect(reducedWidths({ ...page, viewportWidth: 1600, devicePixelRatio: 0.5 })).toEqual([
-      1200, 800,
+    expect(reducedScales({ ...page, viewportWidth: 1600, devicePixelRatio: 0.5 })).toEqual([
+      0.75, 0.5,
     ]);
   });
 });

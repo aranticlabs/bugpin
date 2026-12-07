@@ -109,13 +109,14 @@ export async function captureLiveAnnotation(
     // The capture waits for fonts and images, which can move marked elements. Measuring right
     // before it renders keeps the marks on the layout the image shows.
     beforeRender: () => {
-      remeasured = marks.map((mark) => Boolean(mark.target?.isConnected));
       measured = measureMarks(marks);
+      // Only a fresh box is a new rect object; detached and non-rendered elements keep theirs.
+      remeasured = measured.map((mark, index) => mark.rect !== marks[index].rect);
       page = snapshotPage(passUrl);
     },
   });
-  // Boxes and detached elements keep the coordinates of the moment the capture started. A
-  // scroll during the capture's waits moved the area since, so they move with it.
+  // Boxes and elements without a current box keep the coordinates of the moment the capture
+  // started. A scroll during the capture's waits moved the area since, so they move with it.
   if (shift && (shift.x || shift.y)) {
     measured = measured.map((mark, index) =>
       remeasured[index]

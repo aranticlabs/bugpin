@@ -48,6 +48,8 @@ interface UseLiveAnnotationPassOptions {
   /** Whether a press that places a mark is in progress, such as a Box drag */
   isPlacing: () => boolean;
   onCancel: () => void;
+  /** The reporter declined the leave-page row, with Stay or Escape */
+  onStay: () => void;
 }
 
 function currentPosition(): PassPosition {
@@ -77,6 +79,7 @@ export function useLiveAnnotationPass({
   paused,
   isPlacing,
   onCancel,
+  onStay,
 }: UseLiveAnnotationPassOptions) {
   const initialMarks = initial?.marks.slice(0, maxMarks) ?? [];
   const restoredMarks = initial && initialMarks.length ? initial : null;
@@ -108,6 +111,10 @@ export function useLiveAnnotationPass({
   rowOpenRef.current = confirm !== null || pendingLink !== null;
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
+  const pendingLinkRef = useRef(pendingLink);
+  pendingLinkRef.current = pendingLink;
+  const onStayRef = useRef(onStay);
+  onStayRef.current = onStay;
   const isPlacingRef = useRef(isPlacing);
   isPlacingRef.current = isPlacing;
 
@@ -257,6 +264,12 @@ export function useLiveAnnotationPass({
     setPendingLink(null);
     setConfirm(null);
   }, [setConfirm]);
+
+  /** Declines the leave-page row: the pass stays on this page. */
+  const stay = useCallback(() => {
+    onStayRef.current();
+    closeRow();
+  }, [closeRow]);
 
   const setMode = useCallback(
     (next: LiveAnnotationMode) => {
@@ -423,7 +436,8 @@ export function useLiveAnnotationPass({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (rowOpenRef.current) closeRow();
+        if (pendingLinkRef.current) stay();
+        else if (rowOpenRef.current) closeRow();
         else requestCancel();
         return;
       }
@@ -435,7 +449,7 @@ export function useLiveAnnotationPass({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [closeRow, paused, requestCancel, toggleMode]);
+  }, [closeRow, paused, requestCancel, stay, toggleMode]);
 
   /** The marks with any open note committed, for capturing the pass. */
   const finish = useCallback((): LiveMark[] => {
@@ -457,6 +471,7 @@ export function useLiveAnnotationPass({
     pendingLink,
     confirm,
     closeRow,
+    stay,
     editing,
     editMark,
     setDraft,

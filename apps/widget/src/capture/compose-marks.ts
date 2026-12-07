@@ -110,24 +110,26 @@ function drawMarks(context: CanvasRenderingContext2D, layout: readonly MarkLayou
 const REDUCED_PIXEL_RATIOS = [1, 0.75, 0.5];
 
 /**
- * The image widths for the reduced pixel ratios below the capture's own, largest first. A
- * capture never renders below pixel ratio 1, even where the window's ratio is lower (zoomed out).
+ * The scale factors that take a pass image to each reduced pixel ratio below its capture ratio,
+ * largest first. They apply to the image itself, so a capture of a scrolled container, narrower
+ * than the viewport, shrinks as much as a full one. A capture never renders below pixel ratio 1,
+ * even where the window's ratio is lower (zoomed out).
  */
-export function reducedWidths({ viewportWidth, devicePixelRatio }: PageMarkPage): number[] {
+export function reducedScales({ devicePixelRatio }: PageMarkPage): number[] {
   const captureRatio = Math.max(1, devicePixelRatio);
-  return REDUCED_PIXEL_RATIOS.filter((ratio) => ratio < captureRatio).map((ratio) =>
-    Math.round(viewportWidth * ratio)
+  return REDUCED_PIXEL_RATIOS.filter((ratio) => ratio < captureRatio).map(
+    (ratio) => ratio / captureRatio
   );
 }
 
 /**
- * Draws the marks onto a copy of the image. With `width`, the copy is scaled down to that width
+ * Draws the marks onto a copy of the image. With `scale` below 1, the copy is scaled down by it
  * first; the marks are normalized, so they land on the same spots.
  */
 export async function composeMarks(
   image: MediaData,
   marks: readonly PageMark[],
-  width?: number
+  scale = 1
 ): Promise<MediaData> {
   const source = document.createElement('img');
   const canvas = document.createElement('canvas');
@@ -135,9 +137,9 @@ export async function composeMarks(
   try {
     source.src = sourceUrl;
     await source.decode();
-    const scale = Math.min(1, (width ?? Infinity) / source.naturalWidth);
-    canvas.width = Math.round(source.naturalWidth * scale);
-    canvas.height = Math.round(source.naturalHeight * scale);
+    const factor = Math.min(1, scale);
+    canvas.width = Math.round(source.naturalWidth * factor);
+    canvas.height = Math.round(source.naturalHeight * factor);
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Unable to create a canvas for Live annotation');
     context.drawImage(source, 0, 0, canvas.width, canvas.height);

@@ -128,7 +128,7 @@ const it: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Elimina',
   'liveAnnotation.pass.deleteMark': 'Elimina segno {number}',
   'liveAnnotation.pass.tooLargeHint':
-    'Anche alla risoluzione più bassa, questa sessione con i segni numerati è troppo grande per essere inviata. I suoi segni e le note restano. Rimpicciolisci la finestra del browser e acquisisci di nuovo la pagina.',
+    'Anche alla risoluzione più bassa, questa sessione con i segni numerati è troppo grande per essere inviata. Eliminala e acquisisci di nuovo la pagina in una finestra del browser più piccola.',
   'screenshot.addMore': 'Aggiungi altri',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Annotato',

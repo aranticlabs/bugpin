@@ -236,6 +236,32 @@ describe('captureLiveAnnotation', () => {
     expect(pageMarks.marks.map((mark) => mark.rect.y * 600)).toEqual([100, 100]);
   });
 
+  it('moves the kept rect of an element that is not rendered with a scroll during the capture', async () => {
+    const hidden = placeAt(document.body.appendChild(document.createElement('a')), {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    });
+    const capture = mock(async (options?: CaptureOptions) => {
+      options?.beforeRender?.();
+      return {
+        dataUrl: 'data:image/png;base64,clean',
+        area: { left: 0, top: -60, width: 800, height: 600 },
+        windowScroll: { x: 0, y: 100 },
+        shift: { x: 0, y: -60 },
+      };
+    }) as unknown as typeof captureScreenshotWithArea;
+
+    const { pageMarks } = await captureLiveAnnotation(
+      [{ rect: { left: 10, top: 100, width: 50, height: 20 }, target: hidden }],
+      window.location.href,
+      { capture }
+    );
+
+    expect(pageMarks.marks[0].rect.y * 600).toBe(100);
+  });
+
   it('always takes a visible DOM capture at the page resolution', async () => {
     const capture = captureReturning({ left: 0, top: 0, width: 800, height: 600 });
     const marks: LiveMark[] = [{ rect: { left: 10, top: 10, width: 10, height: 10 } }];

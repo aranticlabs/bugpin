@@ -129,7 +129,7 @@ const de: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Löschen',
   'liveAnnotation.pass.deleteMark': 'Markierung {number} löschen',
   'liveAnnotation.pass.tooLargeHint':
-    'Selbst in der niedrigsten Auflösung ist dieser Durchgang mit den nummerierten Markierungen zu groß zum Senden. Seine Markierungen und Notizen bleiben erhalten. Verkleinere das Browserfenster und nimm die Seite erneut auf.',
+    'Selbst in der niedrigsten Auflösung ist dieser Durchgang mit den nummerierten Markierungen zu groß zum Senden. Lösche ihn und nimm die Seite in einem kleineren Browserfenster erneut auf.',
   'screenshot.addMore': 'Weitere hinzufügen',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Kommentiert',

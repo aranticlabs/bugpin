@@ -24,11 +24,11 @@ const captureScreenshotWithArea = mock(async (_options?: CaptureOptions) => ({
   area: { left: 0, top: 0, width: 800, height: 600 },
 }));
 const navigate = mock((_href: string) => undefined);
-/** Scales the capture down: a 3-byte image unless a test makes a width fit */
+/** Scales the capture down: a 3-byte image unless a test makes a scale fit */
 const scaleDown = async (
   _image: MediaData,
   _marks: readonly PageMark[],
-  _width?: number
+  _scale?: number
 ): Promise<MediaData> => ({ dataUrl: 'data:image/png;base64,YWJj' });
 const composeMarks = mock(scaleDown);
 
@@ -260,8 +260,8 @@ describe('finishing a pass', () => {
   it('finishes the pass at a lower resolution when the full-size capture is too large', async () => {
     highDensityViewport();
     // A 2-byte capture, a 3-byte image at pixel ratio 1 and a 1-byte one at 0.75
-    composeMarks.mockImplementation(async (_image, _marks, width) => ({
-      dataUrl: width === 600 ? 'data:image/png;base64,YQ==' : 'data:image/png;base64,YWJj',
+    composeMarks.mockImplementation(async (_image, _marks, scale) => ({
+      dataUrl: scale === 0.375 ? 'data:image/png;base64,YQ==' : 'data:image/png;base64,YWJj',
     }));
     await renderApp({ maxScreenshotSize: 1 });
     await openDialogAndStartPass();
@@ -271,8 +271,8 @@ describe('finishing a pass', () => {
     await settle();
 
     expect(composeMarks.mock.calls).toEqual([
-      [{ dataUrl: 'data:image/png;base64,abc' }, [], 800],
-      [{ dataUrl: 'data:image/png;base64,abc' }, [], 600],
+      [{ dataUrl: 'data:image/png;base64,abc' }, [], 0.5],
+      [{ dataUrl: 'data:image/png;base64,abc' }, [], 0.375],
     ]);
     expect(bar()).toBeNull();
     expect(container.textContent).not.toContain(
@@ -298,7 +298,7 @@ describe('finishing a pass', () => {
     press(t('liveAnnotation.bar.done'));
     await settle();
 
-    expect(composeMarks.mock.calls.map(([, , width]) => width)).toEqual([800, 600, 400]);
+    expect(composeMarks.mock.calls.map(([, , scale]) => scale)).toEqual([0.5, 0.375, 0.25]);
     expect(bar()).not.toBeNull();
     expect(pins()).toHaveLength(1);
     expect(container.textContent).toContain(

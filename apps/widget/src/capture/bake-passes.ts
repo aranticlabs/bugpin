@@ -1,4 +1,4 @@
-import { composeMarks, reducedWidths } from './compose-marks';
+import { composeMarks, reducedScales } from './compose-marks';
 import { dataUrlToBlob } from '../lib/data-url';
 import type { MediaData, MediaItem } from '../api/submit-form';
 
@@ -28,9 +28,9 @@ export async function bakePasses(
     const sizeOf = (image: MediaData) =>
       image.blob ? image.blob.size : dataUrlToBlob(image.dataUrl).size;
     let image = await compose(item, marks);
-    for (const width of reducedWidths(page)) {
+    for (const scale of reducedScales(page)) {
       if (sizeOf(image) <= maxScreenshotSize) break;
-      image = await compose(item, marks, width);
+      image = await compose(item, marks, scale);
     }
     const size = sizeOf(image);
     if (size > maxScreenshotSize) return { ok: false, index, size };
