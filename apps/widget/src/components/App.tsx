@@ -721,13 +721,21 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     if (current === 'form' && draftLoadedRef.current) {
       startingLivePassRef.current = true;
       try {
-        await draftStorage.save(
-          config.apiKey,
-          formDataRef.current,
-          LIVE_ANNOTATION_TAB,
-          mediaRef.current,
-          config.reporterEmail
-        );
+        // Edits made while a save is pending are saved as well before marking starts.
+        let saved = null as { formData: FormData; media: CapturedMedia[] } | null;
+        while (
+          stepRef.current === 'form' &&
+          (saved?.formData !== formDataRef.current || saved?.media !== mediaRef.current)
+        ) {
+          saved = { formData: formDataRef.current, media: mediaRef.current };
+          await draftStorage.save(
+            config.apiKey,
+            saved.formData,
+            LIVE_ANNOTATION_TAB,
+            saved.media,
+            config.reporterEmail
+          );
+        }
       } catch (error) {
         console.error('[BugPin] Failed to save draft:', error);
         setToast({ message: t('toast.error.draftSave'), type: 'error' });

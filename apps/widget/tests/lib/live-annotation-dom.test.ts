@@ -64,6 +64,10 @@ describe('navigationTarget', () => {
     link.setAttribute('target', '_self');
     expect(clickTarget(link)).toBe('https://shop.example.com/orders');
 
+    // SVG links have no <base target> fallback and open in the page.
+    const svgText = svgLink((svgAnchor) => svgAnchor.setAttribute('href', '/account'));
+    expect(clickTarget(svgText)).toBe('https://shop.example.com/account');
+
     // HTML takes an element's own target attribute even when empty, and an empty target opens
     // in the current page; <base target> applies only without the attribute.
     link.setAttribute('target', '');

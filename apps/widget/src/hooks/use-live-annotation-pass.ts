@@ -5,6 +5,7 @@ import { isEditableTarget } from '../lib/keyboard.js';
 import {
   isLiveAnnotationUiEvent,
   isScrollKey,
+  isUnhandledAriaSpace,
   navigationTarget,
   passPath,
 } from '../lib/live-annotation-dom.js';
@@ -102,6 +103,8 @@ export function useLiveAnnotationPass({
   const setMarks = useCallback((next: LiveMark[]) => {
     marksRef.current = next;
     setMarksState(next);
+    // Without marks there is nothing to capture first, so a pending leave-page prompt closes.
+    if (next.length === 0) setPendingLink(null);
   }, []);
 
   const setEditing = useCallback((next: EditingNote | null) => {
@@ -320,14 +323,20 @@ export function useLiveAnnotationPass({
       if (!isScrollKey(event) || isEditableTarget(event) || isLiveAnnotationUiEvent(event)) return;
       block(event);
     };
+    // Runs after the page's own handlers, which bubble before `window`.
+    const handleLateKeyDown = (event: KeyboardEvent) => {
+      if (isUnhandledAriaSpace(event) && !isLiveAnnotationUiEvent(event)) block(event);
+    };
     const options = { capture: true, passive: false };
     window.addEventListener('wheel', block, options);
     window.addEventListener('touchmove', blockPageTouch, options);
     window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keydown', handleLateKeyDown);
     return () => {
       window.removeEventListener('wheel', block, options);
       window.removeEventListener('touchmove', blockPageTouch, options);
       window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keydown', handleLateKeyDown);
     };
   }, [scrollLocked, showHint]);
 

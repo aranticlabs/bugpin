@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { render, type ComponentProps } from 'preact';
-import type { WidgetDialog } from '../../src/components/WidgetDialog';
+import type { FormData, WidgetDialog } from '../../src/components/WidgetDialog';
 import type { CapturedMedia } from '../../src/components/ScreenshotManager';
 import type { WidgetConfig } from '../../src/config';
 import type { CaptureOptions } from '../../src/capture/screenshot';
@@ -408,6 +408,39 @@ describe('starting and finishing safely', () => {
       draftStorage.save = save;
     }
 
+    expect(bar()).not.toBeNull();
+  });
+
+  it('also saves form edits made while the draft save was pending', async () => {
+    await renderApp();
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    await settle();
+    const resolvers: Array<() => void> = [];
+    const save = draftStorage.save;
+    const saveMock = mock(
+      (..._args: unknown[]) =>
+        new Promise<void>((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+    draftStorage.save = saveMock as unknown as typeof draftStorage.save;
+    try {
+      dialogProps()?.onStartLiveAnnotation?.();
+      await settle();
+      const props = dialogProps();
+      props?.onFormDataChange?.({ ...(props.formData as FormData), title: 'Typed meanwhile' });
+      await settle();
+      resolvers[0]?.();
+      await settle();
+      expect(bar()).toBeNull();
+      resolvers[1]?.();
+      await settle();
+    } finally {
+      draftStorage.save = save;
+    }
+
+    expect(saveMock).toHaveBeenCalledTimes(2);
+    expect((saveMock.mock.calls[1]?.[1] as FormData).title).toBe('Typed meanwhile');
     expect(bar()).not.toBeNull();
   });
 

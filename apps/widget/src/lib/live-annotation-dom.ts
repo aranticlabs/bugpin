@@ -4,6 +4,7 @@ import { closestAcrossShadow } from './page-geometry';
 const LIVE_ANNOTATION_UI_ATTRIBUTE = 'data-live-annotation-ui';
 
 const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
+const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 const SCROLL_KEYS = new Set([
   'ArrowUp',
@@ -28,10 +29,11 @@ export function isLiveAnnotationUiEvent(event: Event): boolean {
     .some((node) => isElementNode(node) && node.hasAttribute(LIVE_ANNOTATION_UI_ATTRIBUTE));
 }
 
-/** Focused controls that Space activates instead of scrolling the page. */
-const SPACE_CONTROL_SELECTOR = [
-  'button',
-  'summary',
+/** Controls the browser itself activates with Space instead of scrolling the page */
+const NATIVE_SPACE_CONTROL_SELECTOR = 'button, summary';
+
+/** Controls whose script may activate them with Space; the browser does nothing for them */
+const ARIA_SPACE_CONTROL_SELECTOR = [
   '[role="button"]',
   '[role="checkbox"]',
   '[role="switch"]',
@@ -43,12 +45,33 @@ const SPACE_CONTROL_SELECTOR = [
   '[role="menuitemradio"]',
 ].join(', ');
 
-/** A key that would scroll the page. Space on a focused control activates it instead. */
+function isSpace(event: KeyboardEvent): boolean {
+  return event.key === ' ' || event.key === 'Spacebar';
+}
+
+/** The kind of control Space was pressed on, if any */
+function spaceControl(event: KeyboardEvent): 'native' | 'aria' | null {
+  const target = event.composedPath()[0];
+  if (!target || !isElementNode(target)) return null;
+  if (target.closest(NATIVE_SPACE_CONTROL_SELECTOR)) return 'native';
+  return target.closest(ARIA_SPACE_CONTROL_SELECTOR) ? 'aria' : null;
+}
+
+/**
+ * A key that would scroll the page. Space on a focused control is left to it: a native control
+ * activates, and an ARIA control is left to the page's script first (see `isUnhandledAriaSpace`).
+ */
 export function isScrollKey(event: KeyboardEvent): boolean {
   if (!SCROLL_KEYS.has(event.key)) return false;
-  if (event.key !== ' ' && event.key !== 'Spacebar') return true;
-  const target = event.composedPath()[0];
-  return !(target && isElementNode(target) && target.closest(SPACE_CONTROL_SELECTOR));
+  return !isSpace(event) || spaceControl(event) === null;
+}
+
+/**
+ * Space on an ARIA control that the page's script left unhandled, once it had its turn. The
+ * browser would scroll the page for it.
+ */
+export function isUnhandledAriaSpace(event: KeyboardEvent): boolean {
+  return isSpace(event) && !event.defaultPrevented && spaceControl(event) === 'aria';
 }
 
 const MODAL_SELECTOR = 'dialog:modal';
@@ -134,12 +157,13 @@ export function navigationTarget(event: MouseEvent): string | null {
   // SVG links expose href as an SVGAnimatedString, so the attribute is read instead.
   const href = link.getAttribute('href') ?? link.getAttributeNS(XLINK_NAMESPACE, 'href');
   if (href === null) return null;
-  // Without a target of its own, a link opens where the document's <base target> says.
-  const target = (
-    link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target')
-  )
-    ?.trim()
-    .toLowerCase();
+  // Without a target of its own, an HTML link opens where the document's <base target> says.
+  // SVG links have no such fallback.
+  const baseTarget =
+    link.namespaceURI === XHTML_NAMESPACE
+      ? document.querySelector('base[target]')?.getAttribute('target')
+      : undefined;
+  const target = (link.getAttribute('target') ?? baseTarget)?.trim().toLowerCase();
   if (target && target !== '_self' && target !== '_top' && target !== '_parent') return null;
   let url: URL;
   try {

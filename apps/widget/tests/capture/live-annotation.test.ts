@@ -191,6 +191,34 @@ describe('captureLiveAnnotation', () => {
     expect(pageMarks.marks[0].rect.y).toBeCloseTo(60 / 600, 10);
   });
 
+  it('moves boxes with a scroll during the capture and measures elements again', async () => {
+    const target = document.body.appendChild(document.createElement('button'));
+    placeAt(target, { left: 10, top: 100, width: 50, height: 20 });
+    // The window scrolls by 60px during the waits: the element moves up, the image does not.
+    const capture = mock(async (options?: CaptureOptions) => {
+      placeAt(target, { left: 10, top: 40, width: 50, height: 20 });
+      options?.beforeRender?.();
+      return {
+        dataUrl: 'data:image/png;base64,clean',
+        area: { left: 0, top: -60, width: 800, height: 600 },
+        windowScroll: { x: 0, y: 100 },
+        shift: { x: 0, y: -60 },
+      };
+    }) as unknown as typeof captureScreenshotWithArea;
+
+    const { pageMarks } = await captureLiveAnnotation(
+      [
+        { rect: { left: 10, top: 100, width: 50, height: 20 }, target },
+        { rect: { left: 200, top: 100, width: 50, height: 20 } },
+      ],
+      window.location.href,
+      { reduce: false, capture }
+    );
+
+    // Both lie at y=100 in the image, as they did when the capture started.
+    expect(pageMarks.marks.map((mark) => mark.rect.y * 600)).toEqual([100, 100]);
+  });
+
   it('always takes a visible DOM capture and retries at 1x when reduced', async () => {
     const capture = captureReturning({ left: 0, top: 0, width: 800, height: 600 });
     const marks: LiveMark[] = [{ rect: { left: 10, top: 10, width: 10, height: 10 } }];

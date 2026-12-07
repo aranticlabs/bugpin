@@ -505,6 +505,7 @@ describe('captureScreenshot', () => {
       dataUrl: 'data:image/png;base64,stub',
       area: { left: 0, top: 0, width: 800, height: 600 },
       windowScroll: { x: 0, y: 0 },
+      shift: { x: 0, y: 0 },
     });
     // Existing callers still receive only the data URL.
     expect(await captureScreenshot({ method: 'visible' })).toBe('data:image/png;base64,stub');
@@ -534,6 +535,7 @@ describe('captureScreenshot', () => {
     // The image shows the page at 100: what is measured at y lies at y + 60 in the image.
     expect(result.area).toEqual({ left: 0, top: -60, width: 800, height: 600 });
     expect(result.windowScroll).toEqual({ x: 0, y: 100 });
+    expect(result.shift).toEqual({ x: 0, y: -60 });
   });
 
   it('renders only the viewport when the browser can show scroll positions', async () => {
@@ -650,6 +652,7 @@ describe('captureScreenshot', () => {
         dataUrl: 'data:image/png;base64,stub',
         area: { left: 50, top: 80, width: 400, height: 300 },
         windowScroll: { x: 0, y: 0 },
+        shift: { x: 0, y: 0 },
       });
     });
 
@@ -678,6 +681,7 @@ describe('captureScreenshot', () => {
       // The image still shows the area at 120, which is 60px above where the live page is now.
       expect(drawn[drawn.length - 1]?.slice(0, 4)).toEqual([0, 240, 800, 600]);
       expect(result.area).toEqual({ left: 50, top: 20, width: 400, height: 300 });
+      expect(result.shift).toEqual({ x: 0, y: -60 });
     });
 
     it('reads the area where it is when rendering, after the asset waits', async () => {

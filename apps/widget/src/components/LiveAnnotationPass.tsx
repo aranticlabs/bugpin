@@ -156,7 +156,11 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
         onCaptureFirst={() =>
           void capture({ reduce: false, followHref: pass.pendingLink ?? undefined })
         }
-        onStay={pass.stayOnPage}
+        onStay={() => {
+          // A retry after Stay must not follow the link the reporter declined.
+          lastCaptureRef.current = { ...lastCaptureRef.current, followHref: undefined };
+          pass.stayOnPage();
+        }}
         onRetrySmaller={() => void capture({ ...lastCaptureRef.current, reduce: true })}
         onDismissOversizedCapture={onDismissOversizedCapture}
       />

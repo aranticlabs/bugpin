@@ -480,6 +480,12 @@ export interface CapturedScreenshot {
   area: Box;
   /** The window scroll offset the image shows, for captures of the visible page */
   windowScroll?: { x: number; y: number };
+  /**
+   * How far `area` moved between the start of the capture and `beforeRender`, from scrolling
+   * during the asset waits. A box measured before the capture started lies at its position plus
+   * this shift in the coordinates of `area`.
+   */
+  shift?: { x: number; y: number };
 }
 
 /**
@@ -572,6 +578,8 @@ export async function captureScreenshotWithArea(
   // the area by the change, so it stays in the coordinates of that measurement.
   let windowScroll = triggerScroll;
   let pageScroll = triggerScroll;
+  const startArea = visibleArea;
+  let shift = { x: 0, y: 0 };
   const renderReady = () => {
     const liveX = window.scrollX || window.pageXOffset || 0;
     const liveY = window.scrollY || window.pageYOffset || 0;
@@ -589,6 +597,10 @@ export async function captureScreenshotWithArea(
     } else if (method === 'fullpage') {
       pageScroll = { x: liveX, y: liveY };
     }
+    shift =
+      method === 'fullpage'
+        ? { x: triggerScroll.x - liveX, y: triggerScroll.y - liveY }
+        : { x: visibleArea.left - startArea.left, y: visibleArea.top - startArea.top };
     beforeRender?.();
   };
 
@@ -632,7 +644,7 @@ export async function captureScreenshotWithArea(
           height: viewportHeight / zoom,
         };
         const canvas = await renderToCanvas(element, toCanvasOptions, viewport, renderReady);
-        return { dataUrl: canvas.toDataURL('image/png'), area: visibleArea, windowScroll };
+        return { dataUrl: canvas.toDataURL('image/png'), area: visibleArea, windowScroll, shift };
       }
 
       // Without scroll support, render from the origin and crop to the visible area.
@@ -669,7 +681,12 @@ export async function captureScreenshotWithArea(
         viewportHeight * dpr // dest height
       );
 
-      return { dataUrl: croppedCanvas.toDataURL('image/png'), area: visibleArea, windowScroll };
+      return {
+        dataUrl: croppedCanvas.toDataURL('image/png'),
+        area: visibleArea,
+        windowScroll,
+        shift,
+      };
     }
 
     // For fullpage mode: capture the entire document
@@ -704,6 +721,7 @@ export async function captureScreenshotWithArea(
       return {
         dataUrl: canvas.toDataURL('image/png'),
         area: { left: -pageScroll.x, top: -pageScroll.y, width: fullWidth, height: fullHeight },
+        shift,
       };
     }
 

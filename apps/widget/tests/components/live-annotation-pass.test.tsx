@@ -589,6 +589,34 @@ describe('Retry at 1x', () => {
     expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(true);
   });
 
+  it('does not follow a declined link on a retry after Stay', async () => {
+    await oversizedPass(null);
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    const clickLink = async () => {
+      link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      await settle();
+    };
+    await clickLink();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+    // The capture was too large. The reporter clicks the link again and chooses to stay.
+    await oversizedPass({ sizeMb: 12, limitMb: 10 });
+    await clickLink();
+    press(t('liveAnnotation.bar.stay'));
+    await settle();
+
+    press(t('liveAnnotation.bar.retrySmaller'));
+    await settle();
+
+    expect(onCapture).toHaveBeenCalledTimes(2);
+    expect(onCapture.mock.calls[1][2]).toEqual({ reduce: true, followHref: undefined });
+  });
+
   it('keeps the link of Capture first for the retry', async () => {
     await oversizedPass(null);
     await clickAt(10, 10, document.body, 40, 40);
@@ -625,9 +653,30 @@ describe('Space on host controls', () => {
     const hostButton = document.body.appendChild(document.createElement('button'));
     const roleSwitch = document.body.appendChild(document.createElement('div'));
     roleSwitch.setAttribute('role', 'switch');
+    const switched = mock((event: KeyboardEvent) => event.preventDefault());
+    roleSwitch.addEventListener('keydown', switched);
     expect(key(' ', hostButton).defaultPrevented).toBe(false);
-    expect(key(' ', roleSwitch).defaultPrevented).toBe(false);
+    // The page's script handles Space on its ARIA control, which therefore does not scroll.
+    expect(key(' ', roleSwitch).defaultPrevented).toBe(true);
+    expect(switched).toHaveBeenCalledTimes(1);
     expect(key(' ').defaultPrevented).toBe(true);
+  });
+
+  it('keeps Space from scrolling when the page leaves it unhandled on an ARIA control', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+    const tab = document.body.appendChild(document.createElement('div'));
+    tab.setAttribute('role', 'tab');
+    const seen = mock((event: KeyboardEvent) => event.defaultPrevented);
+    tab.addEventListener('keydown', seen);
+
+    const event = key(' ', tab);
+
+    // The page's handler saw the key before the lock, and the lock still kept the page still.
+    expect(seen.mock.results[0]?.value).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
   });
 });
 
@@ -895,6 +944,18 @@ describe('link guard', () => {
     link.dispatchEvent(event);
     return { event, hostHandler };
   }
+
+  it('closes the leave-page prompt when Undo or Clear leaves no marks', async () => {
+    await markThenInteract();
+    clickLink({ href: '/orders' });
+    await settle();
+    expect(container.textContent).toContain(t('liveAnnotation.bar.leavePage'));
+
+    press(t('liveAnnotation.bar.undo'));
+    await settle();
+
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+  });
 
   it('asks before leaving the page and stays on Stay', async () => {
     await markThenInteract();
@@ -2294,6 +2355,28 @@ describe('host modal dialogs', () => {
 
     // The mouse press is still the bar's and activates its control.
     pointerOf('pointerup', 310, 610, mouse);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a separate mouse's presses on the host to it during a held bar touch", async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['mousedown', 'mousemove', 'mouseup']);
+    const mouse = (type: string) =>
+      hostDialog.dispatchEvent(
+        new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 60, clientY: 60 })
+      );
+
+    pointerOf('pointerdown', 310, 610);
+    // A mouse drags on the host dialog while the finger holds the bar control.
+    pointerOf('pointerdown', 60, 60, { pointerId: 2, pointerType: 'mouse' });
+    mouse('mousedown');
+    mouse('mousemove');
+    mouse('mouseup');
+    pointerOf('pointerup', 60, 60, { pointerId: 2, pointerType: 'mouse' });
+    pointerOf('pointerup', 310, 610);
+
+    expect(seen).toEqual(['mousedown', 'mousemove', 'mouseup']);
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 

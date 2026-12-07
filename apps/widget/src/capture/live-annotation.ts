@@ -98,17 +98,32 @@ export async function captureLiveAnnotation(
 ): Promise<{ dataUrl: string; pageMarks: CapturedPageMarks }> {
   let measured = measureMarks(marks);
   let page = snapshotPage(passUrl);
-  const { dataUrl, area, windowScroll } = await capture({
+  /** Marks measured again right before rendering, in the coordinates of the captured area */
+  let remeasured = marks.map(() => false);
+  const { dataUrl, area, windowScroll, shift } = await capture({
     method: 'visible',
     useScreenCaptureAPI: false,
     pixelRatioOverride: reduce ? 1 : undefined,
     // The capture waits for fonts and images, which can move marked elements. Measuring right
     // before it renders keeps the marks on the layout the image shows.
     beforeRender: () => {
+      remeasured = marks.map((mark) => Boolean(mark.target?.isConnected));
       measured = measureMarks(marks);
       page = snapshotPage(passUrl);
     },
   });
+  // Boxes and detached elements keep the coordinates of the moment the capture started. A
+  // scroll during the capture's waits moved the area since, so they move with it.
+  if (shift && (shift.x || shift.y)) {
+    measured = measured.map((mark, index) =>
+      remeasured[index]
+        ? mark
+        : {
+            ...mark,
+            rect: { ...mark.rect, left: mark.rect.left + shift.x, top: mark.rect.top + shift.y },
+          }
+    );
+  }
   // The page state describes the scroll offset the image shows, which the marks are placed on.
   if (windowScroll) page = { ...page, scrollX: windowScroll.x, scrollY: windowScroll.y };
   return { dataUrl, pageMarks: { page, marks: toPageMarks(measured, area) } };
