@@ -274,8 +274,26 @@ describe('finishing a pass', () => {
     link.href = '/orders';
     link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
     await settle();
-    press(t('liveAnnotation.bar.captureFirst'));
-    await settle();
+    // Saves stay pending until released, then go to the real storage.
+    const save = draftStorage.save;
+    const pending: Array<() => void> = [];
+    draftStorage.save = mock(
+      (...args: Parameters<typeof save>) =>
+        new Promise<void>((resolve, reject) => {
+          pending.push(() => save.apply(draftStorage, args).then(resolve, reject));
+        })
+    ) as unknown as typeof draftStorage.save;
+    try {
+      press(t('liveAnnotation.bar.captureFirst'));
+      await settle();
+      expect(pending.length).toBeGreaterThan(0);
+      expect(navigate).not.toHaveBeenCalled();
+
+      pending.splice(0).forEach((release) => release());
+      await settle();
+    } finally {
+      draftStorage.save = save;
+    }
 
     expect(navigate).toHaveBeenCalledWith('https://shop.example.com/orders');
     const draft = await draftStorage.load('proj_key');

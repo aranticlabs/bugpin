@@ -226,8 +226,9 @@ describe('liveAnnotationSession', () => {
         tag: 'span',
         text: 'Total',
         testAttribute: {
+          // Within the limit as stored: redacting the card number makes it longer than that.
           name: 'data-testid',
-          value: 'v'.repeat(PAGE_MARK_LIMITS.maxAttributeValueLength + 1),
+          value: `${'v'.repeat(PAGE_MARK_LIMITS.maxAttributeValueLength - 14)}-4222222222222`,
         },
       });
 
