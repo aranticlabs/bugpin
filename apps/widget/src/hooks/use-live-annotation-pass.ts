@@ -39,7 +39,9 @@ interface UseLiveAnnotationPassOptions {
   /** While true (during capture) the pass ignores keys and does not guard links */
   paused: boolean;
   /** A click on the bar while a host modal makes it inert. The link guard leaves it alone. */
-  isInertBarPress: (event: MouseEvent) => boolean;
+  isInertBarPress: (event: Event) => boolean;
+  /** Whether a press that places a mark is in progress, such as a Box drag */
+  isPlacing: () => boolean;
   onCancel: () => void;
 }
 
@@ -69,10 +71,13 @@ export function useLiveAnnotationPass({
   initial,
   paused,
   isInertBarPress,
+  isPlacing,
   onCancel,
 }: UseLiveAnnotationPassOptions) {
   const restoredMarks = initial?.marks.length ? initial : null;
-  const [marks, setMarksState] = useState<LiveMark[]>(() => initial?.marks ?? []);
+  const [marks, setMarksState] = useState<LiveMark[]>(
+    () => initial?.marks.slice(0, maxMarks) ?? []
+  );
   const marksRef = useRef(marks);
   const [mode, setModeState] = useState<LiveAnnotationMode>(initial?.mode ?? 'mark');
   const modeRef = useRef(mode);
@@ -97,6 +102,8 @@ export function useLiveAnnotationPass({
   onCancelRef.current = onCancel;
   const isInertBarPressRef = useRef(isInertBarPress);
   isInertBarPressRef.current = isInertBarPress;
+  const isPlacingRef = useRef(isPlacing);
+  isPlacingRef.current = isPlacing;
 
   const setMarks = useCallback((next: LiveMark[]) => {
     marksRef.current = next;
@@ -203,7 +210,8 @@ export function useLiveAnnotationPass({
       setPendingLink(null);
       modeRef.current = next;
       setModeState(next);
-      setMarks(measureMarks(marksRef.current));
+      // A suspended pass is on another page, where its elements say nothing about its marks.
+      if (!suspendedRef.current) setMarks(measureMarks(marksRef.current));
     },
     [setMarks]
   );
@@ -246,7 +254,12 @@ export function useLiveAnnotationPass({
 
   useEffect(() => {
     const { history } = window;
-    const check = () => checkUrlRef.current();
+    // A script that wraps pushState after the pass started keeps the patched function in its
+    // chain after cleanup, so the patch goes quiet instead of reaching a finished pass.
+    let active = true;
+    const check = () => {
+      if (active) checkUrlRef.current();
+    };
     const patch = (method: 'pushState' | 'replaceState') => {
       const ownProperty = Object.prototype.hasOwnProperty.call(history, method);
       const original = history[method];
@@ -266,6 +279,7 @@ export function useLiveAnnotationPass({
     window.addEventListener('popstate', check);
     window.addEventListener('hashchange', check);
     return () => {
+      active = false;
       restorePush();
       restoreReplace();
       window.removeEventListener('popstate', check);
@@ -283,7 +297,9 @@ export function useLiveAnnotationPass({
   }, [apiKey, marks, mode, touchTool]);
 
   useEffect(() => {
-    const remeasure = () => setMarks(measureMarks(marksRef.current));
+    const remeasure = () => {
+      if (!suspendedRef.current) setMarks(measureMarks(marksRef.current));
+    };
     window.addEventListener('resize', remeasure);
     return () => window.removeEventListener('resize', remeasure);
   }, [setMarks]);
@@ -296,7 +312,12 @@ export function useLiveAnnotationPass({
     if (!scrollLocked) return;
     const block = (event: Event) => {
       if (event.cancelable) event.preventDefault();
-      showHint('scrollLocked');
+      // A Box drag for the next mark is not an attempt to scroll, so it gets no hint.
+      if (!isPlacingRef.current()) showHint('scrollLocked');
+    };
+    // Dragging the bar or using a pin is not scrolling the page either.
+    const blockPageTouch = (event: Event) => {
+      if (!isLiveAnnotationUiEvent(event)) block(event);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isScrollKey(event) || isEditableTarget(event) || isLiveAnnotationUiEvent(event)) return;
@@ -304,11 +325,11 @@ export function useLiveAnnotationPass({
     };
     const options = { capture: true, passive: false };
     window.addEventListener('wheel', block, options);
-    window.addEventListener('touchmove', block, options);
+    window.addEventListener('touchmove', blockPageTouch, options);
     window.addEventListener('keydown', handleKeyDown, true);
     return () => {
       window.removeEventListener('wheel', block, options);
-      window.removeEventListener('touchmove', block, options);
+      window.removeEventListener('touchmove', blockPageTouch, options);
       window.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [scrollLocked, showHint]);

@@ -283,7 +283,85 @@ describe('finishing a pass', () => {
   });
 });
 
-describe('cancelling a pass', () => {
+describe('a failed capture', () => {
+  async function passAskingToLeave() {
+    await renderApp();
+    await openDialogAndStartPass();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/orders';
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+  }
+
+  function quietly<T>(run: () => Promise<T>): Promise<T> {
+    const error = console.error;
+    console.error = () => undefined;
+    return run().finally(() => {
+      console.error = error;
+    });
+  }
+
+  it('keeps the pass and its marks when the screenshot throws on Done', async () => {
+    captureScreenshotWithArea.mockImplementationOnce(async () => {
+      throw new Error('capture failed');
+    });
+    await renderApp();
+    await openDialogAndStartPass();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+
+    await quietly(async () => {
+      press(t('liveAnnotation.bar.done'));
+      await settle();
+    });
+
+    expect(bar()).not.toBeNull();
+    expect(pins()).toHaveLength(1);
+    expect(dialogProps()?.media ?? []).toHaveLength(0);
+    expect(window.sessionStorage.getItem(SESSION_KEY)).not.toBeNull();
+  });
+
+  it('does not follow the link when Capture first fails to capture', async () => {
+    await passAskingToLeave();
+    captureScreenshotWithArea.mockImplementationOnce(async () => {
+      throw new Error('capture failed');
+    });
+
+    await quietly(async () => {
+      press(t('liveAnnotation.bar.captureFirst'));
+      await settle();
+    });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(bar()).not.toBeNull();
+    expect(pins()).toHaveLength(1);
+  });
+
+  it('does not follow the link when Capture first cannot save the draft', async () => {
+    await passAskingToLeave();
+    const save = draftStorage.save;
+    draftStorage.save = mock(async () => {
+      throw new Error('quota exceeded');
+    }) as unknown as typeof draftStorage.save;
+
+    try {
+      await quietly(async () => {
+        press(t('liveAnnotation.bar.captureFirst'));
+        await settle();
+      });
+    } finally {
+      draftStorage.save = save;
+    }
+
+    expect(navigate).not.toHaveBeenCalled();
+    // The capture itself succeeded, so it stays in the dialog instead of being lost.
+    expect(dialogProps()?.media).toHaveLength(1);
+  });
+});
+
+describe('canceling a pass', () => {
   for (const how of ['Cancel', 'Escape']) {
     it(`discards the pass with ${how} and returns to the dialog`, async () => {
       await renderApp();

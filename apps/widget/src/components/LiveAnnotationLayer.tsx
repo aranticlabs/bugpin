@@ -22,7 +22,9 @@ const NOTE_WIDTH = 280;
 const NOTE_HEIGHT = 44;
 const VIEWPORT_MARGIN = 8;
 const ROOT_CLASS =
-  'fixed inset-0 z-top m-0 h-full max-h-none w-full max-w-none overflow-visible border-0 bg-transparent p-0 backdrop:bg-transparent';
+  'fixed inset-0 z-top m-0 h-full max-h-none w-full max-w-none overflow-visible border-0 bg-transparent p-0 backdrop:pointer-events-none backdrop:bg-transparent';
+const HOST_MOUSE_EVENTS = ['mousedown', 'mouseup', 'contextmenu', 'auxclick', 'dblclick'] as const;
+const HOST_TOUCH_EVENTS = ['touchstart', 'touchend'] as const;
 const OUTLINE_CLASS = 'pointer-events-none fixed rounded-sm border-2 border-brand';
 
 interface Point {
@@ -51,7 +53,9 @@ interface LiveAnnotationLayerProps {
    */
   modal: boolean;
   /** A press on the bar while a host modal makes it inert. It belongs to the bar, not the page. */
-  isInertBarPress: (event: MouseEvent) => boolean;
+  isInertBarPress: (event: Event) => boolean;
+  /** Reports whether a press that places a mark is in progress */
+  onPlacingChange: (placing: boolean) => void;
   onPlaceMark: (mark: LiveMark) => void;
   onEditMark: (index: number) => void;
   onDraftChange: (draft: string) => void;
@@ -107,10 +111,15 @@ function isVisibleBox(box: Box): boolean {
   );
 }
 
+function isHiddenFrame(frame: HTMLIFrameElement): boolean {
+  const { visibility } = getComputedStyle(frame);
+  return visibility === 'hidden' || visibility === 'collapse';
+}
+
 /** Pointer events over an iframe go to its own document, so Mark mode covers each one. */
 function visibleIframeBoxes(): Box[] {
   return Array.from(document.querySelectorAll('iframe'))
-    .filter((frame) => !closestAcrossShadow(frame, EXCLUDED_SELECTOR))
+    .filter((frame) => !closestAcrossShadow(frame, EXCLUDED_SELECTOR) && !isHiddenFrame(frame))
     .map((frame) => boxOf(frame.getBoundingClientRect()))
     .filter(isVisibleBox);
 }
@@ -135,6 +144,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   editing,
   modal,
   isInertBarPress,
+  onPlacingChange,
   onPlaceMark,
   onEditMark,
   onDraftChange,
@@ -153,6 +163,8 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   onPlaceMarkRef.current = onPlaceMark;
   const isInertBarPressRef = useRef(isInertBarPress);
   isInertBarPressRef.current = isInertBarPress;
+  const onPlacingChangeRef = useRef(onPlacingChange);
+  onPlacingChangeRef.current = onPlacingChange;
   const picking = mode === 'mark' && !marksHidden;
 
   useLayoutEffect(() => {
@@ -180,13 +192,22 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   /** The page element under a point, ignoring the pass UI and excluded subtrees. */
   const pickElement = useCallback((x: number, y: number): Element | null => {
     const root = rootRef.current;
-    const previous = root?.style.visibility ?? '';
-    if (root) root.style.visibility = 'hidden';
+    const previous = {
+      visibility: root?.style.visibility ?? '',
+      pointer: root?.style.pointerEvents ?? '',
+    };
+    if (root) {
+      root.style.visibility = 'hidden';
+      root.style.pointerEvents = 'none';
+    }
     let element: Element | undefined;
     try {
       element = pageElementAtPoint(x, y);
     } finally {
-      if (root) root.style.visibility = previous;
+      if (root) {
+        root.style.visibility = previous.visibility;
+        root.style.pointerEvents = previous.pointer;
+      }
     }
     if (!element || closestAcrossShadow(element, EXCLUDED_SELECTOR)) return null;
     return element;
@@ -227,7 +248,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
     };
 
     // Presses on the pass UI are its own. An inert bar is found by position instead.
-    const isPassUi = (event: MouseEvent) =>
+    const isPassUi = (event: Event) =>
       isLiveAnnotationUiEvent(event) || isInertBarPressRef.current(event);
 
     const handlePointerDown = (event: PointerEvent) => {
@@ -239,6 +260,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
         start: { x: event.clientX, y: event.clientY },
         moved: false,
       };
+      onPlacingChangeRef.current(true);
       setHover(null);
     };
 
@@ -267,6 +289,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
       stopEvent(event);
       if (!drag || event.pointerId !== drag.pointerId) return;
       dragRef.current = null;
+      onPlacingChangeRef.current(false);
       setDraftBox(null);
       placeAt(drag, { x: event.clientX, y: event.clientY });
     };
@@ -278,6 +301,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
 
     const handlePointerCancel = () => {
       dragRef.current = null;
+      onPlacingChangeRef.current(false);
       setDraftBox(null);
     };
 
@@ -290,6 +314,17 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
       if (!isLiveAnnotationUiEvent(event)) event.preventDefault();
     };
 
+    // Host outside-click handlers often listen to these, so they must not see a press that
+    // places a mark, or an open menu would close. Touch events are not canceled, so the page
+    // still scrolls with one finger in Element mode before the first mark.
+    const blockHostMouse = (event: Event) => {
+      if (isPassUi(event)) return;
+      stopEvent(event);
+    };
+    const blockHostTouch = (event: Event) => {
+      if (!isPassUi(event)) event.stopImmediatePropagation();
+    };
+
     const touchOptions = { capture: true, passive: false };
     window.addEventListener('pointerdown', handlePointerDown, true);
     window.addEventListener('pointermove', handlePointerMove, true);
@@ -299,6 +334,8 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
     window.addEventListener('touchmove', handleTouchMove, touchOptions);
     window.addEventListener('selectstart', preventPageDefault, true);
     window.addEventListener('dragstart', preventPageDefault, true);
+    HOST_MOUSE_EVENTS.forEach((type) => window.addEventListener(type, blockHostMouse, true));
+    HOST_TOUCH_EVENTS.forEach((type) => window.addEventListener(type, blockHostTouch, true));
     return () => {
       window.removeEventListener('pointerdown', handlePointerDown, true);
       window.removeEventListener('pointermove', handlePointerMove, true);
@@ -308,7 +345,10 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
       window.removeEventListener('touchmove', handleTouchMove, touchOptions);
       window.removeEventListener('selectstart', preventPageDefault, true);
       window.removeEventListener('dragstart', preventPageDefault, true);
+      HOST_MOUSE_EVENTS.forEach((type) => window.removeEventListener(type, blockHostMouse, true));
+      HOST_TOUCH_EVENTS.forEach((type) => window.removeEventListener(type, blockHostTouch, true));
       dragRef.current = null;
+      onPlacingChangeRef.current(false);
       setHover(null);
       setDraftBox(null);
     };

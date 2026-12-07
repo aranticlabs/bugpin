@@ -1,7 +1,18 @@
-import { PAGE_MARK_LIMITS, type PageMarkElement } from '@shared/page-marks';
+import {
+  DATA_ATTRIBUTE_NAME_PATTERN,
+  PAGE_MARK_LIMITS,
+  type PageMarkElement,
+} from '@shared/page-marks';
+import { redactSensitiveText } from '@shared/privacy';
 import type { Box } from '../lib/page-geometry';
 
 const SESSION_KEY_PREFIX = 'bugpin-live-annotation-';
+/**
+ * Far above any pass the widget writes (25 marks at their field limits stay under 100 KB), so a
+ * larger entry is foreign and is refused before parsing.
+ */
+const MAX_STORED_LENGTH = 256 * 1024;
+const limits = PAGE_MARK_LIMITS;
 
 export type LiveAnnotationMode = 'interact' | 'mark';
 export type LiveAnnotationTouchTool = 'element' | 'box';
@@ -55,21 +66,55 @@ function parseBox(value: unknown): Box | null {
   return { left, top, width, height };
 }
 
+/** A redacted string within `max` characters, or null when it is not one. */
+function boundedString(value: unknown, max: number, min = 1): string | null {
+  if (typeof value !== 'string') return null;
+  const redacted = redactSensitiveText(value);
+  return redacted.length >= min && redacted.length <= max ? redacted : null;
+}
+
+/**
+ * Element metadata from storage the host page can write to. Anything outside the report limits
+ * drops the whole element, so the mark stays a region box instead of failing the report, and
+ * every string is redacted again before it can reach a report.
+ */
 function parseElement(value: unknown): PageMarkElement | undefined {
-  if (!isRecord(value) || typeof value.selector !== 'string' || typeof value.tag !== 'string') {
+  if (!isRecord(value)) return undefined;
+  const selector = boundedString(value.selector, limits.maxSelectorLength);
+  const tag = typeof value.tag === 'string' ? value.tag : null;
+  if (!selector || !tag || tag.length < limits.minTagLength || tag.length > limits.maxTagLength) {
     return undefined;
   }
-  const element: PageMarkElement = { selector: value.selector, tag: value.tag };
+  const element: PageMarkElement = { selector, tag };
+
   const hosts = value.shadowHostSelectors;
-  if (Array.isArray(hosts) && hosts.length && hosts.every((host) => typeof host === 'string')) {
-    element.shadowHostSelectors = hosts;
+  if (hosts !== undefined) {
+    if (!Array.isArray(hosts) || hosts.length > limits.maxShadowHostSelectors) return undefined;
+    const parsed = hosts.map((host) => boundedString(host, limits.maxShadowHostSelectorLength));
+    if (parsed.some((host) => host === null)) return undefined;
+    if (parsed.length) element.shadowHostSelectors = parsed as string[];
   }
-  if (typeof value.text === 'string') element.text = value.text;
+
+  if (value.text !== undefined) {
+    const text = boundedString(value.text, limits.maxTextLength, 0);
+    if (text === null) return undefined;
+    if (text) element.text = text;
+  }
+
   const attribute = value.testAttribute;
-  if (isRecord(attribute) && typeof attribute.name === 'string') {
-    if (typeof attribute.value === 'string') {
-      element.testAttribute = { name: attribute.name, value: attribute.value };
+  if (attribute !== undefined) {
+    if (!isRecord(attribute)) return undefined;
+    const { name } = attribute;
+    const attributeValue = boundedString(attribute.value, limits.maxAttributeValueLength, 0);
+    if (
+      typeof name !== 'string' ||
+      name.length > limits.maxAttributeNameLength ||
+      !DATA_ATTRIBUTE_NAME_PATTERN.test(name) ||
+      attributeValue === null
+    ) {
+      return undefined;
     }
+    element.testAttribute = { name, value: attributeValue };
   }
   return element;
 }
@@ -80,7 +125,7 @@ function parseMark(value: unknown): PersistedLiveMark | null {
   if (!rect) return null;
   const mark: PersistedLiveMark = { rect };
   if (typeof value.note === 'string' && value.note) {
-    mark.note = value.note.slice(0, PAGE_MARK_LIMITS.maxNoteLength);
+    mark.note = value.note.slice(0, limits.maxNoteLength);
   }
   const element = parseElement(value.element);
   if (element) mark.element = element;
@@ -90,7 +135,8 @@ function parseMark(value: unknown): PersistedLiveMark | null {
 function parsePass(value: unknown): PersistedLiveAnnotationPass | null {
   if (!isRecord(value) || typeof value.url !== 'string' || !Array.isArray(value.marks)) return null;
   if (!isFiniteNumber(value.scrollX) || !isFiniteNumber(value.scrollY)) return null;
-  const marks = value.marks.map(parseMark);
+  // Cut before parsing, so a huge list costs no work.
+  const marks = value.marks.slice(0, limits.maxMarksPerPass).map(parseMark);
   if (marks.some((mark) => mark === null)) return null;
   return {
     url: value.url,
@@ -98,7 +144,7 @@ function parsePass(value: unknown): PersistedLiveAnnotationPass | null {
     scrollY: value.scrollY,
     mode: value.mode === 'interact' ? 'interact' : 'mark',
     touchTool: value.touchTool === 'box' ? 'box' : 'element',
-    marks: (marks as PersistedLiveMark[]).slice(0, PAGE_MARK_LIMITS.maxMarksPerPass),
+    marks: marks as PersistedLiveMark[],
   };
 }
 
@@ -133,6 +179,10 @@ function load(apiKey: string): PersistedLiveAnnotationPass | null {
     return null;
   }
   if (!raw) return null;
+  if (raw.length > MAX_STORED_LENGTH) {
+    clear(apiKey);
+    return null;
+  }
   let pass: PersistedLiveAnnotationPass | null = null;
   try {
     pass = parsePass(JSON.parse(raw));

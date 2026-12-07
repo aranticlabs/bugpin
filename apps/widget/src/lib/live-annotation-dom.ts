@@ -3,6 +3,8 @@ import { closestAcrossShadow } from './page-geometry';
 /** Marks the pass UI that takes pointer input: the bar, the pins and the note input. */
 const LIVE_ANNOTATION_UI_ATTRIBUTE = 'data-live-annotation-ui';
 
+const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
+
 const SCROLL_KEYS = new Set([
   'ArrowUp',
   'ArrowDown',
@@ -40,6 +42,16 @@ export function hasHostModal(): boolean {
   }
 }
 
+/** Where a mouse, pointer or touch event happened, in viewport CSS pixels. */
+export function eventPoint(event: Event): { x: number; y: number } | null {
+  const mouse = event as Partial<MouseEvent>;
+  if (typeof mouse.clientX === 'number' && typeof mouse.clientY === 'number') {
+    return { x: mouse.clientX, y: mouse.clientY };
+  }
+  const touch = (event as Partial<TouchEvent>).changedTouches?.[0];
+  return touch ? { x: touch.clientX, y: touch.clientY } : null;
+}
+
 /**
  * The bar control under a point, found by its bounding rect. A host modal dialog makes the pass bar
  * inert, so the browser no longer targets it and only the position tells that it was pressed.
@@ -67,13 +79,16 @@ export function navigationTarget(event: MouseEvent): string | null {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   const origin = event.composedPath()[0];
   if (!origin || !isElementNode(origin)) return null;
-  const link = closestAcrossShadow(origin, 'a[href], area[href]') as HTMLAnchorElement | null;
+  const link = closestAcrossShadow(origin, 'a[href], area[href], a[*|href]');
   if (!link || link.hasAttribute('download')) return null;
+  // SVG links expose href as an SVGAnimatedString, so the attribute is read instead.
+  const href = link.getAttribute('href') ?? link.getAttributeNS(XLINK_NAMESPACE, 'href');
+  if (href === null) return null;
   const target = link.getAttribute('target')?.trim().toLowerCase();
   if (target && target !== '_self' && target !== '_top' && target !== '_parent') return null;
   let url: URL;
   try {
-    url = new URL(link.href, window.location.href);
+    url = new URL(href, link.baseURI || window.location.href);
   } catch {
     return null;
   }

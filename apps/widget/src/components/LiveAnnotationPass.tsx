@@ -59,9 +59,14 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   const barRef = useRef<HTMLElement | null>(null);
   const layerIsModalRef = useRef(false);
   const isInertBarPress = useCallback(
-    (event: MouseEvent) => inertBarControl(barRef.current, layerIsModalRef.current, event) !== null,
+    (event: Event) => inertBarControl(barRef.current, layerIsModalRef.current, event) !== null,
     []
   );
+  const placingRef = useRef(false);
+  const isPlacing = useCallback(() => placingRef.current, []);
+  const setPlacing = useCallback((placing: boolean) => {
+    placingRef.current = placing;
+  }, []);
   const cap = Math.max(0, Math.min(maxMarks, PAGE_MARK_LIMITS.maxMarksPerPass));
   const pass = useLiveAnnotationPass({
     apiKey,
@@ -69,24 +74,42 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
     initial,
     paused: capturing,
     isInertBarPress,
+    isPlacing,
     onCancel,
   });
   const { finish, passUrl } = pass;
   // Mark mode needs the pass UI above a host modal dialog, so it opens a modal dialog of its own.
   // Interact mode never does: the page behaves normally, so the host's modal stays usable, and
-  // the bar is then reached by position (useInertBarPresses). Checked on each mode switch.
-  const layerIsModal = useMemo(() => pass.mode === 'mark' && hasHostModal(), [pass.mode]);
+  // the bar is then reached by position (useInertBarPresses). A suspended pass places no marks
+  // and leaves the page usable for going back. Checked on each mode switch and on resuming.
+  const layerIsModal = useMemo(
+    () => pass.mode === 'mark' && !pass.suspended && hasHostModal(),
+    [pass.mode, pass.suspended]
+  );
   layerIsModalRef.current = layerIsModal;
   useInertBarPresses(barRef, layerIsModal, !capturing);
 
+  const capturingRef = useRef(false);
   const capture = useCallback(
     async (options: LiveAnnotationCaptureOptions) => {
+      if (capturingRef.current) return;
       const marks = finish();
       if (marks.length === 0) return;
       // Unmounting the pass UI keeps the bar, pins and highlights out of the screenshot.
+      capturingRef.current = true;
       setCapturing(true);
-      const finished = await onCapture(marks, passUrl(), options);
-      if (!finished) setCapturing(false);
+      let finished = false;
+      try {
+        finished = await onCapture(marks, passUrl(), options);
+      } catch (error) {
+        console.error('[BugPin] Failed to capture the Live annotation pass:', error);
+      } finally {
+        // A failed capture brings the pass back with every mark.
+        if (!finished) {
+          capturingRef.current = false;
+          setCapturing(false);
+        }
+      }
     },
     [finish, onCapture, passUrl]
   );
@@ -104,6 +127,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
       editing={pass.editing}
       modal={layerIsModal}
       isInertBarPress={isInertBarPress}
+      onPlacingChange={setPlacing}
       onPlaceMark={pass.placeMark}
       onEditMark={pass.editMark}
       onDraftChange={pass.setDraft}

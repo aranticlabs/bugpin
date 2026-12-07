@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { controlAtPoint, hasHostModal } from '../lib/live-annotation-dom.js';
+import { controlAtPoint, eventPoint, hasHostModal } from '../lib/live-annotation-dom.js';
 
 interface Press {
   pointerId: number;
@@ -13,10 +13,11 @@ interface Press {
 export function inertBarControl(
   bar: Element | null,
   layerIsModal: boolean,
-  event: MouseEvent
+  event: Event
 ): HTMLButtonElement | null {
   if (layerIsModal || !bar || !hasHostModal()) return null;
-  return controlAtPoint(bar, event.clientX, event.clientY);
+  const point = eventPoint(event);
+  return point ? controlAtPoint(bar, point.x, point.y) : null;
 }
 
 function stopEvent(event: Event): void {
@@ -39,7 +40,7 @@ export function useInertBarPresses(
 
   useEffect(() => {
     if (!enabled || layerIsModal) return;
-    const controlFor = (event: MouseEvent) => inertBarControl(barRef.current, false, event);
+    const controlFor = (event: Event) => inertBarControl(barRef.current, false, event);
 
     const handlePointerDown = (event: PointerEvent) => {
       const control = controlFor(event);
@@ -69,6 +70,10 @@ export function useInertBarPresses(
     const swallow = (event: MouseEvent) => {
       if (event.isTrusted && controlFor(event)) stopEvent(event);
     };
+    // Touch events are only kept from host listeners: canceling them would cancel the press.
+    const swallowTouch = (event: TouchEvent) => {
+      if (controlFor(event)) event.stopImmediatePropagation();
+    };
 
     window.addEventListener('pointerdown', handlePointerDown, true);
     window.addEventListener('pointerup', handlePointerUp, true);
@@ -76,6 +81,8 @@ export function useInertBarPresses(
     window.addEventListener('mousedown', swallow, true);
     window.addEventListener('mouseup', swallow, true);
     window.addEventListener('click', swallow, true);
+    window.addEventListener('touchstart', swallowTouch, true);
+    window.addEventListener('touchend', swallowTouch, true);
     return () => {
       window.removeEventListener('pointerdown', handlePointerDown, true);
       window.removeEventListener('pointerup', handlePointerUp, true);
@@ -83,6 +90,8 @@ export function useInertBarPresses(
       window.removeEventListener('mousedown', swallow, true);
       window.removeEventListener('mouseup', swallow, true);
       window.removeEventListener('click', swallow, true);
+      window.removeEventListener('touchstart', swallowTouch, true);
+      window.removeEventListener('touchend', swallowTouch, true);
       pressRef.current = null;
     };
   }, [barRef, enabled, layerIsModal]);

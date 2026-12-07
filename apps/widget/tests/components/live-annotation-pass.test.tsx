@@ -220,6 +220,54 @@ describe('marking bar', () => {
 });
 
 describe('desktop Mark mode', () => {
+  it('keeps host mouse and touch handlers from seeing presses in Mark mode only', async () => {
+    const menu = pageElement('div', { left: 100, top: 100, width: 80, height: 30 });
+    const types = ['mousedown', 'mouseup', 'contextmenu', 'auxclick', 'dblclick'];
+    const seen: string[] = [];
+    for (const type of [...types, 'touchstart', 'touchend']) {
+      document.addEventListener(type, () => seen.push(type));
+    }
+    const fire = (type: string) => {
+      const event = type.startsWith('touch')
+        ? new window.Event(type, { bubbles: true, cancelable: true })
+        : new window.MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: 110,
+            clientY: 110,
+          });
+      menu.dispatchEvent(event);
+      return event;
+    };
+    await renderPass();
+
+    const blocked = [...types, 'touchstart', 'touchend'].map(fire);
+    expect(seen).toEqual([]);
+    // Mouse events are canceled; touch events are not, so one finger still scrolls the page.
+    expect(blocked.map((event) => event.defaultPrevented)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+
+    // The pass UI keeps its own events.
+    const barEvent = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    bar()?.dispatchEvent(barEvent);
+    expect(seen).toEqual(['mousedown']);
+    expect(barEvent.defaultPrevented).toBe(false);
+    seen.length = 0;
+
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    seen.length = 0;
+    [...types, 'touchstart', 'touchend'].forEach(fire);
+    expect(seen).toEqual([...types, 'touchstart', 'touchend']);
+  });
+
   it('highlights the element under the pointer but never excluded or widget UI', async () => {
     const target = pageElement('button', { left: 100, top: 100, width: 80, height: 30 });
     pageElement(
@@ -356,6 +404,16 @@ describe('desktop Mark mode', () => {
     const [mark] = await capturedMarks();
     expect(mark.target).toBe(frame);
     expect(mark.element?.tag).toBe('iframe');
+  });
+
+  it('does not shield hidden iframes', async () => {
+    const hidden = pageElement('iframe', { left: 50, top: 300, width: 400, height: 200 });
+    hidden.style.visibility = 'hidden';
+    pageElement('iframe', { left: 500, top: 300, width: 100, height: 100 });
+    await renderPass();
+
+    const shields = container.querySelectorAll<HTMLElement>('[data-live-annotation-shield]');
+    expect(Array.from(shields).map((shield) => shield.style.left)).toEqual(['500px']);
   });
 
   it('removes the picking listeners and shields in Interact mode', async () => {
@@ -497,6 +555,43 @@ describe('notes', () => {
     expect(marks[0].rect.left).toBe(100);
   });
 
+  it('saves an edited note on an existing pin with Enter and keeps it on Escape', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    await typeNote('First');
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    await typeNote('Edited');
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+    expect(noteInput()).toBeNull();
+    expect(pins()[0].title).toBe('Edited');
+
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    await typeNote('Discarded');
+    key('Escape', noteInput() as HTMLInputElement);
+    await settle();
+
+    const [mark] = await capturedMarks();
+    expect(mark.note).toBe('Edited');
+  });
+
+  it('ignores I while a note input is open', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+
+    expect(key('i', noteInput() as HTMLInputElement).defaultPrevented).toBe(false);
+    expect(key('i').defaultPrevented).toBe(false);
+    await settle();
+
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    expect(noteInput()).not.toBeNull();
+  });
+
   it('limits notes to 500 characters', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
@@ -569,6 +664,51 @@ describe('scroll lock', () => {
     press(t('liveAnnotation.bar.clear'));
     await settle();
     expect(wheel()).toBe(false);
+  });
+
+  function touchMove(target: EventTarget) {
+    const event = new window.Event('touchmove', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  const scrollHint = () => container.querySelector('[data-live-annotation-hint="scrollLocked"]');
+
+  it('leaves touch drags on the bar alone', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    const handle = container.querySelector('[data-live-annotation-bar-drag-handle]') as HTMLElement;
+    expect(touchMove(handle).defaultPrevented).toBe(false);
+    await settle();
+    expect(scrollHint()).toBeNull();
+  });
+
+  it('cancels the scroll of a Box drag for the next mark without a hint', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    pointer('pointerdown', 100, 100);
+    expect(touchMove(document.body).defaultPrevented).toBe(true);
+    pointer('pointermove', 150, 150);
+    expect(touchMove(document.body).defaultPrevented).toBe(true);
+    pointer('pointerup', 150, 150);
+    await settle();
+    expect(scrollHint()).toBeNull();
+    expect(pins()).toHaveLength(2);
+
+    key('Enter', noteInput() as HTMLInputElement);
+    expect(touchMove(document.body).defaultPrevented).toBe(true);
+    await settle();
+    expect(scrollHint()).not.toBeNull();
   });
 
   it('lets scroll keys reach editable elements', async () => {
@@ -726,6 +866,62 @@ describe('URL changes', () => {
     expect(stored.rect).toEqual({ left: 200, top: 10, width: 50, height: 20 });
   });
 
+  it('does not re-measure marks against another page while suspended', async () => {
+    const { live } = await markedPass();
+    window.history.pushState({}, '', '/cart');
+    await settle();
+
+    placeAt(live, { left: 400, top: 400, width: 50, height: 20 });
+    window.dispatchEvent(new window.Event('resize'));
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+
+    expect(liveAnnotationSession.load('proj_key')?.marks[0].rect).toEqual({
+      left: 10,
+      top: 10,
+      width: 50,
+      height: 20,
+    });
+  });
+
+  it('restores the history methods when the pass ends', async () => {
+    const hasOwn = (method: string) => Object.prototype.hasOwnProperty.call(window.history, method);
+    await renderPass();
+    expect(hasOwn('pushState')).toBe(true);
+    expect(hasOwn('replaceState')).toBe(true);
+
+    render(null, container);
+
+    expect(hasOwn('pushState')).toBe(false);
+    expect(hasOwn('replaceState')).toBe(false);
+    expect(window.history.pushState).toBe(window.History.prototype.pushState);
+  });
+
+  it('goes quiet after the pass ends when another script wrapped pushState', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    const wrapped = window.history.pushState;
+    const hostWrapper = function (this: History, ...args: Parameters<History['pushState']>) {
+      wrapped.apply(this, args);
+    };
+    window.history.pushState = hostWrapper;
+
+    render(null, container);
+    liveAnnotationSession.clear('proj_key');
+    const scrollCalls = (window.scrollTo as unknown as ReturnType<typeof mock>).mock.calls.length;
+    window.history.pushState({}, '', '/cart');
+    window.history.pushState({}, '', '/checkout');
+    await settle();
+
+    // The host wrapper stays, but the pass behind it no longer suspends, resumes or saves.
+    expect(window.history.pushState).toBe(hostWrapper);
+    expect((window.scrollTo as unknown as ReturnType<typeof mock>).mock.calls.length).toBe(
+      scrollCalls
+    );
+    expect(liveAnnotationSession.load('proj_key')).toBeNull();
+  });
+
   it('lets the other page scroll while the pass is suspended', async () => {
     await markedPass();
     const wheel = () => {
@@ -851,6 +1047,24 @@ describe('sessionStorage', () => {
     const [mark] = await capturedMarks();
     expect(mark.target).toBe(target);
     expect(mark.note).toBe('Broken');
+  });
+
+  it('cuts a restored pass to the mark cap', async () => {
+    await renderPass({
+      maxMarks: 2,
+      initial: {
+        url: PASS_URL,
+        scrollX: 0,
+        scrollY: 0,
+        mode: 'mark',
+        touchTool: 'element',
+        marks: [10, 20, 30, 40].map((left) => ({ rect: { left, top: 1, width: 5, height: 5 } })),
+      },
+    });
+
+    expect(pins()).toHaveLength(2);
+    const marks = await capturedMarks();
+    expect(marks.map((mark) => mark.rect.left)).toEqual([10, 20]);
   });
 
   it('shows the suspended bar for a pass restored on another URL', async () => {
@@ -1102,6 +1316,40 @@ describe('host modal dialogs', () => {
     expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('checks for a host modal again when a suspended pass resumes in Mark mode', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    window.history.pushState({}, '', '/cart');
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+
+    hostModalOpen = true;
+    window.history.pushState({}, '', '/checkout');
+    await settle();
+
+    expect(pins()).toHaveLength(1);
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+    expect(showModal).toHaveBeenCalled();
+  });
+
+  it('starts a pass restored in Interact mode as a popover under a host modal', async () => {
+    hostModalOpen = true;
+    await renderPass({
+      initial: {
+        url: PASS_URL,
+        scrollX: 0,
+        scrollY: 0,
+        mode: 'interact',
+        touchTool: 'element',
+        marks: [{ rect: { left: 1, top: 1, width: 5, height: 5 } }],
+      },
+    });
+
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+    expect(showModal).not.toHaveBeenCalled();
+  });
+
   it('keeps I and Escape working in Interact mode under a host modal', async () => {
     await interactWithHostModalOpenedLater();
     const hostTarget = hostDialog.appendChild(document.createElement('div'));
@@ -1138,5 +1386,29 @@ describe('capture', () => {
     await settle();
     expect(bar()).not.toBeNull();
     expect(pins()).toHaveLength(1);
+  });
+
+  it('brings the pass back when the capture rejects', async () => {
+    onCapture = mock(async () => {
+      throw new Error('capture failed');
+    });
+    const error = console.error;
+    console.error = () => undefined;
+    try {
+      await renderPass();
+      await clickAt(10, 10, document.body, 40, 40);
+      key('Enter', noteInput() as HTMLInputElement);
+
+      press(t('liveAnnotation.bar.done'));
+      await settle();
+
+      expect(bar()).not.toBeNull();
+      expect(pins()).toHaveLength(1);
+      press(t('liveAnnotation.bar.done'));
+      await settle();
+      expect(onCapture).toHaveBeenCalledTimes(2);
+    } finally {
+      console.error = error;
+    }
   });
 });
