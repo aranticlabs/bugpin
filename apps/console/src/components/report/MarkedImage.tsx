@@ -15,7 +15,7 @@ interface MarkedImageProps {
   /** Stored image dimensions, used until the image has loaded */
   naturalSize?: Size | null;
   activeMark: number | null;
-  onActiveMarkChange: (mark: number | null) => void;
+  onHoverMarkChange: (mark: number | null) => void;
 }
 
 /**
@@ -28,7 +28,7 @@ export function MarkedImage({
   marks,
   naturalSize,
   activeMark,
-  onActiveMarkChange,
+  onHoverMarkChange,
 }: MarkedImageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [container, setContainer] = useState<Size>({ width: 0, height: 0 });
@@ -80,8 +80,8 @@ export function MarkedImage({
                 activeMark === mark.number && 'border-primary bg-primary/15'
               )}
               style={markRectStyle(mark.rect)}
-              onMouseEnter={() => onActiveMarkChange(mark.number)}
-              onMouseLeave={() => onActiveMarkChange(null)}
+              onMouseEnter={() => onHoverMarkChange(mark.number)}
+              onMouseLeave={() => onHoverMarkChange(null)}
             />
           ))}
       </div>

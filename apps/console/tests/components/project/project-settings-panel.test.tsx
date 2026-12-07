@@ -654,6 +654,42 @@ describe('ProjectSettingsPanel', () => {
     );
   });
 
+  it('resolves a project override without its own switch against the global switch', async () => {
+    setupMockResponses(notificationDefaults, false, {
+      ...baseProject,
+      settings: {
+        ...baseProject.settings,
+        screenshot: {
+          ...baseProject.settings.screenshot,
+          liveAnnotationSelectorAttributes: ['data-cy'],
+        },
+      },
+    });
+    const base = mockGet.getMockImplementation()!;
+    mockGet.mockImplementation(async (url: string) => {
+      const response = await base(url);
+      if (url !== '/settings') return response;
+      return {
+        data: {
+          settings: {
+            ...response.data.settings,
+            screenshot: { enableLiveAnnotation: false, liveAnnotationSelectorAttributes: [] },
+          },
+        },
+      };
+    });
+    const user = userEvent.setup();
+    renderWithQuery(<Harness initial="capture" />);
+
+    await user.click(await screen.findByRole('tab', { name: 'Live annotation' }));
+    expect(
+      await screen.findByRole('switch', { name: /use custom live annotation settings/i })
+    ).toBeChecked();
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Live annotation' })).not.toBeChecked()
+    );
+  });
+
   it('gives the launcher button and the dialog colors their own tab and preview', async () => {
     setupMockResponses(notificationDefaults);
     const user = userEvent.setup();

@@ -50,8 +50,11 @@ function validateSelectorAttribute(name: string, current: string[]): string | nu
 interface LiveAnnotationSettingsFormProps {
   value: ScreenshotSettings;
   onChange: (value: ScreenshotSettings) => void;
-  /** Project overrides: the global values shown and used while the project list is empty */
-  inherited?: Pick<GlobalScreenshotSettings, 'liveAnnotationSelectorAttributes'>;
+  /** Project overrides: the global values that apply while the project leaves a field unset */
+  inherited?: Pick<
+    GlobalScreenshotSettings,
+    'enableLiveAnnotation' | 'liveAnnotationSelectorAttributes'
+  >;
   disabled?: boolean;
 }
 
@@ -61,7 +64,7 @@ export function LiveAnnotationSettingsForm({
   inherited,
   disabled = false,
 }: LiveAnnotationSettingsFormProps) {
-  const enabled = value.enableLiveAnnotation ?? true;
+  const enabled = value.enableLiveAnnotation ?? inherited?.enableLiveAnnotation ?? true;
   const attributes = value.liveAnnotationSelectorAttributes ?? [];
   const fieldsDisabled = disabled || !enabled;
   const inheritedAttributes =

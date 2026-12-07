@@ -252,32 +252,38 @@ function testAttributeLabel(attribute: { name: string; value: string }): string 
   return `${attribute.name}="${attribute.value}"`;
 }
 
+/** Backslash-escapes Markdown and HTML punctuation so captured text renders literally */
+function markdownText(value: string): string {
+  return singleLine(value).replace(/[\\`*_{}[\]()<>#!|~&$]/g, '\\$&');
+}
+
 function liveAnnotationMarkdown(groups: ExportPageMarkGroup[]): string {
   const lines: string[] = [`## Live annotation (${markCountLabel(countMarks(groups))})`];
   for (const group of groups) {
     lines.push('');
-    lines.push(`### Screenshot ${singleLine(group.filename)}`);
+    lines.push(`### Screenshot ${markdownText(group.filename)}`);
     lines.push(`- **Page:** ${inlineCode(group.page.url)}`);
     lines.push('');
     for (const mark of group.marks) {
-      const note = singleLine(mark.note ?? '') || '_No note_';
-      lines.push(`${mark.number}. ${note}`);
+      // A literal label, not an ordered list, so gaps in the numbers stay visible.
+      const note = markdownText(mark.note ?? '') || '_No note_';
+      lines.push(`- **#${mark.number}** ${note}`);
       const element = mark.element;
       if (!element) {
-        lines.push('   - **Element:** Region');
+        lines.push('  - **Element:** Region');
         continue;
       }
       const attribute = element.testAttribute
         ? ` · ${inlineCode(testAttributeLabel(element.testAttribute))}`
         : '';
-      lines.push(`   - **Element:** ${inlineCode(element.tag)}${attribute}`);
-      if (element.text) lines.push(`   - **Text:** "${singleLine(element.text)}"`);
+      lines.push(`  - **Element:** ${inlineCode(element.tag)}${attribute}`);
+      if (element.text) lines.push(`  - **Text:** "${markdownText(element.text)}"`);
       if (element.shadowHostSelectors?.length) {
         lines.push(
-          `   - **Shadow host path:** ${element.shadowHostSelectors.map(inlineCode).join(' › ')}`
+          `  - **Shadow host path:** ${element.shadowHostSelectors.map(inlineCode).join(' › ')}`
         );
       }
-      lines.push(`   - **Selector:** ${inlineCode(element.selector)}`);
+      lines.push(`  - **Selector:** ${inlineCode(element.selector)}`);
     }
   }
   return lines.join('\n');

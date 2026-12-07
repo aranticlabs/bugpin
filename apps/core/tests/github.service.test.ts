@@ -14,7 +14,10 @@ import {
 } from '../src/services/integrations/github.service';
 import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { logger } from '../src/utils/logger';
-import { LIVE_ANNOTATION_SECTION_MAX_LENGTH } from '../src/services/integrations/github-live-annotation';
+import {
+  GITHUB_ISSUE_BODY_MAX_LENGTH,
+  LIVE_ANNOTATION_SECTION_MAX_LENGTH,
+} from '../src/services/integrations/github-live-annotation';
 import {
   DEFAULT_WORKFLOW_SETTINGS,
   PAGE_MARK_LIMITS,
@@ -447,6 +450,37 @@ describe('github service', () => {
       expect(lines.filter((line) => line.startsWith('|'))).toEqual([]);
       expect(lines[lines.length - 1]).toBe(noticeFor(100, ''));
       expect(section).toBe(`\n### Live annotation\n\n${noticeFor(100, '')}\n`);
+    });
+
+    it('fits the section into the space other sections leave under the body limit', async () => {
+      const report = maxLengthReport('x');
+      const consoleErrors = [
+        { type: 'error' as const, message: 'e'.repeat(50_000), timestamp: '' },
+      ];
+      const body = await issueBodyFor({
+        ...report,
+        metadata: { ...report.metadata, consoleErrors },
+      });
+      expect(body.length).toBeLessThanOrEqual(GITHUB_ISSUE_BODY_MAX_LENGTH);
+      const section = sectionOf(body);
+      expect(section.length).toBeLessThan(LIVE_ANNOTATION_SECTION_MAX_LENGTH);
+      const lines = section.trimEnd().split('\n');
+      const shownRows = lines.filter((line) => /^\| \d+ \|/.test(line)).length;
+      expect(shownRows).toBeGreaterThan(0);
+      expect(lines[lines.length - 1]).toBe(noticeFor(100 - shownRows));
+      expect(body).toContain('e'.repeat(50_000));
+    });
+
+    it('leaves the section out when the other sections already fill the body', async () => {
+      const consoleErrors = [
+        { type: 'error' as const, message: 'e'.repeat(66_000), timestamp: '' },
+      ];
+      const report = maxLengthReport('x');
+      const body = await issueBodyFor({
+        ...report,
+        metadata: { ...report.metadata, consoleErrors },
+      });
+      expect(body).not.toContain('Live annotation');
     });
 
     it('ignores annotations that are not version 1 or have no mark arrays', async () => {

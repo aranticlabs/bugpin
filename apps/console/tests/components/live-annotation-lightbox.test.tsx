@@ -276,6 +276,39 @@ describe('Live annotation lightbox', () => {
     expect(rect1).not.toHaveAttribute('data-active');
   });
 
+  it('keeps the focused mark highlighted when the pointer leaves a row', async () => {
+    // jsdom does not apply the dialog layer's pointer-events reset that browsers do.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderLightbox();
+    resize(800, 600);
+    const [row1, row2] = within(screen.getByRole('list', { name: 'Marks' })).getAllByRole(
+      'listitem'
+    );
+    const rect1 = screen.getByTestId('mark-rect-1');
+    const rect2 = screen.getByTestId('mark-rect-2');
+
+    act(() => row1.focus());
+    await user.hover(row1);
+    await user.unhover(row1);
+    expect(row1).toHaveFocus();
+    expect(rect1).toHaveAttribute('data-active', 'true');
+
+    await user.hover(row2);
+    expect(rect2).toHaveAttribute('data-active', 'true');
+    expect(rect1).not.toHaveAttribute('data-active');
+    await user.unhover(row2);
+    expect(rect1).toHaveAttribute('data-active', 'true');
+    expect(rect2).not.toHaveAttribute('data-active');
+
+    await user.hover(rect2);
+    expect(row2).toHaveAttribute('data-active', 'true');
+    await user.unhover(rect2);
+    expect(row1).toHaveAttribute('data-active', 'true');
+
+    act(() => row1.blur());
+    expect(rect1).not.toHaveAttribute('data-active');
+  });
+
   it('copies the selector and confirms it', async () => {
     const user = userEvent.setup();
     renderLightbox();

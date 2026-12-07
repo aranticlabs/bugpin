@@ -28,10 +28,26 @@ export function ImageLightbox({
   onClose: () => void;
 }) {
   const group = image?.pageMarks?.marks.length ? image.pageMarks : null;
-  const [active, setActive] = useState<{ url: string; mark: number } | null>(null);
-  const activeMark = active && active.url === image?.url ? active.mark : null;
-  const setActiveMark = (mark: number | null) =>
-    setActive(mark !== null && image ? { url: image.url, mark } : null);
+  // Hover and keyboard focus are tracked apart, so leaving a row with the pointer keeps the
+  // highlight of the row that still has focus.
+  const [highlight, setHighlight] = useState<{
+    url: string;
+    hover: number | null;
+    focus: number | null;
+  } | null>(null);
+  const current = highlight && highlight.url === image?.url ? highlight : null;
+  const activeMark = current?.hover ?? current?.focus ?? null;
+  const update = (change: { hover?: number | null; focus?: number | null }) => {
+    if (!image) return;
+    setHighlight((previous) => ({
+      hover: previous?.url === image.url ? previous.hover : null,
+      focus: previous?.url === image.url ? previous.focus : null,
+      ...change,
+      url: image.url,
+    }));
+  };
+  const setHoverMark = (hover: number | null) => update({ hover });
+  const setFocusMark = (focus: number | null) => update({ focus });
 
   if (!image || !group) {
     return <SharedImageLightbox image={image} onClose={onClose} labels={labels} />;
@@ -48,14 +64,15 @@ export function ImageLightbox({
           marks={group.marks}
           naturalSize={image.naturalSize}
           activeMark={activeMark}
-          onActiveMarkChange={setActiveMark}
+          onHoverMarkChange={setHoverMark}
         />
       )}
       aside={
         <LiveAnnotationPanel
           group={group}
           activeMark={activeMark}
-          onActiveMarkChange={setActiveMark}
+          onHoverMarkChange={setHoverMark}
+          onFocusMarkChange={setFocusMark}
         />
       }
     />

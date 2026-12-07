@@ -123,14 +123,14 @@ describe('Live annotation exports', () => {
     expect(output).toContain('## Live annotation (3 marks)');
     expect(output).toContain('### Screenshot checkout.png');
     expect(output).toContain('- **Page:** `https://shop.example/checkout?token=secret#pay`');
-    expect(output.indexOf('1. Button overlaps price')).toBeLessThan(
-      output.indexOf('2. Wrong spacing')
+    expect(output.indexOf('- **#1** Button overlaps price')).toBeLessThan(
+      output.indexOf('- **#2** Wrong spacing')
     );
-    expect(output).toContain('   - **Element:** `button` · `data-testid="buy-now"`');
-    expect(output).toContain('   - **Shadow host path:** `shop-app` › `checkout-panel`');
-    expect(output).toContain('   - **Selector:** `button.buy-now`');
-    expect(output).toContain('   - **Element:** Region');
-    expect(output).toContain('1. _No note_');
+    expect(output).toContain('  - **Element:** `button` · `data-testid="buy-now"`');
+    expect(output).toContain('  - **Shadow host path:** `shop-app` › `checkout-panel`');
+    expect(output).toContain('  - **Selector:** `button.buy-now`');
+    expect(output).toContain('  - **Element:** Region');
+    expect(output).toContain('- **#1** _No note_');
   });
 
   it('renders numbered marks in plain text and the AI prompt', () => {
@@ -221,8 +221,8 @@ describe('Live annotation exports', () => {
       'markdown',
       options()
     );
-    expect(output).toContain('   - **Selector:** `` [title="a`b"] ``');
-    expect(output).toContain('1. First line second line');
+    expect(output).toContain('  - **Selector:** `` [title="a`b"] ``');
+    expect(output).toContain('- **#1** First line second line');
   });
 
   it('tells coding agents to treat annotated elements as primary evidence', () => {
@@ -247,7 +247,7 @@ describe('Live annotation exports', () => {
         ],
       },
     };
-    expect(renderExport(blank, 'markdown', options())).toContain('1. _No note_\n');
+    expect(renderExport(blank, 'markdown', options())).toContain('- **#1** _No note_\n');
     expect(renderExport(blank, 'plain', options())).toContain('#1 (no note)\n');
   });
 
@@ -265,5 +265,60 @@ describe('Live annotation exports', () => {
         );
       }
     }
+  });
+
+  it('keeps stored mark numbers as literal labels when they have gaps', () => {
+    const gapped: Report = {
+      ...report,
+      annotations: {
+        version: 1,
+        pageMarks: [
+          {
+            ...annotations.pageMarks![1],
+            marks: [3, 1].map((number) => ({
+              number,
+              note: `Mark ${number}`,
+              rect: { x: 0, y: 0, width: 1, height: 1 },
+            })),
+          },
+        ],
+      },
+    };
+    const output = renderExport(gapped, 'markdown', options());
+    expect(output).toContain('- **#1** Mark 1\n  - **Element:** Region\n- **#3** Mark 3');
+    expect(output).not.toMatch(/^\d+\. /m);
+  });
+
+  it('escapes Markdown and HTML in notes, text snippets and filenames', () => {
+    const hostile: Report = {
+      ...report,
+      annotations: {
+        version: 1,
+        pageMarks: [
+          {
+            ...annotations.pageMarks![1],
+            filename: '<b>shot</b>.png',
+            marks: [
+              {
+                number: 1,
+                note: 'Click <button> *now* [here](x)',
+                rect: { x: 0, y: 0, width: 1, height: 1 },
+                element: { selector: 'a > b', tag: 'span', text: 'Use `code` & <i>' },
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const output = renderExport(hostile, 'markdown', options());
+    expect(output).toContain('### Screenshot \\<b\\>shot\\</b\\>.png');
+    expect(output).toContain('- **#1** Click \\<button\\> \\*now\\* \\[here\\]\\(x\\)');
+    expect(output).toContain('  - **Text:** "Use \\`code\\` \\& \\<i\\>"');
+    // Selectors keep their exact code span.
+    expect(output).toContain('  - **Selector:** `a > b`');
+    // Plain text stays unescaped.
+    expect(renderExport(hostile, 'plain', options())).toContain(
+      '#1 Click <button> *now* [here](x)'
+    );
   });
 });

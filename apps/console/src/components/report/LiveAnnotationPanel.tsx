@@ -10,13 +10,15 @@ import { sortMarks } from '../../lib/liveAnnotation';
 interface LiveAnnotationPanelProps {
   group: StoredPageMarkGroup;
   activeMark: number | null;
-  onActiveMarkChange: (mark: number | null) => void;
+  onHoverMarkChange: (mark: number | null) => void;
+  onFocusMarkChange: (mark: number | null) => void;
 }
 
 export function LiveAnnotationPanel({
   group,
   activeMark,
-  onActiveMarkChange,
+  onHoverMarkChange,
+  onFocusMarkChange,
 }: LiveAnnotationPanelProps) {
   const marks = sortMarks(group.marks);
   return (
@@ -37,7 +39,8 @@ export function LiveAnnotationPanel({
             key={mark.number}
             mark={mark}
             active={activeMark === mark.number}
-            onActiveMarkChange={onActiveMarkChange}
+            onHoverMarkChange={onHoverMarkChange}
+            onFocusMarkChange={onFocusMarkChange}
           />
         ))}
       </ul>
@@ -48,11 +51,13 @@ export function LiveAnnotationPanel({
 function MarkRow({
   mark,
   active,
-  onActiveMarkChange,
+  onHoverMarkChange,
+  onFocusMarkChange,
 }: {
   mark: PageMark;
   active: boolean;
-  onActiveMarkChange: (mark: number | null) => void;
+  onHoverMarkChange: (mark: number | null) => void;
+  onFocusMarkChange: (mark: number | null) => void;
 }) {
   const rowRef = useRef<HTMLLIElement>(null);
   const element = mark.element;
@@ -69,11 +74,11 @@ function MarkRow({
       tabIndex={0}
       aria-label={`Mark ${mark.number}`}
       data-active={active || undefined}
-      onMouseEnter={() => onActiveMarkChange(mark.number)}
-      onMouseLeave={() => onActiveMarkChange(null)}
-      onFocus={() => onActiveMarkChange(mark.number)}
+      onMouseEnter={() => onHoverMarkChange(mark.number)}
+      onMouseLeave={() => onHoverMarkChange(null)}
+      onFocus={() => onFocusMarkChange(mark.number)}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) onActiveMarkChange(null);
+        if (!event.currentTarget.contains(event.relatedTarget)) onFocusMarkChange(null);
       }}
       className={cn(
         'space-y-2 rounded-md border p-3 text-sm transition-colors focus-visible:focus-ring',

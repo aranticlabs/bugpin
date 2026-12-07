@@ -1,5 +1,8 @@
 import { githubFileMarkdown } from './github-markdown.js';
-import { buildLiveAnnotationSection } from './github-live-annotation.js';
+import {
+  buildLiveAnnotationSection,
+  GITHUB_ISSUE_BODY_MAX_LENGTH,
+} from './github-live-annotation.js';
 import { logger } from '../../utils/logger.js';
 import { settingsRepo } from '../../database/repositories/settings.repo.js';
 import { readStoredFile } from '../../storage/files.js';
@@ -339,7 +342,9 @@ ${report.description || 'No description provided.'}
 | Priority | ${report.priority} |
 `;
 
-  body += buildLiveAnnotationSection(report.annotations, { files: report.files, reportUrl });
+  // The Live annotation section goes here, but it is built last so it only uses the space that
+  // the other sections leave under GitHub's body limit.
+  const liveAnnotationAt = body.length;
 
   // Add console errors if present
   if (metadata.consoleErrors && metadata.consoleErrors.length > 0) {
@@ -500,7 +505,12 @@ ${metadata.userActivity
 ---
 *Reported via ${appName}*`;
 
-  return body;
+  const liveAnnotation = buildLiveAnnotationSection(report.annotations, {
+    files: report.files,
+    reportUrl,
+    maxLength: GITHUB_ISSUE_BODY_MAX_LENGTH - body.length,
+  });
+  return body.slice(0, liveAnnotationAt) + liveAnnotation + body.slice(liveAnnotationAt);
 }
 
 /**

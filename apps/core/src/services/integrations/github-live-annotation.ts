@@ -39,7 +39,10 @@ function selectorCell(mark: PageMark): string {
   return `${hosts}${code(element.selector)}`;
 }
 
-/** GitHub rejects issue bodies over 65,536 characters, so the section gets a fixed share. */
+/** GitHub rejects issue bodies longer than this with HTTP 422 */
+export const GITHUB_ISSUE_BODY_MAX_LENGTH = 65_536;
+
+/** The share of the issue body the section may use at most */
 export const LIVE_ANNOTATION_SECTION_MAX_LENGTH = 20_000;
 
 const SECTION_HEADING = `
@@ -62,14 +65,19 @@ _${what} not shown. The full list is in the ${where}._
 
 /**
  * The `### Live annotation` section of a GitHub issue body, grouped per marked screenshot.
- * Returns an empty string when the report has no marks. A section longer than
- * `LIVE_ANNOTATION_SECTION_MAX_LENGTH` drops whole mark rows from the end and says how many
- * marks it left out.
+ * Returns an empty string when the report has no marks. A section longer than `maxLength`
+ * (at most `LIVE_ANNOTATION_SECTION_MAX_LENGTH`) drops whole mark rows from the end and says how
+ * many marks it left out. When not even the heading and that line fit, it returns nothing.
  */
 export function buildLiveAnnotationSection(
   annotations: ReportAnnotations | null | undefined,
-  { files = [], reportUrl }: { files?: FileRecord[]; reportUrl?: string } = {}
+  {
+    files = [],
+    reportUrl,
+    maxLength = LIVE_ANNOTATION_SECTION_MAX_LENGTH,
+  }: { files?: FileRecord[]; reportUrl?: string; maxLength?: number } = {}
 ): string {
+  const limit = Math.min(maxLength, LIVE_ANNOTATION_SECTION_MAX_LENGTH);
   const groups = storedPageMarkGroups(annotations);
   if (groups.length === 0) return '';
 
@@ -89,12 +97,12 @@ export function buildLiveAnnotationSection(
     tableList.map((table) => `${table.header}${table.rows.join('\n')}\n`).join('');
 
   const full = render(tables);
-  if (full.length <= LIVE_ANNOTATION_SECTION_MAX_LENGTH) return full;
+  if (full.length <= limit) return full;
 
   const total = tables.reduce((count, table) => count + table.rows.length, 0);
   // The longest possible notice, so the rows kept always leave room for the real one.
-  const budget =
-    LIVE_ANNOTATION_SECTION_MAX_LENGTH - hiddenMarksLine(total, true, reportUrl).length;
+  const budget = limit - hiddenMarksLine(total, true, reportUrl).length;
+  if (SECTION_HEADING.length > budget) return '';
   const kept: typeof tables = [];
   let length = SECTION_HEADING.length;
   let shown = 0;
