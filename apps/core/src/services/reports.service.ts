@@ -549,10 +549,11 @@ async function createForProject(
     if (saved.success && saved.value) {
       report = saved.value;
     } else {
-      logger.error('Failed to store submitted annotations', {
-        reportId: report.id,
-        reason: saved.success ? 'Report not found' : saved.error,
-      });
+      logger.error(
+        'Failed to store submitted annotations',
+        saved.success ? 'Report not found' : saved.error,
+        { reportId: report.id }
+      );
     }
   }
 
