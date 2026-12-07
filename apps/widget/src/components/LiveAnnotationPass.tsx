@@ -2,7 +2,7 @@ import { FunctionComponent } from 'preact';
 import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import type { LiveMark } from '../capture/live-annotation';
-import { inertBarControl, trackPresses, useInertBarPresses } from '../hooks/use-inert-bar-presses';
+import { useInertBarPresses } from '../hooks/use-inert-bar-presses';
 import { useLiveAnnotationPass } from '../hooks/use-live-annotation-pass';
 import { hasHostModal } from '../lib/live-annotation-dom';
 import type { PersistedLiveAnnotationPass } from '../storage/live-annotation-session';
@@ -53,17 +53,10 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   onCancel,
   onDismissOversizedCapture,
 }) => {
-  // Runs during the first render, so the press counter precedes every pass listener.
-  useState(trackPresses);
   const [capturing, setCapturing] = useState(false);
   const [isTouch] = useState(isCoarsePointer);
   const [barPosition, setBarPosition] = useState<CaptureBarPosition | null>(null);
   const barRef = useRef<HTMLElement | null>(null);
-  const layerIsModalRef = useRef(false);
-  const isInertBarPress = useCallback(
-    (event: Event) => inertBarControl(barRef.current, layerIsModalRef.current, event) !== null,
-    []
-  );
   const placingRef = useRef(false);
   const isPlacing = useCallback(() => placingRef.current, []);
   const setPlacing = useCallback((placing: boolean) => {
@@ -75,7 +68,6 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
     maxMarks: cap,
     initial,
     paused: capturing,
-    isInertBarPress,
     isPlacing,
     onCancel,
   });
@@ -88,7 +80,6 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
     () => pass.mode === 'mark' && !pass.suspended && hasHostModal(),
     [pass.mode, pass.suspended]
   );
-  layerIsModalRef.current = layerIsModal;
   useInertBarPresses(barRef, layerIsModal, !capturing);
 
   const capturingRef = useRef(false);
@@ -128,7 +119,6 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
       preferredAttributes={preferredAttributes}
       editing={pass.editing}
       modal={layerIsModal}
-      isInertBarPress={isInertBarPress}
       onPlacingChange={setPlacing}
       onPlaceMark={pass.placeMark}
       onEditMark={pass.editMark}

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import { measureMarks, reattachMarks, type LiveMark } from '../capture/live-annotation.js';
 import { isEditableTarget } from '../lib/keyboard.js';
-import { isTrailingBarClick } from './use-inert-bar-presses.js';
 import {
   isLiveAnnotationUiEvent,
   isScrollKey,
@@ -39,8 +38,6 @@ interface UseLiveAnnotationPassOptions {
   initial: PersistedLiveAnnotationPass | null;
   /** While true (during capture) the pass ignores keys and does not guard links */
   paused: boolean;
-  /** A click on the bar while a host modal makes it inert. The link guard leaves it alone. */
-  isInertBarPress: (event: Event) => boolean;
   /** Whether a press that places a mark is in progress, such as a Box drag */
   isPlacing: () => boolean;
   onCancel: () => void;
@@ -71,7 +68,6 @@ export function useLiveAnnotationPass({
   maxMarks,
   initial,
   paused,
-  isInertBarPress,
   isPlacing,
   onCancel,
 }: UseLiveAnnotationPassOptions) {
@@ -100,8 +96,6 @@ export function useLiveAnnotationPass({
   const [pendingLink, setPendingLink] = useState<string | null>(null);
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
-  const isInertBarPressRef = useRef(isInertBarPress);
-  isInertBarPressRef.current = isInertBarPress;
   const isPlacingRef = useRef(isPlacing);
   isPlacingRef.current = isPlacing;
 
@@ -338,8 +332,7 @@ export function useLiveAnnotationPass({
   useEffect(() => {
     if (!guardsLinks) return;
     const handleClick = (event: MouseEvent) => {
-      if (isLiveAnnotationUiEvent(event) || isInertBarPressRef.current(event)) return;
-      if (isTrailingBarClick(event)) return;
+      if (isLiveAnnotationUiEvent(event)) return;
       const href = navigationTarget(event);
       if (!href) return;
       event.preventDefault();

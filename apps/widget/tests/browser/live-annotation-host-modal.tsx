@@ -63,9 +63,11 @@ async function setUp() {
   let hostClicks = 0;
   let backdropClicks = 0;
   hostButton.addEventListener('click', () => hostClicks++);
+  let hostTouchEnds = 0;
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) backdropClicks++;
   });
+  dialog.addEventListener('touchend', () => hostTouchEnds++);
   dialog.append(hostButton);
   document.body.append(dialog);
   dialog.showModal();
@@ -87,7 +89,7 @@ async function setUp() {
         const { x, y } = center(control(label));
         return document.elementFromPoint(x, y) === host;
       },
-      state: () => ({ hostClicks, backdropClicks, canceled, layer: layer() }),
+      state: () => ({ hostClicks, backdropClicks, hostTouchEnds, canceled, layer: layer() }),
       /** Starts a new pass under the open host modal and switches it to Interact */
       restart: async () => {
         mountPass();

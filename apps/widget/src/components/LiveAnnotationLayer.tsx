@@ -52,8 +52,6 @@ interface LiveAnnotationLayerProps {
    * open does this: everything outside a modal dialog is inert, top-layer popovers included.
    */
   modal: boolean;
-  /** A press on the bar while a host modal makes it inert. It belongs to the bar, not the page. */
-  isInertBarPress: (event: Event) => boolean;
   /** Reports whether a press that places a mark is in progress */
   onPlacingChange: (placing: boolean) => void;
   onPlaceMark: (mark: LiveMark) => void;
@@ -143,7 +141,6 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   preferredAttributes,
   editing,
   modal,
-  isInertBarPress,
   onPlacingChange,
   onPlaceMark,
   onEditMark,
@@ -161,8 +158,6 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   const [shields, setShields] = useState<Box[]>([]);
   const onPlaceMarkRef = useRef(onPlaceMark);
   onPlaceMarkRef.current = onPlaceMark;
-  const isInertBarPressRef = useRef(isInertBarPress);
-  isInertBarPressRef.current = isInertBarPress;
   const onPlacingChangeRef = useRef(onPlacingChange);
   onPlacingChangeRef.current = onPlacingChange;
   const picking = mode === 'mark' && !marksHidden;
@@ -247,12 +242,10 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
       onPlaceMarkRef.current(described ? { rect, element: described, target: element } : { rect });
     };
 
-    // Presses on the pass UI are its own. An inert bar is found by position instead.
-    const isPassUi = (event: Event) =>
-      isLiveAnnotationUiEvent(event) || isInertBarPressRef.current(event);
-
+    // Presses on the pass UI are its own. Presses on an inert bar never get here: the listeners
+    // of useInertBarPresses run first and stop them.
     const handlePointerDown = (event: PointerEvent) => {
-      if (isPassUi(event)) return;
+      if (isLiveAnnotationUiEvent(event)) return;
       stopEvent(event);
       if (event.button !== 0 || !event.isPrimary) return;
       dragRef.current = {
@@ -267,7 +260,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
 
     const handlePointerMove = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag && isPassUi(event)) {
+      if (!drag && isLiveAnnotationUiEvent(event)) {
         setHover(null);
         return;
       }
@@ -286,7 +279,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
 
     const handlePointerUp = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag && isPassUi(event)) return;
+      if (!drag && isLiveAnnotationUiEvent(event)) return;
       stopEvent(event);
       if (!drag || event.pointerId !== drag.pointerId) return;
       dragRef.current = null;
@@ -296,7 +289,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
     };
 
     const handleClick = (event: MouseEvent) => {
-      if (isPassUi(event)) return;
+      if (isLiveAnnotationUiEvent(event)) return;
       stopEvent(event);
     };
 
@@ -319,11 +312,11 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
     // places a mark, or an open menu would close. Touch events are not canceled, so the page
     // still scrolls with one finger in Element mode before the first mark.
     const blockHostMouse = (event: Event) => {
-      if (isPassUi(event)) return;
+      if (isLiveAnnotationUiEvent(event)) return;
       stopEvent(event);
     };
     const blockHostTouch = (event: Event) => {
-      if (!isPassUi(event)) event.stopImmediatePropagation();
+      if (!isLiveAnnotationUiEvent(event)) event.stopImmediatePropagation();
     };
 
     const touchOptions = { capture: true, passive: false };

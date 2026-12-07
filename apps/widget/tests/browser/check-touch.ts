@@ -16,6 +16,7 @@ interface Point {
 interface LiveAnnotationState {
   hostClicks: number;
   backdropClicks: number;
+  hostTouchEnds: number;
   canceled: number;
   layer: string | undefined;
 }
@@ -115,7 +116,7 @@ async function driveLiveAnnotationHostModal(page: Page) {
   await page.waitForTimeout(100);
   expectState(
     await check.state(),
-    { canceled: 2, hostClicks: 1, backdropClicks: 0, layer: undefined },
+    { canceled: 2, hostClicks: 1, backdropClicks: 0, hostTouchEnds: 0, layer: undefined },
     'Cancel by touch'
   );
 

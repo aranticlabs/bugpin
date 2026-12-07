@@ -1344,22 +1344,18 @@ describe('host modal dialogs', () => {
     press(t('liveAnnotation.bar.interact'));
     await settle();
     hostModalOpen = true;
-    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    placeControl(t('liveAnnotation.bar.interact'), { left: 100, top: 600, width: 60, height: 32 });
     const link = hostDialog.appendChild(document.createElement('a'));
     link.setAttribute('href', '/orders');
-    // jsdom cannot navigate, so the host keeps the click on the page.
-    link.addEventListener('click', (event) => event.preventDefault());
+    const linkHandler = mock((event: Event) => event.preventDefault());
+    link.addEventListener('click', linkHandler);
 
-    link.dispatchEvent(
-      new window.MouseEvent('click', {
-        bubbles: true,
-        cancelable: true,
-        clientX: 310,
-        clientY: 610,
-      })
-    );
+    pointer('pointerdown', 120, 610, link);
+    pointer('pointerup', 120, 610, link);
+    trailingClick(link, 120, 610);
     await settle();
 
+    expect(linkHandler).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
   });
 
@@ -1411,7 +1407,15 @@ describe('host modal dialogs', () => {
 
   /** The mouseup and click the browser sends after a press, at the same point. */
   function trailingClick(target: EventTarget, x: number, y: number) {
-    const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y };
+    // detail 1: a click a pointer produced. Keyboard and script clicks have detail 0.
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      clientX: x,
+      clientY: y,
+      detail: 1,
+    };
     const up = new window.MouseEvent('mouseup', init);
     const click = new window.MouseEvent('click', init);
     target.dispatchEvent(up);
@@ -1484,7 +1488,7 @@ describe('host modal dialogs', () => {
     const { hostHandler } = pressThroughHost(310, 610);
 
     await new Promise((resolve) => realSetTimeout(resolve, 650));
-    const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+    const click = new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
     hostDialog.dispatchEvent(click);
 
     expect(click.defaultPrevented).toBe(false);
@@ -1522,6 +1526,159 @@ describe('host modal dialogs', () => {
 
     expect(onCancel).not.toHaveBeenCalled();
     expect(hostHandler).not.toHaveBeenCalled();
+  });
+
+  /** The touch events the browser sends around a touch press. Only `touchend` follows the press. */
+  function touchEnd(target: EventTarget) {
+    const event = new window.Event('touchend', { bubbles: true, cancelable: true, composed: true });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  async function passAskingToLeave() {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+    const link = hostDialog.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(container.textContent).toContain(t('liveAnnotation.bar.leavePage'));
+  }
+
+  it('keeps the touchend of a press on a bar control from the host in every case', async () => {
+    const touchHandler = mock(() => undefined);
+    hostDialog.addEventListener('touchend', touchHandler);
+
+    // Cancel unmounts the pass.
+    onCancel = mock(() => render(null, container));
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    pressThroughHost(310, 610);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    const afterCancel = touchEnd(hostDialog);
+    expect(afterCancel.defaultPrevented).toBe(false);
+    trailingClick(hostDialog, 310, 610);
+
+    // Stay removes the control that was pressed.
+    hostModalOpen = false;
+    await passAskingToLeave();
+    placeControl(t('liveAnnotation.bar.stay'), { left: 200, top: 650, width: 50, height: 32 });
+    pressThroughHost(210, 660);
+    await settle();
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+    touchEnd(hostDialog);
+    trailingClick(hostDialog, 210, 660);
+
+    // A press that started on a control and ended off it.
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    pointer('pointerdown', 310, 610, hostDialog);
+    pointer('pointerup', 500, 500, hostDialog);
+    touchEnd(hostDialog);
+    const { click } = trailingClick(hostDialog, 500, 500);
+    expect(click.defaultPrevented).toBe(true);
+
+    expect(touchHandler).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a press that started on the host to the host, wherever it ends', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen: string[] = [];
+    for (const type of ['pointerdown', 'pointerup', 'mouseup', 'click', 'touchend']) {
+      hostDialog.addEventListener(type, () => seen.push(type));
+    }
+
+    pointer('pointerdown', 50, 50, hostDialog);
+    const up = pointer('pointerup', 310, 610, hostDialog);
+    touchEnd(hostDialog);
+    const { up: mouseUp, click } = trailingClick(hostDialog, 310, 610);
+
+    expect(seen).toEqual(['pointerdown', 'pointerup', 'touchend', 'mouseup', 'click']);
+    expect([up, mouseUp, click].map((event) => event.defaultPrevented)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('lets a keyboard or script click reach the host right after a press with no click', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.interact'), { left: 100, top: 600, width: 60, height: 32 });
+    const hostButton = hostDialog.appendChild(document.createElement('button'));
+    const hostClick = mock(() => undefined);
+    hostButton.addEventListener('click', hostClick);
+
+    // Chromium sends no click after some presses, so ownership is still open here.
+    pressThroughHost(120, 610);
+    // A script click (detail 0) is never the press's.
+    hostButton.click();
+    expect(hostClick).toHaveBeenCalledTimes(1);
+
+    // Enter on a focused control ends ownership, and its click reaches the host.
+    pressThroughHost(120, 610);
+    key('Enter', hostButton);
+    hostButton.dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    );
+    expect(hostClick).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells pointer clicks from keyboard clicks where click is a PointerEvent', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.interact'), { left: 100, top: 600, width: 60, height: 32 });
+    const clickOf = (init: PointerEventInit) => {
+      const click = new window.PointerEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      hostDialog.dispatchEvent(click);
+      return click.defaultPrevented;
+    };
+
+    // A keyboard or script click has pointerId -1 and no pointerType.
+    pressThroughHost(120, 610);
+    expect(clickOf({ pointerId: -1, pointerType: '', detail: 0 })).toBe(false);
+    // Chromium sends a touch tap's click with detail 0 but with the touch's pointer.
+    expect(clickOf({ pointerId: 1, pointerType: 'touch', detail: 0 })).toBe(true);
+  });
+
+  it('leaves no listener on window after passes end', async () => {
+    const counts = new Map<EventListenerOrEventListenerObject, number>();
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    window.addEventListener = ((type: string, listener: EventListener, options?: unknown) => {
+      counts.set(listener, (counts.get(listener) ?? 0) + 1);
+      add(type, listener, options as AddEventListenerOptions);
+    }) as typeof window.addEventListener;
+    window.removeEventListener = ((type: string, listener: EventListener, options?: unknown) => {
+      counts.set(listener, (counts.get(listener) ?? 0) - 1);
+      remove(type, listener, options as EventListenerOptions);
+    }) as typeof window.removeEventListener;
+    const leftOver = () => Array.from(counts.values()).filter((count) => count !== 0).length;
+
+    // Two passes in a row.
+    await renderPass();
+    render(null, container);
+    await renderPass();
+    render(null, container);
+    expect(leftOver()).toBe(0);
+
+    // A pass that unmounts during an owned press keeps its listeners until that press ends.
+    onCancel = mock(() => render(null, container));
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    pressThroughHost(310, 610);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(leftOver()).toBeGreaterThan(0);
+    trailingClick(hostDialog, 310, 610);
+    expect(leftOver()).toBe(0);
   });
 
   it('keeps I and Escape working in Interact mode under a host modal', async () => {
