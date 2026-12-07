@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
@@ -255,7 +254,6 @@ function withView(view: string): string {
 }
 
 export function LiveAnnotationFixtures() {
-  const navigate = useNavigate();
   const [windowLayout, toggleWindowLayout] = useSearchToggle('layout', 'window');
   const [zoomed, toggleZoom] = useSearchToggle('zoom', '1.25');
 
@@ -330,9 +328,13 @@ export function LiveAnnotationFixtures() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => navigate({ search: withView('router') })}
+              onClick={() => {
+                // Same-document navigation as router code does it; the router follows popstate.
+                window.history.pushState(null, '', withView('router'));
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
             >
-              Navigate with router code
+              Navigate with pushState
             </Button>
             <Button size="sm" variant="outline" onClick={() => window.history.back()}>
               history.back()
