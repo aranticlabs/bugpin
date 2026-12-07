@@ -150,22 +150,23 @@ describe('toPageMarks', () => {
 });
 
 describe('captureLiveAnnotation', () => {
-  it('measures the marks once images on the page have loaded', async () => {
-    const image = document.body.appendChild(document.createElement('img'));
-    Object.defineProperty(image, 'complete', { configurable: true, value: false });
+  it('measures the marks right before the capture renders', async () => {
     const target = document.body.appendChild(document.createElement('button'));
     placeAt(target, { left: 10, top: 100, width: 50, height: 20 });
-    const capture = captureReturning({ left: 0, top: 0, width: 800, height: 600 });
+    const area = { left: 0, top: 0, width: 800, height: 600 };
+    // An image loads while the capture waits for it and pushes the marked element down.
+    const capture = mock(async (options?: CaptureOptions) => {
+      await Promise.resolve();
+      placeAt(target, { left: 10, top: 300, width: 50, height: 20 });
+      options?.beforeRender?.();
+      return { dataUrl: 'data:image/png;base64,clean', area };
+    }) as unknown as typeof captureScreenshotWithArea;
 
-    const pending = captureLiveAnnotation(
+    const { pageMarks } = await captureLiveAnnotation(
       [{ rect: { left: 10, top: 100, width: 50, height: 20 }, target }],
       window.location.href,
       { reduce: false, capture }
     );
-    // The image loads and pushes the marked element down before the capture renders.
-    placeAt(target, { left: 10, top: 300, width: 50, height: 20 });
-    image.dispatchEvent(new window.Event('load'));
-    const { pageMarks } = await pending;
 
     expect(pageMarks.marks[0].rect.y).toBeCloseTo(300 / 600, 10);
   });
@@ -181,6 +182,7 @@ describe('captureLiveAnnotation', () => {
       method: 'visible',
       useScreenCaptureAPI: false,
       pixelRatioOverride: undefined,
+      beforeRender: expect.any(Function),
     });
     expect(capture.mock.calls[1][0]).toMatchObject({ pixelRatioOverride: 1 });
   });

@@ -1986,6 +1986,20 @@ describe('host modal dialogs', () => {
     render(null, oldContainer);
   });
 
+  it('leaves the modal layer when the host removes its open dialog during Mark mode', async () => {
+    await renderPass();
+    hostModalOpen = true;
+    hostDialog.setAttribute('open', '');
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+
+    // The dialog is removed while still open: no attribute changes and focus stays put.
+    hostModalOpen = false;
+    hostDialog.remove();
+    await settle();
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+  });
+
   it('follows a host modal that opens and closes during Mark mode', async () => {
     await renderPass();
     expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
@@ -2019,17 +2033,25 @@ describe('host modal dialogs', () => {
         new window.MouseEvent('mousemove', { bubbles: true, cancelable: true })
       );
 
-    pointerOf('pointerdown', 120, 610);
-    pointerOf('pointermove', 125, 612);
+    const mouse = { pointerType: 'mouse' };
+    pointerOf('pointerdown', 120, 610, mouse);
+    pointerOf('pointermove', 125, 612, mouse);
     mouseMove();
-    hostDialog.dispatchEvent(new window.Event('touchmove', { bubbles: true, cancelable: true }));
     expect(seen).toEqual([]);
 
     // After the release, moves are hovers for the page, even before the click arrives.
-    pointerOf('pointerup', 125, 612);
-    pointerOf('pointermove', 130, 615);
+    pointerOf('pointerup', 125, 612, mouse);
+    pointerOf('pointermove', 130, 615, mouse);
     mouseMove();
     expect(seen).toEqual(['pointermove', 'mousemove']);
+
+    // A finger's moves on the bar stay with it as well.
+    seen.length = 0;
+    pointerOf('pointerdown', 120, 610);
+    pointerOf('pointermove', 125, 612);
+    hostDialog.dispatchEvent(new window.Event('touchmove', { bubbles: true, cancelable: true }));
+    expect(seen).toEqual([]);
+    pointerOf('pointerup', 125, 612);
   });
 
   it('keeps a held press through unrelated keys and ends a released one on a key', async () => {
@@ -2094,6 +2116,45 @@ describe('host modal dialogs', () => {
 
     // Only the second finger's touch events reach the host.
     expect(seen).toEqual([8, 8]);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves another mouse's moves and another finger's touches to the host", async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen: string[] = [];
+    for (const type of ['mousemove', 'touchmove']) {
+      hostDialog.addEventListener(type, (event) => {
+        const touches = (event as unknown as { changedTouches?: Array<{ identifier: number }> })
+          .changedTouches;
+        seen.push(touches ? `${type} ${touches.map((t) => t.identifier).join('+')}` : type);
+      });
+    }
+    const touch = (type: string, touches: Array<{ identifier: number; x: number; y: number }>) => {
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'changedTouches', {
+        value: touches.map(({ identifier, x, y }) => ({ identifier, clientX: x, clientY: y })),
+      });
+      hostDialog.dispatchEvent(event);
+    };
+
+    pointerOf('pointerdown', 310, 610, { pointerId: 1 });
+    // Two fingers land together; the one at the press point is the press's.
+    touch('touchstart', [
+      { identifier: 4, x: 50, y: 50 },
+      { identifier: 3, x: 310, y: 610 },
+    ]);
+    // A separate mouse moves on the host while the finger is down.
+    hostDialog.dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true, clientX: 60 }));
+    touch('touchmove', [{ identifier: 3, x: 311, y: 611 }]);
+    touch('touchmove', [
+      { identifier: 3, x: 312, y: 612 },
+      { identifier: 4, x: 70, y: 70 },
+    ]);
+    pointerOf('pointerup', 312, 612, { pointerId: 1 });
+
+    // The bar finger's own move stays with the bar.
+    expect(seen).toEqual(['mousemove', 'touchmove 3+4']);
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 

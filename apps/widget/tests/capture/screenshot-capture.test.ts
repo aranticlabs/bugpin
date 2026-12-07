@@ -287,6 +287,38 @@ describe('captureScreenshot', () => {
     expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 800, 600);
   });
 
+  it('runs beforeRender once images have loaded and before the page is rendered', async () => {
+    const { html } = setupDom();
+    const events = new EventTarget();
+    const image = Object.assign(new FakeElement('img'), {
+      complete: false,
+      decode: () => Promise.resolve(),
+      addEventListener: (type: string, listener: EventListener) =>
+        events.addEventListener(type, listener),
+      removeEventListener: (type: string, listener: EventListener) =>
+        events.removeEventListener(type, listener),
+    });
+    html.querySelectorAll = (selector: string) => (selector === 'img' ? [image] : []);
+    const order: string[] = [];
+    toCanvasSpy.mockImplementationOnce(async (_element, options) => {
+      order.push('render');
+      lastOptions = options;
+      return { toDataURL: () => 'data:image/png;base64,stub' };
+    });
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const pending = captureScreenshotWithArea({
+      method: 'visible',
+      beforeRender: () => order.push('beforeRender'),
+    });
+    await new Promise((resolve) => originalSetTimeout(resolve, 0));
+    order.push('image loaded');
+    events.dispatchEvent(new Event('load'));
+    await pending;
+
+    expect(order).toEqual(['image loaded', 'beforeRender', 'render']);
+  });
+
   it('grabs the frame from an open screen capture session without a new picker', async () => {
     let pickerOpened = false;
     globalThis.navigator = {

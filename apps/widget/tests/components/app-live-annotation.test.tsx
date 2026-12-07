@@ -215,6 +215,7 @@ describe('finishing a pass', () => {
       method: 'visible',
       useScreenCaptureAPI: false,
       pixelRatioOverride: undefined,
+      beforeRender: expect.any(Function),
     });
     expect(bar()).toBeNull();
     expect(dialogProps()?.activeTab).toBe('live-annotation');
@@ -258,6 +259,7 @@ describe('finishing a pass', () => {
       method: 'visible',
       useScreenCaptureAPI: false,
       pixelRatioOverride: 1,
+      beforeRender: expect.any(Function),
     });
   });
 

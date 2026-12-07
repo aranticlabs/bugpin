@@ -1,7 +1,7 @@
 import { PAGE_MARK_LIMITS, type PageMark, type PageMarkPage } from '@shared/page-marks';
 import { redactSensitiveText } from '@shared/privacy';
 import { resolveMarkElement } from './element-selector';
-import { waitForPageAssets, type captureScreenshotWithArea } from './screenshot';
+import type { captureScreenshotWithArea } from './screenshot';
 import { getViewportElement, normalizeRectToArea, type Box } from '../lib/page-geometry';
 import type { CapturedPageMarks } from '../components/ScreenshotManager';
 import type { PersistedLiveMark } from '../storage/live-annotation-session';
@@ -96,14 +96,18 @@ export async function captureLiveAnnotation(
   passUrl: string,
   { reduce, capture }: CaptureLiveAnnotationOptions
 ): Promise<{ dataUrl: string; pageMarks: CapturedPageMarks }> {
-  // An image that loads during the capture would move marked elements after they were measured.
-  await waitForPageAssets();
-  const measured = measureMarks(marks);
-  const page = snapshotPage(passUrl);
+  let measured = measureMarks(marks);
+  let page = snapshotPage(passUrl);
   const { dataUrl, area } = await capture({
     method: 'visible',
     useScreenCaptureAPI: false,
     pixelRatioOverride: reduce ? 1 : undefined,
+    // The capture waits for fonts and images, which can move marked elements. Measuring right
+    // before it renders keeps the marks on the layout the image shows.
+    beforeRender: () => {
+      measured = measureMarks(marks);
+      page = snapshotPage(passUrl);
+    },
   });
   return { dataUrl, pageMarks: { page, marks: toPageMarks(measured, area) } };
 }

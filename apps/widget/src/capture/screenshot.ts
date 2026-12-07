@@ -24,6 +24,9 @@ export interface CaptureOptions {
   // An already shared tab stream to grab the frame from instead of opening a
   // new picker. The caller stays responsible for stopping it.
   screenCaptureSession?: ScreenCaptureSession | null;
+  // Runs once the page's fonts and images are ready, right before the image is taken. A
+  // caller that measures the page here measures the layout the image shows.
+  beforeRender?: () => void;
 }
 
 // Guardrails to prevent crashes
@@ -87,15 +90,6 @@ async function waitForImages(element: HTMLElement): Promise<void> {
   if (promises.length > 0) {
     await Promise.all(promises);
   }
-}
-
-/**
- * Waits for the page's fonts and images, as a capture does. Measuring after this keeps marks in
- * the layout the capture renders: nothing still loading can move the page in between.
- */
-export async function waitForPageAssets(): Promise<void> {
-  await waitForFonts();
-  await waitForImages(document.documentElement);
 }
 
 /**
@@ -495,11 +489,13 @@ export async function captureScreenshotWithArea(
     cacheBust,
     pixelRatioOverride,
     screenCaptureSession,
+    beforeRender,
   } = options;
 
   // Use Screen Capture API if enabled, fall back to html-to-image on failure
   if (useScreenCaptureAPI) {
     try {
+      beforeRender?.();
       const dataUrl = screenCaptureSession
         ? await screenCaptureSession.grabFrame(pixelRatioOverride)
         : await captureWithScreenCaptureAPI(pixelRatioOverride);
@@ -574,6 +570,7 @@ export async function captureScreenshotWithArea(
     // Wait for fonts and images to be ready
     await waitForFonts();
     await waitForImages(element);
+    beforeRender?.();
 
     // For visible mode: render the viewport scrolled like the live page
     if (method === 'visible') {

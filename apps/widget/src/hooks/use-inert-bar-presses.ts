@@ -29,6 +29,8 @@ interface OwnedPress {
   /** A press that is still down has no timeout; release starts the wait for its click. */
   released: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  /** Where the press went down, to tell its touch from fingers that landed with it */
+  point: { x: number; y: number };
   /** The touch of a touch press, so other fingers' touch events are left alone */
   touchId?: number;
 }
@@ -111,6 +113,7 @@ function handlePointerDown(event: PointerEvent): void {
     mainButton: event.button === 0,
     activated: false,
     released: false,
+    point: { x: event.clientX, y: event.clientY },
   };
 }
 
@@ -140,7 +143,9 @@ function handlePointerCancel(event: PointerEvent): void {
 function handleMouse(event: MouseEvent): void {
   const owned = presses.owned;
   if (!owned || presses.activating) return;
-  if (event.type === 'mousemove' && owned.released) return;
+  // Moves belong to a mouse or pen press while it is down. A touch press makes no mouse moves
+  // until it is released, so any during it come from another mouse and are the page's.
+  if (event.type === 'mousemove' && (owned.released || owned.pointerType === 'touch')) return;
   stopEvent(event);
   // No click follows a middle or right press. A middle press ends with auxclick. A right press
   // ends with its contextmenu after release, as on Windows, where auxclick comes first;
@@ -151,21 +156,34 @@ function handleMouse(event: MouseEvent): void {
   if (ends) endOwnedPress();
 }
 
-function touchIds(event: TouchEvent): number[] {
-  return Array.from(event.changedTouches ?? [], (touch) => touch.identifier);
+/** The changed touch nearest to `point`: the press's own when fingers land together */
+function nearestTouch(touches: readonly Touch[], point: { x: number; y: number }): Touch {
+  const distance = (touch: Touch) => Math.hypot(touch.clientX - point.x, touch.clientY - point.y);
+  return touches.reduce((nearest, touch) =>
+    distance(touch) < distance(nearest) ? touch : nearest
+  );
 }
 
-// Touch events are stopped but not canceled: canceling them would cancel the press.
+/**
+ * Touch events are stopped but not canceled: canceling them would cancel the press. An event
+ * is stopped only when every touch it changes is the press's. One that also carries another
+ * finger reaches the page, which then sees the bar touch too rather than miss its own finger.
+ */
 function handleTouch(event: TouchEvent): void {
   const owned = presses.owned;
   if (!owned || owned.pointerType !== 'touch') return;
-  const ids = touchIds(event);
-  // The first touchstart after an owned pointerdown is that press's touch.
-  if (event.type === 'touchstart' && !owned.released && owned.touchId === undefined) {
-    owned.touchId = ids[0];
+  const touches = Array.from(event.changedTouches ?? []);
+  // The first touchstart after an owned pointerdown carries that press's touch.
+  if (
+    event.type === 'touchstart' &&
+    !owned.released &&
+    owned.touchId === undefined &&
+    touches.length
+  ) {
+    owned.touchId = nearestTouch(touches, owned.point).identifier;
   }
   // Without touch identifiers (synthetic events) every touch event counts as the press's.
-  if (owned.touchId === undefined || !ids.length || ids.includes(owned.touchId)) {
+  if (owned.touchId === undefined || touches.every((touch) => touch.identifier === owned.touchId)) {
     event.stopImmediatePropagation();
   }
 }
