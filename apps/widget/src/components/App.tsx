@@ -2,10 +2,11 @@ import { FunctionComponent, JSX } from 'preact';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'preact/hooks';
 import { WidgetConfig } from '../config.js';
 import { WidgetLauncherButton } from './WidgetLauncherButton.js';
-import { WidgetDialog, FormData } from './WidgetDialog.js';
+import { WidgetDialog, FormData, LIVE_ANNOTATION_TAB } from './WidgetDialog.js';
 import { VideoCaptureBar } from './VideoCaptureBar.js';
 import type { CaptureBarPosition } from './CaptureBar.js';
 import { ScreenshotCaptureBar } from './ScreenshotCaptureBar.js';
+import { LiveAnnotationPass, type LiveAnnotationCaptureOptions } from './LiveAnnotationPass.js';
 import {
   shouldSkipRecordingConsent,
   shouldSkipScreenshotConsent,
@@ -14,7 +15,12 @@ import {
 import { Toast, ToastType } from './ui';
 import { AnnotationCanvas } from '../annotate/AnnotationCanvas.js';
 import { CapturedMedia } from './ScreenshotManager.js';
-import { captureScreenshot, type ScreenCaptureSession } from '../capture/screenshot.js';
+import {
+  captureScreenshot,
+  captureScreenshotWithArea,
+  type ScreenCaptureSession,
+} from '../capture/screenshot.js';
+import { captureLiveAnnotation, type LiveMark } from '../capture/live-annotation.js';
 import { dataUrlToBlob } from '../lib/data-url.js';
 import { loadImageSize } from '../lib/image.js';
 import { captureContext, clearUserActivity } from '../capture/context.js';
@@ -23,6 +29,10 @@ import { submitReport } from '../api/submit.js';
 import { createSubmissionId } from '../api/submit-form.js';
 import { draftStorage } from '../storage/draft-storage.js';
 import { recordingStore } from '../storage/recording-store.js';
+import {
+  liveAnnotationSession,
+  type PersistedLiveAnnotationPass,
+} from '../storage/live-annotation-session.js';
 import { useEffectiveTheme } from '../hooks/use-effective-theme.js';
 import { useScreenRecording, type RecordingDependencies } from '../hooks/use-screen-recording.js';
 import {
@@ -35,7 +45,15 @@ import { useLocale } from '../hooks/use-locale.js';
 import { getLocale, t } from '../i18n/index.js';
 import { cn } from '../lib/utils.js';
 
-type WidgetStep = 'closed' | 'form' | 'annotating' | 'recording' | 'screenshot' | 'success';
+type WidgetStep =
+  'closed' | 'form' | 'annotating' | 'recording' | 'screenshot' | 'marking' | 'success';
+
+interface LivePassStart {
+  /** A pass restored from sessionStorage after a full page load */
+  initial: PersistedLiveAnnotationPass | null;
+  /** Whether the dialog was open when the pass started, so Cancel returns to it */
+  fromDialog: boolean;
+}
 
 const BYTES_PER_MB = 1024 * 1024;
 const RECORDING_ID_PREFIX = 'recording-';
@@ -43,6 +61,10 @@ const MAX_RECOVERIES_PER_RUN = 5;
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function followLink(href: string): void {
+  window.location.assign(href);
 }
 
 function recordingSessionId(item: CapturedMedia): string | null {
@@ -127,10 +149,13 @@ type AppDependencies = {
   WidgetDialog: typeof WidgetDialog;
   AnnotationCanvas: typeof AnnotationCanvas;
   captureScreenshot: typeof captureScreenshot;
+  captureScreenshotWithArea: typeof captureScreenshotWithArea;
   captureContext: typeof captureContext;
   submitReport: typeof submitReport;
   clearUserActivity: typeof clearUserActivity;
   isRecordingSupported: typeof isRecordingSupported;
+  /** Follows a link after "Capture first" saved the pass */
+  navigate: (href: string) => void;
 } & RecordingDependencies &
   ScreenshotCaptureBarDependencies;
 
@@ -143,11 +168,13 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const WidgetDialogComponent = deps?.WidgetDialog ?? WidgetDialog;
   const AnnotationCanvasComponent = deps?.AnnotationCanvas ?? AnnotationCanvas;
   const captureScreenshotFn = deps?.captureScreenshot ?? captureScreenshot;
+  const captureScreenshotWithAreaFn = deps?.captureScreenshotWithArea ?? captureScreenshotWithArea;
   const captureContextFn = deps?.captureContext ?? captureContext;
   const submitReportFn = deps?.submitReport ?? submitReport;
   const clearUserActivityFn = deps?.clearUserActivity ?? clearUserActivity;
   const isRecordingSupportedFn = deps?.isRecordingSupported ?? isRecordingSupported;
   const recordingStoreFn = deps?.recordingStore ?? recordingStore;
+  const navigateFn = deps?.navigate ?? followLink;
   useLocale();
   const effectiveTheme = useEffectiveTheme(config.theme);
   const [step, setStep] = useState<WidgetStep>('closed');
@@ -166,6 +193,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
   // Lifted state for Modal persistence across screenshot capture
   const [activeTab, setActiveTab] = useState('details');
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const [livePass, setLivePass] = useState<LivePassStart | null>(null);
   const [formData, setFormData] = useState<FormData>(() => getInitialFormData(config));
   const formDataRef = useRef(formData);
   formDataRef.current = formData;
@@ -388,7 +418,10 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           formDataRef.current = restoredFormData;
           mediaRef.current = nextMedia;
           setFormData(restoredFormData);
-          setActiveTab(nextMedia.length > draft.media.length ? 'media' : draft.activeTab);
+          // A capture made while the dialog was closed chose the tab that shows its result.
+          setActiveTab(
+            nextMedia.length > draft.media.length ? activeTabRef.current : draft.activeTab
+          );
           setMedia(nextMedia);
         }
         draftLoadedRef.current = true;
@@ -398,7 +431,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   }, [step, draftLoaded, draftStorageReady, config.apiKey, config.reporterEmail]);
 
   const handleOpenWidget = useCallback(() => {
-    if (isRecordingStep || stepRef.current === 'screenshot') return;
+    if (isRecordingStep || stepRef.current === 'screenshot' || stepRef.current === 'marking') {
+      return;
+    }
     setHasPendingRecording(false);
     setStep('form');
     if (draftStorageReady) void recoverPendingRecordings();
@@ -593,7 +628,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   useEffect(() => {
     const handleOpen = () => handleOpenWidget();
     const handleClose = () => {
-      if (isCapturingRef.current) return;
+      // Only Cancel in the marking bar discards a Live annotation pass.
+      if (isCapturingRef.current || stepRef.current === 'marking') return;
       if (isRecordingStep) {
         stopRecordingFlow();
         return;
@@ -659,6 +695,165 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   }, [handleExternalCapture]);
 
   useCaptureShortcut(config.captureShortcut, handleExternalCapture);
+
+  // A pass that was in progress before a full page load opens again.
+  useEffect(() => {
+    const stored = liveAnnotationSession.load(config.apiKey);
+    if (!stored) return;
+    if (!config.enableLiveAnnotation) {
+      liveAnnotationSession.clear(config.apiKey);
+      return;
+    }
+    if (stepRef.current !== 'closed') return;
+    setLivePass({ initial: stored, fromDialog: false });
+    setStep('marking');
+  }, [config.apiKey, config.enableLiveAnnotation]);
+
+  const startingLivePassRef = useRef(false);
+  const handleStartLiveAnnotation = useCallback(async () => {
+    if (!config.enableLiveAnnotation || isCapturingRef.current) return;
+    if (startingLivePassRef.current) return;
+    const current = stepRef.current;
+    if (current !== 'closed' && current !== 'form') return;
+    setOversizedCapture(null);
+    // Keep what the reporter typed if the page reloads during the pass. A draft that cannot be
+    // saved keeps the dialog open, so nothing typed is put at risk.
+    if (current === 'form' && draftLoadedRef.current) {
+      startingLivePassRef.current = true;
+      try {
+        // Edits made while a save is pending are saved as well before marking starts.
+        let saved = null as { formData: FormData; media: CapturedMedia[] } | null;
+        while (
+          stepRef.current === 'form' &&
+          (saved?.formData !== formDataRef.current || saved?.media !== mediaRef.current)
+        ) {
+          saved = { formData: formDataRef.current, media: mediaRef.current };
+          await draftStorage.save(
+            config.apiKey,
+            saved.formData,
+            LIVE_ANNOTATION_TAB,
+            saved.media,
+            config.reporterEmail
+          );
+        }
+      } catch (error) {
+        console.error('[BugPin] Failed to save draft:', error);
+        setToast({ message: t('toast.error.draftSave'), type: 'error' });
+        return;
+      } finally {
+        startingLivePassRef.current = false;
+      }
+      if (stepRef.current !== 'form') return;
+    }
+    setLivePass({ initial: null, fromDialog: current === 'form' });
+    setStep('marking');
+  }, [config.apiKey, config.enableLiveAnnotation, config.reporterEmail]);
+
+  const handleCancelLiveAnnotation = useCallback(() => {
+    liveAnnotationSession.clear(config.apiKey);
+    setOversizedCapture(null);
+    const fromDialog = livePass?.fromDialog ?? false;
+    setLivePass(null);
+    if (fromDialog) setActiveTab(LIVE_ANNOTATION_TAB);
+    setStep(fromDialog ? 'form' : 'closed');
+  }, [config.apiKey, livePass]);
+
+  /** Saves the draft with a captured pass before "Capture first" leaves the page. */
+  const saveDraftBeforeLeaving = useCallback(
+    async (nextMedia: CapturedMedia[]): Promise<boolean> => {
+      try {
+        const stored = draftLoadedRef.current
+          ? null
+          : await draftStorage.load(config.apiKey, config.reporterEmail);
+        const draftMedia = stored ? mergeDraftMedia(stored.media, nextMedia) : nextMedia;
+        const draftFormData = stored
+          ? withOfferedPriority(stored.formData, config)
+          : formDataRef.current;
+        await draftStorage.save(
+          config.apiKey,
+          draftFormData,
+          LIVE_ANNOTATION_TAB,
+          draftMedia,
+          config.reporterEmail
+        );
+        return true;
+      } catch (error) {
+        console.error('[BugPin] Failed to save draft:', error);
+        setToast({ message: t('toast.error.draftSave'), type: 'error' });
+        return false;
+      }
+    },
+    [config]
+  );
+
+  const handleCaptureLiveAnnotation = useCallback(
+    async (
+      marks: LiveMark[],
+      passUrl: string,
+      { reduce, followHref }: LiveAnnotationCaptureOptions
+    ): Promise<boolean> => {
+      isCapturingRef.current = true;
+      setIsCapturing(true);
+      // Let the bar, pins and highlights unmount so they are not part of the capture.
+      await wait(100);
+      try {
+        const { dataUrl, pageMarks } = await captureLiveAnnotation(marks, passUrl, {
+          reduce,
+          capture: captureScreenshotWithAreaFn,
+        });
+        // The page may change route while the capture waits for fonts and images. Its image
+        // would then show another page than its marks, so the pass stays open instead.
+        if (window.location.href !== passUrl) {
+          setToast({ message: t('toast.error.capture'), type: 'error' });
+          return false;
+        }
+        const blob = dataUrlToBlob(dataUrl);
+        if (blob.size > config.maxScreenshotSize) {
+          setOversizedCapture({
+            sizeMb: Math.round((blob.size / BYTES_PER_MB) * 10) / 10,
+            limitMb: Math.round(config.maxScreenshotSize / BYTES_PER_MB),
+          });
+          return false;
+        }
+        setOversizedCapture(null);
+        const size = await loadImageSize(dataUrl);
+        const item: CapturedMedia = {
+          id: `capture-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          dataUrl,
+          timestamp: new Date(),
+          annotated: false,
+          mimeType: 'image/png',
+          ...(size ?? {}),
+          pageMarks,
+        };
+        const nextMedia = [...mediaRef.current, item];
+        mediaRef.current = nextMedia;
+        setMedia(nextMedia);
+        liveAnnotationSession.clear(config.apiKey);
+        const leave = followHref ? await saveDraftBeforeLeaving(nextMedia) : false;
+        setLivePass(null);
+        setHasPendingRecording(false);
+        setActiveTab(LIVE_ANNOTATION_TAB);
+        setStep('form');
+        if (leave && followHref) navigateFn(followHref);
+        return true;
+      } catch (error) {
+        console.error('[BugPin] Failed to capture the Live annotation pass:', error);
+        setToast({ message: t('toast.error.capture'), type: 'error' });
+        return false;
+      } finally {
+        isCapturingRef.current = false;
+        setIsCapturing(false);
+      }
+    },
+    [
+      captureScreenshotWithAreaFn,
+      config.apiKey,
+      config.maxScreenshotSize,
+      navigateFn,
+      saveDraftBeforeLeaving,
+    ]
+  );
 
   const handleStartRecording = useCallback(() => {
     if (!shouldSkipRecordingConsent()) {
@@ -834,7 +1029,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       class={cn('bugpin-container', `bugpin-theme-${effectiveTheme}`)}
       style={dialogThemeVars(config, effectiveTheme)}
     >
-      {!isRecordingStep && step !== 'screenshot' && (
+      {!isRecordingStep && step !== 'screenshot' && step !== 'marking' && (
         <WidgetLauncherButton
           position={config.position}
           buttonText={config.buttonText}
@@ -904,6 +1099,18 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         />
       )}
 
+      {step === 'marking' && livePass && (
+        <LiveAnnotationPass
+          apiKey={config.apiKey}
+          preferredAttributes={config.liveAnnotationSelectorAttributes}
+          initial={livePass.initial}
+          oversizedCapture={oversizedCapture}
+          onCapture={handleCaptureLiveAnnotation}
+          onCancel={handleCancelLiveAnnotation}
+          onDismissOversizedCapture={() => setOversizedCapture(null)}
+        />
+      )}
+
       {step === 'annotating' && annotatingMedia?.dataUrl !== undefined && (
         <div class="fixed inset-0 z-top bg-black/50 flex items-center justify-center sm:p-5 animate-[fadeIn_0.2s_ease-out]">
           <div
@@ -966,6 +1173,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           onStartRecording={handleStartRecording}
           oversizedRecording={oversizedRecording}
           onDismissOversizedRecording={() => setOversizedRecording(null)}
+          liveAnnotationEnabled={config.enableLiveAnnotation}
+          onStartLiveAnnotation={handleStartLiveAnnotation}
         />
       )}
 

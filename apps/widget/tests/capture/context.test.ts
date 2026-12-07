@@ -130,7 +130,12 @@ beforeAll(async () => {
 
   configureDom();
 
-  const mod = await import('../../src/capture/context');
+  // A module instance of its own: error capture starts only once per instance, and another test
+  // file may already have started it through BugPin.init with console capture off.
+  const mod = (await import(
+    // @ts-expect-error - Query params in import for test isolation
+    '../../src/capture/context?context-test'
+  )) as typeof import('../../src/capture/context');
   captureContext = mod.captureContext;
   startErrorCapture = mod.startErrorCapture;
 

@@ -1,5 +1,5 @@
 import { toCanvas } from 'html-to-image';
-import { getViewportElement } from '../lib/page-geometry';
+import { getViewportElement, type Box } from '../lib/page-geometry';
 import { withCaptureClone } from './capture-clone';
 import { prepareClone } from './clone-preparation';
 import { copiedStyleProperties, recordCustomProperties } from './clone-styles';
@@ -24,6 +24,9 @@ export interface CaptureOptions {
   // An already shared tab stream to grab the frame from instead of opening a
   // new picker. The caller stays responsible for stopping it.
   screenCaptureSession?: ScreenCaptureSession | null;
+  // Runs after the capture's last wait, right before the page is cloned or the frame is
+  // grabbed. A caller that measures the page here measures the layout the image shows.
+  beforeRender?: () => void;
 }
 
 // Guardrails to prevent crashes
@@ -179,17 +182,19 @@ function shouldIncludeNode(node: Node): boolean {
  * Render `element` with html-to-image. BugPin's clone is prepared right before
  * serialization: its scrollbars and scroll positions match the live page and its
  * attribute names are valid XML. `viewport` is the window's scroll position when
- * the image shows only the viewport.
+ * the image shows only the viewport. `beforeRender` runs after the last wait, right
+ * before the page is recorded and cloned.
  */
 async function renderToCanvas(
   element: HTMLElement,
   options: ToCanvasOptions,
-  viewport: ScrollState | null = null
+  viewport: ScrollState | null,
+  beforeRender: (() => void) | undefined
 ): Promise<HTMLCanvasElement> {
   // A browser that cannot show scroll positions keeps the clone as html-to-image built it.
-  const positions = (await canRenderScrollPositions())
-    ? recordScrollPositions(element, viewport)
-    : null;
+  const scrollSupport = await canRenderScrollPositions();
+  beforeRender?.();
+  const positions = scrollSupport ? recordScrollPositions(element, viewport) : null;
   // html-to-image applies explicit width or height to the root clone itself.
   const rootSizeLocked = options.width !== undefined || options.height !== undefined;
   const scrollbars = recordScrollbars(element, rootSizeLocked);
@@ -210,6 +215,16 @@ async function renderToCanvas(
         filter: frames.observe(measured),
       })
   );
+}
+
+function boxOf(rect: DOMRect): Box {
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
+/** Where a scrolled area's image starts: it is rendered from its border box origin. */
+function areaOrigin(area: HTMLElement): { left: number; top: number } {
+  const { left, top } = area.getBoundingClientRect();
+  return { left, top };
 }
 
 /**
@@ -454,12 +469,42 @@ async function captureWithScreenCaptureAPI(pixelRatioOverride?: number): Promise
   }
 }
 
+/** A tab frame shows the whole window, classic scrollbars included. */
+function tabFrameArea(): Box {
+  const view = typeof window === 'undefined' ? undefined : window;
+  return { left: 0, top: 0, width: view?.innerWidth ?? 0, height: view?.innerHeight ?? 0 };
+}
+
+export interface CapturedScreenshot {
+  dataUrl: string;
+  /**
+   * The captured part of the page in viewport CSS pixels, as the page is laid out when
+   * `beforeRender` runs; the image shows exactly this box.
+   */
+  area: Box;
+  /** The window scroll offset the image shows, for captures of the visible page */
+  windowScroll?: { x: number; y: number };
+  /**
+   * How far `area` moved between the start of the capture and `beforeRender`, from scrolling
+   * during the asset waits. A box measured before the capture started lies at its position plus
+   * this shift in the coordinates of `area`.
+   */
+  shift?: { x: number; y: number };
+}
+
 /**
  * Capture screenshot of the current page using html-to-image
  * @param options Capture options
  * @returns Base64 data URL of the screenshot
  */
 export async function captureScreenshot(options: CaptureOptions = {}): Promise<string> {
+  return (await captureScreenshotWithArea(options)).dataUrl;
+}
+
+/** Like `captureScreenshot`, and also reports which part of the page the image shows. */
+export async function captureScreenshotWithArea(
+  options: CaptureOptions = {}
+): Promise<CapturedScreenshot> {
   const {
     method = 'visible',
     selector,
@@ -467,14 +512,17 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
     cacheBust,
     pixelRatioOverride,
     screenCaptureSession,
+    beforeRender,
   } = options;
 
   // Use Screen Capture API if enabled, fall back to html-to-image on failure
   if (useScreenCaptureAPI) {
     try {
-      return screenCaptureSession
+      beforeRender?.();
+      const dataUrl = screenCaptureSession
         ? await screenCaptureSession.grabFrame(pixelRatioOverride)
         : await captureWithScreenCaptureAPI(pixelRatioOverride);
+      return { dataUrl, area: tabFrameArea() };
     } catch (error) {
       console.warn(
         '[BugPin] Screen Capture API unavailable, falling back to DOM capture.',
@@ -514,6 +562,8 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
   const viewportElement = getViewportElement();
   let viewportWidth = viewportElement.clientWidth;
   let viewportHeight = viewportElement.clientHeight;
+  let visibleArea: Box = { left: 0, top: 0, width: viewportWidth, height: viewportHeight };
+  const triggerScroll = { x: scrollX, y: scrollY };
 
   const scrollSupport = method === 'visible' && (await canRenderScrollPositions());
   // Without scroll support, a scrolled area of an unscrolled window is captured by itself.
@@ -525,7 +575,46 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
     scrollY = scrolledArea.scrollTop;
     viewportWidth = scrolledArea.clientWidth;
     viewportHeight = scrolledArea.clientHeight;
+    visibleArea = { ...areaOrigin(scrolledArea), width: viewportWidth, height: viewportHeight };
   }
+  // The image keeps the scroll offsets taken above, while `beforeRender` measures the page as it
+  // is right before rendering. Scrolling or a moved area during the asset waits therefore shifts
+  // the area by the change, so it stays in the coordinates of that measurement.
+  let windowScroll = triggerScroll;
+  let pageScroll = triggerScroll;
+  const startArea = visibleArea;
+  let shift = { x: 0, y: 0 };
+  /** An element capture's box, read when its render starts and again right before it renders */
+  let elementArea: Box | null = null;
+  const renderReady = () => {
+    const liveX = window.scrollX || window.pageXOffset || 0;
+    const liveY = window.scrollY || window.pageYOffset || 0;
+    if (scrolledArea) {
+      const origin = areaOrigin(scrolledArea);
+      visibleArea = {
+        ...visibleArea,
+        left: origin.left + scrollX - scrolledArea.scrollLeft,
+        top: origin.top + scrollY - scrolledArea.scrollTop,
+      };
+      // The image shows the area by itself, so the window is wherever it is now.
+      windowScroll = { x: liveX, y: liveY };
+    } else if (method === 'visible') {
+      visibleArea = { ...visibleArea, left: scrollX - liveX, top: scrollY - liveY };
+    } else if (method === 'fullpage') {
+      pageScroll = { x: liveX, y: liveY };
+    }
+    if (method === 'element' && elementArea) {
+      const before = elementArea;
+      elementArea = boxOf(element.getBoundingClientRect());
+      shift = { x: elementArea.left - before.left, y: elementArea.top - before.top };
+    } else {
+      shift =
+        method === 'fullpage'
+          ? { x: triggerScroll.x - liveX, y: triggerScroll.y - liveY }
+          : { x: visibleArea.left - startArea.left, y: visibleArea.top - startArea.top };
+    }
+    beforeRender?.();
+  };
 
   // Hide all BugPin elements before capture (use visibility to avoid layout shift)
   const bugpinElements = document.querySelectorAll(`[${EXCLUDE_ATTRIBUTE}]`);
@@ -560,21 +649,23 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
       if (scrollSupport) {
         // The window measures in screen pixels, the clone in pixels scaled by the root's zoom.
         const zoom = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
-        const canvas = await renderToCanvas(element, toCanvasOptions, {
+        const viewport = {
           x: scrollX / zoom,
           y: scrollY / zoom,
           width: viewportWidth / zoom,
           height: viewportHeight / zoom,
-        });
-        return canvas.toDataURL('image/png');
+        };
+        const canvas = await renderToCanvas(element, toCanvasOptions, viewport, renderReady);
+        return { dataUrl: canvas.toDataURL('image/png'), area: visibleArea, windowScroll, shift };
       }
 
       // Without scroll support, render from the origin and crop to the visible area.
-      const fullCanvas = await renderToCanvas(element, {
-        ...toCanvasOptions,
-        width: scrollX + viewportWidth,
-        height: scrollY + viewportHeight,
-      });
+      const fullCanvas = await renderToCanvas(
+        element,
+        { ...toCanvasOptions, width: scrollX + viewportWidth, height: scrollY + viewportHeight },
+        null,
+        renderReady
+      );
 
       const croppedCanvas = document.createElement('canvas');
       croppedCanvas.width = viewportWidth * dpr;
@@ -602,7 +693,12 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
         viewportHeight * dpr // dest height
       );
 
-      return croppedCanvas.toDataURL('image/png');
+      return {
+        dataUrl: croppedCanvas.toDataURL('image/png'),
+        area: visibleArea,
+        windowScroll,
+        shift,
+      };
     }
 
     // For fullpage mode: capture the entire document
@@ -633,12 +729,17 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
         filter: shouldIncludeNode,
       };
 
-      const canvas = await renderToCanvas(element, toCanvasOptions);
-      return canvas.toDataURL('image/png');
+      const canvas = await renderToCanvas(element, toCanvasOptions, null, renderReady);
+      return {
+        dataUrl: canvas.toDataURL('image/png'),
+        area: { left: -pageScroll.x, top: -pageScroll.y, width: fullWidth, height: fullHeight },
+        shift,
+      };
     }
 
     // For element mode: capture the specific element
     const rect = element.getBoundingClientRect();
+    elementArea = boxOf(rect);
     const dpr = getSafePixelRatio(rect.width, rect.height, 'element', pixelRatioOverride);
     const bgColor = getBackgroundColor();
 
@@ -650,8 +751,8 @@ export async function captureScreenshot(options: CaptureOptions = {}): Promise<s
       filter: shouldIncludeNode,
     };
 
-    const canvas = await renderToCanvas(element, toCanvasOptions);
-    return canvas.toDataURL('image/png');
+    const canvas = await renderToCanvas(element, toCanvasOptions, null, renderReady);
+    return { dataUrl: canvas.toDataURL('image/png'), area: elementArea, shift };
   } finally {
     // Restore visibility of all BugPin elements
     bugpinElements.forEach((el) => {

@@ -104,11 +104,13 @@ function clampToViewport(bar: HTMLElement, x: number, y: number): CaptureBarPosi
 /**
  * Drag, viewport clamping and top-layer handling shared by the capture bars.
  * `layoutKeys` re-clamps the bar whenever its content (and thus its size) changes.
+ * A bar inside another top-layer element passes `ownTopLayer: false` and has no `popover`.
  */
 export function useCaptureBar(
   position: CaptureBarPosition | null,
   onPositionChange: (position: CaptureBarPosition) => void,
-  layoutKeys: readonly unknown[]
+  layoutKeys: readonly unknown[],
+  ownTopLayer = true
 ) {
   const barRef = useRef<HTMLDivElement>(null);
   const dragOffsetRef = useRef<{ x: number; y: number } | null>(null);
@@ -128,8 +130,8 @@ export function useCaptureBar(
   }, [onPositionChange, ...layoutKeys]);
 
   useEffect(() => {
-    barRef.current?.showPopover?.();
-  }, []);
+    if (ownTopLayer) barRef.current?.showPopover?.();
+  }, [ownTopLayer]);
 
   const handlePointerDown = useCallback((event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const bar = barRef.current;

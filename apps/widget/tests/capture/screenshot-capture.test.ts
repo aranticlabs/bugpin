@@ -287,6 +287,67 @@ describe('captureScreenshot', () => {
     expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 800, 600);
   });
 
+  it('runs beforeRender once images have loaded and before the page is rendered', async () => {
+    const { html } = setupDom();
+    const events = new EventTarget();
+    const image = Object.assign(new FakeElement('img'), {
+      complete: false,
+      decode: () => Promise.resolve(),
+      addEventListener: (type: string, listener: EventListener) =>
+        events.addEventListener(type, listener),
+      removeEventListener: (type: string, listener: EventListener) =>
+        events.removeEventListener(type, listener),
+    });
+    html.querySelectorAll = (selector: string) => (selector === 'img' ? [image] : []);
+    const order: string[] = [];
+    toCanvasSpy.mockImplementationOnce(async (_element, options) => {
+      order.push('render');
+      lastOptions = options;
+      return { toDataURL: () => 'data:image/png;base64,stub' };
+    });
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const pending = captureScreenshotWithArea({
+      method: 'visible',
+      beforeRender: () => order.push('beforeRender'),
+    });
+    await new Promise((resolve) => originalSetTimeout(resolve, 0));
+    order.push('image loaded');
+    events.dispatchEvent(new Event('load'));
+    await pending;
+
+    expect(order).toEqual(['image loaded', 'beforeRender', 'render']);
+  });
+
+  it('runs beforeRender after the scroll-support probe that renders the page', async () => {
+    setupDom();
+    resetScrollSupport();
+    // The probe decodes an image of its own; a failed probe is not kept, so rendering probes again.
+    const probes = { started: 0, done: 0 };
+    globalThis.Image = class {
+      src = '';
+      decode() {
+        probes.started += 1;
+        return new Promise<void>((resolve) =>
+          originalSetTimeout(() => {
+            probes.done += 1;
+            resolve();
+          }, 5)
+        );
+      }
+    } as unknown as typeof Image;
+    let atMeasure = { started: 0, done: 0 };
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    await captureScreenshotWithArea({
+      method: 'visible',
+      beforeRender: () => (atMeasure = { ...probes }),
+    });
+
+    expect(probes.started).toBe(2);
+    expect(atMeasure).toEqual(probes);
+  });
+
   it('grabs the frame from an open screen capture session without a new picker', async () => {
     let pickerOpened = false;
     globalThis.navigator = {
@@ -435,6 +496,67 @@ describe('captureScreenshot', () => {
     expect(filter(widget)).toBe(false);
   });
 
+  it('reports the viewport as the captured area of a visible capture', async () => {
+    setupDom();
+    const { captureScreenshot, captureScreenshotWithArea } =
+      await import('../../src/capture/screenshot');
+
+    expect(await captureScreenshotWithArea({ method: 'visible' })).toEqual({
+      dataUrl: 'data:image/png;base64,stub',
+      area: { left: 0, top: 0, width: 800, height: 600 },
+      windowScroll: { x: 0, y: 0 },
+      shift: { x: 0, y: 0 },
+    });
+    // Existing callers still receive only the data URL.
+    expect(await captureScreenshot({ method: 'visible' })).toBe('data:image/png;base64,stub');
+  });
+
+  it('shifts the area by a window scroll during the asset waits', async () => {
+    setupDom();
+    const view = window as unknown as { scrollX: number; scrollY: number };
+    view.scrollY = 100;
+    // Scroll anchoring moves the window from 100 to 160 while a font loads.
+    const fakeDocument = globalThis.document as unknown as { fonts: object };
+    fakeDocument.fonts = {
+      get ready() {
+        view.scrollY = 160;
+        return Promise.resolve();
+      },
+    };
+    let measuredScroll = 0;
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const result = await captureScreenshotWithArea({
+      method: 'visible',
+      beforeRender: () => (measuredScroll = view.scrollY),
+    });
+
+    expect(measuredScroll).toBe(160);
+    // The image shows the page at 100: what is measured at y lies at y + 60 in the image.
+    expect(result.area).toEqual({ left: 0, top: -60, width: 800, height: 600 });
+    expect(result.windowScroll).toEqual({ x: 0, y: 100 });
+    expect(result.shift).toEqual({ x: 0, y: -60 });
+  });
+
+  it('reports a full-page area and shift for a window scroll during the asset waits', async () => {
+    setupDom();
+    const view = window as unknown as { scrollY: number };
+    view.scrollY = 100;
+    const fakeDocument = globalThis.document as unknown as { fonts: object };
+    fakeDocument.fonts = {
+      get ready() {
+        view.scrollY = 160;
+        return Promise.resolve();
+      },
+    };
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const result = await captureScreenshotWithArea({ method: 'fullpage' });
+
+    expect(result.area.top).toBe(-160);
+    expect(result.shift).toEqual({ x: 0, y: -60 });
+  });
+
   it('renders only the viewport when the browser can show scroll positions', async () => {
     setupDom();
     Object.assign(globalThis.window, { scrollX: 40, scrollY: 300 });
@@ -531,6 +653,87 @@ describe('captureScreenshot', () => {
       expect(drawn[drawn.length - 1]?.slice(0, 4)).toEqual([0, 240, 800, 600]);
     });
 
+    it('reports the area it captured, so marks can be placed on its image', async () => {
+      const { area } = setupScrolledArea(false);
+      area.getBoundingClientRect = () => ({
+        width: 404,
+        height: 304,
+        top: 80,
+        left: 50,
+        right: 454,
+        bottom: 384,
+      });
+      const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+      const result = await captureScreenshotWithArea({ method: 'visible' });
+
+      expect(result).toEqual({
+        dataUrl: 'data:image/png;base64,stub',
+        area: { left: 50, top: 80, width: 400, height: 300 },
+        windowScroll: { x: 0, y: 0 },
+        shift: { x: 0, y: 0 },
+      });
+    });
+
+    it('shifts the area by a scroll of the area during the asset waits', async () => {
+      const { area, drawn } = setupScrolledArea(false);
+      area.getBoundingClientRect = () => ({
+        width: 404,
+        height: 304,
+        top: 80,
+        left: 50,
+        right: 454,
+        bottom: 384,
+      });
+      // The area scrolls from 120 to 180 while a font loads.
+      const fakeDocument = globalThis.document as unknown as { fonts: object };
+      fakeDocument.fonts = {
+        get ready() {
+          area.scrollTop = 180;
+          return Promise.resolve();
+        },
+      };
+      const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+      const result = await captureScreenshotWithArea({ method: 'visible' });
+
+      // The image still shows the area at 120, which is 60px above where the live page is now.
+      expect(drawn[drawn.length - 1]?.slice(0, 4)).toEqual([0, 240, 800, 600]);
+      expect(result.area).toEqual({ left: 50, top: 20, width: 400, height: 300 });
+      expect(result.shift).toEqual({ x: 0, y: -60 });
+    });
+
+    it('reads the area where it is when rendering, after the asset waits', async () => {
+      const { area } = setupScrolledArea(false);
+      let top = 80;
+      area.getBoundingClientRect = () => ({
+        width: 404,
+        height: 304,
+        top,
+        left: 50,
+        right: 454,
+        bottom: top + 304,
+      });
+      // A font that loads during the wait moves the area down by 40px.
+      const fakeDocument = globalThis.document as unknown as { fonts: object };
+      fakeDocument.fonts = {
+        get ready() {
+          top = 120;
+          return Promise.resolve();
+        },
+      };
+      let measuredTop = 0;
+      const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+      const result = await captureScreenshotWithArea({
+        method: 'visible',
+        beforeRender: () => (measuredTop = top),
+      });
+
+      expect(measuredTop).toBe(120);
+      expect(result.area).toEqual({ left: 50, top: 120, width: 400, height: 300 });
+    });
+
     it('captures the whole viewport with scroll support', async () => {
       const { html } = setupScrolledArea(true);
       const { captureScreenshot } = await import('../../src/capture/screenshot');
@@ -588,6 +791,29 @@ describe('captureScreenshot', () => {
 
     await captureScreenshot({ method: 'element', selector: '#target' });
     expect(toCanvasSpy).toHaveBeenCalledWith(selectorElement, expect.any(Object));
+  });
+
+  it('reports where the element is when it renders, after the scroll-support probe', async () => {
+    const selectorElement = new FakeElement('div', 'target');
+    setupDom({ selectorElement });
+    let top = 100;
+    selectorElement.getBoundingClientRect = () =>
+      ({ left: 10, top, width: 200, height: 50, right: 210, bottom: top + 50 }) as DOMRect;
+    resetScrollSupport();
+    // The page scrolls while the probe decodes its image, moving the element up by 30px.
+    globalThis.Image = class {
+      src = '';
+      decode() {
+        top = 70;
+        return Promise.resolve();
+      }
+    } as unknown as typeof Image;
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const result = await captureScreenshotWithArea({ method: 'element', selector: '#target' });
+
+    expect(result.area).toEqual({ left: 10, top: 70, width: 200, height: 50 });
+    expect(result.shift).toEqual({ x: 0, y: -30 });
   });
 
   it('throws for missing or invalid element selector', async () => {

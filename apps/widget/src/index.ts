@@ -2,7 +2,7 @@ import { h, render } from 'preact';
 import { DEFAULT_RECORDING_QUALITY } from '@shared/recording-quality.js';
 import type { LocaleCode } from '@shared/types';
 import { App } from './components/App.js';
-import { WidgetConfig, defaultConfig } from './config.js';
+import { WidgetConfig, defaultConfig, liveAnnotationConfigFrom } from './config.js';
 import {
   configureManualLock,
   getLocale,
@@ -135,6 +135,7 @@ async function fetchConfig(
             : undefined,
           maxRecordingDurationSeconds: cfg.maxRecordingDurationSeconds ?? 180,
           recordingQuality: cfg.recordingQuality ?? DEFAULT_RECORDING_QUALITY,
+          ...liveAnnotationConfigFrom(cfg),
           language: cfg.language,
         };
       }
@@ -336,6 +337,10 @@ const BugPin = {
       maxRecordingDurationSeconds: fetchedConfig.maxRecordingDurationSeconds ?? 180,
       recordingQuality: fetchedConfig.recordingQuality ?? DEFAULT_RECORDING_QUALITY,
       userActivityCapture: fetchedConfig.userActivityCapture ?? 'disabled',
+      enableLiveAnnotation: fetchedConfig.enableLiveAnnotation ?? true,
+      liveAnnotationSelectorAttributes:
+        fetchedConfig.liveAnnotationSelectorAttributes ??
+        defaultConfig.liveAnnotationSelectorAttributes,
     };
     createWidget(fullConfig, { initLanguage });
   },
