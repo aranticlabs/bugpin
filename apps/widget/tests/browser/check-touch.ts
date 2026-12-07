@@ -100,13 +100,17 @@ async function driveLiveAnnotationHostModal(page: Page) {
 
   // Cancel unmounts the pass before the browser sends the click of the press, and that click
   // must not reach the host modal's backdrop under the bar.
+  // A slow press, held past the wait for a trailing click, still belongs to the bar.
   const cancel = await check.center('Cancel');
-  await page.mouse.click(cancel.x, cancel.y);
+  await page.mouse.move(cancel.x, cancel.y);
+  await page.mouse.down();
+  await page.waitForTimeout(800);
+  await page.mouse.up();
   await page.waitForTimeout(100);
   expectState(
     await check.state(),
     { canceled: 1, hostClicks: 1, backdropClicks: 0, layer: undefined },
-    'Cancel by mouse'
+    'Cancel by a held mouse press'
   );
 
   await check.restart();

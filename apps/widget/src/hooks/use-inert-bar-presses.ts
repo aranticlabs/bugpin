@@ -1,8 +1,15 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { controlAtPoint, eventPoint, hasHostModal } from '../lib/live-annotation-dom.js';
+import {
+  controlAtPoint,
+  eventPoint,
+  hasHostModal,
+  isLiveAnnotationUiEvent,
+} from '../lib/live-annotation-dom.js';
 
-/** How long a press may take to produce its click; after that a click is a new one */
-const OWNED_PRESS_MS = 600;
+/** How long a released press may take to produce its click; after that a click is a new one */
+const TRAILING_CLICK_MS = 600;
+/** The right mouse button, whose press ends with contextmenu rather than auxclick on Windows */
+const SECONDARY_BUTTON = 2;
 
 const MOUSE_EVENTS = ['mousedown', 'mouseup', 'auxclick', 'contextmenu'] as const;
 const TOUCH_EVENTS = ['touchstart', 'touchend', 'touchcancel'] as const;
@@ -14,10 +21,14 @@ type ControlFinder = (event: PointerEvent) => HTMLButtonElement | null;
 interface OwnedPress {
   pointerId: number;
   control: HTMLButtonElement;
-  /** Only the primary button activates the control */
-  primary: boolean;
+  /** Only the main button activates the control */
+  mainButton: boolean;
   activated: boolean;
-  timer: ReturnType<typeof setTimeout>;
+  /** A press that is still down has no timeout; release starts the wait for its click. */
+  released: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  /** The touch of a touch press, so other fingers' touch events are left alone */
+  touchId?: number;
 }
 
 /**
@@ -52,7 +63,7 @@ function isOver(control: Element, event: Event): boolean {
 }
 
 function releaseOwnedPress(): void {
-  if (presses.owned) clearTimeout(presses.owned.timer);
+  if (presses.owned?.timer !== undefined) clearTimeout(presses.owned.timer);
   presses.owned = null;
 }
 
@@ -71,11 +82,18 @@ function activate(control: HTMLButtonElement): void {
   }
 }
 
+function release(owned: OwnedPress): void {
+  owned.released = true;
+  if (owned.timer === undefined) owned.timer = setTimeout(endOwnedPress, TRAILING_CLICK_MS);
+}
+
 function handlePointerDown(event: PointerEvent): void {
+  // Another finger while an owned press is down belongs to the page and changes nothing.
+  if (presses.owned && !presses.owned.released && !event.isPrimary) return;
   // A new press ends the previous one, whose click may never come.
   releaseOwnedPress();
   const finder = presses.finders[presses.finders.length - 1];
-  const control = finder?.(event) ?? null;
+  const control = event.isPrimary ? (finder?.(event) ?? null) : null;
   if (!control) {
     uninstallWhenIdle();
     return;
@@ -84,9 +102,9 @@ function handlePointerDown(event: PointerEvent): void {
   presses.owned = {
     pointerId: event.pointerId,
     control,
-    primary: event.button === 0 && event.isPrimary,
+    mainButton: event.button === 0,
     activated: false,
-    timer: setTimeout(endOwnedPress, OWNED_PRESS_MS),
+    released: false,
   };
 }
 
@@ -98,26 +116,50 @@ function handlePointerUp(event: PointerEvent): void {
   const owned = presses.owned;
   if (!owned || !isOwned(event)) return;
   stopEvent(event);
-  if (owned.primary && !owned.activated && isOver(owned.control, event)) {
+  release(owned);
+  if (owned.mainButton && !owned.activated && isOver(owned.control, event)) {
     owned.activated = true;
     activate(owned.control);
   }
 }
 
 function handlePointerCancel(event: PointerEvent): void {
-  if (isOwned(event)) event.stopImmediatePropagation();
+  const owned = presses.owned;
+  if (!owned || !isOwned(event)) return;
+  event.stopImmediatePropagation();
+  release(owned);
 }
 
 function handleMouse(event: MouseEvent): void {
-  if (!presses.owned || presses.activating) return;
+  const owned = presses.owned;
+  if (!owned || presses.activating) return;
   stopEvent(event);
-  // A middle or right press ends with auxclick: no click follows it.
-  if (event.type === 'auxclick') endOwnedPress();
+  // No click follows a middle or right press. A middle press ends with auxclick. A right press
+  // ends with its contextmenu after release, as on Windows, where auxclick comes first;
+  // elsewhere contextmenu comes at press time and the release timeout ends it.
+  const ends =
+    (event.type === 'auxclick' && event.button !== SECONDARY_BUTTON) ||
+    (event.type === 'contextmenu' && owned.released);
+  if (ends) endOwnedPress();
+}
+
+function touchIds(event: TouchEvent): number[] {
+  return Array.from(event.changedTouches ?? [], (touch) => touch.identifier);
 }
 
 // Touch events are stopped but not canceled: canceling them would cancel the press.
 function handleTouch(event: TouchEvent): void {
-  if (presses.owned) event.stopImmediatePropagation();
+  const owned = presses.owned;
+  if (!owned) return;
+  const ids = touchIds(event);
+  // The first touchstart after an owned pointerdown is that press's touch.
+  if (event.type === 'touchstart' && !owned.released && owned.touchId === undefined) {
+    owned.touchId = ids[0];
+  }
+  // Without touch identifiers (synthetic events) every touch event counts as the press's.
+  if (owned.touchId === undefined || !ids.length || ids.includes(owned.touchId)) {
+    event.stopImmediatePropagation();
+  }
 }
 
 /**
@@ -141,6 +183,13 @@ function handleKeyDown(): void {
   if (presses.owned) endOwnedPress();
 }
 
+/** A release outside the window never arrives, so a press still down ends when focus leaves. */
+function handleBlur(event: FocusEvent): void {
+  if (event.target === presses.target && presses.owned && !presses.owned.released) {
+    endOwnedPress();
+  }
+}
+
 function listen(target: Window, add: boolean): void {
   const method = add ? target.addEventListener : target.removeEventListener;
   const on = <K extends keyof WindowEventMap>(
@@ -155,6 +204,7 @@ function listen(target: Window, add: boolean): void {
   TOUCH_EVENTS.forEach((type) => on(type, handleTouch));
   on('click', handleClick);
   on('keydown', handleKeyDown);
+  on('blur', handleBlur);
 }
 
 function install(): void {
@@ -162,6 +212,7 @@ function install(): void {
   // A new window (tests) starts from nothing.
   if (presses.target) listen(presses.target, false);
   releaseOwnedPress();
+  presses.finders = [];
   presses.target = window;
   listen(window, true);
 }
@@ -185,8 +236,8 @@ function retain(finder: ControlFinder): () => void {
  * Keeps the pass bar usable under a host modal dialog, which makes every popover inert, the bar
  * included. A press belongs to the bar if, and only if, its `pointerdown` lands on an inert bar
  * control. Every event of that press is kept from the host page, wherever it ends and whether
- * or not the control still exists, and a primary press that ends over its control activates it
- * once. Every other press is left alone. The listeners are added in a layout effect, so they
+ * or not the control still exists, and a main-button press that ends over its control activates
+ * it once. Every other press is left alone, other fingers of a multi-touch included. The listeners are added in a layout effect, so they
  * run before the pass's own `window` listeners.
  */
 export function useInertBarPresses(
@@ -202,7 +253,9 @@ export function useInertBarPresses(
       retain((event) => {
         const { layerIsModal: modal, enabled: active } = stateRef.current;
         const bar = barRef.current;
-        if (!active || modal || !bar || !hasHostModal()) return null;
+        // A bar that receives the press itself is not inert and handles it on its own.
+        if (!active || modal || !bar || isLiveAnnotationUiEvent(event)) return null;
+        if (!hasHostModal()) return null;
         const point = eventPoint(event);
         return point ? controlAtPoint(bar, point.x, point.y) : null;
       }),

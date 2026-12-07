@@ -1649,6 +1649,179 @@ describe('host modal dialogs', () => {
     expect(clickOf({ pointerId: 1, pointerType: 'touch', detail: 0 })).toBe(true);
   });
 
+  const wait = (ms: number) => new Promise((resolve) => realSetTimeout(resolve, ms));
+
+  function pointerOf(
+    type: string,
+    x: number,
+    y: number,
+    init: Partial<PointerEventInit> = {},
+    target: EventTarget = hostDialog
+  ) {
+    const event = new window.PointerEvent(type, {
+      clientX: x,
+      clientY: y,
+      button: 0,
+      isPrimary: true,
+      pointerId: 1,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      ...init,
+    });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  function recordHost(types: string[]) {
+    const seen: string[] = [];
+    for (const type of types) hostDialog.addEventListener(type, () => seen.push(type));
+    return seen;
+  }
+
+  it('keeps a press held longer than the click timeout and activates its control', async () => {
+    onCancel = mock(() => render(null, container));
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['pointerup', 'touchend', 'mouseup', 'click']);
+
+    pointerOf('pointerdown', 310, 610);
+    await wait(700);
+    pointerOf('pointerup', 310, 610);
+    touchEnd(hostDialog);
+    trailingClick(hostDialog, 310, 610);
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
+  });
+
+  it('keeps a held press that ends off its control without activating it', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['pointerup', 'touchend', 'mouseup', 'click']);
+
+    pointerOf('pointerdown', 310, 610);
+    await wait(700);
+    pointerOf('pointerup', 500, 500);
+    touchEnd(hostDialog);
+    // The trailing click may come late; the timeout only starts at release.
+    await wait(300);
+    trailingClick(hostDialog, 500, 500);
+
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
+  });
+
+  it('ends ownership a moment after the release when no click follows', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.interact'), { left: 100, top: 600, width: 60, height: 32 });
+    const seen = recordHost(['click']);
+
+    pointerOf('pointerdown', 120, 610);
+    await wait(700);
+    pointerOf('pointerup', 120, 610);
+    await wait(400);
+    // Still inside the wait for the press's click.
+    trailingClick(hostDialog, 120, 610);
+    expect(seen).toEqual([]);
+
+    pointerOf('pointerdown', 120, 610);
+    pointerOf('pointerup', 120, 610);
+    await wait(650);
+    trailingClick(hostDialog, 120, 610);
+    expect(seen).toEqual(['click']);
+  });
+
+  it('ends a press that is still down when the window loses focus', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['pointerup', 'click']);
+
+    pointerOf('pointerdown', 310, 610);
+    window.dispatchEvent(new window.FocusEvent('blur'));
+    pointerOf('pointerup', 310, 610);
+    trailingClick(hostDialog, 310, 610);
+
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(seen).toEqual(['pointerup', 'click']);
+  });
+
+  it('keeps the contextmenu of a right press from the host in Windows order', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['mouseup', 'auxclick', 'contextmenu', 'click']);
+    const mouse = (type: string) =>
+      hostDialog.dispatchEvent(
+        new window.MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: 310,
+          clientY: 610,
+          button: 2,
+          detail: 1,
+        })
+      );
+
+    pointerOf('pointerdown', 310, 610, { button: 2 });
+    pointerOf('pointerup', 310, 610, { button: 2 });
+    mouse('mouseup');
+    mouse('auxclick');
+    mouse('contextmenu');
+    expect(seen).toEqual([]);
+
+    // The contextmenu after release ended the press: the next click is the host's.
+    trailingClick(hostDialog, 50, 50);
+    expect(seen).toEqual(['mouseup', 'click']);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('leaves a second finger on the host alone and keeps the first finger on the bar', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['pointerdown', 'pointerup']);
+
+    pointerOf('pointerdown', 310, 610, { pointerId: 1, pointerType: 'touch' });
+    const second = pointerOf('pointerdown', 50, 50, {
+      pointerId: 2,
+      isPrimary: false,
+      pointerType: 'touch',
+    });
+    pointerOf('pointerup', 50, 50, { pointerId: 2, isPrimary: false, pointerType: 'touch' });
+    pointerOf('pointerup', 310, 610, { pointerId: 1, pointerType: 'touch' });
+
+    expect(second.defaultPrevented).toBe(false);
+    expect(seen).toEqual(['pointerdown', 'pointerup']);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('never takes a second finger on the bar while the first presses the host', async () => {
+    await interactWithHostModalOpenedLater();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const seen = recordHost(['pointerdown', 'pointerup', 'touchend']);
+
+    pointerOf('pointerdown', 50, 50, { pointerId: 1, pointerType: 'touch' });
+    pointerOf('pointerdown', 310, 610, { pointerId: 2, isPrimary: false, pointerType: 'touch' });
+    pointerOf('pointerup', 310, 610, { pointerId: 2, isPrimary: false, pointerType: 'touch' });
+    pointerOf('pointerup', 50, 50, { pointerId: 1, pointerType: 'touch' });
+    touchEnd(hostDialog);
+
+    expect(seen).toEqual(['pointerdown', 'pointerdown', 'pointerup', 'pointerup', 'touchend']);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('leaves a press the bar receives itself to the bar, so a control runs once', async () => {
+    await interactWithHostModalOpenedLater();
+    const cancel = button(t('liveAnnotation.bar.cancel'));
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+
+    const down = pointerOf('pointerdown', 310, 610, {}, cancel);
+    pointerOf('pointerup', 310, 610, {}, cancel);
+    trailingClick(cancel, 310, 610);
+
+    expect(down.defaultPrevented).toBe(false);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves no listener on window after passes end', async () => {
     const counts = new Map<EventListenerOrEventListenerObject, number>();
     const add = window.addEventListener.bind(window);
@@ -1679,6 +1852,32 @@ describe('host modal dialogs', () => {
     expect(leftOver()).toBeGreaterThan(0);
     trailingClick(hostDialog, 310, 610);
     expect(leftOver()).toBe(0);
+  });
+
+  it('starts from nothing when the window changes under a mounted pass', async () => {
+    await renderPass();
+    const oldContainer = container;
+    restoreDom?.();
+    restoreDom = installDom(PASS_URL);
+    globalThis.PointerEvent = window.PointerEvent;
+    container = document.body.appendChild(document.createElement('div'));
+    const counts = new Map<EventListenerOrEventListenerObject, number>();
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    window.addEventListener = ((type: string, listener: EventListener, options?: unknown) => {
+      counts.set(listener, (counts.get(listener) ?? 0) + 1);
+      add(type, listener, options as AddEventListenerOptions);
+    }) as typeof window.addEventListener;
+    window.removeEventListener = ((type: string, listener: EventListener, options?: unknown) => {
+      counts.set(listener, (counts.get(listener) ?? 0) - 1);
+      remove(type, listener, options as EventListenerOptions);
+    }) as typeof window.removeEventListener;
+
+    // The pass of the old window must not keep the new window's listeners alive.
+    await renderPass();
+    render(null, container);
+    expect(Array.from(counts.values()).filter((count) => count !== 0)).toEqual([]);
+    render(null, oldContainer);
   });
 
   it('keeps I and Escape working in Interact mode under a host modal', async () => {
