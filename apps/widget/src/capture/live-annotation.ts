@@ -34,11 +34,18 @@ export function movedPastThreshold(
   return Math.hypot(end.x - start.x, end.y - start.y) >= DRAG_THRESHOLD_PX;
 }
 
+/**
+ * The current box of a mark's element. An element without a box is not rendered, such as a menu
+ * item hidden when its menu closed, so the mark keeps its last rect instead of moving to 0,0.
+ */
+function measure(mark: LiveMark, target: Element): LiveMark {
+  const rect = target.getBoundingClientRect();
+  return { ...mark, target, rect: rect.width || rect.height ? boxOf(rect) : mark.rect };
+}
+
 /** Element marks take the current box of their element. Detached elements keep their last rect. */
 export function measureMarks(marks: readonly LiveMark[]): LiveMark[] {
-  return marks.map((mark) =>
-    mark.target?.isConnected ? { ...mark, rect: boxOf(mark.target.getBoundingClientRect()) } : mark
-  );
+  return marks.map((mark) => (mark.target?.isConnected ? measure(mark, mark.target) : mark));
 }
 
 /**
@@ -47,11 +54,9 @@ export function measureMarks(marks: readonly LiveMark[]): LiveMark[] {
  */
 export function reattachMarks(marks: readonly LiveMark[]): LiveMark[] {
   return marks.map((mark) => {
-    if (mark.target?.isConnected) {
-      return { ...mark, rect: boxOf(mark.target.getBoundingClientRect()) };
-    }
+    if (mark.target?.isConnected) return measure(mark, mark.target);
     const target = mark.element ? resolveMarkElement(mark.element) : null;
-    if (target) return { ...mark, target, rect: boxOf(target.getBoundingClientRect()) };
+    if (target) return measure(mark, target);
     const rest = { ...mark };
     delete rest.target;
     return rest;

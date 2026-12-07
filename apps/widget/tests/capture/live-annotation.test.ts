@@ -78,6 +78,23 @@ describe('measureMarks', () => {
   });
 });
 
+describe('marks on elements that are not rendered', () => {
+  it('keep their last rect instead of moving to 0,0', () => {
+    // A menu item hidden when its menu closed is connected but has no box.
+    const hidden = placeAt(document.body.appendChild(document.createElement('a')), {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    });
+    const stored = { left: 40, top: 60, width: 120, height: 30 };
+    const marks: LiveMark[] = [{ rect: stored, target: hidden }];
+
+    expect(measureMarks(marks)[0].rect).toEqual(stored);
+    expect(reattachMarks(marks)[0]).toMatchObject({ rect: stored, target: hidden });
+  });
+});
+
 describe('reattachMarks', () => {
   it('uses the live element, else the selector, else the stored rect', () => {
     document.body.innerHTML = '<button id="live">Live</button><span data-testid="total">$12</span>';
