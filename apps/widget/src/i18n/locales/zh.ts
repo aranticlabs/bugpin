@@ -102,7 +102,9 @@ const zh: WidgetCatalog = {
     '交互模式：页面照常工作，轻点不会添加标记。选择“元素”或“方框”重新标记。',
   'liveAnnotation.bar.markHint': '标记模式：点击元素或拖出一个方框。',
   'liveAnnotation.bar.markHintTouch': '标记模式：用“元素”轻点元素，或用“方框”拖出一个方框。',
-  'liveAnnotation.bar.retrySmaller': '以 1x 重试',
+  'liveAnnotation.bar.tryAgain': '重试',
+  'liveAnnotation.bar.tooLarge':
+    '标记和备注已保留。即使使用最低分辨率，截图仍为 {size}MB（上限 {limit}MB）。',
   'liveAnnotation.note.label': '标记 {number} 的备注',
   'liveAnnotation.note.placeholder': '添加备注（可选）',
   'liveAnnotation.note.save': '保存备注',
@@ -118,7 +120,7 @@ const zh: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': '删除',
   'liveAnnotation.pass.deleteMark': '删除标记 {number}',
   'liveAnnotation.pass.tooLargeHint':
-    '加上编号标记后，此标注过大，无法发送。请删除它，并在较小的浏览器窗口中重新截取页面。',
+    '即使使用最低分辨率，加上编号标记后此标注仍过大，无法发送。其标记和备注已保留。请缩小浏览器窗口，然后重新截取页面。',
   'screenshot.addMore': '添加更多',
   'screenshot.alt': '截图',
   'screenshot.badge.annotated': '已标注',

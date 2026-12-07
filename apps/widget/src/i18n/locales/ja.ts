@@ -109,7 +109,9 @@ const ja: WidgetCatalog = {
   'liveAnnotation.bar.markHint': 'マークモード: 要素をクリックするか、枠をドラッグします。',
   'liveAnnotation.bar.markHintTouch':
     'マークモード: 「要素」で要素をタップするか、「枠」で枠をドラッグします。',
-  'liveAnnotation.bar.retrySmaller': '1xで再試行',
+  'liveAnnotation.bar.tryAgain': '再試行',
+  'liveAnnotation.bar.tooLarge':
+    'マークとメモは保持されています。最も低い解像度でもスクリーンショットは{size}MBです（上限: {limit}MB）。',
   'liveAnnotation.note.label': 'マーク{number}のメモ',
   'liveAnnotation.note.placeholder': 'メモを追加（任意）',
   'liveAnnotation.note.save': 'メモを保存',
@@ -125,7 +127,7 @@ const ja: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': '削除',
   'liveAnnotation.pass.deleteMark': 'マーク{number}を削除',
   'liveAnnotation.pass.tooLargeHint':
-    '番号付きマークを含めると、この注釈は大きすぎて送信できません。削除して、小さいブラウザウィンドウでページをもう一度キャプチャしてください。',
+    '最も低い解像度でも、番号付きマークを含めたこの注釈は大きすぎて送信できません。マークとメモは保持されています。ブラウザウィンドウを小さくして、ページをもう一度キャプチャしてください。',
   'screenshot.addMore': 'さらに追加',
   'screenshot.alt': 'スクリーンショット',
   'screenshot.badge.annotated': '注釈済み',

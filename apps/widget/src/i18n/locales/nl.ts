@@ -112,7 +112,9 @@ const nl: WidgetCatalog = {
   'liveAnnotation.bar.markHint': 'Markeren: klik op een element of sleep een kader.',
   'liveAnnotation.bar.markHintTouch':
     'Markeren: tik op een element met Element of sleep een kader met Kader.',
-  'liveAnnotation.bar.retrySmaller': 'Opnieuw proberen op 1x',
+  'liveAnnotation.bar.tryAgain': 'Opnieuw proberen',
+  'liveAnnotation.bar.tooLarge':
+    'Je markeringen en notities blijven bewaard. De schermafbeelding is zelfs bij de laagste resolutie {size}MB (max. {limit}MB).',
   'liveAnnotation.note.label': 'Notitie bij markering {number}',
   'liveAnnotation.note.placeholder': 'Notitie toevoegen (optioneel)',
   'liveAnnotation.note.save': 'Notitie opslaan',
@@ -128,7 +130,7 @@ const nl: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Verwijderen',
   'liveAnnotation.pass.deleteMark': 'Markering {number} verwijderen',
   'liveAnnotation.pass.tooLargeHint':
-    'Met de genummerde markeringen is deze sessie te groot om te verzenden. Verwijder haar en leg de pagina opnieuw vast in een kleiner browservenster.',
+    'Zelfs bij de laagste resolutie is deze sessie met de genummerde markeringen te groot om te verzenden. Haar markeringen en notities blijven bewaard. Maak het browservenster kleiner en leg de pagina opnieuw vast.',
   'screenshot.addMore': 'Meer toevoegen',
   'screenshot.alt': 'Schermafbeelding',
   'screenshot.badge.annotated': 'Geannoteerd',

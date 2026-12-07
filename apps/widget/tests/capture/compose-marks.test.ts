@@ -138,6 +138,39 @@ describe('composeMarks', () => {
     restoreDom();
   });
 
+  it('scales the image down to a smaller width and places the marks on it', async () => {
+    const { context, toDataURL } = canvas;
+    const sizes: number[][] = [];
+    toDataURL.mockImplementation(function (this: HTMLCanvasElement) {
+      sizes.push([this.width, this.height]);
+      return BAKED_DATA_URL;
+    });
+    const [elementLayout] = layoutMarks(marks, WIDTH / 2, HEIGHT / 2);
+
+    await composeMarks({ dataUrl: INPUT_DATA_URL }, marks, WIDTH / 2);
+    // A width at or above the image's own never scales it up.
+    await composeMarks({ dataUrl: INPUT_DATA_URL }, [], WIDTH * 2);
+
+    expect(sizes).toEqual([
+      [WIDTH / 2, HEIGHT / 2],
+      [WIDTH, HEIGHT],
+    ]);
+    expect(context.drawImage.mock.calls[0]).toEqual([
+      expect.anything(),
+      0,
+      0,
+      WIDTH / 2,
+      HEIGHT / 2,
+    ]);
+    const { outline } = elementLayout;
+    expect(context.strokeRect.mock.calls[0]).toEqual([
+      outline.left,
+      outline.top,
+      outline.width,
+      outline.height,
+    ]);
+  });
+
   it.each(['data URL', 'Blob'])(
     'bakes PNG outlines and badges at native pixel size for %s input',
     async (representation) => {
@@ -154,7 +187,7 @@ describe('composeMarks', () => {
         expect(result).toEqual({ dataUrl: BAKED_DATA_URL });
         expect(toDataURL).toHaveBeenCalledTimes(1);
       }
-      expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0);
+      expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, WIDTH, HEIGHT);
       expect(context.setLineDash.mock.calls).toEqual([[[]], [regionLayout.outline.dash], [[]]]);
       expect(elementLayout.outline.dash).toEqual([]);
       expect(regionLayout.outline.dash).toHaveLength(2);

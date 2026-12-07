@@ -26,7 +26,7 @@ const captureScreenshotWithArea = mock(async (_options?: CaptureOptions) => ({
   area: { left: 0, top: 0, width: 800, height: 600 },
 }));
 const composeMarks = mock(
-  async (_image: MediaData, _marks: readonly PageMark[]): Promise<MediaData> => ({
+  async (_image: MediaData, _marks: readonly PageMark[], _width?: number): Promise<MediaData> => ({
     dataUrl: BAKED,
   })
 );
@@ -512,10 +512,34 @@ describe('submitting passes', () => {
     expect(uploaded).toEqual(['screenshot-0.png', 'screenshot-2.png', 'recording-1.webm']);
   });
 
-  it('keeps the clean images and shows the oversized message when a baked pass is too large', async () => {
-    composeMarks.mockImplementationOnce(async () => ({
-      blob: new Blob([new Uint8Array(2 * 1024 * 1024)], { type: 'image/png' }),
-    }));
+  const tooLarge = async () => ({
+    blob: new Blob([new Uint8Array(2 * 1024 * 1024)], { type: 'image/png' }),
+  });
+
+  it('submits a pass baked again at a lower resolution when the full-size bake is too large', async () => {
+    composeMarks.mockImplementationOnce(tooLarge);
+    await seedDraft([capturedPass('pass', 2)]);
+    await renderApp({ maxScreenshotSize: 1024 * 1024 });
+    await openDialog();
+    await submit();
+
+    // The page has pixel ratio 1, so the next step is 0.75 of its 800px width.
+    expect(composeMarks.mock.calls.map(([, bakedMarks, width]) => [bakedMarks, width])).toEqual([
+      [marks(2), undefined],
+      [marks(2), 600],
+    ]);
+    expect(dialog().oversizedPass).toBeNull();
+    const [[input]] = submitReport.mock.calls;
+    expect(input.media?.[0].dataUrl).toBe(BAKED);
+    const data = JSON.parse(buildSubmitFormData(input).formData.get('data') as string);
+    expect(data.annotations.pageMarks).toEqual([
+      { filename: 'screenshot-0.png', page, marks: marks(2) },
+    ]);
+    expect(dialog().media[0]).toMatchObject({ id: 'pass', dataUrl: CLEAN });
+  });
+
+  it('keeps the clean images and shows the oversized message when every bake is too large', async () => {
+    for (let step = 0; step < 3; step++) composeMarks.mockImplementationOnce(tooLarge);
     await seedDraft([plainScreenshot('plain'), capturedPass('pass', 2)]);
     await renderApp({ maxScreenshotSize: 1024 * 1024 });
     await openDialog();
@@ -523,6 +547,7 @@ describe('submitting passes', () => {
     await settle();
     await submit();
 
+    expect(composeMarks.mock.calls.map(([, , width]) => width)).toEqual([undefined, 600, 400]);
     expect(submitReport).not.toHaveBeenCalled();
     expect(dialog().oversizedPass).toEqual({ id: 'pass', sizeMb: 2, limitMb: 1 });
     expect(dialog().activeTab).toBe('live-annotation');

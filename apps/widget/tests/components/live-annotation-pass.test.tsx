@@ -719,7 +719,7 @@ describe('scroll hint on touch', () => {
   });
 });
 
-describe('Retry at 1x', () => {
+describe('Try again after an oversized capture', () => {
   async function oversizedPass(oversized: { sizeMb: number; limitMb: number } | null) {
     render(
       <LiveAnnotationPass
@@ -743,7 +743,7 @@ describe('Retry at 1x', () => {
 
     window.history.pushState({}, '', '/cart');
     await settle();
-    const retry = button(t('liveAnnotation.bar.retrySmaller'));
+    const retry = button(t('liveAnnotation.bar.tryAgain'));
     expect(retry.disabled).toBe(true);
     retry.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
     await settle();
@@ -751,19 +751,19 @@ describe('Retry at 1x', () => {
 
     window.history.pushState({}, '', '/checkout');
     await settle();
-    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(false);
+    expect(button(t('liveAnnotation.bar.tryAgain')).disabled).toBe(false);
   });
 
   it('is disabled once Undo or Clear leaves no marks', async () => {
     await oversizedPass({ sizeMb: 12, limitMb: 10 });
     await clickAt(10, 10, document.body, 40, 40);
     key('Enter', noteInput() as HTMLInputElement);
-    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(false);
+    expect(button(t('liveAnnotation.bar.tryAgain')).disabled).toBe(false);
 
     press(t('liveAnnotation.bar.undo'));
     await settle();
 
-    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(true);
+    expect(button(t('liveAnnotation.bar.tryAgain')).disabled).toBe(true);
   });
 
   it('does not follow a declined link on a retry after Stay', async () => {
@@ -787,11 +787,11 @@ describe('Retry at 1x', () => {
     press(t('liveAnnotation.bar.stay'));
     await settle();
 
-    press(t('liveAnnotation.bar.retrySmaller'));
+    press(t('liveAnnotation.bar.tryAgain'));
     await settle();
 
     expect(onCapture).toHaveBeenCalledTimes(2);
-    expect(onCapture.mock.calls[1][2]).toEqual({ reduce: true, followHref: undefined });
+    expect(onCapture.mock.calls[1][2]).toEqual({});
   });
 
   it('keeps the link of Capture first for the retry', async () => {
@@ -809,12 +809,11 @@ describe('Retry at 1x', () => {
 
     // The capture was too large: the pass comes back with the size notice.
     await oversizedPass({ sizeMb: 12, limitMb: 10 });
-    press(t('liveAnnotation.bar.retrySmaller'));
+    press(t('liveAnnotation.bar.tryAgain'));
     await settle();
 
     expect(onCapture).toHaveBeenCalledTimes(2);
     expect(onCapture.mock.calls[1][2]).toEqual({
-      reduce: true,
       followHref: 'https://shop.example.com/orders',
     });
   });
@@ -1201,7 +1200,6 @@ describe('link guard', () => {
 
     expect(onCapture).toHaveBeenCalledTimes(1);
     expect(onCapture.mock.calls[0][2]).toEqual({
-      reduce: false,
       followHref: 'https://shop.example.com/orders?page=2',
     });
   });
@@ -1800,7 +1798,6 @@ describe('host modal dialogs', () => {
     await settle();
     expect(onCapture).toHaveBeenCalledTimes(1);
     expect(onCapture.mock.calls[0][2]).toEqual({
-      reduce: false,
       followHref: 'https://shop.example.com/orders',
     });
   });

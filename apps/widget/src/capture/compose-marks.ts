@@ -1,4 +1,4 @@
-import type { PageMark } from '@shared/page-marks';
+import type { PageMark, PageMarkPage } from '@shared/page-marks';
 import type { MediaData } from '../api/submit-form';
 import type { Box } from '../lib/page-geometry';
 
@@ -106,9 +106,24 @@ function drawMarks(context: CanvasRenderingContext2D, layout: readonly MarkLayou
   }
 }
 
+/** Pixel ratios a pass image is reduced to, in turn, while it is over the screenshot size limit */
+const REDUCED_PIXEL_RATIOS = [1, 0.75, 0.5];
+
+/** The image widths for the reduced pixel ratios below the page's own, largest first */
+export function reducedWidths({ viewportWidth, devicePixelRatio }: PageMarkPage): number[] {
+  return REDUCED_PIXEL_RATIOS.filter((ratio) => ratio < devicePixelRatio).map((ratio) =>
+    Math.round(viewportWidth * ratio)
+  );
+}
+
+/**
+ * Draws the marks onto a copy of the image. With `width`, the copy is scaled down to that width
+ * first; the marks are normalized, so they land on the same spots.
+ */
 export async function composeMarks(
   image: MediaData,
-  marks: readonly PageMark[]
+  marks: readonly PageMark[],
+  width?: number
 ): Promise<MediaData> {
   const source = document.createElement('img');
   const canvas = document.createElement('canvas');
@@ -116,11 +131,12 @@ export async function composeMarks(
   try {
     source.src = sourceUrl;
     await source.decode();
-    canvas.width = source.naturalWidth;
-    canvas.height = source.naturalHeight;
+    const scale = Math.min(1, (width ?? Infinity) / source.naturalWidth);
+    canvas.width = Math.round(source.naturalWidth * scale);
+    canvas.height = Math.round(source.naturalHeight * scale);
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Unable to create a canvas for Live annotation');
-    context.drawImage(source, 0, 0);
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
     drawMarks(context, layoutMarks(marks, canvas.width, canvas.height));
   } finally {
     if (image.blob) URL.revokeObjectURL(sourceUrl);

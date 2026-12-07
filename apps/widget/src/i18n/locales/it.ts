@@ -110,7 +110,9 @@ const it: WidgetCatalog = {
   'liveAnnotation.bar.markHint': 'Modalità Segna: fai clic su un elemento o trascina un riquadro.',
   'liveAnnotation.bar.markHintTouch':
     'Modalità Segna: tocca un elemento con Elemento o trascina un riquadro con Riquadro.',
-  'liveAnnotation.bar.retrySmaller': 'Riprova a 1x',
+  'liveAnnotation.bar.tryAgain': 'Riprova',
+  'liveAnnotation.bar.tooLarge':
+    'I tuoi segni e le note restano. Lo screenshot è di {size}MB (max. {limit}MB) anche alla risoluzione più bassa.',
   'liveAnnotation.note.label': 'Nota per il segno {number}',
   'liveAnnotation.note.placeholder': 'Aggiungi una nota (facoltativa)',
   'liveAnnotation.note.save': 'Salva nota',
@@ -126,7 +128,7 @@ const it: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Elimina',
   'liveAnnotation.pass.deleteMark': 'Elimina segno {number}',
   'liveAnnotation.pass.tooLargeHint':
-    'Con i segni numerati questa sessione è troppo grande per essere inviata. Eliminala e acquisisci di nuovo la pagina in una finestra del browser più piccola.',
+    'Anche alla risoluzione più bassa, questa sessione con i segni numerati è troppo grande per essere inviata. I suoi segni e le note restano. Rimpicciolisci la finestra del browser e acquisisci di nuovo la pagina.',
   'screenshot.addMore': 'Aggiungi altri',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Annotato',

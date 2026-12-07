@@ -111,7 +111,9 @@ const ptBR: WidgetCatalog = {
   'liveAnnotation.bar.markHint': 'Modo Marcar: clique em um elemento ou arraste uma caixa.',
   'liveAnnotation.bar.markHintTouch':
     'Modo Marcar: toque em um elemento com Elemento ou arraste uma caixa com Caixa.',
-  'liveAnnotation.bar.retrySmaller': 'Tentar novamente em 1x',
+  'liveAnnotation.bar.tryAgain': 'Tentar novamente',
+  'liveAnnotation.bar.tooLarge':
+    'Suas marcações e notas foram mantidas. A captura de tela tem {size} MB (máx. {limit} MB) mesmo na menor resolução.',
   'liveAnnotation.note.label': 'Nota da marcação {number}',
   'liveAnnotation.note.placeholder': 'Adicione uma nota (opcional)',
   'liveAnnotation.note.save': 'Salvar nota',
@@ -127,7 +129,7 @@ const ptBR: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Excluir',
   'liveAnnotation.pass.deleteMark': 'Excluir marcação {number}',
   'liveAnnotation.pass.tooLargeHint':
-    'Com as marcações numeradas, esta sessão ficou grande demais para enviar. Exclua-a e capture a página novamente em uma janela do navegador menor.',
+    'Mesmo na menor resolução, esta sessão com as marcações numeradas ficou grande demais para enviar. Suas marcações e notas foram mantidas. Diminua a janela do navegador e capture a página novamente.',
   'screenshot.addMore': 'Adicionar mais',
   'screenshot.alt': 'Captura de tela',
   'screenshot.badge.annotated': 'Anotada',

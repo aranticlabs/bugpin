@@ -82,8 +82,6 @@ export function toPageMarks(marks: readonly LiveMark[], area: Box): PageMark[] {
 }
 
 interface CaptureLiveAnnotationOptions {
-  /** Capture at 1x, to fit the server's screenshot size limit */
-  reduce: boolean;
   capture: typeof captureScreenshotWithArea;
 }
 
@@ -94,7 +92,7 @@ interface CaptureLiveAnnotationOptions {
 export async function captureLiveAnnotation(
   marks: readonly LiveMark[],
   passUrl: string,
-  { reduce, capture }: CaptureLiveAnnotationOptions
+  { capture }: CaptureLiveAnnotationOptions
 ): Promise<{ dataUrl: string; pageMarks: CapturedPageMarks }> {
   let measured = measureMarks(marks);
   let page = snapshotPage(passUrl);
@@ -103,7 +101,6 @@ export async function captureLiveAnnotation(
   const { dataUrl, area, windowScroll, shift } = await capture({
     method: 'visible',
     useScreenCaptureAPI: false,
-    pixelRatioOverride: reduce ? 1 : undefined,
     // The capture waits for fonts and images, which can move marked elements. Measuring right
     // before it renders keeps the marks on the layout the image shows.
     beforeRender: () => {

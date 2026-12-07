@@ -111,7 +111,9 @@ const es: WidgetCatalog = {
   'liveAnnotation.bar.markHint': 'Modo Marcar: haz clic en un elemento o arrastra un recuadro.',
   'liveAnnotation.bar.markHintTouch':
     'Modo Marcar: toca un elemento con Elemento o arrastra un recuadro con Recuadro.',
-  'liveAnnotation.bar.retrySmaller': 'Reintentar a 1x',
+  'liveAnnotation.bar.tryAgain': 'Reintentar',
+  'liveAnnotation.bar.tooLarge':
+    'Tus marcas y notas se conservan. La captura ocupa {size} MB (máx. {limit} MB) incluso con la resolución más baja.',
   'liveAnnotation.note.label': 'Nota de la marca {number}',
   'liveAnnotation.note.placeholder': 'Añade una nota (opcional)',
   'liveAnnotation.note.save': 'Guardar nota',
@@ -127,7 +129,7 @@ const es: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Eliminar',
   'liveAnnotation.pass.deleteMark': 'Eliminar marca {number}',
   'liveAnnotation.pass.tooLargeHint':
-    'Con sus marcas numeradas, esta sesión es demasiado grande para enviarla. Elimínala y vuelve a capturar la página en una ventana del navegador más pequeña.',
+    'Incluso con la resolución más baja, esta sesión es demasiado grande para enviarla con sus marcas numeradas. Sus marcas y notas se conservan. Reduce la ventana del navegador y vuelve a capturar la página.',
   'screenshot.addMore': 'Añadir más',
   'screenshot.alt': 'Captura de pantalla',
   'screenshot.badge.annotated': 'Anotado',

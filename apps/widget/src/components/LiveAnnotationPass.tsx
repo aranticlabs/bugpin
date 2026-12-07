@@ -13,8 +13,6 @@ import { LiveAnnotationBar } from './LiveAnnotationBar';
 import { LiveAnnotationLayer } from './LiveAnnotationLayer';
 
 export interface LiveAnnotationCaptureOptions {
-  /** Capture at 1x after the full-size capture exceeded the screenshot size limit */
-  reduce: boolean;
   /** "Capture first" in the link guard: the URL to follow once the capture is saved */
   followHref?: string;
 }
@@ -101,8 +99,8 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   const capturingRef = useRef(false);
   const suspendedRef = useRef(pass.suspended);
   suspendedRef.current = pass.suspended;
-  /** The options of the last capture, so "Retry at 1x" keeps a link to follow */
-  const lastCaptureRef = useRef<LiveAnnotationCaptureOptions>({ reduce: false });
+  /** The options of the last capture, so "Try again" keeps a link to follow */
+  const lastCaptureRef = useRef<LiveAnnotationCaptureOptions>({});
   const capture = useCallback(
     async (options: LiveAnnotationCaptureOptions) => {
       // A suspended pass is on another page than its marks.
@@ -168,18 +166,16 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
         onTouchToolChange={pass.setTouchTool}
         onUndo={pass.undo}
         onClear={pass.requestClear}
-        onDone={() => void capture({ reduce: false })}
+        onDone={() => void capture({})}
         onCancel={pass.requestCancel}
         onConfirm={pass.confirmRow}
-        onCaptureFirst={() =>
-          void capture({ reduce: false, followHref: pass.pendingLink ?? undefined })
-        }
+        onCaptureFirst={() => void capture({ followHref: pass.pendingLink ?? undefined })}
         onStay={() => {
           // A retry after Stay must not follow the link the reporter declined.
-          lastCaptureRef.current = { ...lastCaptureRef.current, followHref: undefined };
+          lastCaptureRef.current = {};
           pass.closeRow();
         }}
-        onRetrySmaller={() => void capture({ ...lastCaptureRef.current, reduce: true })}
+        onRetry={() => void capture(lastCaptureRef.current)}
         onDismissOversizedCapture={onDismissOversizedCapture}
       />
     </LiveAnnotationLayer>

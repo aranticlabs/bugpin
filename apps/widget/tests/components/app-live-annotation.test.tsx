@@ -5,6 +5,8 @@ import type { CapturedMedia } from '../../src/components/ScreenshotManager';
 import type { WidgetConfig } from '../../src/config';
 import type { CaptureOptions } from '../../src/capture/screenshot';
 import type { Box } from '../../src/lib/page-geometry';
+import type { MediaData } from '../../src/api/submit-form';
+import type { PageMark } from '@shared/page-marks';
 import { draftStorage } from '../../src/storage/draft-storage';
 import { liveAnnotationSession } from '../../src/storage/live-annotation-session';
 import { t } from '../../src/i18n/index';
@@ -22,6 +24,13 @@ const captureScreenshotWithArea = mock(async (_options?: CaptureOptions) => ({
   area: { left: 0, top: 0, width: 800, height: 600 },
 }));
 const navigate = mock((_href: string) => undefined);
+/** Scales the capture down: a 3-byte image unless a test makes a width fit */
+const scaleDown = async (
+  _image: MediaData,
+  _marks: readonly PageMark[],
+  _width?: number
+): Promise<MediaData> => ({ dataUrl: 'data:image/png;base64,YWJj' });
+const composeMarks = mock(scaleDown);
 
 let lastDialogProps: ComponentProps<typeof WidgetDialog> | null = null;
 function dialogProps(): ComponentProps<typeof WidgetDialog> | null {
@@ -69,6 +78,7 @@ async function renderApp(overrides: Partial<WidgetConfig> = {}) {
         WidgetDialog: WidgetDialogStub,
         captureScreenshot,
         captureScreenshotWithArea,
+        composeMarks,
         navigate,
       }}
     />,
@@ -158,6 +168,8 @@ beforeEach(() => {
   lastDialogProps = null;
   captureScreenshot.mockClear();
   captureScreenshotWithArea.mockClear();
+  composeMarks.mockClear();
+  composeMarks.mockImplementation(scaleDown);
   navigate.mockClear();
 });
 
@@ -214,9 +226,9 @@ describe('finishing a pass', () => {
     expect(captureScreenshotWithArea).toHaveBeenCalledWith({
       method: 'visible',
       useScreenCaptureAPI: false,
-      pixelRatioOverride: undefined,
       beforeRender: expect.any(Function),
     });
+    expect(composeMarks).not.toHaveBeenCalled();
     expect(bar()).toBeNull();
     expect(dialogProps()?.activeTab).toBe('live-annotation');
     const [item] = dialogProps()?.media as CapturedMedia[];
@@ -240,7 +252,45 @@ describe('finishing a pass', () => {
     expect(window.sessionStorage.getItem(SESSION_KEY)).toBeNull();
   });
 
-  it('keeps the pass and its marks when the capture is too large, and retries at 1x', async () => {
+  function highDensityViewport() {
+    window.devicePixelRatio = 2;
+    Object.defineProperty(document.documentElement, 'clientWidth', { value: 800 });
+  }
+
+  it('finishes the pass at a lower resolution when the full-size capture is too large', async () => {
+    highDensityViewport();
+    // A 2-byte capture, a 3-byte image at pixel ratio 1 and a 1-byte one at 0.75
+    composeMarks.mockImplementation(async (_image, _marks, width) => ({
+      dataUrl: width === 600 ? 'data:image/png;base64,YQ==' : 'data:image/png;base64,YWJj',
+    }));
+    await renderApp({ maxScreenshotSize: 1 });
+    await openDialogAndStartPass();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'), 'Note');
+
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+
+    expect(composeMarks.mock.calls).toEqual([
+      [{ dataUrl: 'data:image/png;base64,abc' }, [], 800],
+      [{ dataUrl: 'data:image/png;base64,abc' }, [], 600],
+    ]);
+    expect(bar()).toBeNull();
+    expect(container.textContent).not.toContain(
+      t('liveAnnotation.bar.tooLarge', { size: 0, limit: 0 }).slice(0, 20)
+    );
+    const [item] = dialogProps()?.media as CapturedMedia[];
+    expect(item.dataUrl).toBe('data:image/png;base64,YQ==');
+    expect(item.pageMarks?.page.devicePixelRatio).toBe(2);
+    const [mark] = item.pageMarks?.marks ?? [];
+    expect(mark).toMatchObject({ number: 1, note: 'Note' });
+    const expected = { x: 0.125, y: 1 / 6, width: 0.1, height: 0.05 };
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      expect(mark.rect[key]).toBeCloseTo(expected[key], 10);
+    }
+  });
+
+  it('keeps the pass and its marks when even the lowest resolution is too large', async () => {
+    highDensityViewport();
     await renderApp({ maxScreenshotSize: 1 });
     await openDialogAndStartPass();
     await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
@@ -248,19 +298,19 @@ describe('finishing a pass', () => {
     press(t('liveAnnotation.bar.done'));
     await settle();
 
+    expect(composeMarks.mock.calls.map(([, , width]) => width)).toEqual([800, 600, 400]);
     expect(bar()).not.toBeNull();
     expect(pins()).toHaveLength(1);
-    expect(container.textContent).toContain(t('liveAnnotation.bar.retrySmaller'));
+    expect(container.textContent).toContain(
+      t('liveAnnotation.bar.tooLarge', { size: 0, limit: 0 })
+    );
+    expect(container.textContent).not.toContain('1x');
     expect(window.sessionStorage.getItem(SESSION_KEY)).not.toBeNull();
 
-    press(t('liveAnnotation.bar.retrySmaller'));
+    press(t('liveAnnotation.bar.tryAgain'));
     await settle();
-    expect(captureScreenshotWithArea).toHaveBeenLastCalledWith({
-      method: 'visible',
-      useScreenCaptureAPI: false,
-      pixelRatioOverride: 1,
-      beforeRender: expect.any(Function),
-    });
+    expect(captureScreenshotWithArea).toHaveBeenCalledTimes(2);
+    expect(pins()).toHaveLength(1);
   });
 
   it('saves the draft with the captured pass before following a link', async () => {

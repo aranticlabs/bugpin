@@ -63,7 +63,7 @@ interface LiveAnnotationBarProps {
   onCaptureFirst: () => void;
   /** Closes an open row and keeps the marks */
   onStay: () => void;
-  onRetrySmaller: () => void;
+  onRetry: () => void;
   onDismissOversizedCapture: () => void;
 }
 
@@ -179,7 +179,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   onConfirm,
   onCaptureFirst,
   onStay,
-  onRetrySmaller,
+  onRetry,
   onDismissOversizedCapture,
   elementRef,
 }) => {
@@ -374,7 +374,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
       {oversizedCapture && (
         <BarMessage tone="warning">
           <p class="text-xs font-medium text-inherit">
-            {t('screenshot.error.captureTooLarge', {
+            {t('liveAnnotation.bar.tooLarge', {
               size: oversizedCapture.sizeMb,
               limit: oversizedCapture.limitMb,
             })}
@@ -383,9 +383,9 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
             <Button
               class="h-7 px-2.5 text-xs"
               disabled={markCount === 0 || suspended}
-              onClick={onRetrySmaller}
+              onClick={onRetry}
             >
-              {t('liveAnnotation.bar.retrySmaller')}
+              {t('liveAnnotation.bar.tryAgain')}
             </Button>
             <Button
               variant="ghost"

@@ -108,7 +108,9 @@ const en = {
   'liveAnnotation.bar.markHint': 'Mark mode: click an element or drag a box.',
   'liveAnnotation.bar.markHintTouch':
     'Mark mode: tap an element with Element or drag a box with Box.',
-  'liveAnnotation.bar.retrySmaller': 'Retry at 1x',
+  'liveAnnotation.bar.tryAgain': 'Try again',
+  'liveAnnotation.bar.tooLarge':
+    'Your marks and notes are kept. The screenshot is {size}MB (max. {limit}MB) even at the lowest resolution.',
   'liveAnnotation.note.label': 'Note for mark {number}',
   'liveAnnotation.note.placeholder': 'Add a note (optional)',
   'liveAnnotation.note.save': 'Save note',
@@ -124,7 +126,7 @@ const en = {
   'liveAnnotation.pass.deleteButton': 'Delete',
   'liveAnnotation.pass.deleteMark': 'Delete mark {number}',
   'liveAnnotation.pass.tooLargeHint':
-    'With its numbered marks, this pass is too large to send. Delete it and capture the page again in a smaller browser window.',
+    'Even at the lowest resolution, this pass is too large to send with its numbered marks. Its marks and notes are kept. Make the browser window smaller and capture the page again.',
   'screenshot.addMore': 'Add more',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Annotated',

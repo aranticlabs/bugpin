@@ -105,14 +105,15 @@ const de: WidgetCatalog = {
   'liveAnnotation.bar.scrollLocked': 'Scrollen ist gesperrt, solange Markierungen gesetzt sind.',
   'liveAnnotation.bar.markLimit': 'Ein Durchgang kann bis zu {max} Markierungen enthalten.',
   'liveAnnotation.bar.interactHint':
-    'Interagieren: Die Seite funktioniert normal. Klicks setzen keine Markierungen. Drücken Sie I, um wieder zu markieren.',
+    'Interagieren: Die Seite funktioniert normal. Klicks setzen keine Markierungen. Drücke I, um wieder zu markieren.',
   'liveAnnotation.bar.interactHintTouch':
-    'Interagieren: Die Seite funktioniert normal. Tippen setzt keine Markierungen. Wählen Sie Element oder Rahmen, um wieder zu markieren.',
-  'liveAnnotation.bar.markHint':
-    'Markieren: Klicken Sie auf ein Element oder ziehen Sie einen Rahmen auf.',
+    'Interagieren: Die Seite funktioniert normal. Tippen setzt keine Markierungen. Wähle Element oder Rahmen, um wieder zu markieren.',
+  'liveAnnotation.bar.markHint': 'Markieren: Klicke auf ein Element oder ziehe einen Rahmen auf.',
   'liveAnnotation.bar.markHintTouch':
-    'Markieren: Tippen Sie mit Element auf ein Element oder ziehen Sie mit Rahmen einen Rahmen auf.',
-  'liveAnnotation.bar.retrySmaller': 'Erneut mit 1x versuchen',
+    'Markieren: Tippe mit Element auf ein Element oder ziehe mit Rahmen einen Rahmen auf.',
+  'liveAnnotation.bar.tryAgain': 'Erneut versuchen',
+  'liveAnnotation.bar.tooLarge':
+    'Deine Markierungen und Notizen bleiben erhalten. Der Screenshot ist selbst in der niedrigsten Auflösung {size} MB groß (max. {limit} MB).',
   'liveAnnotation.note.label': 'Notiz zu Markierung {number}',
   'liveAnnotation.note.placeholder': 'Notiz hinzufügen (optional)',
   'liveAnnotation.note.save': 'Notiz speichern',
@@ -128,7 +129,7 @@ const de: WidgetCatalog = {
   'liveAnnotation.pass.deleteButton': 'Löschen',
   'liveAnnotation.pass.deleteMark': 'Markierung {number} löschen',
   'liveAnnotation.pass.tooLargeHint':
-    'Mit den nummerierten Markierungen ist dieser Durchgang zu groß zum Senden. Lösche ihn und nimm die Seite in einem kleineren Browserfenster erneut auf.',
+    'Selbst in der niedrigsten Auflösung ist dieser Durchgang mit den nummerierten Markierungen zu groß zum Senden. Seine Markierungen und Notizen bleiben erhalten. Verkleinere das Browserfenster und nimm die Seite erneut auf.',
   'screenshot.addMore': 'Weitere hinzufügen',
   'screenshot.alt': 'Screenshot',
   'screenshot.badge.annotated': 'Kommentiert',
