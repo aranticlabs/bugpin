@@ -317,6 +317,27 @@ describe('marking bar', () => {
       await settle();
       expect(crosshairs(document)).toBe(1);
 
+      // Suspended on another URL, the page is not marked, so it has no crosshair.
+      await clickAt(10, 10, document.body, 40, 40);
+      key('Enter', noteInput() as HTMLInputElement);
+      window.history.pushState({}, '', '/cart');
+      await settle();
+      expect(crosshairs(document)).toBe(0);
+      window.history.pushState({}, '', '/checkout');
+      await settle();
+      expect(crosshairs(document)).toBe(1);
+
+      // The capture starts without it, and a failed capture brings it back.
+      const atCapture: number[] = [];
+      onCapture.mockImplementation(async () => {
+        atCapture.push(crosshairs(document), crosshairs(shadow));
+        return false;
+      });
+      press(t('liveAnnotation.bar.done'));
+      await settle();
+      expect(atCapture).toEqual([0, 0]);
+      expect(crosshairs(document)).toBe(1);
+
       render(null, container);
       await settle();
       expect(crosshairs(document)).toBe(0);
@@ -324,6 +345,91 @@ describe('marking bar', () => {
     } finally {
       globalThis.CSSStyleSheet = realSheet;
     }
+  });
+
+  it('saves an open note before a row opens, so Escape and I still work', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    // The note input of the new mark stays open with typed text.
+    await typeNote('Typed, not saved');
+    const row = () => container.querySelector('[data-live-annotation-row]');
+
+    for (const action of ['clear', 'cancel'] as const) {
+      press(t(`liveAnnotation.bar.${action}`));
+      await settle();
+      expect(noteInput()).toBeNull();
+      expect(row()).not.toBeNull();
+      const escape = key('Escape', button(t('liveAnnotation.bar.keepMarks')));
+      await settle();
+      expect(escape.defaultPrevented).toBe(true);
+      expect(row()).toBeNull();
+      expect(pins()).toHaveLength(1);
+    }
+
+    // The same for a pin whose note is being edited.
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    await typeNote('Edited, not saved');
+    press(t('liveAnnotation.bar.cancel'));
+    await settle();
+    press(t('liveAnnotation.bar.keepMarks'));
+    await settle();
+
+    key('i');
+    await settle();
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    key('Escape');
+    await settle();
+    expect(row()?.getAttribute('data-live-annotation-row')).toBe('discard');
+    key('Escape');
+    await settle();
+    expect(row()).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+
+    const [mark] = await capturedMarks();
+    expect(mark.note).toBe('Edited, not saved');
+  });
+
+  it('closes an open row when marks change or Done runs', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    const row = () => container.querySelector('[data-live-annotation-row]');
+
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    await clickAt(100, 100, document.body, 140, 140);
+    expect(row()).toBeNull();
+    key('Enter', noteInput() as HTMLInputElement);
+
+    press(t('liveAnnotation.bar.cancel'));
+    await settle();
+    press(t('liveAnnotation.bar.undo'));
+    await settle();
+    expect(row()).toBeNull();
+
+    // A failed capture brings the pass back without the stale row.
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+    expect(onCapture).toHaveBeenCalledTimes(1);
+    expect(bar()).not.toBeNull();
+    expect(row()).toBeNull();
+    expect(pins()).toHaveLength(1);
+  });
+
+  it('adds no crosshair and no style element without constructable stylesheets', async () => {
+    const shadowHost = document.body.appendChild(document.createElement('div'));
+    const shadow = shadowHost.attachShadow({ mode: 'open' });
+    const headStyles = document.head.querySelectorAll('style').length;
+
+    await renderPass();
+
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    expect(document.head.querySelectorAll('style').length).toBe(headStyles);
+    expect(shadow.querySelectorAll('style').length).toBe(0);
+    expect(document.documentElement.outerHTML).not.toContain('crosshair');
   });
 
   it('keeps the shortcuts on host content that is not editable', async () => {

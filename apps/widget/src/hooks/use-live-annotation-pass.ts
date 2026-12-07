@@ -182,9 +182,11 @@ export function useLiveAnnotationPass({
       commitEditing();
       const mark = marksRef.current[index];
       if (!mark) return;
+      // Working on the marks answers an open Clear or Cancel row with "keep".
+      setConfirm(null);
       setEditing({ index, isNew: false, draft: mark.note ?? '' });
     },
-    [commitEditing, setEditing]
+    [commitEditing, setConfirm, setEditing]
   );
 
   const setDraft = useCallback(
@@ -207,23 +209,29 @@ export function useLiveAnnotationPass({
       }
       if (current.length === 0) passRef.current = currentPosition();
       const next = [...current, mark];
+      setConfirm(null);
       setMarks(next);
       setEditing({ index: next.length - 1, isNew: true, draft: '' });
       return true;
     },
-    [commitEditing, maxMarks, setEditing, setMarks, showHint]
+    [commitEditing, maxMarks, setConfirm, setEditing, setMarks, showHint]
   );
 
   const undo = useCallback(() => {
     setEditing(null);
+    setConfirm(null);
     setMarks(marksRef.current.slice(0, -1));
-  }, [setEditing, setMarks]);
+  }, [setConfirm, setEditing, setMarks]);
+
+  // A row takes focus from an open note input, so the note is saved and closed first. Otherwise
+  // the pass would still count as editing, and Escape and I would not reach the row or the pass.
 
   /** Asks before Clear removes every mark. */
   const requestClear = useCallback(() => {
+    commitEditing();
     setPendingLink(null);
     setConfirm('clear');
-  }, [setConfirm]);
+  }, [commitEditing, setConfirm]);
 
   /** Cancels at once without marks and asks before discarding them otherwise. */
   const requestCancel = useCallback(() => {
@@ -231,9 +239,10 @@ export function useLiveAnnotationPass({
       onCancelRef.current();
       return;
     }
+    commitEditing();
     setPendingLink(null);
     setConfirm('discard');
-  }, [setConfirm]);
+  }, [commitEditing, setConfirm]);
 
   const confirmRow = useCallback(() => {
     if (confirmRef.current === 'discard') {
@@ -399,12 +408,13 @@ export function useLiveAnnotationPass({
       if (!href) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      commitEditing();
       setConfirm(null);
       setPendingLink(href);
     };
     window.addEventListener('click', handleClick, true);
     return () => window.removeEventListener('click', handleClick, true);
-  }, [guardsLinks, setConfirm]);
+  }, [commitEditing, guardsLinks, setConfirm]);
 
   useEffect(() => {
     if (paused) return;
@@ -430,9 +440,9 @@ export function useLiveAnnotationPass({
   /** The marks with any open note committed, for capturing the pass. */
   const finish = useCallback((): LiveMark[] => {
     commitEditing();
-    setPendingLink(null);
+    closeRow();
     return marksRef.current;
-  }, [commitEditing]);
+  }, [closeRow, commitEditing]);
 
   return {
     marks,
