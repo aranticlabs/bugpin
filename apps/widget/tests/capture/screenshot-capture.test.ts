@@ -793,6 +793,29 @@ describe('captureScreenshot', () => {
     expect(toCanvasSpy).toHaveBeenCalledWith(selectorElement, expect.any(Object));
   });
 
+  it('reports where the element is when it renders, after the scroll-support probe', async () => {
+    const selectorElement = new FakeElement('div', 'target');
+    setupDom({ selectorElement });
+    let top = 100;
+    selectorElement.getBoundingClientRect = () =>
+      ({ left: 10, top, width: 200, height: 50, right: 210, bottom: top + 50 }) as DOMRect;
+    resetScrollSupport();
+    // The page scrolls while the probe decodes its image, moving the element up by 30px.
+    globalThis.Image = class {
+      src = '';
+      decode() {
+        top = 70;
+        return Promise.resolve();
+      }
+    } as unknown as typeof Image;
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const result = await captureScreenshotWithArea({ method: 'element', selector: '#target' });
+
+    expect(result.area).toEqual({ left: 10, top: 70, width: 200, height: 50 });
+    expect(result.shift).toEqual({ x: 0, y: -30 });
+  });
+
   it('throws for missing or invalid element selector', async () => {
     setupDom({ selectorElement: null });
     const { captureScreenshot } = await import('../../src/capture/screenshot');

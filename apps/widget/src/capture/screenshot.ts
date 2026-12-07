@@ -217,6 +217,10 @@ async function renderToCanvas(
   );
 }
 
+function boxOf(rect: DOMRect): Box {
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
 /** Where a scrolled area's image starts: it is rendered from its border box origin. */
 function areaOrigin(area: HTMLElement): { left: number; top: number } {
   const { left, top } = area.getBoundingClientRect();
@@ -580,6 +584,8 @@ export async function captureScreenshotWithArea(
   let pageScroll = triggerScroll;
   const startArea = visibleArea;
   let shift = { x: 0, y: 0 };
+  /** An element capture's box, read when its render starts and again right before it renders */
+  let elementArea: Box | null = null;
   const renderReady = () => {
     const liveX = window.scrollX || window.pageXOffset || 0;
     const liveY = window.scrollY || window.pageYOffset || 0;
@@ -597,10 +603,16 @@ export async function captureScreenshotWithArea(
     } else if (method === 'fullpage') {
       pageScroll = { x: liveX, y: liveY };
     }
-    shift =
-      method === 'fullpage'
-        ? { x: triggerScroll.x - liveX, y: triggerScroll.y - liveY }
-        : { x: visibleArea.left - startArea.left, y: visibleArea.top - startArea.top };
+    if (method === 'element' && elementArea) {
+      const before = elementArea;
+      elementArea = boxOf(element.getBoundingClientRect());
+      shift = { x: elementArea.left - before.left, y: elementArea.top - before.top };
+    } else {
+      shift =
+        method === 'fullpage'
+          ? { x: triggerScroll.x - liveX, y: triggerScroll.y - liveY }
+          : { x: visibleArea.left - startArea.left, y: visibleArea.top - startArea.top };
+    }
     beforeRender?.();
   };
 
@@ -727,6 +739,7 @@ export async function captureScreenshotWithArea(
 
     // For element mode: capture the specific element
     const rect = element.getBoundingClientRect();
+    elementArea = boxOf(rect);
     const dpr = getSafePixelRatio(rect.width, rect.height, 'element', pixelRatioOverride);
     const bgColor = getBackgroundColor();
 
@@ -739,10 +752,7 @@ export async function captureScreenshotWithArea(
     };
 
     const canvas = await renderToCanvas(element, toCanvasOptions, null, renderReady);
-    return {
-      dataUrl: canvas.toDataURL('image/png'),
-      area: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-    };
+    return { dataUrl: canvas.toDataURL('image/png'), area: elementArea, shift };
   } finally {
     // Restore visibility of all BugPin elements
     bugpinElements.forEach((el) => {
