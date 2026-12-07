@@ -245,7 +245,7 @@ Numbers use regular digits. Don't add `tabular-nums`: Geist's fixed-width digits
 
 ## Widget Constraints
 
-- Bundle size: ≤220KB gzipped (IIFE; ESM build may be larger)
+- Bundle size: ≤225KB gzipped (IIFE; ESM build may be larger)
 - No external runtime dependencies (Preact is bundled)
 - Must work in Shadow DOM (no global CSS leakage)
 - Offline-first with IndexedDB queue

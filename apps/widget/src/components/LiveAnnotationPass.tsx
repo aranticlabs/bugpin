@@ -1,7 +1,9 @@
 import { FunctionComponent } from 'preact';
-import { useCallback, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import type { LiveMark } from '../capture/live-annotation';
+import { adoptStylesheet } from '../lib/adopt-stylesheet';
+import { hostShadowRoots } from '../lib/live-annotation-dom';
 import { useHostModal } from '../hooks/use-host-modal';
 import { useInertBarPresses } from '../hooks/use-inert-bar-presses';
 import { useLiveAnnotationPass } from '../hooks/use-live-annotation-pass';
@@ -11,8 +13,6 @@ import { LiveAnnotationBar } from './LiveAnnotationBar';
 import { LiveAnnotationLayer } from './LiveAnnotationLayer';
 
 export interface LiveAnnotationCaptureOptions {
-  /** Capture at 1x after the full-size capture exceeded the screenshot size limit */
-  reduce: boolean;
   /** "Capture first" in the link guard: the URL to follow once the capture is saved */
   followHref?: string;
 }
@@ -33,6 +33,9 @@ interface LiveAnnotationPassProps {
   onCancel: () => void;
   onDismissOversizedCapture: () => void;
 }
+
+// Widget UI is excluded, so it inherits a normal cursor.
+const CROSSHAIR_CSS = '*{cursor:crosshair!important}[data-bugpin-exclude]{cursor:auto!important}';
 
 function isCoarsePointer(): boolean {
   try {
@@ -63,6 +66,12 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
     placingRef.current = placing;
   }, []);
   const cap = Math.max(0, Math.min(maxMarks, PAGE_MARK_LIMITS.maxMarksPerPass));
+  /** The options of the last capture, so "Try again" keeps a link to follow */
+  const lastCaptureRef = useRef<LiveAnnotationCaptureOptions>({});
+  // A retry after Stay or Escape on the leave-page row must not follow the declined link.
+  const forgetLink = useCallback(() => {
+    lastCaptureRef.current = {};
+  }, []);
   const pass = useLiveAnnotationPass({
     apiKey,
     maxMarks: cap,
@@ -70,6 +79,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
     paused: capturing,
     isPlacing,
     onCancel,
+    onStay: forgetLink,
   });
   const { finish, passUrl } = pass;
   // Mark mode needs the pass UI above a host modal dialog, so it opens a modal dialog of its own.
@@ -82,11 +92,26 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   const layerIsModal = picking && hostModalOpen;
   useInertBarPresses(barRef, layerIsModal, !capturing);
 
+  // A crosshair over the page shows that a click places a mark. It is an adopted stylesheet of its
+  // own, so no host element or attribute changes; without constructable stylesheets there is no
+  // crosshair. It is gone in Interact mode, while suspended, and before the capture starts.
+  const crosshair = picking && !isTouch && !capturing;
+  const removeCrosshairRef = useRef(() => undefined as void);
+  /** Changes with every capture, so a failed capture brings the crosshair back */
+  const [captureAttempt, setCaptureAttempt] = useState(0);
+  useEffect(() => {
+    if (!crosshair) return;
+    const removers = [document, ...hostShadowRoots()].map((root) =>
+      adoptStylesheet(root, CROSSHAIR_CSS, { fallback: false })
+    );
+    const remove = () => removers.splice(0).forEach((removeSheet) => removeSheet());
+    removeCrosshairRef.current = remove;
+    return remove;
+  }, [crosshair, captureAttempt]);
+
   const capturingRef = useRef(false);
   const suspendedRef = useRef(pass.suspended);
   suspendedRef.current = pass.suspended;
-  /** The options of the last capture, so "Retry at 1x" keeps a link to follow */
-  const lastCaptureRef = useRef<LiveAnnotationCaptureOptions>({ reduce: false });
   const capture = useCallback(
     async (options: LiveAnnotationCaptureOptions) => {
       // A suspended pass is on another page than its marks.
@@ -96,6 +121,8 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
       lastCaptureRef.current = options;
       // Unmounting the pass UI keeps the bar, pins and highlights out of the screenshot.
       capturingRef.current = true;
+      removeCrosshairRef.current();
+      setCaptureAttempt((attempt) => attempt + 1);
       setCapturing(true);
       let finished = false;
       try {
@@ -144,24 +171,21 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
         suspendedPath={pass.suspendedPath}
         hint={pass.hint}
         isLeavingPage={pass.pendingLink !== null}
+        confirm={pass.confirm}
         oversizedCapture={oversizedCapture}
         position={barPosition}
         onPositionChange={setBarPosition}
         onModeChange={pass.setMode}
         onTouchToolChange={pass.setTouchTool}
         onUndo={pass.undo}
-        onClear={pass.clear}
-        onDone={() => void capture({ reduce: false })}
-        onCancel={onCancel}
-        onCaptureFirst={() =>
-          void capture({ reduce: false, followHref: pass.pendingLink ?? undefined })
-        }
-        onStay={() => {
-          // A retry after Stay must not follow the link the reporter declined.
-          lastCaptureRef.current = { ...lastCaptureRef.current, followHref: undefined };
-          pass.stayOnPage();
-        }}
-        onRetrySmaller={() => void capture({ ...lastCaptureRef.current, reduce: true })}
+        onClear={pass.requestClear}
+        onDone={() => void capture({})}
+        onCancel={pass.requestCancel}
+        onConfirm={pass.confirmRow}
+        onCaptureFirst={() => void capture({ followHref: pass.pendingLink ?? undefined })}
+        onStay={pass.stay}
+        onCloseRow={pass.closeRow}
+        onRetry={() => void capture(lastCaptureRef.current)}
         onDismissOversizedCapture={onDismissOversizedCapture}
       />
     </LiveAnnotationLayer>

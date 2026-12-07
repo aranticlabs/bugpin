@@ -179,6 +179,14 @@ describe('recordScrollPositions', () => {
     expect(markerOf(byId(applyTo(null), 'box'))).toBeNull();
   });
 
+  it('scrolls a box whose positioned content is not rendered', () => {
+    document.body.innerHTML = `<div id="box" style="${BOX}"><div id="menu" style="position: absolute; display: none"></div></div>`;
+    setScroll(byId(document, 'box'), 0, 50);
+    Object.defineProperty(byId(document, 'menu'), 'offsetParent', { value: null });
+
+    expect(markerOf(byId(applyTo(null), 'box'))).toEqual(['0px', '50px', '300px', '200px']);
+  });
+
   it('scrolls a box whose positioned content is placed inside it', () => {
     document.body.innerHTML = `<div id="box" style="${BOX}"><div id="holder" style="position: relative"><span id="badge" style="position: absolute"></span></div></div>`;
     setScroll(byId(document, 'box'), 0, 50);

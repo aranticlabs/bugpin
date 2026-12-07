@@ -506,6 +506,7 @@ describe('captureScreenshot', () => {
       area: { left: 0, top: 0, width: 800, height: 600 },
       windowScroll: { x: 0, y: 0 },
       shift: { x: 0, y: 0 },
+      pixelRatio: 2,
     });
     // Existing callers still receive only the data URL.
     expect(await captureScreenshot({ method: 'visible' })).toBe('data:image/png;base64,stub');
@@ -672,6 +673,8 @@ describe('captureScreenshot', () => {
         area: { left: 50, top: 80, width: 400, height: 300 },
         windowScroll: { x: 0, y: 0 },
         shift: { x: 0, y: 0 },
+        // The ratio the container was rendered at, which retries reduce from.
+        pixelRatio: 2,
       });
     });
 

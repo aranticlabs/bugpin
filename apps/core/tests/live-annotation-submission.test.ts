@@ -323,10 +323,11 @@ it('keeps and dispatches a submission when the annotation write fails', async ()
   const files = await filesRepo.findByReportId(reportId);
   expect(files).toHaveLength(1);
   expect(files[0]?.type).toBe('screenshot');
-  expect(errorLog).toHaveBeenCalledWith('Failed to store submitted annotations', {
-    reportId,
-    reason: 'Annotation storage unavailable',
-  });
+  expect(errorLog).toHaveBeenCalledWith(
+    'Failed to store submitted annotations',
+    'Annotation storage unavailable',
+    { reportId }
+  );
   expect(webhook).toHaveBeenCalledWith(submitResult);
   expect(notifyNewReport).toHaveBeenCalledWith(submitResult);
   expect(notifyReporter).toHaveBeenCalledWith(submitResult);

@@ -179,6 +179,21 @@ describe('marking bar', () => {
     expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('styles the selected mode segment apart from the other one', async () => {
+    await renderPass();
+    const interact = () => button(t('liveAnnotation.bar.interact')).className;
+    const mark = () => button(t('liveAnnotation.bar.mark')).className;
+
+    expect(mark()).toContain('bg-foreground');
+    expect(interact()).not.toContain('bg-foreground');
+    expect(button(t('liveAnnotation.bar.mark')).querySelector('svg')).not.toBeNull();
+
+    key('i');
+    await settle();
+    expect(interact()).toContain('bg-foreground');
+    expect(mark()).not.toContain('bg-foreground');
+  });
+
   it('cancels the pass with the Cancel button or Escape', async () => {
     await renderPass();
 
@@ -186,6 +201,262 @@ describe('marking bar', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     key('Escape');
     expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks before Clear removes every mark and keeps them on Keep marks or Escape', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await clickAt(100, 100, document.body, 140, 140);
+    key('Enter', noteInput() as HTMLInputElement);
+    const row = () => container.querySelector('[data-live-annotation-row="clear"]');
+    expect(button(t('liveAnnotation.bar.clear')).getAttribute('aria-label')).toBe(
+      t('liveAnnotation.bar.clear')
+    );
+
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    expect(row()?.textContent).toContain(t('liveAnnotation.bar.clearConfirm', { count: 2 }));
+    expect(pins()).toHaveLength(2);
+    expect(document.activeElement).toBe(button(t('liveAnnotation.bar.keepMarks')));
+
+    press(t('liveAnnotation.bar.keepMarks'));
+    await settle();
+    expect(row()).toBeNull();
+    expect(pins()).toHaveLength(2);
+
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    key('Escape');
+    await settle();
+    expect(row()).toBeNull();
+    expect(pins()).toHaveLength(2);
+    expect(onCancel).not.toHaveBeenCalled();
+
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    press(t('liveAnnotation.bar.removeAll'));
+    await settle();
+    expect(row()).toBeNull();
+    expect(pins()).toHaveLength(0);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('asks before Cancel or Escape discards a pass with marks', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    const row = () => container.querySelector('[data-live-annotation-row="discard"]');
+
+    press(t('liveAnnotation.bar.cancel'));
+    await settle();
+    expect(row()?.textContent).toContain(t('liveAnnotation.bar.discardConfirm', { count: 1 }));
+    expect(document.activeElement).toBe(button(t('liveAnnotation.bar.keepMarks')));
+    key('Escape');
+    await settle();
+    expect(row()).toBeNull();
+
+    key('Escape');
+    await settle();
+    expect(row()).not.toBeNull();
+    press(t('liveAnnotation.bar.keepMarks'));
+    await settle();
+    expect(row()).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(pins()).toHaveLength(1);
+
+    press(t('liveAnnotation.bar.cancel'));
+    await settle();
+    press(t('liveAnnotation.bar.discard'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('says which mode a switch entered, but not for the mode the pass starts in', async () => {
+    await renderPass();
+    const hint = () => container.querySelector('[data-live-annotation-hint]');
+    expect(hint()).toBeNull();
+
+    key('i');
+    await settle();
+    expect(hint()?.getAttribute('data-live-annotation-hint')).toBe('interact');
+    expect(hint()?.textContent).toBe(t('liveAnnotation.bar.interactHint'));
+    expect(hint()?.closest('[role="status"]')).not.toBeNull();
+
+    press(t('liveAnnotation.bar.mark'));
+    await settle();
+    expect(hint()?.textContent).toBe(t('liveAnnotation.bar.markHint'));
+  });
+
+  it('adds a crosshair stylesheet in Mark mode only and removes it when the pass ends', async () => {
+    const realSheet = globalThis.CSSStyleSheet;
+    globalThis.CSSStyleSheet = window.CSSStyleSheet;
+    const shadowHost = document.body.appendChild(document.createElement('div'));
+    const shadow = shadowHost.attachShadow({ mode: 'open' });
+    for (const root of [document, shadow]) {
+      (root as Document).adoptedStyleSheets = [];
+    }
+    const crosshairs = (root: Document | ShadowRoot) =>
+      root.adoptedStyleSheets.filter((sheet) =>
+        Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('crosshair'))
+      ).length;
+
+    try {
+      await renderPass();
+      expect(crosshairs(document)).toBe(1);
+      expect(crosshairs(shadow)).toBe(1);
+      expect(shadowHost.getAttribute('style')).toBeNull();
+
+      key('i');
+      await settle();
+      expect(crosshairs(document)).toBe(0);
+      expect(crosshairs(shadow)).toBe(0);
+
+      key('i');
+      await settle();
+      expect(crosshairs(document)).toBe(1);
+
+      // Suspended on another URL, the page is not marked, so it has no crosshair.
+      await clickAt(10, 10, document.body, 40, 40);
+      key('Enter', noteInput() as HTMLInputElement);
+      window.history.pushState({}, '', '/cart');
+      await settle();
+      expect(crosshairs(document)).toBe(0);
+      window.history.pushState({}, '', '/checkout');
+      await settle();
+      expect(crosshairs(document)).toBe(1);
+
+      // The capture starts without it, and a failed capture brings it back.
+      const atCapture: number[] = [];
+      onCapture.mockImplementation(async () => {
+        atCapture.push(crosshairs(document), crosshairs(shadow));
+        return false;
+      });
+      press(t('liveAnnotation.bar.done'));
+      await settle();
+      expect(atCapture).toEqual([0, 0]);
+      expect(crosshairs(document)).toBe(1);
+
+      render(null, container);
+      await settle();
+      expect(crosshairs(document)).toBe(0);
+      expect(crosshairs(shadow)).toBe(0);
+    } finally {
+      globalThis.CSSStyleSheet = realSheet;
+    }
+  });
+
+  it('saves an open note before a row opens, so Escape and I still work', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    const row = () => container.querySelector('[data-live-annotation-row]');
+
+    // A note input stays open with typed text: of the new mark for Clear, of its pin for Cancel.
+    const steps = [
+      ['clear', 'Typed, not saved'],
+      ['cancel', 'Edited, not saved'],
+    ] as const;
+    for (const [action, note] of steps) {
+      if (!noteInput()) {
+        pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        await settle();
+      }
+      await typeNote(note);
+      press(t(`liveAnnotation.bar.${action}`));
+      await settle();
+      expect(noteInput()).toBeNull();
+      expect(row()).not.toBeNull();
+      const escape = key('Escape', button(t('liveAnnotation.bar.keepMarks')));
+      await settle();
+      expect(escape.defaultPrevented).toBe(true);
+      expect(row()).toBeNull();
+      expect(pins()).toHaveLength(1);
+    }
+
+    key('i');
+    await settle();
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    key('Escape');
+    await settle();
+    expect(row()?.getAttribute('data-live-annotation-row')).toBe('discard');
+    key('Escape');
+    await settle();
+    expect(row()).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+
+    const [mark] = await capturedMarks();
+    expect(mark.note).toBe('Edited, not saved');
+  });
+
+  it('closes an open row when marks change or Done runs', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    const row = () => container.querySelector('[data-live-annotation-row]');
+
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    await clickAt(100, 100, document.body, 140, 140);
+    expect(row()).toBeNull();
+    key('Enter', noteInput() as HTMLInputElement);
+
+    press(t('liveAnnotation.bar.cancel'));
+    await settle();
+    press(t('liveAnnotation.bar.undo'));
+    await settle();
+    expect(row()).toBeNull();
+
+    // Opening a pin to edit its note closes the row as well.
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(row()).toBeNull();
+    expect(noteInput()).not.toBeNull();
+    key('Enter', noteInput() as HTMLInputElement);
+
+    // A failed capture brings the pass back without the stale row.
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+    expect(onCapture).toHaveBeenCalledTimes(1);
+    expect(bar()).not.toBeNull();
+    expect(row()).toBeNull();
+    expect(pins()).toHaveLength(1);
+  });
+
+  it('adds no crosshair and no style element without constructable stylesheets', async () => {
+    const shadowHost = document.body.appendChild(document.createElement('div'));
+    const shadow = shadowHost.attachShadow({ mode: 'open' });
+    const headStyles = document.head.querySelectorAll('style').length;
+
+    await renderPass();
+
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    expect(document.head.querySelectorAll('style').length).toBe(headStyles);
+    expect(shadow.querySelectorAll('style').length).toBe(0);
+    expect(document.documentElement.outerHTML).not.toContain('crosshair');
+  });
+
+  it('keeps the shortcuts on host content that is not editable', async () => {
+    await renderPass();
+    const locked = document.body.appendChild(document.createElement('div'));
+    locked.setAttribute('contenteditable', 'false');
+    const inner = document.body.appendChild(document.createElement('div'));
+    inner.setAttribute('contenteditable', '');
+    const lockedChild = inner.appendChild(document.createElement('span'));
+    lockedChild.setAttribute('contenteditable', 'false');
+
+    expect(key('i', locked).defaultPrevented).toBe(true);
+    await settle();
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    expect(key('I', lockedChild).defaultPrevented).toBe(true);
+    await settle();
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    key('Escape', locked);
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('ignores shortcuts while focus is in an editable host element', async () => {
@@ -440,6 +711,19 @@ describe('touch Mark mode', () => {
     })) as unknown as typeof window.matchMedia;
   });
 
+  it('says which mode a switch entered in touch wording, without a crosshair', async () => {
+    await renderPass();
+    const hint = () => container.querySelector('[data-live-annotation-hint]')?.textContent;
+
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    expect(hint()).toBe(t('liveAnnotation.bar.interactHintTouch'));
+    press(t('liveAnnotation.bar.box'));
+    await settle();
+    expect(hint()).toBe(t('liveAnnotation.bar.markHintTouch'));
+    expect(document.head.innerHTML).not.toContain('crosshair');
+  });
+
   it('splits Mark into Element and Box', async () => {
     const target = pageElement(
       'button',
@@ -452,6 +736,9 @@ describe('touch Mark mode', () => {
 
     expect(() => button(t('liveAnnotation.bar.mark'))).toThrow();
     expect(button(t('liveAnnotation.bar.element')).getAttribute('aria-pressed')).toBe('true');
+    expect(button(t('liveAnnotation.bar.element')).className).toContain('bg-foreground');
+    expect(button(t('liveAnnotation.bar.box')).className).not.toContain('bg-foreground');
+    expect(button(t('liveAnnotation.bar.interact')).className).not.toContain('bg-foreground');
 
     // A drag in Element is a scroll gesture and places nothing.
     await clickAt(110, 110, target, 110, 160);
@@ -462,6 +749,10 @@ describe('touch Mark mode', () => {
 
     press(t('liveAnnotation.bar.box'));
     await settle();
+    expect(button(t('liveAnnotation.bar.box')).className).toContain('bg-foreground');
+    expect(button(t('liveAnnotation.bar.element')).className).not.toContain('bg-foreground');
+    // Switching tools stays in Mark mode, so no mode hint appears.
+    expect(container.querySelector('[data-live-annotation-hint]')).toBeNull();
     pointer('pointerdown', 300, 300);
     const touchMove = new window.Event('touchmove', { bubbles: true, cancelable: true });
     document.body.dispatchEvent(touchMove);
@@ -542,7 +833,7 @@ describe('scroll hint on touch', () => {
   });
 });
 
-describe('Retry at 1x', () => {
+describe('Try again after an oversized capture', () => {
   async function oversizedPass(oversized: { sizeMb: number; limitMb: number } | null) {
     render(
       <LiveAnnotationPass
@@ -566,7 +857,7 @@ describe('Retry at 1x', () => {
 
     window.history.pushState({}, '', '/cart');
     await settle();
-    const retry = button(t('liveAnnotation.bar.retrySmaller'));
+    const retry = button(t('liveAnnotation.bar.tryAgain'));
     expect(retry.disabled).toBe(true);
     retry.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
     await settle();
@@ -574,19 +865,19 @@ describe('Retry at 1x', () => {
 
     window.history.pushState({}, '', '/checkout');
     await settle();
-    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(false);
+    expect(button(t('liveAnnotation.bar.tryAgain')).disabled).toBe(false);
   });
 
   it('is disabled once Undo or Clear leaves no marks', async () => {
     await oversizedPass({ sizeMb: 12, limitMb: 10 });
     await clickAt(10, 10, document.body, 40, 40);
     key('Enter', noteInput() as HTMLInputElement);
-    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(false);
+    expect(button(t('liveAnnotation.bar.tryAgain')).disabled).toBe(false);
 
     press(t('liveAnnotation.bar.undo'));
     await settle();
 
-    expect(button(t('liveAnnotation.bar.retrySmaller')).disabled).toBe(true);
+    expect(button(t('liveAnnotation.bar.tryAgain')).disabled).toBe(true);
   });
 
   it('does not follow a declined link on a retry after Stay', async () => {
@@ -610,11 +901,40 @@ describe('Retry at 1x', () => {
     press(t('liveAnnotation.bar.stay'));
     await settle();
 
-    press(t('liveAnnotation.bar.retrySmaller'));
+    press(t('liveAnnotation.bar.tryAgain'));
     await settle();
 
     expect(onCapture).toHaveBeenCalledTimes(2);
-    expect(onCapture.mock.calls[1][2]).toEqual({ reduce: true, followHref: undefined });
+    expect(onCapture.mock.calls[1][2]).toEqual({});
+  });
+
+  it('does not follow a link dismissed with Escape on a retry', async () => {
+    await oversizedPass(null);
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    const clickLink = async () => {
+      link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      await settle();
+    };
+    await clickLink();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+    // The capture was too large. The reporter clicks the link again and presses Escape.
+    await oversizedPass({ sizeMb: 12, limitMb: 10 });
+    await clickLink();
+    key('Escape');
+    await settle();
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+
+    press(t('liveAnnotation.bar.tryAgain'));
+    await settle();
+
+    expect(onCapture).toHaveBeenCalledTimes(2);
+    expect(onCapture.mock.calls[1][2]).toEqual({});
   });
 
   it('keeps the link of Capture first for the retry', async () => {
@@ -632,12 +952,39 @@ describe('Retry at 1x', () => {
 
     // The capture was too large: the pass comes back with the size notice.
     await oversizedPass({ sizeMb: 12, limitMb: 10 });
-    press(t('liveAnnotation.bar.retrySmaller'));
+    press(t('liveAnnotation.bar.tryAgain'));
     await settle();
 
     expect(onCapture).toHaveBeenCalledTimes(2);
     expect(onCapture.mock.calls[1][2]).toEqual({
-      reduce: true,
+      followHref: 'https://shop.example.com/orders',
+    });
+  });
+
+  it('keeps the link of Capture first when Keep marks closes a confirmation row', async () => {
+    await oversizedPass(null);
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.setAttribute('href', '/orders');
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+    // The capture was too large. The reporter opens Clear and keeps the marks.
+    await oversizedPass({ sizeMb: 12, limitMb: 10 });
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    press(t('liveAnnotation.bar.keepMarks'));
+    await settle();
+    expect(container.querySelector('[data-live-annotation-row]')).toBeNull();
+
+    press(t('liveAnnotation.bar.tryAgain'));
+    await settle();
+
+    expect(onCapture.mock.calls[1][2]).toEqual({
       followHref: 'https://shop.example.com/orders',
     });
   });
@@ -892,6 +1239,9 @@ describe('scroll lock', () => {
     await clickAt(10, 10, document.body, 40, 40);
     press(t('liveAnnotation.bar.clear'));
     await settle();
+    expect(wheel()).toBe(true);
+    press(t('liveAnnotation.bar.removeAll'));
+    await settle();
     expect(wheel()).toBe(false);
   });
 
@@ -983,6 +1333,38 @@ describe('link guard', () => {
     expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
   });
 
+  it('closes the leave-page prompt on Escape and keeps the pass', async () => {
+    await markThenInteract();
+    clickLink({ href: '/orders' });
+    await settle();
+
+    key('Escape');
+    await settle();
+
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(pins()).toHaveLength(1);
+  });
+
+  it('saves and closes an open note before the leave-page prompt opens', async () => {
+    await markThenInteract();
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    await typeNote('Typed, not saved');
+
+    clickLink({ href: '/orders' });
+    await settle();
+
+    expect(noteInput()).toBeNull();
+    expect(container.textContent).toContain(t('liveAnnotation.bar.leavePage'));
+    key('Escape');
+    await settle();
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+    expect(onCancel).not.toHaveBeenCalled();
+    const [mark] = await capturedMarks();
+    expect(mark.note).toBe('Typed, not saved');
+  });
+
   it('asks before leaving the page and stays on Stay', async () => {
     await markThenInteract();
 
@@ -1008,7 +1390,6 @@ describe('link guard', () => {
 
     expect(onCapture).toHaveBeenCalledTimes(1);
     expect(onCapture.mock.calls[0][2]).toEqual({
-      reduce: false,
       followHref: 'https://shop.example.com/orders?page=2',
     });
   });
@@ -1532,6 +1913,20 @@ describe('host modal dialogs', () => {
     expect(pins()).toHaveLength(1);
     pressThroughHost(250, 610);
     await settle();
+    expect(pins()).toHaveLength(1);
+    expect(container.querySelector('[data-live-annotation-row="clear"]')).not.toBeNull();
+
+    placeControl(t('liveAnnotation.bar.keepMarks'), { left: 200, top: 650, width: 60, height: 32 });
+    pressThroughHost(210, 660);
+    await settle();
+    expect(container.querySelector('[data-live-annotation-row]')).toBeNull();
+    expect(pins()).toHaveLength(1);
+
+    pressThroughHost(250, 610);
+    await settle();
+    placeControl(t('liveAnnotation.bar.removeAll'), { left: 270, top: 650, width: 60, height: 32 });
+    pressThroughHost(280, 660);
+    await settle();
     expect(pins()).toHaveLength(0);
 
     // Done is disabled at zero marks: the press is still the bar's, but nothing runs.
@@ -1541,6 +1936,24 @@ describe('host modal dialogs', () => {
     expect(down.defaultPrevented).toBe(true);
     expect(hostHandler).not.toHaveBeenCalled();
     expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('asks before Cancel discards the pass by position', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 200, top: 600, width: 32, height: 32 });
+
+    pressThroughHost(210, 610);
+    await settle();
+    expect(onCancel).not.toHaveBeenCalled();
+    placeControl(t('liveAnnotation.bar.discard'), { left: 270, top: 650, width: 60, height: 32 });
+    pressThroughHost(280, 660);
+    await settle();
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('keeps Stay and Capture first of the link guard usable by position', async () => {
@@ -1575,7 +1988,6 @@ describe('host modal dialogs', () => {
     await settle();
     expect(onCapture).toHaveBeenCalledTimes(1);
     expect(onCapture.mock.calls[0][2]).toEqual({
-      reduce: false,
       followHref: 'https://shop.example.com/orders',
     });
   });

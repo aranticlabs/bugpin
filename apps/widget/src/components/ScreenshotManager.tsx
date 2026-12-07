@@ -38,6 +38,8 @@ interface CapturedMediaBase {
   source?: 'recording';
   recovered?: boolean;
   pageMarks?: CapturedPageMarks;
+  /** The pixel ratio of a Live annotation pass image, for reducing it further. Not submitted. */
+  imagePixelRatio?: number;
 }
 
 export type CapturedMedia = CapturedMediaBase & MediaData;

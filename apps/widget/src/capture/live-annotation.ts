@@ -34,11 +34,18 @@ export function movedPastThreshold(
   return Math.hypot(end.x - start.x, end.y - start.y) >= DRAG_THRESHOLD_PX;
 }
 
+/**
+ * The current box of a mark's element. An element without a box is not rendered, such as a menu
+ * item hidden when its menu closed, so the mark keeps its last rect instead of moving to 0,0.
+ */
+function measure(mark: LiveMark, target: Element): LiveMark {
+  const rect = target.getBoundingClientRect();
+  return { ...mark, target, rect: rect.width || rect.height ? boxOf(rect) : mark.rect };
+}
+
 /** Element marks take the current box of their element. Detached elements keep their last rect. */
 export function measureMarks(marks: readonly LiveMark[]): LiveMark[] {
-  return marks.map((mark) =>
-    mark.target?.isConnected ? { ...mark, rect: boxOf(mark.target.getBoundingClientRect()) } : mark
-  );
+  return marks.map((mark) => (mark.target?.isConnected ? measure(mark, mark.target) : mark));
 }
 
 /**
@@ -47,11 +54,9 @@ export function measureMarks(marks: readonly LiveMark[]): LiveMark[] {
  */
 export function reattachMarks(marks: readonly LiveMark[]): LiveMark[] {
   return marks.map((mark) => {
-    if (mark.target?.isConnected) {
-      return { ...mark, rect: boxOf(mark.target.getBoundingClientRect()) };
-    }
+    if (mark.target?.isConnected) return measure(mark, mark.target);
     const target = mark.element ? resolveMarkElement(mark.element) : null;
-    if (target) return { ...mark, target, rect: boxOf(target.getBoundingClientRect()) };
+    if (target) return measure(mark, target);
     const rest = { ...mark };
     delete rest.target;
     return rest;
@@ -82,8 +87,6 @@ export function toPageMarks(marks: readonly LiveMark[], area: Box): PageMark[] {
 }
 
 interface CaptureLiveAnnotationOptions {
-  /** Capture at 1x, to fit the server's screenshot size limit */
-  reduce: boolean;
   capture: typeof captureScreenshotWithArea;
 }
 
@@ -94,26 +97,26 @@ interface CaptureLiveAnnotationOptions {
 export async function captureLiveAnnotation(
   marks: readonly LiveMark[],
   passUrl: string,
-  { reduce, capture }: CaptureLiveAnnotationOptions
-): Promise<{ dataUrl: string; pageMarks: CapturedPageMarks }> {
+  { capture }: CaptureLiveAnnotationOptions
+): Promise<{ dataUrl: string; pixelRatio?: number; pageMarks: CapturedPageMarks }> {
   let measured = measureMarks(marks);
   let page = snapshotPage(passUrl);
   /** Marks measured again right before rendering, in the coordinates of the captured area */
   let remeasured = marks.map(() => false);
-  const { dataUrl, area, windowScroll, shift } = await capture({
+  const { dataUrl, area, windowScroll, shift, pixelRatio } = await capture({
     method: 'visible',
     useScreenCaptureAPI: false,
-    pixelRatioOverride: reduce ? 1 : undefined,
     // The capture waits for fonts and images, which can move marked elements. Measuring right
     // before it renders keeps the marks on the layout the image shows.
     beforeRender: () => {
-      remeasured = marks.map((mark) => Boolean(mark.target?.isConnected));
       measured = measureMarks(marks);
+      // Only a fresh box is a new rect object; detached and non-rendered elements keep theirs.
+      remeasured = measured.map((mark, index) => mark.rect !== marks[index].rect);
       page = snapshotPage(passUrl);
     },
   });
-  // Boxes and detached elements keep the coordinates of the moment the capture started. A
-  // scroll during the capture's waits moved the area since, so they move with it.
+  // Boxes and elements without a current box keep the coordinates of the moment the capture
+  // started. A scroll during the capture's waits moved the area since, so they move with it.
   if (shift && (shift.x || shift.y)) {
     measured = measured.map((mark, index) =>
       remeasured[index]
@@ -126,5 +129,5 @@ export async function captureLiveAnnotation(
   }
   // The page state describes the scroll offset the image shows, which the marks are placed on.
   if (windowScroll) page = { ...page, scrollX: windowScroll.x, scrollY: windowScroll.y };
-  return { dataUrl, pageMarks: { page, marks: toPageMarks(measured, area) } };
+  return { dataUrl, pixelRatio, pageMarks: { page, marks: toPageMarks(measured, area) } };
 }

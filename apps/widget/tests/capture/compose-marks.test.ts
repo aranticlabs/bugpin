@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import type { PageMark, PageMarkRect } from '@shared/page-marks';
-import { composeMarks, layoutMarks, type MarkLayout } from '../../src/capture/compose-marks';
+import {
+  composeMarks,
+  layoutMarks,
+  pagePixelRatio,
+  reducedPixelRatios,
+  type MarkLayout,
+} from '../../src/capture/compose-marks';
 import { installDom } from '../helpers/dom';
 
 const elementMark: PageMark = {
@@ -138,6 +144,57 @@ describe('composeMarks', () => {
     restoreDom();
   });
 
+  it('scales the image down and places the marks on it', async () => {
+    const { context, toDataURL } = canvas;
+    const sizes: number[][] = [];
+    toDataURL.mockImplementation(function (this: HTMLCanvasElement) {
+      sizes.push([this.width, this.height]);
+      return BAKED_DATA_URL;
+    });
+    const [elementLayout] = layoutMarks(marks, WIDTH / 2, HEIGHT / 2);
+
+    await composeMarks({ dataUrl: INPUT_DATA_URL }, marks, 0.5);
+    // A scale above 1 never scales the image up.
+    await composeMarks({ dataUrl: INPUT_DATA_URL }, [], 2);
+
+    expect(sizes).toEqual([
+      [WIDTH / 2, HEIGHT / 2],
+      [WIDTH, HEIGHT],
+    ]);
+    expect(context.drawImage.mock.calls[0]).toEqual([
+      expect.anything(),
+      0,
+      0,
+      WIDTH / 2,
+      HEIGHT / 2,
+    ]);
+    const { outline } = elementLayout;
+    expect(context.strokeRect.mock.calls[0]).toEqual([
+      outline.left,
+      outline.top,
+      outline.width,
+      outline.height,
+    ]);
+  });
+
+  it('shrinks a capture narrower than the viewport, such as a scrolled container', async () => {
+    const sizes: number[][] = [];
+    canvas.toDataURL.mockImplementation(function (this: HTMLCanvasElement) {
+      sizes.push([this.width, this.height]);
+      return BAKED_DATA_URL;
+    });
+    // At pixel ratio 2, the 1280px image shows a container half as wide as the viewport.
+    for (const ratio of reducedPixelRatios(2)) {
+      await composeMarks({ dataUrl: INPUT_DATA_URL }, [], ratio / 2);
+    }
+
+    expect(sizes).toEqual([
+      [WIDTH / 2, HEIGHT / 2],
+      [(WIDTH * 3) / 8, (HEIGHT * 3) / 8],
+      [WIDTH / 4, HEIGHT / 4],
+    ]);
+  });
+
   it.each(['data URL', 'Blob'])(
     'bakes PNG outlines and badges at native pixel size for %s input',
     async (representation) => {
@@ -154,7 +211,7 @@ describe('composeMarks', () => {
         expect(result).toEqual({ dataUrl: BAKED_DATA_URL });
         expect(toDataURL).toHaveBeenCalledTimes(1);
       }
-      expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0);
+      expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, WIDTH, HEIGHT);
       expect(context.setLineDash.mock.calls).toEqual([[[]], [regionLayout.outline.dash], [[]]]);
       expect(elementLayout.outline.dash).toEqual([]);
       expect(regionLayout.outline.dash).toHaveLength(2);
@@ -212,5 +269,24 @@ describe('composeMarks', () => {
     );
     expect(canvas.createUrl).not.toHaveBeenCalled();
     expect(canvas.revokeUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('pass pixel ratios', () => {
+  const page = { url: 'https://shop.example.com/', scrollX: 0, scrollY: 0, viewportHeight: 600 };
+
+  it('takes the ratio a capture renders at when the image has none stored', () => {
+    expect(pagePixelRatio({ ...page, viewportWidth: 800, devicePixelRatio: 2 })).toBe(2);
+    // A capture renders at ratio 2 at most, and at 1 at least (a zoomed-out window).
+    expect(pagePixelRatio({ ...page, viewportWidth: 800, devicePixelRatio: 3 })).toBe(2);
+    expect(pagePixelRatio({ ...page, viewportWidth: 1600, devicePixelRatio: 0.5 })).toBe(1);
+  });
+
+  it('steps down to 1, 0.75 and 0.5 below the current ratio', () => {
+    expect(reducedPixelRatios(2)).toEqual([1, 0.75, 0.5]);
+    expect(reducedPixelRatios(1.5)).toEqual([1, 0.75, 0.5]);
+    expect(reducedPixelRatios(1)).toEqual([0.75, 0.5]);
+    expect(reducedPixelRatios(0.75)).toEqual([0.5]);
+    expect(reducedPixelRatios(0.5)).toEqual([]);
   });
 });

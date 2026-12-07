@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import { measureMarks, reattachMarks, type LiveMark } from '../capture/live-annotation.js';
-import { isEditableTarget } from '../lib/keyboard.js';
 import {
   isLiveAnnotationUiEvent,
   isScrollKey,
@@ -18,8 +17,14 @@ import {
 } from '../storage/live-annotation-session.js';
 
 const HINT_MS = 2500;
+/** A mode hint is a longer sentence, so it stays a little longer. */
+const MODE_HINT_MS = 4000;
 
-export type LiveAnnotationHint = 'scrollLocked' | 'markLimit';
+/** `interact` and `mark` say which mode a switch entered. */
+export type LiveAnnotationHint = 'scrollLocked' | 'markLimit' | LiveAnnotationMode;
+
+/** What a confirmation row in the bar asks before marks are lost: Clear or Cancel */
+export type LiveAnnotationConfirm = 'clear' | 'discard';
 
 export interface EditingNote {
   index: number;
@@ -43,6 +48,8 @@ interface UseLiveAnnotationPassOptions {
   /** Whether a press that places a mark is in progress, such as a Box drag */
   isPlacing: () => boolean;
   onCancel: () => void;
+  /** The reporter declined the leave-page row, with Stay or Escape */
+  onStay: () => void;
 }
 
 function currentPosition(): PassPosition {
@@ -72,6 +79,7 @@ export function useLiveAnnotationPass({
   paused,
   isPlacing,
   onCancel,
+  onStay,
 }: UseLiveAnnotationPassOptions) {
   const initialMarks = initial?.marks.slice(0, maxMarks) ?? [];
   const restoredMarks = initial && initialMarks.length ? initial : null;
@@ -96,17 +104,37 @@ export function useLiveAnnotationPass({
   const [hint, setHint] = useState<LiveAnnotationHint | null>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pendingLink, setPendingLink] = useState<string | null>(null);
+  const [confirm, setConfirmState] = useState<LiveAnnotationConfirm | null>(null);
+  const confirmRef = useRef(confirm);
+  /** Whether a row in the bar asks something, which Escape then closes */
+  const rowOpenRef = useRef(false);
+  rowOpenRef.current = confirm !== null || pendingLink !== null;
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
+  const pendingLinkRef = useRef(pendingLink);
+  pendingLinkRef.current = pendingLink;
+  const onStayRef = useRef(onStay);
+  onStayRef.current = onStay;
   const isPlacingRef = useRef(isPlacing);
   isPlacingRef.current = isPlacing;
 
-  const setMarks = useCallback((next: LiveMark[]) => {
-    marksRef.current = next;
-    setMarksState(next);
-    // Without marks there is nothing to capture first, so a pending leave-page prompt closes.
-    if (next.length === 0) setPendingLink(null);
+  const setConfirm = useCallback((next: LiveAnnotationConfirm | null) => {
+    confirmRef.current = next;
+    setConfirmState(next);
   }, []);
+
+  const setMarks = useCallback(
+    (next: LiveMark[]) => {
+      marksRef.current = next;
+      setMarksState(next);
+      // Without marks there is nothing to capture first or to lose, so an open row closes.
+      if (next.length === 0) {
+        setPendingLink(null);
+        setConfirm(null);
+      }
+    },
+    [setConfirm]
+  );
 
   const setEditing = useCallback((next: EditingNote | null) => {
     editingRef.current = next;
@@ -118,10 +146,10 @@ export function useLiveAnnotationPass({
     setSuspendedState(next);
   }, []);
 
-  const showHint = useCallback((next: LiveAnnotationHint) => {
+  const showHint = useCallback((next: LiveAnnotationHint, ms = HINT_MS) => {
     setHint(next);
     if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
-    hintTimerRef.current = setTimeout(() => setHint(null), HINT_MS);
+    hintTimerRef.current = setTimeout(() => setHint(null), ms);
   }, []);
 
   useEffect(
@@ -161,9 +189,11 @@ export function useLiveAnnotationPass({
       commitEditing();
       const mark = marksRef.current[index];
       if (!mark) return;
+      // Working on the marks answers an open Clear or Cancel row with "keep".
+      setConfirm(null);
       setEditing({ index, isNew: false, draft: mark.note ?? '' });
     },
-    [commitEditing, setEditing]
+    [commitEditing, setConfirm, setEditing]
   );
 
   const setDraft = useCallback(
@@ -186,32 +216,72 @@ export function useLiveAnnotationPass({
       }
       if (current.length === 0) passRef.current = currentPosition();
       const next = [...current, mark];
+      setConfirm(null);
       setMarks(next);
       setEditing({ index: next.length - 1, isNew: true, draft: '' });
       return true;
     },
-    [commitEditing, maxMarks, setEditing, setMarks, showHint]
+    [commitEditing, maxMarks, setConfirm, setEditing, setMarks, showHint]
   );
 
   const undo = useCallback(() => {
     setEditing(null);
+    setConfirm(null);
     setMarks(marksRef.current.slice(0, -1));
-  }, [setEditing, setMarks]);
+  }, [setConfirm, setEditing, setMarks]);
 
-  const clear = useCallback(() => {
+  // A row takes focus from an open note input, so the note is saved and closed first. Otherwise
+  // the pass would still count as editing, and Escape and I would not reach the row or the pass.
+
+  /** Asks before Clear removes every mark. */
+  const requestClear = useCallback(() => {
+    commitEditing();
+    setPendingLink(null);
+    setConfirm('clear');
+  }, [commitEditing, setConfirm]);
+
+  /** Cancels at once without marks and asks before discarding them otherwise. */
+  const requestCancel = useCallback(() => {
+    if (marksRef.current.length === 0) {
+      onCancelRef.current();
+      return;
+    }
+    commitEditing();
+    setPendingLink(null);
+    setConfirm('discard');
+  }, [commitEditing, setConfirm]);
+
+  const confirmRow = useCallback(() => {
+    if (confirmRef.current === 'discard') {
+      onCancelRef.current();
+      return;
+    }
     setEditing(null);
     setMarks([]);
   }, [setEditing, setMarks]);
 
+  const closeRow = useCallback(() => {
+    setPendingLink(null);
+    setConfirm(null);
+  }, [setConfirm]);
+
+  /** Declines the leave-page row: the pass stays on this page. */
+  const stay = useCallback(() => {
+    onStayRef.current();
+    closeRow();
+  }, [closeRow]);
+
   const setMode = useCallback(
     (next: LiveAnnotationMode) => {
       setPendingLink(null);
+      // A switch says which mode it entered; the mode a pass starts or resumes in does not.
+      if (next !== modeRef.current) showHint(next, MODE_HINT_MS);
       modeRef.current = next;
       setModeState(next);
       // A suspended pass is on another page, where its elements say nothing about its marks.
       if (!suspendedRef.current) setMarks(measureMarks(marksRef.current));
     },
-    [setMarks]
+    [setMarks, showHint]
   );
 
   const toggleMode = useCallback(
@@ -248,7 +318,7 @@ export function useLiveAnnotationPass({
     }
     if (suspendedRef.current) return;
     commitEditing();
-    setPendingLink(null);
+    closeRow();
     setSuspended(true);
   };
 
@@ -351,20 +421,24 @@ export function useLiveAnnotationPass({
       if (!href) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      commitEditing();
+      setConfirm(null);
       setPendingLink(href);
     };
     window.addEventListener('click', handleClick, true);
     return () => window.removeEventListener('click', handleClick, true);
-  }, [guardsLinks]);
+  }, [commitEditing, guardsLinks, setConfirm]);
 
   useEffect(() => {
     if (paused) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (editingRef.current || isEditableTarget(event)) return;
+      if (editingRef.current || isTextEntryTarget(event)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        onCancelRef.current();
+        if (pendingLinkRef.current) stay();
+        else if (rowOpenRef.current) closeRow();
+        else requestCancel();
         return;
       }
       const isToggle = event.key === 'i' || event.key === 'I';
@@ -375,14 +449,14 @@ export function useLiveAnnotationPass({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [paused, toggleMode]);
+  }, [closeRow, paused, requestCancel, stay, toggleMode]);
 
   /** The marks with any open note committed, for capturing the pass. */
   const finish = useCallback((): LiveMark[] => {
     commitEditing();
-    setPendingLink(null);
+    closeRow();
     return marksRef.current;
-  }, [commitEditing]);
+  }, [closeRow, commitEditing]);
 
   return {
     marks,
@@ -395,7 +469,9 @@ export function useLiveAnnotationPass({
     passUrl: () => passRef.current.url,
     hint,
     pendingLink,
-    stayOnPage: () => setPendingLink(null),
+    confirm,
+    closeRow,
+    stay,
     editing,
     editMark,
     setDraft,
@@ -404,7 +480,9 @@ export function useLiveAnnotationPass({
     removeMark,
     placeMark,
     undo,
-    clear,
+    requestClear,
+    requestCancel,
+    confirmRow,
     finish,
   };
 }

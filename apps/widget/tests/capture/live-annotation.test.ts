@@ -78,6 +78,23 @@ describe('measureMarks', () => {
   });
 });
 
+describe('marks on elements that are not rendered', () => {
+  it('keep their last rect instead of moving to 0,0', () => {
+    // A menu item hidden when its menu closed is connected but has no box.
+    const hidden = placeAt(document.body.appendChild(document.createElement('a')), {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    });
+    const stored = { left: 40, top: 60, width: 120, height: 30 };
+    const marks: LiveMark[] = [{ rect: stored, target: hidden }];
+
+    expect(measureMarks(marks)[0].rect).toEqual(stored);
+    expect(reattachMarks(marks)[0]).toMatchObject({ rect: stored, target: hidden });
+  });
+});
+
 describe('reattachMarks', () => {
   it('uses the live element, else the selector, else the stored rect', () => {
     document.body.innerHTML = '<button id="live">Live</button><span data-testid="total">$12</span>';
@@ -165,7 +182,7 @@ describe('captureLiveAnnotation', () => {
     const { pageMarks } = await captureLiveAnnotation(
       [{ rect: { left: 10, top: 100, width: 50, height: 20 }, target }],
       window.location.href,
-      { reduce: false, capture }
+      { capture }
     );
 
     expect(pageMarks.marks[0].rect.y).toBeCloseTo(300 / 600, 10);
@@ -184,7 +201,7 @@ describe('captureLiveAnnotation', () => {
     const { pageMarks } = await captureLiveAnnotation(
       [{ rect: { left: 0, top: 0, width: 800, height: 60 } }],
       window.location.href,
-      { reduce: false, capture }
+      { capture }
     );
 
     expect(pageMarks.page).toMatchObject({ scrollX: 0, scrollY: 100 });
@@ -212,27 +229,50 @@ describe('captureLiveAnnotation', () => {
         { rect: { left: 200, top: 100, width: 50, height: 20 } },
       ],
       window.location.href,
-      { reduce: false, capture }
+      { capture }
     );
 
     // Both lie at y=100 in the image, as they did when the capture started.
     expect(pageMarks.marks.map((mark) => mark.rect.y * 600)).toEqual([100, 100]);
   });
 
-  it('always takes a visible DOM capture and retries at 1x when reduced', async () => {
+  it('moves the kept rect of an element that is not rendered with a scroll during the capture', async () => {
+    const hidden = placeAt(document.body.appendChild(document.createElement('a')), {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    });
+    const capture = mock(async (options?: CaptureOptions) => {
+      options?.beforeRender?.();
+      return {
+        dataUrl: 'data:image/png;base64,clean',
+        area: { left: 0, top: -60, width: 800, height: 600 },
+        windowScroll: { x: 0, y: 100 },
+        shift: { x: 0, y: -60 },
+      };
+    }) as unknown as typeof captureScreenshotWithArea;
+
+    const { pageMarks } = await captureLiveAnnotation(
+      [{ rect: { left: 10, top: 100, width: 50, height: 20 }, target: hidden }],
+      window.location.href,
+      { capture }
+    );
+
+    expect(pageMarks.marks[0].rect.y * 600).toBe(100);
+  });
+
+  it('always takes a visible DOM capture at the page resolution', async () => {
     const capture = captureReturning({ left: 0, top: 0, width: 800, height: 600 });
     const marks: LiveMark[] = [{ rect: { left: 10, top: 10, width: 10, height: 10 } }];
 
-    await captureLiveAnnotation(marks, window.location.href, { reduce: false, capture });
-    await captureLiveAnnotation(marks, window.location.href, { reduce: true, capture });
+    await captureLiveAnnotation(marks, window.location.href, { capture });
 
     expect(capture.mock.calls[0][0]).toEqual({
       method: 'visible',
       useScreenCaptureAPI: false,
-      pixelRatioOverride: undefined,
       beforeRender: expect.any(Function),
     });
-    expect(capture.mock.calls[1][0]).toMatchObject({ pixelRatioOverride: 1 });
   });
 
   it('matches normalizeViewportRect for a whole-viewport capture', async () => {
@@ -243,7 +283,7 @@ describe('captureLiveAnnotation', () => {
     const { pageMarks } = await captureLiveAnnotation(
       rects.map((rect) => ({ rect })),
       window.location.href,
-      { reduce: false, capture: captureReturning({ left: 0, top: 0, width: 800, height: 600 }) }
+      { capture: captureReturning({ left: 0, top: 0, width: 800, height: 600 }) }
     );
 
     expect(pageMarks.marks.map((mark) => mark.rect)).toEqual(rects.map(normalizeViewportRect));
@@ -270,7 +310,7 @@ describe('captureLiveAnnotation', () => {
         },
       ],
       window.location.href,
-      { reduce: false, capture: captureReturning(area) }
+      { capture: captureReturning(area) }
     );
 
     const [first, second] = pageMarks.marks;
