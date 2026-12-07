@@ -274,6 +274,44 @@ describe('the launcher seam', () => {
     expect(bar()).toBeNull();
   });
 
+  it('starts a pass again after a submit finishes', async () => {
+    await seedDraft([capturedPass('a', 1)]);
+    await renderApp();
+    await openDialog();
+    dialog().onSubmit(FORM, dialog().media);
+    await settle();
+    expect(submitReport).toHaveBeenCalledTimes(1);
+
+    document.dispatchEvent(new window.CustomEvent('bugpin:live-annotation'));
+    await settle();
+    expect(bar()).not.toBeNull();
+  });
+
+  it('starts a pass again after a submit is canceled', async () => {
+    submitReport.mockImplementationOnce(
+      (_input, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('Upload canceled', 'AbortError'))
+          );
+        })
+    );
+    await seedDraft([capturedPass('a', 1)]);
+    await renderApp();
+    await openDialog();
+    dialog().onSubmit(FORM, dialog().media);
+    await settle();
+    expect(dialog().isSubmitting).toBe(true);
+
+    dialog().onCancelSubmit();
+    await settle();
+    expect(dialog().isSubmitting).toBe(false);
+
+    document.dispatchEvent(new window.CustomEvent('bugpin:live-annotation'));
+    await settle();
+    expect(bar()).not.toBeNull();
+  });
+
   it('is refused when the feature is off', async () => {
     await renderApp({ enableLiveAnnotation: false });
     document.dispatchEvent(new window.CustomEvent('bugpin:live-annotation'));

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import { measureMarks, reattachMarks, type LiveMark } from '../capture/live-annotation.js';
-import { isEditableTarget } from '../lib/keyboard.js';
 import {
   isLiveAnnotationUiEvent,
   isScrollKey,
@@ -360,7 +359,7 @@ export function useLiveAnnotationPass({
   useEffect(() => {
     if (paused) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (editingRef.current || isEditableTarget(event)) return;
+      if (editingRef.current || isTextEntryTarget(event)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();

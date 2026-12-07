@@ -188,6 +188,25 @@ describe('marking bar', () => {
     expect(onCancel).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the shortcuts on host content that is not editable', async () => {
+    await renderPass();
+    const locked = document.body.appendChild(document.createElement('div'));
+    locked.setAttribute('contenteditable', 'false');
+    const inner = document.body.appendChild(document.createElement('div'));
+    inner.setAttribute('contenteditable', '');
+    const lockedChild = inner.appendChild(document.createElement('span'));
+    lockedChild.setAttribute('contenteditable', 'false');
+
+    expect(key('i', locked).defaultPrevented).toBe(true);
+    await settle();
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    expect(key('I', lockedChild).defaultPrevented).toBe(true);
+    await settle();
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    key('Escape', locked);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores shortcuts while focus is in an editable host element', async () => {
     await renderPass();
     const input = document.body.appendChild(document.createElement('input'));
