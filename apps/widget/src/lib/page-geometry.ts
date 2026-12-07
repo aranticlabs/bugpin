@@ -25,7 +25,7 @@ function isSet(value: string | undefined): boolean {
   return !!value && value !== 'none';
 }
 
-function parentInFlatTree(element: Element, openShadowOnly = false): Element | null {
+export function parentInFlatTree(element: Element, openShadowOnly = false): Element | null {
   if (element.assignedSlot) return element.assignedSlot;
   if (element.parentElement) return element.parentElement;
   const parent = element.parentNode;

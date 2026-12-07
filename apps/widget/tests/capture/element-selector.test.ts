@@ -110,6 +110,15 @@ describe('describeElement', () => {
     expect(resolveMarkElement(description)).toBe(target);
   });
 
+  it('uses a unique class selector at the exact length limit', () => {
+    const className = 'x'.repeat(PAGE_MARK_LIMITS.maxSelectorLength - 1);
+    document.body.innerHTML = `<button class="${className}"></button><button></button>`;
+    const target = document.body.firstElementChild!;
+    const description = describeTarget(target);
+    expect(description.selector).toBe(`.${className}`);
+    expect(resolveMarkElement(description)).toBe(target);
+  });
+
   it.each(['Button_root__u5mde', 'Button_root__UmdEe', 'Button_root__U5-dE', 'Button_root__U5_dE'])(
     'skips a CSS Modules hash in %s',
     (className) => {
@@ -262,6 +271,31 @@ describe('describeElement', () => {
       expect(description.selector).toBe('button:nth-of-type(1)');
       expect(resolveMarkElement(description)).toBe(target);
     }
+  });
+
+  it('omits text when a CSS rule hides a light DOM or shadow DOM ancestor', () => {
+    document.head.insertAdjacentHTML('beforeend', '<style>.collapsed { display: none; }</style>');
+    document.body.innerHTML = '<div class="collapsed"><span id="light">Hidden</span></div>';
+    const hidden = document.body.firstElementChild!;
+    const host = shadowHost(hidden, 'host');
+    host.shadowRoot!.innerHTML = '<span id="shadow">Also hidden</span>';
+
+    for (const target of [hidden.firstElementChild!, host.shadowRoot!.firstElementChild!]) {
+      const description = describeTarget(target);
+      expect(description.text).toBeUndefined();
+      expect(resolveMarkElement(description)).toBe(target);
+    }
+  });
+
+  it.each([
+    ['node count', '<span></span>'.repeat(1100)],
+    ['text length', 'x'.repeat(20_000)],
+  ])('omits the optional snippet when the %s exceeds the extraction budget', (_name, content) => {
+    document.body.innerHTML = `<section id="section">Safe beginning ${content}</section>`;
+    const target = document.body.firstElementChild!;
+    const description = describeTarget(target);
+    expect(description.text).toBeUndefined();
+    expect(resolveMarkElement(description)).toBe(target);
   });
 
   it('extracts visible container text without excluded, editable, and form content', () => {

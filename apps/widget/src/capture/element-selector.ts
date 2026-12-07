@@ -4,7 +4,7 @@ import {
   type PageMarkElement,
 } from '@shared/page-marks';
 import { redactSensitiveText } from '@shared/privacy';
-import { closestAcrossShadow } from '../lib/page-geometry';
+import { closestAcrossShadow, parentInFlatTree } from '../lib/page-geometry';
 
 type SelectorRoot = Document | ShadowRoot;
 type PreferredAttributes = readonly string[];
@@ -20,6 +20,8 @@ const GENERATED_ID =
 const GENERATED_CLASS = /^(?:css-|sc-)|[\[\]]|-\(/i;
 const CSS_MODULES_HASH = /__+(?=[\w-]*[A-Z\d])[\w-]{5,}$/;
 const MAX_COMPACT_LEVELS = 5;
+const MAX_TEXT_NODES = 1024;
+const MAX_TEXT_SCAN_LENGTH = 16_384;
 
 function isSafe(value: string): boolean {
   return redactSensitiveText(value) === value;
@@ -105,7 +107,7 @@ function compactSelector(
     const classes = Array.from(node.classList)
       .filter((name) => !GENERATED_CLASS.test(name) && !CSS_MODULES_HASH.test(name) && isSafe(name))
       .map((name) => `.${window.CSS.escape(name)}`)
-      .filter((name) => name.length < limit);
+      .filter((name) => name.length <= limit);
     let compound = tag;
     for (const name of classes) {
       if (compound.length + name.length <= limit) compound += name;
@@ -211,13 +213,27 @@ function findSelector(
 
 function visibleText(element: Element): string | undefined {
   if (closestAcrossShadow(element, OMIT_TEXT)) return undefined;
+  const view = element.ownerDocument.defaultView;
+  for (
+    let ancestor = parentInFlatTree(element, true);
+    ancestor;
+    ancestor = parentInFlatTree(ancestor, true)
+  ) {
+    if (view?.getComputedStyle(ancestor).display === 'none') return undefined;
+  }
+
   const fragments: string[] = [];
   const pending: Node[] = [element];
-  const view = element.ownerDocument.defaultView;
+  // Only collect text that can be redacted in full within the extraction budget.
+  let remainingNodes = MAX_TEXT_NODES - 1;
+  let remainingTextLength = MAX_TEXT_SCAN_LENGTH;
   while (pending.length) {
     const node = pending.pop()!;
     if (node.nodeType === Node.TEXT_NODE) {
-      fragments.push(node.nodeValue ?? '');
+      const fragment = node.nodeValue ?? '';
+      remainingTextLength -= fragment.length;
+      if (remainingTextLength < 0) return undefined;
+      fragments.push(fragment);
     }
     if (node.nodeType !== Node.ELEMENT_NODE) continue;
     const container = node as Element;
@@ -232,6 +248,8 @@ function visibleText(element: Element): string | undefined {
     const slot = view && container instanceof view.HTMLSlotElement ? container : null;
     const assigned = slot?.assignedNodes();
     const children = assigned?.length ? assigned : (container.shadowRoot ?? container).childNodes;
+    remainingNodes -= children.length;
+    if (remainingNodes < 0) return undefined;
     for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
   }
   const text = fragments.join('').replace(/\s+/g, ' ').trim();
