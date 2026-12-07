@@ -144,22 +144,24 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
         suspendedPath={pass.suspendedPath}
         hint={pass.hint}
         isLeavingPage={pass.pendingLink !== null}
+        confirm={pass.confirm}
         oversizedCapture={oversizedCapture}
         position={barPosition}
         onPositionChange={setBarPosition}
         onModeChange={pass.setMode}
         onTouchToolChange={pass.setTouchTool}
         onUndo={pass.undo}
-        onClear={pass.clear}
+        onClear={pass.requestClear}
         onDone={() => void capture({ reduce: false })}
-        onCancel={onCancel}
+        onCancel={pass.requestCancel}
+        onConfirm={pass.confirmRow}
         onCaptureFirst={() =>
           void capture({ reduce: false, followHref: pass.pendingLink ?? undefined })
         }
         onStay={() => {
           // A retry after Stay must not follow the link the reporter declined.
           lastCaptureRef.current = { ...lastCaptureRef.current, followHref: undefined };
-          pass.stayOnPage();
+          pass.closeRow();
         }}
         onRetrySmaller={() => void capture({ ...lastCaptureRef.current, reduce: true })}
         onDismissOversizedCapture={onDismissOversizedCapture}

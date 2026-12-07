@@ -1,14 +1,14 @@
 import { FunctionComponent } from 'preact';
-import type { MutableRef } from 'preact/hooks';
+import { useEffect, type MutableRef } from 'preact/hooks';
 import {
   Check,
   GripVertical,
   Hand,
   Info,
   MousePointerClick,
+  Trash2,
   TriangleAlert,
   Undo2,
-  Eraser,
   X,
 } from 'lucide-preact';
 import { cn } from '../lib/utils';
@@ -23,7 +23,10 @@ import {
   type CaptureBarPosition,
 } from './CaptureBar';
 import { useLocale } from '../hooks/use-locale.js';
-import type { LiveAnnotationHint } from '../hooks/use-live-annotation-pass.js';
+import type {
+  LiveAnnotationConfirm,
+  LiveAnnotationHint,
+} from '../hooks/use-live-annotation-pass.js';
 import { t } from '../i18n/index.js';
 import type {
   LiveAnnotationMode,
@@ -44,6 +47,8 @@ interface LiveAnnotationBarProps {
   suspendedPath: string;
   hint: LiveAnnotationHint | null;
   isLeavingPage: boolean;
+  /** An open confirmation row for Clear or Cancel */
+  confirm: LiveAnnotationConfirm | null;
   oversizedCapture: { sizeMb: number; limitMb: number } | null;
   position: CaptureBarPosition | null;
   onPositionChange: (position: CaptureBarPosition) => void;
@@ -53,7 +58,10 @@ interface LiveAnnotationBarProps {
   onClear: () => void;
   onDone: () => void;
   onCancel: () => void;
+  /** Confirms the open row: removes every mark, or discards the pass */
+  onConfirm: () => void;
   onCaptureFirst: () => void;
+  /** Closes an open row and keeps the marks */
   onStay: () => void;
   onRetrySmaller: () => void;
   onDismissOversizedCapture: () => void;
@@ -108,6 +116,46 @@ const BarMessage: FunctionComponent<{ tone?: 'info' | 'warning' }> = ({
   </Alert>
 );
 
+interface BarRowProps {
+  row: string;
+  text: string;
+  safeLabel: string;
+  actionLabel: string;
+  destructive?: boolean;
+  onSafe: () => void;
+  onAction: () => void;
+}
+
+/** A question in the bar with a safe choice first, as for leaving the page or losing marks. */
+const BarRow: FunctionComponent<BarRowProps> = ({
+  row,
+  text,
+  safeLabel,
+  actionLabel,
+  destructive,
+  onSafe,
+  onAction,
+}) => (
+  <div
+    data-live-annotation-row={row}
+    class="flex w-0 min-w-full flex-wrap items-center justify-between gap-2 px-1.5 py-1"
+  >
+    <span class="text-sm font-medium">{text}</span>
+    <div class="flex gap-1.5">
+      <Button variant="ghost" class="h-8 px-2.5 text-sm" data-live-annotation-safe onClick={onSafe}>
+        {safeLabel}
+      </Button>
+      <Button
+        variant={destructive ? 'destructive' : 'default'}
+        class="h-8 px-2.5 text-sm"
+        onClick={onAction}
+      >
+        {actionLabel}
+      </Button>
+    </div>
+  </div>
+);
+
 export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   isTouch,
   mode,
@@ -118,6 +166,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   suspendedPath,
   hint,
   isLeavingPage,
+  confirm,
   oversizedCapture,
   position,
   onPositionChange,
@@ -127,6 +176,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   onClear,
   onDone,
   onCancel,
+  onConfirm,
   onCaptureFirst,
   onStay,
   onRetrySmaller,
@@ -138,11 +188,15 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
     useCaptureBar(
       position,
       onPositionChange,
-      [suspended, hint, isLeavingPage, Boolean(oversizedCapture), mode, touchTool],
+      [suspended, hint, isLeavingPage, confirm, Boolean(oversizedCapture), mode, touchTool],
       false
     );
   const themeClass = useCaptureBarThemeClass(position);
   const isMarking = mode === 'mark';
+  // The safe choice takes focus, so Enter or Space right after Clear or Cancel keeps the marks.
+  useEffect(() => {
+    if (confirm) barRef.current?.querySelector<HTMLElement>('[data-live-annotation-safe]')?.focus();
+  }, [confirm]);
   const selectMark = (tool?: LiveAnnotationTouchTool) => {
     if (tool) onTouchToolChange(tool);
     onModeChange('mark');
@@ -236,7 +290,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
           disabled={markCount === 0 || suspended}
           onClick={onClear}
         >
-          <Eraser class="w-4 h-4" />
+          <Trash2 class="w-4 h-4" />
         </CaptureBarButton>
 
         <Separator orientation="vertical" class="h-5" />
@@ -268,20 +322,33 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
       )}
 
       {isLeavingPage && !suspended && (
-        <div
-          data-live-annotation-leave
-          class="flex w-0 min-w-full flex-wrap items-center justify-between gap-2 px-1.5 py-1"
-        >
-          <span class="text-sm font-medium">{t('liveAnnotation.bar.leavePage')}</span>
-          <div class="flex gap-1.5">
-            <Button variant="ghost" class="h-8 px-2.5 text-sm" onClick={onStay}>
-              {t('liveAnnotation.bar.stay')}
-            </Button>
-            <Button class="h-8 px-2.5 text-sm" onClick={onCaptureFirst}>
-              {t('liveAnnotation.bar.captureFirst')}
-            </Button>
-          </div>
-        </div>
+        <BarRow
+          row="leave"
+          text={t('liveAnnotation.bar.leavePage')}
+          safeLabel={t('liveAnnotation.bar.stay')}
+          actionLabel={t('liveAnnotation.bar.captureFirst')}
+          onSafe={onStay}
+          onAction={onCaptureFirst}
+        />
+      )}
+
+      {confirm && (
+        <BarRow
+          row={confirm}
+          text={t(
+            confirm === 'clear'
+              ? 'liveAnnotation.bar.clearConfirm'
+              : 'liveAnnotation.bar.discardConfirm',
+            { count: markCount }
+          )}
+          safeLabel={t('liveAnnotation.bar.keepMarks')}
+          actionLabel={t(
+            confirm === 'clear' ? 'liveAnnotation.bar.removeAll' : 'liveAnnotation.bar.discard'
+          )}
+          destructive
+          onSafe={onStay}
+          onAction={onConfirm}
+        />
       )}
 
       {hint && !suspended && (

@@ -203,6 +203,76 @@ describe('marking bar', () => {
     expect(onCancel).toHaveBeenCalledTimes(2);
   });
 
+  it('asks before Clear removes every mark and keeps them on Keep marks or Escape', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await clickAt(100, 100, document.body, 140, 140);
+    key('Enter', noteInput() as HTMLInputElement);
+    const row = () => container.querySelector('[data-live-annotation-row="clear"]');
+    expect(button(t('liveAnnotation.bar.clear')).getAttribute('aria-label')).toBe(
+      t('liveAnnotation.bar.clear')
+    );
+
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    expect(row()?.textContent).toContain(t('liveAnnotation.bar.clearConfirm', { count: 2 }));
+    expect(pins()).toHaveLength(2);
+    expect(document.activeElement).toBe(button(t('liveAnnotation.bar.keepMarks')));
+
+    press(t('liveAnnotation.bar.keepMarks'));
+    await settle();
+    expect(row()).toBeNull();
+    expect(pins()).toHaveLength(2);
+
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    key('Escape');
+    await settle();
+    expect(row()).toBeNull();
+    expect(pins()).toHaveLength(2);
+    expect(onCancel).not.toHaveBeenCalled();
+
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    press(t('liveAnnotation.bar.removeAll'));
+    await settle();
+    expect(row()).toBeNull();
+    expect(pins()).toHaveLength(0);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('asks before Cancel or Escape discards a pass with marks', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    const row = () => container.querySelector('[data-live-annotation-row="discard"]');
+
+    press(t('liveAnnotation.bar.cancel'));
+    await settle();
+    expect(row()?.textContent).toContain(t('liveAnnotation.bar.discardConfirm', { count: 1 }));
+    expect(document.activeElement).toBe(button(t('liveAnnotation.bar.keepMarks')));
+    key('Escape');
+    await settle();
+    expect(row()).toBeNull();
+
+    key('Escape');
+    await settle();
+    expect(row()).not.toBeNull();
+    press(t('liveAnnotation.bar.keepMarks'));
+    await settle();
+    expect(row()).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(pins()).toHaveLength(1);
+
+    press(t('liveAnnotation.bar.cancel'));
+    await settle();
+    press(t('liveAnnotation.bar.discard'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the shortcuts on host content that is not editable', async () => {
     await renderPass();
     const locked = document.body.appendChild(document.createElement('div'));
@@ -931,6 +1001,9 @@ describe('scroll lock', () => {
     await clickAt(10, 10, document.body, 40, 40);
     press(t('liveAnnotation.bar.clear'));
     await settle();
+    expect(wheel()).toBe(true);
+    press(t('liveAnnotation.bar.removeAll'));
+    await settle();
     expect(wheel()).toBe(false);
   });
 
@@ -1020,6 +1093,19 @@ describe('link guard', () => {
     await settle();
 
     expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+  });
+
+  it('closes the leave-page prompt on Escape and keeps the pass', async () => {
+    await markThenInteract();
+    clickLink({ href: '/orders' });
+    await settle();
+
+    key('Escape');
+    await settle();
+
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(pins()).toHaveLength(1);
   });
 
   it('asks before leaving the page and stays on Stay', async () => {
@@ -1571,6 +1657,20 @@ describe('host modal dialogs', () => {
     expect(pins()).toHaveLength(1);
     pressThroughHost(250, 610);
     await settle();
+    expect(pins()).toHaveLength(1);
+    expect(container.querySelector('[data-live-annotation-row="clear"]')).not.toBeNull();
+
+    placeControl(t('liveAnnotation.bar.keepMarks'), { left: 200, top: 650, width: 60, height: 32 });
+    pressThroughHost(210, 660);
+    await settle();
+    expect(container.querySelector('[data-live-annotation-row]')).toBeNull();
+    expect(pins()).toHaveLength(1);
+
+    pressThroughHost(250, 610);
+    await settle();
+    placeControl(t('liveAnnotation.bar.removeAll'), { left: 270, top: 650, width: 60, height: 32 });
+    pressThroughHost(280, 660);
+    await settle();
     expect(pins()).toHaveLength(0);
 
     // Done is disabled at zero marks: the press is still the bar's, but nothing runs.
@@ -1580,6 +1680,24 @@ describe('host modal dialogs', () => {
     expect(down.defaultPrevented).toBe(true);
     expect(hostHandler).not.toHaveBeenCalled();
     expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('asks before Cancel discards the pass by position', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    hostModalOpen = true;
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 200, top: 600, width: 32, height: 32 });
+
+    pressThroughHost(210, 610);
+    await settle();
+    expect(onCancel).not.toHaveBeenCalled();
+    placeControl(t('liveAnnotation.bar.discard'), { left: 270, top: 650, width: 60, height: 32 });
+    pressThroughHost(280, 660);
+    await settle();
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('keeps Stay and Capture first of the link guard usable by position', async () => {

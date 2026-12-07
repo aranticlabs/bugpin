@@ -485,7 +485,7 @@ describe('starting and finishing safely', () => {
 
 describe('canceling a pass', () => {
   for (const how of ['Cancel', 'Escape']) {
-    it(`discards the pass with ${how} and returns to the dialog`, async () => {
+    it(`discards the pass with ${how} after the confirmation and returns to the dialog`, async () => {
       await renderApp();
       await openDialogAndStartPass();
       await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
@@ -497,6 +497,11 @@ describe('canceling a pass', () => {
           new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
         );
       }
+      await settle();
+      expect(bar()).not.toBeNull();
+      expect(pins()).toHaveLength(1);
+
+      press(t('liveAnnotation.bar.discard'));
       await settle();
 
       expect(bar()).toBeNull();
