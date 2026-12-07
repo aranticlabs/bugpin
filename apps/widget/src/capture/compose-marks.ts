@@ -109,9 +109,13 @@ function drawMarks(context: CanvasRenderingContext2D, layout: readonly MarkLayou
 /** Pixel ratios a pass image is reduced to, in turn, while it is over the screenshot size limit */
 const REDUCED_PIXEL_RATIOS = [1, 0.75, 0.5];
 
-/** The image widths for the reduced pixel ratios below the page's own, largest first */
+/**
+ * The image widths for the reduced pixel ratios below the capture's own, largest first. A
+ * capture never renders below pixel ratio 1, even where the window's ratio is lower (zoomed out).
+ */
 export function reducedWidths({ viewportWidth, devicePixelRatio }: PageMarkPage): number[] {
-  return REDUCED_PIXEL_RATIOS.filter((ratio) => ratio < devicePixelRatio).map((ratio) =>
+  const captureRatio = Math.max(1, devicePixelRatio);
+  return REDUCED_PIXEL_RATIOS.filter((ratio) => ratio < captureRatio).map((ratio) =>
     Math.round(viewportWidth * ratio)
   );
 }

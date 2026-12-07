@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import type { PageMark, PageMarkRect } from '@shared/page-marks';
-import { composeMarks, layoutMarks, type MarkLayout } from '../../src/capture/compose-marks';
+import {
+  composeMarks,
+  layoutMarks,
+  reducedWidths,
+  type MarkLayout,
+} from '../../src/capture/compose-marks';
 import { installDom } from '../helpers/dom';
 
 const elementMark: PageMark = {
@@ -245,5 +250,20 @@ describe('composeMarks', () => {
     );
     expect(canvas.createUrl).not.toHaveBeenCalled();
     expect(canvas.revokeUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('reducedWidths', () => {
+  const page = { url: 'https://shop.example.com/', scrollX: 0, scrollY: 0, viewportHeight: 600 };
+
+  it('steps down from the capture ratio, which is never below 1', () => {
+    expect(reducedWidths({ ...page, viewportWidth: 800, devicePixelRatio: 2 })).toEqual([
+      800, 600, 400,
+    ]);
+    expect(reducedWidths({ ...page, viewportWidth: 800, devicePixelRatio: 1 })).toEqual([600, 400]);
+    // A zoomed-out window on a 1x display still captures at ratio 1.
+    expect(reducedWidths({ ...page, viewportWidth: 1600, devicePixelRatio: 0.5 })).toEqual([
+      1200, 800,
+    ]);
   });
 });
