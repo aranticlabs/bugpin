@@ -1,0 +1,376 @@
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { PAGE_MARK_LIMITS } from '@shared/page-marks';
+import { measureMarks, reattachMarks, type LiveMark } from '../capture/live-annotation.js';
+import { isEditableTarget } from '../lib/keyboard.js';
+import {
+  isLiveAnnotationUiEvent,
+  isScrollKey,
+  navigationTarget,
+  passPath,
+} from '../lib/live-annotation-dom.js';
+import {
+  liveAnnotationSession,
+  type LiveAnnotationMode,
+  type LiveAnnotationTouchTool,
+  type PersistedLiveAnnotationPass,
+} from '../storage/live-annotation-session.js';
+
+const HINT_MS = 2500;
+
+export type LiveAnnotationHint = 'scrollLocked' | 'markLimit';
+
+export interface EditingNote {
+  index: number;
+  /** A mark placed right now: Escape removes it instead of only closing the input */
+  isNew: boolean;
+  draft: string;
+}
+
+interface PassPosition {
+  url: string;
+  scrollX: number;
+  scrollY: number;
+}
+
+interface UseLiveAnnotationPassOptions {
+  apiKey: string;
+  maxMarks: number;
+  initial: PersistedLiveAnnotationPass | null;
+  /** While true (during capture) the pass ignores keys and does not guard links */
+  paused: boolean;
+  onCancel: () => void;
+}
+
+function currentPosition(): PassPosition {
+  return { url: window.location.href, scrollX: window.scrollX || 0, scrollY: window.scrollY || 0 };
+}
+
+function withNote(mark: LiveMark, note: string): LiveMark {
+  const next = { ...mark };
+  if (note) next.note = note;
+  else delete next.note;
+  return next;
+}
+
+function cappedNote(text: string): string {
+  return text.slice(0, PAGE_MARK_LIMITS.maxNoteLength);
+}
+
+/**
+ * State of a Live annotation pass: the marks and their notes, the Interact / Mark switch, the
+ * scroll lock, the link guard, suspending on other URLs and the `sessionStorage` copy that lets a
+ * pass survive a full page load.
+ */
+export function useLiveAnnotationPass({
+  apiKey,
+  maxMarks,
+  initial,
+  paused,
+  onCancel,
+}: UseLiveAnnotationPassOptions) {
+  const restoredMarks = initial?.marks.length ? initial : null;
+  const [marks, setMarksState] = useState<LiveMark[]>(() => initial?.marks ?? []);
+  const marksRef = useRef(marks);
+  const [mode, setModeState] = useState<LiveAnnotationMode>(initial?.mode ?? 'mark');
+  const modeRef = useRef(mode);
+  const [touchTool, setTouchTool] = useState<LiveAnnotationTouchTool>(
+    initial?.touchTool ?? 'element'
+  );
+  const passRef = useRef<PassPosition>(
+    restoredMarks
+      ? { url: restoredMarks.url, scrollX: restoredMarks.scrollX, scrollY: restoredMarks.scrollY }
+      : currentPosition()
+  );
+  const [suspended, setSuspendedState] = useState(
+    () => restoredMarks !== null && restoredMarks.url !== window.location.href
+  );
+  const suspendedRef = useRef(suspended);
+  const [editing, setEditingState] = useState<EditingNote | null>(null);
+  const editingRef = useRef(editing);
+  const [hint, setHint] = useState<LiveAnnotationHint | null>(null);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+
+  const setMarks = useCallback((next: LiveMark[]) => {
+    marksRef.current = next;
+    setMarksState(next);
+  }, []);
+
+  const setEditing = useCallback((next: EditingNote | null) => {
+    editingRef.current = next;
+    setEditingState(next);
+  }, []);
+
+  const setSuspended = useCallback((next: boolean) => {
+    suspendedRef.current = next;
+    setSuspendedState(next);
+  }, []);
+
+  const showHint = useCallback((next: LiveAnnotationHint) => {
+    setHint(next);
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = setTimeout(() => setHint(null), HINT_MS);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    },
+    []
+  );
+
+  const commitEditing = useCallback(() => {
+    const current = editingRef.current;
+    if (!current) return;
+    const note = cappedNote(current.draft).trim();
+    setMarks(
+      marksRef.current.map((mark, index) => (index === current.index ? withNote(mark, note) : mark))
+    );
+    setEditing(null);
+  }, [setEditing, setMarks]);
+
+  const removeMark = useCallback(
+    (index: number) => {
+      setEditing(null);
+      setMarks(marksRef.current.filter((_, markIndex) => markIndex !== index));
+    },
+    [setEditing, setMarks]
+  );
+
+  const cancelEditing = useCallback(() => {
+    const current = editingRef.current;
+    if (!current) return;
+    if (current.isNew) removeMark(current.index);
+    else setEditing(null);
+  }, [removeMark, setEditing]);
+
+  const editMark = useCallback(
+    (index: number) => {
+      commitEditing();
+      const mark = marksRef.current[index];
+      if (!mark) return;
+      setEditing({ index, isNew: false, draft: mark.note ?? '' });
+    },
+    [commitEditing, setEditing]
+  );
+
+  const setDraft = useCallback(
+    (draft: string) => {
+      const current = editingRef.current;
+      if (current) setEditing({ ...current, draft: cappedNote(draft) });
+    },
+    [setEditing]
+  );
+
+  /** Places a mark and opens its note input. Returns false when the pass is at its mark cap. */
+  const placeMark = useCallback(
+    (mark: LiveMark): boolean => {
+      // Placing the next mark keeps the open one; text typed into its note is kept as well.
+      commitEditing();
+      const current = marksRef.current;
+      if (current.length >= maxMarks) {
+        showHint('markLimit');
+        return false;
+      }
+      if (current.length === 0) passRef.current = currentPosition();
+      const next = [...current, mark];
+      setMarks(next);
+      setEditing({ index: next.length - 1, isNew: true, draft: '' });
+      return true;
+    },
+    [commitEditing, maxMarks, setEditing, setMarks, showHint]
+  );
+
+  const undo = useCallback(() => {
+    setEditing(null);
+    setMarks(marksRef.current.slice(0, -1));
+  }, [setEditing, setMarks]);
+
+  const clear = useCallback(() => {
+    setEditing(null);
+    setMarks([]);
+  }, [setEditing, setMarks]);
+
+  const setMode = useCallback(
+    (next: LiveAnnotationMode) => {
+      setPendingLink(null);
+      modeRef.current = next;
+      setModeState(next);
+      setMarks(measureMarks(marksRef.current));
+    },
+    [setMarks]
+  );
+
+  const toggleMode = useCallback(
+    () => setMode(modeRef.current === 'mark' ? 'interact' : 'mark'),
+    [setMode]
+  );
+
+  const resume = useCallback(() => {
+    const { scrollX, scrollY } = passRef.current;
+    window.scrollTo(scrollX, scrollY);
+    setMarks(reattachMarks(marksRef.current));
+    setSuspended(false);
+  }, [setMarks, setSuspended]);
+
+  // A full page load back onto the pass URL restores its scroll position and finds its elements.
+  useEffect(() => {
+    if (restoredMarks && !suspendedRef.current) resume();
+  }, []);
+
+  // URL changes the link guard cannot catch suspend the pass until the URL matches again.
+  const checkUrlRef = useRef(() => undefined as void);
+  checkUrlRef.current = () => {
+    const href = window.location.href;
+    if (marksRef.current.length === 0) {
+      passRef.current = currentPosition();
+      if (suspendedRef.current) setSuspended(false);
+      return;
+    }
+    if (href === passRef.current.url) {
+      if (suspendedRef.current) resume();
+      return;
+    }
+    if (suspendedRef.current) return;
+    commitEditing();
+    setPendingLink(null);
+    setSuspended(true);
+  };
+
+  useEffect(() => {
+    const { history } = window;
+    const check = () => checkUrlRef.current();
+    const patch = (method: 'pushState' | 'replaceState') => {
+      const ownProperty = Object.prototype.hasOwnProperty.call(history, method);
+      const original = history[method];
+      const patched = function (this: History, ...args: Parameters<History['pushState']>) {
+        original.apply(this, args);
+        check();
+      };
+      history[method] = patched;
+      return () => {
+        if (history[method] !== patched) return;
+        if (ownProperty) history[method] = original;
+        else delete (history as Partial<History>)[method];
+      };
+    };
+    const restorePush = patch('pushState');
+    const restoreReplace = patch('replaceState');
+    window.addEventListener('popstate', check);
+    window.addEventListener('hashchange', check);
+    return () => {
+      restorePush();
+      restoreReplace();
+      window.removeEventListener('popstate', check);
+      window.removeEventListener('hashchange', check);
+    };
+  }, []);
+
+  useEffect(() => {
+    liveAnnotationSession.save(apiKey, {
+      ...passRef.current,
+      mode,
+      touchTool,
+      marks,
+    });
+  }, [apiKey, marks, mode, touchTool]);
+
+  useEffect(() => {
+    const remeasure = () => setMarks(measureMarks(marksRef.current));
+    window.addEventListener('resize', remeasure);
+    return () => window.removeEventListener('resize', remeasure);
+  }, [setMarks]);
+
+  // Once a mark exists the page must not move under it. overflow: hidden is not used, because
+  // removing the scrollbar would shift the layout under the placed marks. A suspended pass hides
+  // its marks and restores the scroll position when it resumes, so the other page scrolls freely.
+  const scrollLocked = marks.length > 0 && !paused && !suspended;
+  useEffect(() => {
+    if (!scrollLocked) return;
+    const block = (event: Event) => {
+      if (event.cancelable) event.preventDefault();
+      showHint('scrollLocked');
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isScrollKey(event) || isEditableTarget(event) || isLiveAnnotationUiEvent(event)) return;
+      block(event);
+    };
+    const options = { capture: true, passive: false };
+    window.addEventListener('wheel', block, options);
+    window.addEventListener('touchmove', block, options);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('wheel', block, options);
+      window.removeEventListener('touchmove', block, options);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [scrollLocked, showHint]);
+
+  const guardsLinks = mode === 'interact' && marks.length > 0 && !suspended && !paused;
+  useEffect(() => {
+    if (!guardsLinks) return;
+    const handleClick = (event: MouseEvent) => {
+      if (isLiveAnnotationUiEvent(event)) return;
+      const href = navigationTarget(event);
+      if (!href) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setPendingLink(href);
+    };
+    window.addEventListener('click', handleClick, true);
+    return () => window.removeEventListener('click', handleClick, true);
+  }, [guardsLinks]);
+
+  useEffect(() => {
+    if (paused) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (editingRef.current || isEditableTarget(event)) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onCancelRef.current();
+        return;
+      }
+      const isToggle = event.key === 'i' || event.key === 'I';
+      if (!isToggle || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      toggleMode();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [paused, toggleMode]);
+
+  /** The marks with any open note committed, for capturing the pass. */
+  const finish = useCallback((): LiveMark[] => {
+    commitEditing();
+    setPendingLink(null);
+    return marksRef.current;
+  }, [commitEditing]);
+
+  return {
+    marks,
+    mode,
+    setMode,
+    touchTool,
+    setTouchTool,
+    suspended,
+    suspendedPath: passPath(passRef.current.url),
+    passUrl: () => passRef.current.url,
+    hint,
+    pendingLink,
+    stayOnPage: () => setPendingLink(null),
+    editing,
+    editMark,
+    setDraft,
+    commitEditing,
+    cancelEditing,
+    removeMark,
+    placeMark,
+    undo,
+    clear,
+    finish,
+  };
+}

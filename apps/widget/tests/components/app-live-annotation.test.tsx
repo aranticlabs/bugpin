@@ -1,0 +1,425 @@
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { render, type ComponentProps } from 'preact';
+import type { WidgetDialog } from '../../src/components/WidgetDialog';
+import type { CapturedMedia } from '../../src/components/ScreenshotManager';
+import type { WidgetConfig } from '../../src/config';
+import type { CaptureOptions } from '../../src/capture/screenshot';
+import type { Box } from '../../src/lib/page-geometry';
+import { draftStorage } from '../../src/storage/draft-storage';
+import { liveAnnotationSession } from '../../src/storage/live-annotation-session';
+import { t } from '../../src/i18n/index';
+import { installDom } from '../helpers/dom';
+import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
+
+const PAGE_URL = 'https://shop.example.com/checkout';
+const SESSION_KEY = 'bugpin-live-annotation-proj_key';
+const realSetTimeout = setTimeout;
+const originalImage = globalThis.Image;
+
+const captureScreenshot = mock(async () => 'data:image/png;base64,abc');
+const captureScreenshotWithArea = mock(async (_options?: CaptureOptions) => ({
+  dataUrl: 'data:image/png;base64,abc',
+  area: { left: 0, top: 0, width: 800, height: 600 },
+}));
+const navigate = mock((_href: string) => undefined);
+
+let lastDialogProps: ComponentProps<typeof WidgetDialog> | null = null;
+function dialogProps(): ComponentProps<typeof WidgetDialog> | null {
+  return lastDialogProps;
+}
+const WidgetDialogStub = (props: ComponentProps<typeof WidgetDialog>) => {
+  lastDialogProps = props;
+  return <div data-testid="widget-dialog" />;
+};
+
+let restoreDom: (() => void) | null = null;
+let container: HTMLElement;
+
+class MockImage {
+  width = 800;
+  height = 600;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  set src(_value: string) {
+    queueMicrotask(() => this.onload?.());
+  }
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 8; i++) await new Promise((resolve) => realSetTimeout(resolve, 0));
+}
+
+async function config(overrides: Partial<WidgetConfig> = {}): Promise<WidgetConfig> {
+  const { defaultConfig } = await import('../../src/config');
+  return {
+    ...defaultConfig,
+    apiKey: 'proj_key',
+    serverUrl: 'https://bugpin.example.com',
+    ...overrides,
+  };
+}
+
+async function renderApp(overrides: Partial<WidgetConfig> = {}) {
+  // @ts-expect-error - Query params in import for test isolation
+  const { App } = await import('../../src/components/App?app-live-annotation');
+  render(
+    <App
+      config={await config(overrides)}
+      deps={{
+        WidgetDialog: WidgetDialogStub,
+        captureScreenshot,
+        captureScreenshotWithArea,
+        navigate,
+      }}
+    />,
+    container
+  );
+  await settle();
+}
+
+function bar(): HTMLElement | null {
+  return container.querySelector('[data-live-annotation-bar]');
+}
+
+function pins(): Element[] {
+  return Array.from(container.querySelectorAll('[data-live-annotation-pin]'));
+}
+
+function press(label: string) {
+  const found = Array.from(container.querySelectorAll('button')).find(
+    (candidate) =>
+      candidate.getAttribute('aria-label') === label || candidate.textContent?.trim() === label
+  );
+  if (!found) throw new Error(`No button "${label}"`);
+  found.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+}
+
+function pageElement(box: Box, testId: string): HTMLElement {
+  const element = document.body.appendChild(document.createElement('button'));
+  element.setAttribute('data-testid', testId);
+  element.getBoundingClientRect = () =>
+    ({ ...box, right: box.left + box.width, bottom: box.top + box.height }) as DOMRect;
+  document.elementFromPoint = (() => element) as typeof document.elementFromPoint;
+  return element;
+}
+
+async function placeMark(element: Element, note?: string) {
+  for (const type of ['pointerdown', 'pointerup']) {
+    element.dispatchEvent(
+      new window.PointerEvent(type, {
+        clientX: 110,
+        clientY: 110,
+        button: 0,
+        isPrimary: true,
+        pointerId: 1,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  }
+  await settle();
+  const input = container.querySelector('[data-live-annotation-note] input') as HTMLInputElement;
+  if (note) {
+    input.value = note;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await settle();
+  }
+  input.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  );
+  await settle();
+}
+
+async function openDialogAndStartPass() {
+  document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+  await settle();
+  expect(lastDialogProps).not.toBeNull();
+  dialogProps()?.onStartLiveAnnotation?.();
+  await settle();
+}
+
+beforeEach(() => {
+  restoreDom = installDom(PAGE_URL);
+  installFakeIndexedDB();
+  container = document.createElement('div');
+  container.setAttribute('data-bugpin-exclude', 'true');
+  document.body.appendChild(container);
+  globalThis.PointerEvent = window.PointerEvent;
+  globalThis.Image = MockImage as unknown as typeof Image;
+  window.scrollTo = (() => undefined) as typeof window.scrollTo;
+  // The pass waits briefly for its UI to unmount before capturing.
+  globalThis.setTimeout = ((handler: TimerHandler, timeout?: number) => {
+    if (typeof timeout === 'number' && timeout > 0 && timeout <= 200) {
+      if (typeof handler === 'function') handler();
+      return 0 as never;
+    }
+    return realSetTimeout(handler, timeout);
+  }) as typeof setTimeout;
+  lastDialogProps = null;
+  captureScreenshot.mockClear();
+  captureScreenshotWithArea.mockClear();
+  navigate.mockClear();
+});
+
+afterEach(() => {
+  render(null, container);
+  restoreDom?.();
+  restoreDom = null;
+  globalThis.Image = originalImage;
+  globalThis.setTimeout = realSetTimeout;
+});
+
+describe('Live annotation entry', () => {
+  it('offers the Live annotation tab only when the feature is on', async () => {
+    await renderApp();
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    await settle();
+    expect(dialogProps()?.liveAnnotationEnabled).toBe(true);
+
+    render(null, container);
+    lastDialogProps = null;
+    await renderApp({ enableLiveAnnotation: false });
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    await settle();
+    expect(dialogProps()?.liveAnnotationEnabled).toBe(false);
+  });
+
+  it('closes the dialog and shows the marking bar', async () => {
+    await renderApp();
+    await openDialogAndStartPass();
+
+    expect(container.querySelector('[data-testid="widget-dialog"]')).toBeNull();
+    expect(bar()).not.toBeNull();
+    // The launcher is hidden too, and BugPin.close() does not discard the pass.
+    expect(
+      container.querySelector('button[aria-label]')?.closest('[data-live-annotation-bar]')
+    ).not.toBeNull();
+    document.dispatchEvent(new window.CustomEvent('bugpin:close'));
+    await settle();
+    expect(bar()).not.toBeNull();
+  });
+});
+
+describe('finishing a pass', () => {
+  it('captures the viewport with DOM capture and opens the Live annotation tab', async () => {
+    await renderApp({ captureMethod: 'fullpage', useScreenCaptureAPI: true });
+    await openDialogAndStartPass();
+    const target = pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy');
+    await placeMark(target, 'Price is wrong');
+
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+
+    expect(captureScreenshot).not.toHaveBeenCalled();
+    expect(captureScreenshotWithArea).toHaveBeenCalledWith({
+      method: 'visible',
+      useScreenCaptureAPI: false,
+      pixelRatioOverride: undefined,
+    });
+    expect(bar()).toBeNull();
+    expect(dialogProps()?.activeTab).toBe('live-annotation');
+    const [item] = dialogProps()?.media as CapturedMedia[];
+    expect(item).toMatchObject({ dataUrl: 'data:image/png;base64,abc', mimeType: 'image/png' });
+    expect(item.pageMarks?.page).toMatchObject({ url: PAGE_URL, scrollX: 0, scrollY: 0 });
+    const [mark, ...rest] = item.pageMarks?.marks ?? [];
+    expect(rest).toEqual([]);
+    expect(mark).toMatchObject({
+      number: 1,
+      note: 'Price is wrong',
+      element: {
+        selector: '[data-testid="buy"]',
+        tag: 'button',
+        testAttribute: { name: 'data-testid', value: 'buy' },
+      },
+    });
+    const expected = { x: 0.125, y: 1 / 6, width: 0.1, height: 0.05 };
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      expect(mark.rect[key]).toBeCloseTo(expected[key], 10);
+    }
+    expect(window.sessionStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
+  it('keeps the pass and its marks when the capture is too large, and retries at 1x', async () => {
+    await renderApp({ maxScreenshotSize: 1 });
+    await openDialogAndStartPass();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+
+    expect(bar()).not.toBeNull();
+    expect(pins()).toHaveLength(1);
+    expect(container.textContent).toContain(t('liveAnnotation.bar.retrySmaller'));
+    expect(window.sessionStorage.getItem(SESSION_KEY)).not.toBeNull();
+
+    press(t('liveAnnotation.bar.retrySmaller'));
+    await settle();
+    expect(captureScreenshotWithArea).toHaveBeenLastCalledWith({
+      method: 'visible',
+      useScreenCaptureAPI: false,
+      pixelRatioOverride: 1,
+    });
+  });
+
+  it('saves the draft with the captured pass before following a link', async () => {
+    await renderApp();
+    await openDialogAndStartPass();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/orders';
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+
+    expect(navigate).toHaveBeenCalledWith('https://shop.example.com/orders');
+    const draft = await draftStorage.load('proj_key');
+    expect(draft?.activeTab).toBe('live-annotation');
+    expect(draft?.media).toHaveLength(1);
+    expect(draft?.media[0].pageMarks?.marks).toHaveLength(1);
+  });
+});
+
+describe('cancelling a pass', () => {
+  for (const how of ['Cancel', 'Escape']) {
+    it(`discards the pass with ${how} and returns to the dialog`, async () => {
+      await renderApp();
+      await openDialogAndStartPass();
+      await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+      expect(window.sessionStorage.getItem(SESSION_KEY)).not.toBeNull();
+
+      if (how === 'Cancel') press(t('liveAnnotation.bar.cancel'));
+      else {
+        document.body.dispatchEvent(
+          new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        );
+      }
+      await settle();
+
+      expect(bar()).toBeNull();
+      expect(window.sessionStorage.getItem(SESSION_KEY)).toBeNull();
+      expect(dialogProps()?.activeTab).toBe('live-annotation');
+      expect(dialogProps()?.media).toEqual([]);
+    });
+  }
+});
+
+describe('a pass after a full page load', () => {
+  function storePass() {
+    liveAnnotationSession.save('proj_key', {
+      url: PAGE_URL,
+      scrollX: 0,
+      scrollY: 200,
+      mode: 'mark',
+      touchTool: 'element',
+      marks: [{ rect: { left: 10, top: 10, width: 40, height: 40 }, note: 'Here' }],
+    });
+  }
+
+  it('reopens the pass with its marks', async () => {
+    storePass();
+    await renderApp();
+
+    expect(bar()).not.toBeNull();
+    expect(pins()).toHaveLength(1);
+  });
+
+  it('ignores and clears a stored pass when the feature is off', async () => {
+    storePass();
+    await renderApp({ enableLiveAnnotation: false });
+
+    expect(bar()).toBeNull();
+    expect(window.sessionStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
+  it('opens the dialog on the Live annotation tab after Done', async () => {
+    storePass();
+    await renderApp();
+
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+
+    expect(dialogProps()?.activeTab).toBe('live-annotation');
+    expect(dialogProps()?.media).toHaveLength(1);
+  });
+});
+
+describe('WidgetDialog Live annotation tab', () => {
+  async function renderDialog(liveAnnotationEnabled: boolean, onStart = mock(() => undefined)) {
+    const { WidgetDialog: RealDialog } = await import('../../src/components/WidgetDialog');
+    let activeTab = 'details';
+    const draw = () =>
+      render(
+        <RealDialog
+          onClose={() => undefined}
+          onSubmit={() => undefined}
+          onCaptureScreenshot={() => undefined}
+          onAnnotateMedia={() => undefined}
+          media={[]}
+          onAddMedia={() => undefined}
+          onRemoveMedia={() => undefined}
+          isSubmitting={false}
+          uploadProgress={null}
+          onCancelSubmit={() => undefined}
+          isCapturing={false}
+          enableAnnotation
+          activeTab={activeTab}
+          onActiveTabChange={(tab) => {
+            activeTab = tab;
+            draw();
+          }}
+          formData={{
+            title: '',
+            description: '',
+            priority: 'medium',
+            reporterEmail: '',
+            reporterName: '',
+          }}
+          onFormDataChange={() => undefined}
+          showScreenCaptureConsent={false}
+          onConsentConfirm={() => undefined}
+          onConsentCancel={() => undefined}
+          oversizedCapture={null}
+          onDismissOversizedCapture={() => undefined}
+          liveAnnotationEnabled={liveAnnotationEnabled}
+          onStartLiveAnnotation={onStart}
+        />,
+        container
+      );
+    draw();
+    await settle();
+    return onStart;
+  }
+
+  function tabLabels(): string[] {
+    return Array.from(container.querySelectorAll('[role="tab"]')).map(
+      (tab) => tab.textContent?.trim() ?? ''
+    );
+  }
+
+  it('shows the tab between Screenshots and Recordings with the start button', async () => {
+    const onStart = await renderDialog(true);
+
+    expect(tabLabels()).toEqual([
+      t('dialog.tabs.details'),
+      t('dialog.tabs.media'),
+      t('dialog.tabs.liveAnnotation'),
+      t('dialog.tabs.recording'),
+    ]);
+    (container.querySelector('#tab-live-annotation') as HTMLElement).dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true })
+    );
+    await settle();
+    press(t('liveAnnotation.start'));
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the tab when the feature is off', async () => {
+    await renderDialog(false);
+
+    expect(tabLabels()).not.toContain(t('dialog.tabs.liveAnnotation'));
+  });
+});

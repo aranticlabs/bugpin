@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
   closestAcrossShadow,
   clippingContainersOf,
+  normalizeRectToArea,
   normalizeViewportRect,
   pageElementAtPoint,
+  viewportBox,
   viewportScrolls,
   wheelTarget,
 } from '../../src/lib/page-geometry';
 import { installDom } from '../helpers/dom';
+import type { PageMarkRect } from '@shared/page-marks';
 
 let restoreDom: (() => void) | null = null;
 
@@ -220,6 +223,51 @@ describe('normalizeViewportRect', () => {
       y: 0,
       width: 0,
       height: 0,
+    });
+  });
+});
+
+function expectRect(actual: PageMarkRect, expected: PageMarkRect): void {
+  for (const key of ['x', 'y', 'width', 'height'] as const) {
+    expect(actual[key]).toBeCloseTo(expected[key], 10);
+  }
+}
+
+describe('normalizeRectToArea', () => {
+  it('equals normalizeViewportRect for a whole-viewport capture', () => {
+    scrollable(document.documentElement, { clientWidth: 800, clientHeight: 600 });
+    for (const rect of [
+      { left: 200, top: 150, width: 400, height: 300 },
+      { left: -200, top: 450, width: 700, height: 300 },
+      { left: 790, top: 590, width: 40, height: 40 },
+    ]) {
+      expect(normalizeRectToArea(rect, viewportBox())).toEqual(normalizeViewportRect(rect));
+    }
+  });
+
+  it('is relative to the origin and size of a captured area', () => {
+    const area = { left: 50, top: 80, width: 400, height: 300 };
+    expectRect(normalizeRectToArea({ left: 150, top: 155, width: 100, height: 30 }, area), {
+      x: 0.25,
+      y: 0.25,
+      width: 0.25,
+      height: 0.1,
+    });
+  });
+
+  it('clamps a rect outside the captured area to its nearest edge', () => {
+    const area = { left: 50, top: 80, width: 400, height: 300 };
+    expect(normalizeRectToArea({ left: 0, top: 0, width: 20, height: 20 }, area)).toEqual({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
+    expectRect(normalizeRectToArea({ left: 500, top: 100, width: 50, height: 30 }, area), {
+      x: 1,
+      y: 20 / 300,
+      width: 0,
+      height: 0.1,
     });
   });
 });

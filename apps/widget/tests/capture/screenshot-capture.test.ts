@@ -435,6 +435,19 @@ describe('captureScreenshot', () => {
     expect(filter(widget)).toBe(false);
   });
 
+  it('reports the viewport as the captured area of a visible capture', async () => {
+    setupDom();
+    const { captureScreenshot, captureScreenshotWithArea } =
+      await import('../../src/capture/screenshot');
+
+    expect(await captureScreenshotWithArea({ method: 'visible' })).toEqual({
+      dataUrl: 'data:image/png;base64,stub',
+      area: { left: 0, top: 0, width: 800, height: 600 },
+    });
+    // Existing callers still receive only the data URL.
+    expect(await captureScreenshot({ method: 'visible' })).toBe('data:image/png;base64,stub');
+  });
+
   it('renders only the viewport when the browser can show scroll positions', async () => {
     setupDom();
     Object.assign(globalThis.window, { scrollX: 40, scrollY: 300 });
@@ -529,6 +542,26 @@ describe('captureScreenshot', () => {
       expect([lastOptions?.width, lastOptions?.height]).toEqual([400, 420]);
       // Cropped to the visible rows, in device pixels.
       expect(drawn[drawn.length - 1]?.slice(0, 4)).toEqual([0, 240, 800, 600]);
+    });
+
+    it('reports the area it captured, so marks can be placed on its image', async () => {
+      const { area } = setupScrolledArea(false);
+      area.getBoundingClientRect = () => ({
+        width: 404,
+        height: 304,
+        top: 80,
+        left: 50,
+        right: 454,
+        bottom: 384,
+      });
+      const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+      const result = await captureScreenshotWithArea({ method: 'visible' });
+
+      expect(result).toEqual({
+        dataUrl: 'data:image/png;base64,stub',
+        area: { left: 50, top: 80, width: 400, height: 300 },
+      });
     });
 
     it('captures the whole viewport with scroll support', async () => {

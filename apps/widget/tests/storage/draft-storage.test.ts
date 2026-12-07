@@ -194,6 +194,49 @@ describe('draft storage', () => {
     expect(loaded?.media[0]).toMatchObject({ recordingQuality: 'high', width: 1920, height: 1080 });
   });
 
+  it('keeps the marks of a Live annotation pass on its screenshot', async () => {
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
+    const apiKey = `${TEST_API_KEY}-page-marks`;
+    const pageMarks = {
+      page: {
+        url: 'https://shop.example.com/checkout',
+        scrollX: 0,
+        scrollY: 120,
+        viewportWidth: 1280,
+        viewportHeight: 720,
+        devicePixelRatio: 2,
+      },
+      marks: [
+        {
+          number: 1,
+          note: 'Total is wrong',
+          rect: { x: 0.1, y: 0.2, width: 0.3, height: 0.05 },
+          element: { selector: '[data-testid="total"]', tag: 'span' },
+        },
+      ],
+    };
+
+    await draftStorage.save(
+      apiKey,
+      { title: '', description: '', priority: 'medium', reporterEmail: '', reporterName: '' },
+      'live-annotation',
+      [
+        {
+          id: 'capture-1',
+          dataUrl: 'data:image/png;base64,abc',
+          timestamp: new Date(),
+          annotated: false,
+          mimeType: 'image/png',
+          pageMarks,
+        },
+      ]
+    );
+
+    const loaded = await draftStorage.load(apiKey);
+    expect(loaded?.activeTab).toBe('live-annotation');
+    expect(loaded?.media[0]?.pageMarks).toEqual(pageMarks);
+  });
+
   it('clears drafts and media owned by another or unknown reporter', async () => {
     const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const formData = {

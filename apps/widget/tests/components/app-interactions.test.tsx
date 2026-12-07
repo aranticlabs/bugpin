@@ -100,6 +100,8 @@ const baseConfig: WidgetConfig = {
   maxVideoUploadSize: 50 * 1024 * 1024,
   maxRecordingDurationSeconds: 180,
   recordingQuality: 'standard',
+  enableLiveAnnotation: true,
+  liveAnnotationSelectorAttributes: ['data-testid'],
 };
 
 const originalFetch = globalThis.fetch;

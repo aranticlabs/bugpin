@@ -1,0 +1,947 @@
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { render } from 'preact';
+import { PAGE_MARK_LIMITS } from '@shared/page-marks';
+import { LiveAnnotationPass } from '../../src/components/LiveAnnotationPass';
+import type { LiveMark } from '../../src/capture/live-annotation';
+import type { Box } from '../../src/lib/page-geometry';
+import {
+  liveAnnotationSession,
+  type PersistedLiveAnnotationPass,
+} from '../../src/storage/live-annotation-session';
+import { t } from '../../src/i18n/index';
+import { installDom } from '../helpers/dom';
+
+const PASS_URL = 'https://shop.example.com/checkout';
+const realSetTimeout = setTimeout;
+
+let restoreDom: (() => void) | null = null;
+let container: HTMLElement;
+let hits: Array<{ box: Box; element: Element }>;
+let onCapture: ReturnType<typeof mock>;
+let onCancel: ReturnType<typeof mock>;
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => realSetTimeout(resolve, 0));
+}
+
+function placeAt<T extends Element>(element: T, box: Box): T {
+  element.getBoundingClientRect = () =>
+    ({
+      ...box,
+      x: box.left,
+      y: box.top,
+      right: box.left + box.width,
+      bottom: box.top + box.height,
+    }) as DOMRect;
+  hits.unshift({ box, element });
+  return element;
+}
+
+function pageElement(tag: string, box: Box, attributes: Record<string, string> = {}): HTMLElement {
+  const element = document.createElement(tag);
+  Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
+  document.body.appendChild(element);
+  return placeAt(element, box);
+}
+
+function pointer(type: string, x: number, y: number, target: EventTarget = document.body) {
+  const event = new window.PointerEvent(type, {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+async function clickAt(x: number, y: number, target?: EventTarget, endX = x, endY = y) {
+  pointer('pointerdown', x, y, target);
+  pointer('pointermove', endX, endY, target);
+  pointer('pointerup', endX, endY, target);
+  target?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await settle();
+}
+
+function key(key: string, target: EventTarget = document.body) {
+  const event = new window.KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function bar(): HTMLElement | null {
+  return container.querySelector('[data-live-annotation-bar]');
+}
+
+function button(label: string): HTMLButtonElement {
+  const found = Array.from(container.querySelectorAll('button')).find(
+    (candidate) =>
+      candidate.getAttribute('aria-label') === label || candidate.textContent?.trim() === label
+  );
+  if (!found) throw new Error(`No button "${label}"`);
+  return found;
+}
+
+function press(label: string) {
+  button(label).dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+}
+
+function pins(): HTMLElement[] {
+  return Array.from(container.querySelectorAll('[data-live-annotation-pin]'));
+}
+
+function noteInput(): HTMLInputElement | null {
+  return container.querySelector('[data-live-annotation-note] input');
+}
+
+async function typeNote(text: string) {
+  const input = noteInput() as HTMLInputElement;
+  input.value = text;
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await settle();
+}
+
+async function renderPass(
+  props: Partial<{ initial: PersistedLiveAnnotationPass | null; maxMarks: number }> = {}
+) {
+  render(
+    <LiveAnnotationPass
+      apiKey="proj_key"
+      preferredAttributes={['data-testid']}
+      initial={props.initial ?? null}
+      maxMarks={props.maxMarks}
+      oversizedCapture={null}
+      onCapture={onCapture as never}
+      onCancel={onCancel as never}
+      onDismissOversizedCapture={() => undefined}
+    />,
+    container
+  );
+  await settle();
+}
+
+async function capturedMarks(): Promise<LiveMark[]> {
+  press(t('liveAnnotation.bar.done'));
+  await settle();
+  const calls = onCapture.mock.calls as Array<[LiveMark[]]>;
+  return calls[calls.length - 1][0];
+}
+
+beforeEach(() => {
+  restoreDom = installDom(PASS_URL);
+  hits = [];
+  container = document.createElement('div');
+  container.setAttribute('data-bugpin-exclude', 'true');
+  document.body.appendChild(container);
+  document.elementFromPoint = ((x: number, y: number) =>
+    hits.find(
+      ({ box }) =>
+        x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height
+    )?.element ?? document.body) as typeof document.elementFromPoint;
+  window.scrollTo = mock(() => undefined) as unknown as typeof window.scrollTo;
+  onCapture = mock(async () => false);
+  onCancel = mock(() => undefined);
+  globalThis.PointerEvent = window.PointerEvent;
+});
+
+afterEach(() => {
+  render(null, container);
+  restoreDom?.();
+  restoreDom = null;
+});
+
+describe('marking bar', () => {
+  it('starts in Mark mode with Done disabled and toggles Interact with I', async () => {
+    await renderPass();
+
+    expect(bar()).not.toBeNull();
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('false');
+    expect(container.textContent).toContain(t('liveAnnotation.bar.markCount', { count: 0 }));
+    expect(button(t('liveAnnotation.bar.done')).disabled).toBe(true);
+    expect(button(t('liveAnnotation.bar.undo')).disabled).toBe(true);
+    expect(button(t('liveAnnotation.bar.clear')).disabled).toBe(true);
+
+    expect(key('i').defaultPrevented).toBe(true);
+    await settle();
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    key('I');
+    await settle();
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('cancels the pass with the Cancel button or Escape', async () => {
+    await renderPass();
+
+    press(t('liveAnnotation.bar.cancel'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    key('Escape');
+    expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores shortcuts while focus is in an editable host element', async () => {
+    await renderPass();
+    const input = document.body.appendChild(document.createElement('input'));
+
+    key('i', input);
+    key('Escape', input);
+    await settle();
+
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('renders in a manual popover without a blocking overlay', async () => {
+    const showPopover = mock(() => undefined);
+    (window.HTMLElement.prototype as unknown as { showPopover: () => void }).showPopover =
+      showPopover;
+    await renderPass();
+
+    const root = container.querySelector('[data-live-annotation-layer]') as HTMLElement;
+    expect(root.getAttribute('data-live-annotation-layer')).toBe('popover');
+    expect(root.getAttribute('popover')).toBe('manual');
+    expect(root.className).toContain('pointer-events-none');
+    expect(showPopover).toHaveBeenCalled();
+    for (const markerAttribute of ['data-live-annotation-bar']) {
+      expect(
+        container.querySelector(`[${markerAttribute}]`)?.hasAttribute('data-bugpin-exclude')
+      ).toBe(true);
+    }
+  });
+});
+
+describe('desktop Mark mode', () => {
+  it('highlights the element under the pointer but never excluded or widget UI', async () => {
+    const target = pageElement('button', { left: 100, top: 100, width: 80, height: 30 });
+    pageElement(
+      'div',
+      { left: 300, top: 100, width: 80, height: 30 },
+      {
+        'data-bugpin-exclude': '',
+      }
+    );
+    const host = pageElement(
+      'div',
+      { left: 500, top: 100, width: 80, height: 30 },
+      {
+        'data-bugpin-exclude': 'true',
+      }
+    );
+    const shadow = host.attachShadow({ mode: 'open' });
+    const widgetButton = shadow.appendChild(document.createElement('button'));
+    (shadow as unknown as { elementFromPoint: () => Element }).elementFromPoint = () =>
+      widgetButton;
+    await renderPass();
+
+    pointer('pointermove', 110, 110);
+    await settle();
+    const highlight = container.querySelector('[data-live-annotation-highlight]') as HTMLElement;
+    expect(highlight.style.left).toBe('100px');
+    expect(highlight.style.width).toBe('80px');
+
+    pointer('pointermove', 310, 110);
+    await settle();
+    expect(container.querySelector('[data-live-annotation-highlight]')).toBeNull();
+
+    pointer('pointermove', 510, 110);
+    await settle();
+    expect(container.querySelector('[data-live-annotation-highlight]')).toBeNull();
+
+    await clickAt(310, 110);
+    await clickAt(510, 110);
+    expect(pins()).toHaveLength(0);
+    expect(target).toBeDefined();
+  });
+
+  it('places an element mark for movement under 6px and a region box from 6px', async () => {
+    const target = pageElement(
+      'button',
+      { left: 100, top: 100, width: 80, height: 30 },
+      { 'data-testid': 'buy' }
+    );
+    await renderPass();
+
+    await clickAt(110, 110, target, 115, 110);
+    expect(pins()).toHaveLength(1);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    await clickAt(200, 200, document.body, 206, 200);
+    expect(pins()).toHaveLength(2);
+
+    const [elementMark, regionMark] = await capturedMarks();
+    expect(elementMark.element).toEqual({
+      selector: '[data-testid="buy"]',
+      tag: 'button',
+      testAttribute: { name: 'data-testid', value: 'buy' },
+    });
+    expect(elementMark.rect).toEqual({ left: 100, top: 100, width: 80, height: 30 });
+    expect(elementMark.target).toBe(target);
+    expect(regionMark.element).toBeUndefined();
+    expect(regionMark.rect).toEqual({ left: 200, top: 200, width: 6, height: 0 });
+  });
+
+  it('keeps an element without a selector as a region box', async () => {
+    const detached = placeAt(document.createElement('span'), {
+      left: 40,
+      top: 40,
+      width: 20,
+      height: 10,
+    });
+    await renderPass();
+
+    await clickAt(45, 45);
+    expect(pins()).toHaveLength(1);
+
+    const [mark] = await capturedMarks();
+    expect(mark.element).toBeUndefined();
+    expect(mark.rect).toEqual({ left: 40, top: 40, width: 20, height: 10 });
+    expect(detached.isConnected).toBe(false);
+  });
+
+  it('cancels pointer events on window in the capture phase so host handlers never run', async () => {
+    const target = pageElement(
+      'a',
+      { left: 100, top: 100, width: 80, height: 30 },
+      {
+        href: '/elsewhere',
+      }
+    );
+    const hostHandler = mock(() => undefined);
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'click']) {
+      target.addEventListener(type, hostHandler);
+      document.addEventListener(type, hostHandler, true);
+    }
+    await renderPass();
+
+    const events = ['pointerdown', 'pointermove', 'pointerup'].map((type) =>
+      pointer(type, 110, 110, target)
+    );
+    const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+    target.dispatchEvent(click);
+
+    expect(hostHandler).not.toHaveBeenCalled();
+    expect(events.every((event) => event.defaultPrevented)).toBe(true);
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it('covers visible iframes with shields and marks the iframe itself', async () => {
+    const frame = pageElement(
+      'iframe',
+      { left: 50, top: 300, width: 400, height: 200 },
+      {
+        'data-testid': 'video',
+      }
+    );
+    await renderPass();
+
+    const shield = container.querySelector('[data-live-annotation-shield]') as HTMLElement;
+    expect(shield).not.toBeNull();
+    expect([shield.style.left, shield.style.top, shield.style.width]).toEqual([
+      '50px',
+      '300px',
+      '400px',
+    ]);
+
+    await clickAt(100, 350, shield);
+    const [mark] = await capturedMarks();
+    expect(mark.target).toBe(frame);
+    expect(mark.element?.tag).toBe('iframe');
+  });
+
+  it('removes the picking listeners and shields in Interact mode', async () => {
+    pageElement('iframe', { left: 50, top: 300, width: 400, height: 200 });
+    const target = pageElement('button', { left: 100, top: 100, width: 80, height: 30 });
+    const hostHandler = mock(() => undefined);
+    target.addEventListener('click', hostHandler);
+    await renderPass();
+
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    expect(container.querySelector('[data-live-annotation-shield]')).toBeNull();
+
+    await clickAt(110, 110, target);
+    expect(hostHandler).toHaveBeenCalledTimes(1);
+    expect(pins()).toHaveLength(0);
+  });
+});
+
+describe('touch Mark mode', () => {
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(pointer: coarse)',
+    })) as unknown as typeof window.matchMedia;
+  });
+
+  it('splits Mark into Element and Box', async () => {
+    const target = pageElement(
+      'button',
+      { left: 100, top: 100, width: 80, height: 30 },
+      {
+        'data-testid': 'buy',
+      }
+    );
+    await renderPass();
+
+    expect(() => button(t('liveAnnotation.bar.mark'))).toThrow();
+    expect(button(t('liveAnnotation.bar.element')).getAttribute('aria-pressed')).toBe('true');
+
+    // A drag in Element is a scroll gesture and places nothing.
+    await clickAt(110, 110, target, 110, 160);
+    expect(pins()).toHaveLength(0);
+    await clickAt(110, 110, target);
+    expect(pins()).toHaveLength(1);
+    key('Enter', noteInput() as HTMLInputElement);
+
+    press(t('liveAnnotation.bar.box'));
+    await settle();
+    pointer('pointerdown', 300, 300);
+    const touchMove = new window.Event('touchmove', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(touchMove);
+    expect(touchMove.defaultPrevented).toBe(true);
+    pointer('pointermove', 360, 340);
+    pointer('pointerup', 360, 340);
+    await settle();
+
+    const [elementMark, boxMark] = await capturedMarks();
+    expect(elementMark.element?.selector).toBe('[data-testid="buy"]');
+    expect(boxMark.element).toBeUndefined();
+    expect(boxMark.rect).toEqual({ left: 300, top: 300, width: 60, height: 40 });
+  });
+});
+
+describe('notes', () => {
+  it('saves a note with Enter and keeps an empty one as no note', async () => {
+    await renderPass();
+
+    await clickAt(10, 10, document.body, 40, 40);
+    expect(noteInput()).not.toBeNull();
+    await typeNote('  Total is wrong  ');
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+    expect(noteInput()).toBeNull();
+
+    await clickAt(100, 100, document.body, 140, 140);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    const marks = await capturedMarks();
+    expect(marks.map((mark) => mark.note)).toEqual(['Total is wrong', undefined]);
+  });
+
+  it('keeps the open mark when the next one is placed', async () => {
+    await renderPass();
+
+    await clickAt(10, 10, document.body, 40, 40);
+    await clickAt(100, 100, document.body, 140, 140);
+
+    expect(pins()).toHaveLength(2);
+    expect(noteInput()?.getAttribute('aria-label')).toBe(
+      t('liveAnnotation.note.label', { number: 2 })
+    );
+    const marks = await capturedMarks();
+    expect(marks.map((mark) => mark.note)).toEqual([undefined, undefined]);
+  });
+
+  it('removes the mark just placed on Escape and renumbers the rest', async () => {
+    await renderPass();
+
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await clickAt(100, 100, document.body, 140, 140);
+    await clickAt(200, 200, document.body, 240, 240);
+    expect(pins().map((pin) => pin.textContent)).toEqual(['1', '2', '3']);
+
+    key('Escape', noteInput() as HTMLInputElement);
+    await settle();
+
+    expect(pins().map((pin) => pin.textContent)).toEqual(['1', '2']);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('edits or deletes an existing mark from its pin', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    await typeNote('First');
+    key('Enter', noteInput() as HTMLInputElement);
+    await clickAt(100, 100, document.body, 140, 140);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(noteInput()?.value).toBe('First');
+    await typeNote('Edited');
+    key('Escape', noteInput() as HTMLInputElement);
+    await settle();
+    // Escape on an existing mark only closes its note input.
+    expect(pins()).toHaveLength(2);
+
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    press(t('liveAnnotation.note.delete'));
+    await settle();
+
+    expect(pins().map((pin) => pin.textContent)).toEqual(['1']);
+    const marks = await capturedMarks();
+    expect(marks).toHaveLength(1);
+    expect(marks[0].rect.left).toBe(100);
+  });
+
+  it('limits notes to 500 characters', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+
+    expect(noteInput()?.maxLength).toBe(PAGE_MARK_LIMITS.maxNoteLength);
+    await typeNote('x'.repeat(PAGE_MARK_LIMITS.maxNoteLength + 50));
+    key('Enter', noteInput() as HTMLInputElement);
+
+    const [mark] = await capturedMarks();
+    expect(mark.note).toHaveLength(PAGE_MARK_LIMITS.maxNoteLength);
+  });
+});
+
+describe('mark cap', () => {
+  it('never holds more marks than its cap and shows a hint', async () => {
+    await renderPass({ maxMarks: 2 });
+
+    for (const x of [10, 100, 200]) await clickAt(x, 10, document.body, x + 30, 40);
+
+    expect(pins()).toHaveLength(2);
+    expect(container.querySelector('[data-live-annotation-hint="markLimit"]')).not.toBeNull();
+  });
+
+  it('defaults to the per-pass limit', async () => {
+    await renderPass();
+
+    for (let index = 0; index <= PAGE_MARK_LIMITS.maxMarksPerPass; index++) {
+      await clickAt(index * 10, 10, document.body, index * 10 + 8, 40);
+    }
+
+    expect(pins()).toHaveLength(PAGE_MARK_LIMITS.maxMarksPerPass);
+  });
+});
+
+describe('scroll lock', () => {
+  it('locks scrolling once a mark exists, without overflow: hidden', async () => {
+    await renderPass();
+    const wheel = () => {
+      const event = new window.WheelEvent('wheel', { bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(wheel()).toBe(false);
+    expect(key('ArrowDown').defaultPrevented).toBe(false);
+
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    expect(wheel()).toBe(true);
+    const touchMove = new window.Event('touchmove', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(touchMove);
+    expect(touchMove.defaultPrevented).toBe(true);
+    for (const scrollKey of ['ArrowDown', 'PageDown', 'End', ' ']) {
+      expect(key(scrollKey).defaultPrevented).toBe(true);
+    }
+    await settle();
+    expect(container.querySelector('[data-live-annotation-hint="scrollLocked"]')).not.toBeNull();
+    for (const element of [document.documentElement, document.body]) {
+      expect(element.style.overflow).toBe('');
+      expect(getComputedStyle(element).overflow).not.toBe('hidden');
+    }
+
+    press(t('liveAnnotation.bar.undo'));
+    await settle();
+    expect(wheel()).toBe(false);
+
+    await clickAt(10, 10, document.body, 40, 40);
+    press(t('liveAnnotation.bar.clear'));
+    await settle();
+    expect(wheel()).toBe(false);
+  });
+
+  it('lets scroll keys reach editable elements', async () => {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    const input = document.body.appendChild(document.createElement('textarea'));
+    expect(key('ArrowDown', input).defaultPrevented).toBe(false);
+  });
+});
+
+describe('link guard', () => {
+  async function markThenInteract() {
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+  }
+
+  function clickLink(attributes: Record<string, string>) {
+    const link = document.body.appendChild(document.createElement('a'));
+    Object.entries(attributes).forEach(([name, value]) => link.setAttribute(name, value));
+    link.textContent = 'Go';
+    const hostHandler = mock(() => undefined);
+    link.addEventListener('click', hostHandler);
+    const event = new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(event);
+    return { event, hostHandler };
+  }
+
+  it('asks before leaving the page and stays on Stay', async () => {
+    await markThenInteract();
+
+    const { event, hostHandler } = clickLink({ href: '/orders' });
+    await settle();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(hostHandler).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(t('liveAnnotation.bar.leavePage'));
+    press(t('liveAnnotation.bar.stay'));
+    await settle();
+    expect(container.textContent).not.toContain(t('liveAnnotation.bar.leavePage'));
+    expect(pins()).toHaveLength(1);
+  });
+
+  it('captures first and passes the link to follow', async () => {
+    await markThenInteract();
+
+    clickLink({ href: '/orders?page=2' });
+    await settle();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+
+    expect(onCapture).toHaveBeenCalledTimes(1);
+    expect(onCapture.mock.calls[0][2]).toEqual({
+      reduce: false,
+      followHref: 'https://shop.example.com/orders?page=2',
+    });
+  });
+
+  it('lets links through without marks, to the same URL or into a new tab', async () => {
+    await renderPass();
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    expect(clickLink({ href: '/orders' }).event.defaultPrevented).toBe(false);
+
+    await clickAt(10, 10, document.body, 40, 40);
+    press(t('liveAnnotation.bar.mark'));
+    await settle();
+    await clickAt(100, 100, document.body, 140, 140);
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+
+    expect(clickLink({ href: PASS_URL }).event.defaultPrevented).toBe(false);
+    const newTab = clickLink({ href: '/orders', target: '_blank' });
+    expect(newTab.event.defaultPrevented).toBe(false);
+    expect(newTab.hostHandler).toHaveBeenCalled();
+  });
+});
+
+describe('URL changes', () => {
+  async function markedPass() {
+    const live = pageElement(
+      'button',
+      { left: 10, top: 10, width: 50, height: 20 },
+      {
+        'data-testid': 'live',
+      }
+    );
+    const replaced = pageElement(
+      'span',
+      { left: 100, top: 10, width: 50, height: 20 },
+      {
+        'data-testid': 'replaced',
+      }
+    );
+    const removed = pageElement(
+      'em',
+      { left: 200, top: 10, width: 50, height: 20 },
+      {
+        'data-testid': 'removed',
+      }
+    );
+    await renderPass();
+    for (const element of [live, replaced, removed]) {
+      const box = element.getBoundingClientRect();
+      await clickAt(box.left + 5, box.top + 5, element);
+      key('Enter', noteInput() as HTMLInputElement);
+    }
+    await settle();
+    expect(pins()).toHaveLength(3);
+    return { live, replaced, removed };
+  }
+
+  function expectSuspended() {
+    expect(pins()).toHaveLength(0);
+    expect(button(t('liveAnnotation.bar.done')).disabled).toBe(true);
+    expect(container.textContent).toContain(
+      t('liveAnnotation.bar.suspended', { path: '/checkout' })
+    );
+  }
+
+  it('suspends on pushState and re-attaches each mark on return', async () => {
+    const { live, replaced, removed } = await markedPass();
+
+    window.history.pushState({}, '', '/cart');
+    await settle();
+    expectSuspended();
+
+    // The SPA re-renders: one element moves, one is replaced, one is gone.
+    placeAt(live, { left: 15, top: 30, width: 50, height: 20 });
+    replaced.remove();
+    removed.remove();
+    const fresh = pageElement(
+      'span',
+      { left: 120, top: 40, width: 60, height: 20 },
+      {
+        'data-testid': 'replaced',
+      }
+    );
+    window.history.pushState({}, '', '/checkout');
+    await settle();
+
+    expect(pins()).toHaveLength(3);
+    expect(button(t('liveAnnotation.bar.done')).disabled).toBe(false);
+    const [liveMark, requeried, stored] = await capturedMarks();
+    expect(liveMark.target).toBe(live);
+    expect(liveMark.rect).toEqual({ left: 15, top: 30, width: 50, height: 20 });
+    expect(requeried.target).toBe(fresh);
+    expect(requeried.rect).toEqual({ left: 120, top: 40, width: 60, height: 20 });
+    expect(stored.rect).toEqual({ left: 200, top: 10, width: 50, height: 20 });
+  });
+
+  it('lets the other page scroll while the pass is suspended', async () => {
+    await markedPass();
+    const wheel = () => {
+      const event = new window.WheelEvent('wheel', { bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(wheel()).toBe(true);
+
+    window.history.pushState({}, '', '/cart');
+    await settle();
+    expect(wheel()).toBe(false);
+
+    window.history.pushState({}, '', '/checkout');
+    await settle();
+    expect(wheel()).toBe(true);
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+
+  it('suspends on replaceState, popstate and hashchange', async () => {
+    await markedPass();
+    const silentlyGoTo = (url: string) =>
+      window.History.prototype.pushState.call(window.history, {}, '', url);
+
+    window.history.replaceState({}, '', '/cart');
+    await settle();
+    expectSuspended();
+    window.history.replaceState({}, '', '/checkout');
+    await settle();
+    expect(pins()).toHaveLength(3);
+
+    silentlyGoTo('/account');
+    window.dispatchEvent(new window.PopStateEvent('popstate'));
+    await settle();
+    expectSuspended();
+    silentlyGoTo('/checkout');
+    window.dispatchEvent(new window.PopStateEvent('popstate'));
+    await settle();
+    expect(pins()).toHaveLength(3);
+
+    silentlyGoTo('/checkout#reviews');
+    window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+    await settle();
+    expectSuspended();
+  });
+
+  it('follows URL changes freely before the first mark', async () => {
+    await renderPass();
+
+    window.history.pushState({}, '', '/cart');
+    await settle();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+
+    expect(button(t('liveAnnotation.bar.done')).disabled).toBe(false);
+    await capturedMarks();
+    expect(onCapture.mock.calls[0][1]).toBe('https://shop.example.com/cart');
+  });
+});
+
+describe('sessionStorage', () => {
+  it('writes the pass on every change, scoped by API key', async () => {
+    const target = pageElement(
+      'button',
+      { left: 100, top: 100, width: 80, height: 30 },
+      {
+        'data-testid': 'buy',
+      }
+    );
+    await renderPass();
+    expect(liveAnnotationSession.load('proj_key')?.marks).toEqual([]);
+
+    await clickAt(110, 110, target);
+    await typeNote('Broken');
+    key('Enter', noteInput() as HTMLInputElement);
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+
+    const stored = liveAnnotationSession.load('proj_key');
+    expect(stored).toMatchObject({
+      url: PASS_URL,
+      mode: 'interact',
+      marks: [
+        {
+          note: 'Broken',
+          rect: { left: 100, top: 100, width: 80, height: 30 },
+          element: { selector: '[data-testid="buy"]', tag: 'button' },
+        },
+      ],
+    });
+    expect(liveAnnotationSession.load('other_key')).toBeNull();
+  });
+
+  it('restores a pass on the same URL with its scroll position and marks', async () => {
+    const target = pageElement(
+      'button',
+      { left: 100, top: 140, width: 80, height: 30 },
+      {
+        'data-testid': 'buy',
+      }
+    );
+    await renderPass({
+      initial: {
+        url: PASS_URL,
+        scrollX: 0,
+        scrollY: 480,
+        mode: 'interact',
+        touchTool: 'element',
+        marks: [
+          {
+            rect: { left: 100, top: 100, width: 80, height: 30 },
+            note: 'Broken',
+            element: { selector: '[data-testid="buy"]', tag: 'button' },
+          },
+        ],
+      },
+    });
+
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 480);
+    expect(pins()).toHaveLength(1);
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    const [mark] = await capturedMarks();
+    expect(mark.target).toBe(target);
+    expect(mark.note).toBe('Broken');
+  });
+
+  it('shows the suspended bar for a pass restored on another URL', async () => {
+    await renderPass({
+      initial: {
+        url: 'https://shop.example.com/checkout?step=2',
+        scrollX: 0,
+        scrollY: 0,
+        mode: 'mark',
+        touchTool: 'element',
+        marks: [{ rect: { left: 1, top: 1, width: 5, height: 5 } }],
+      },
+    });
+
+    expect(pins()).toHaveLength(0);
+    expect(button(t('liveAnnotation.bar.done')).disabled).toBe(true);
+    expect(container.textContent).toContain(
+      t('liveAnnotation.bar.suspended', { path: '/checkout' })
+    );
+  });
+});
+
+describe('host modal dialogs', () => {
+  it('moves the layer into a modal dialog of its own while the host shows one', async () => {
+    const showModal = mock(() => undefined);
+    (window.HTMLDialogElement.prototype as unknown as { showModal: () => void }).showModal =
+      showModal;
+    const hostDialog = document.body.appendChild(document.createElement('dialog'));
+    let hostModalOpen = false;
+    const querySelector = document.querySelector.bind(document);
+    document.querySelector = ((selector: string) =>
+      selector === 'dialog:modal'
+        ? hostModalOpen
+          ? hostDialog
+          : null
+        : querySelector(selector)) as typeof document.querySelector;
+    await renderPass();
+
+    const layer = () => container.querySelector('[data-live-annotation-layer]') as HTMLElement;
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
+
+    hostModalOpen = true;
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    press(t('liveAnnotation.bar.mark'));
+    await settle();
+
+    expect(layer().tagName).toBe('DIALOG');
+    expect(layer().getAttribute('data-live-annotation-layer')).toBe('modal');
+    expect(showModal).toHaveBeenCalled();
+    // The bar stays inside the layer, so it remains interactive above the host modal.
+    expect(layer().querySelector('[data-live-annotation-bar]')).not.toBeNull();
+
+    // Marks are placed through the dialog surface, which hides itself while hit-testing.
+    const target = pageElement(
+      'button',
+      { left: 100, top: 100, width: 80, height: 30 },
+      {
+        'data-testid': 'in-modal',
+      }
+    );
+    await clickAt(110, 110, layer());
+    expect(pins()).toHaveLength(1);
+    expect(layer().querySelector('[data-live-annotation-pin]')).not.toBeNull();
+    const [mark] = await capturedMarks();
+    expect(mark.target).toBe(target);
+  });
+});
+
+describe('capture', () => {
+  it('hides the pass UI while capturing and keeps every mark when the capture fails', async () => {
+    let finish: (value: boolean) => void = () => undefined;
+    onCapture = mock(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        })
+    );
+    await renderPass();
+    await clickAt(10, 10, document.body, 40, 40);
+    await typeNote('Typed but not saved');
+
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+    expect(bar()).toBeNull();
+    expect(pins()).toHaveLength(0);
+    expect((onCapture.mock.calls[0] as [LiveMark[]])[0][0].note).toBe('Typed but not saved');
+
+    finish(false);
+    await settle();
+    expect(bar()).not.toBeNull();
+    expect(pins()).toHaveLength(1);
+  });
+});

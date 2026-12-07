@@ -1,10 +1,11 @@
 import { FunctionComponent } from 'preact';
 import { useState, useCallback, useLayoutEffect, useRef } from 'preact/hooks';
-import { Check, FileText, Image, Video, X } from 'lucide-preact';
+import { Check, FileText, Image, MousePointerClick, Video, X } from 'lucide-preact';
 import { ScreenshotManager, CapturedMedia } from './ScreenshotManager.js';
 import { Button, buttonVariants, Input, Textarea, Select, Label, Tabs } from './ui';
 import { ScreenCaptureConsentDialog, type ConsentMode } from './ScreenCaptureConsentDialog.js';
 import { ScreenRecordingPanel } from './ScreenRecordingPanel.js';
+import { LiveAnnotationPanel } from './LiveAnnotationPanel.js';
 import type { LauncherTextBundle } from '@shared/types';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import type { WidgetPriorityOption } from '../config.js';
@@ -86,13 +87,17 @@ interface WidgetDialogProps {
   onStartRecording?: () => void;
   oversizedRecording?: { sizeMb: number; limitMb: number } | null;
   onDismissOversizedRecording?: () => void;
+  liveAnnotationEnabled?: boolean;
+  onStartLiveAnnotation?: () => void;
 }
 
 const BYTES_PER_MB = 1024 * 1024;
+export const LIVE_ANNOTATION_TAB = 'live-annotation';
 
 const TAB_ICONS = {
   details: <FileText />,
   media: <Image />,
+  liveAnnotation: <MousePointerClick />,
   recording: <Video />,
 };
 
@@ -131,6 +136,8 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
   onStartRecording = () => undefined,
   oversizedRecording = null,
   onDismissOversizedRecording = () => undefined,
+  liveAnnotationEnabled = false,
+  onStartLiveAnnotation = () => undefined,
 }) => {
   const locale = useLocale();
   const dialog = useRef<HTMLDivElement>(null);
@@ -206,6 +213,15 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
   const tabs = [
     { id: 'details', label: t('dialog.tabs.details'), icon: TAB_ICONS.details },
     { id: 'media', label: t('dialog.tabs.media'), icon: TAB_ICONS.media, count: images.length },
+    ...(liveAnnotationEnabled
+      ? [
+          {
+            id: LIVE_ANNOTATION_TAB,
+            label: t('dialog.tabs.liveAnnotation'),
+            icon: TAB_ICONS.liveAnnotation,
+          },
+        ]
+      : []),
     {
       id: 'recording',
       label: t('dialog.tabs.recording'),
@@ -435,6 +451,10 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                   oversizedCapture={oversizedCapture}
                   onDismissOversizedCapture={onDismissOversizedCapture}
                 />
+              )}
+
+              {currentTab === LIVE_ANNOTATION_TAB && (
+                <LiveAnnotationPanel onStart={onStartLiveAnnotation} disabled={isSubmitting} />
               )}
 
               {/* Videos Tab */}

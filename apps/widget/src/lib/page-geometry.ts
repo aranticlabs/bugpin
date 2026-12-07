@@ -52,15 +52,28 @@ export function getViewportElement(): HTMLElement {
     : document.documentElement;
 }
 
-export function normalizeViewportRect(rect: Box): PageMarkRect {
+/** The viewport in CSS pixels, measured like the visible capture measures it. */
+export function viewportBox(): Box {
   const { clientWidth, clientHeight } = getViewportElement();
-  const normalizeEdge = (edge: number, size: number) =>
-    size > 0 ? Math.max(0, Math.min(edge, size)) / size : 0;
-  const x = normalizeEdge(rect.left, clientWidth);
-  const y = normalizeEdge(rect.top, clientHeight);
-  const right = normalizeEdge(rect.left + rect.width, clientWidth);
-  const bottom = normalizeEdge(rect.top + rect.height, clientHeight);
+  return { left: 0, top: 0, width: clientWidth, height: clientHeight };
+}
+
+/**
+ * Normalizes a viewport rect to 0..1 coordinates of `area`, the captured part of the viewport.
+ * A rect outside the area is clamped to its nearest edge.
+ */
+export function normalizeRectToArea(rect: Box, area: Box): PageMarkRect {
+  const normalizeEdge = (edge: number, origin: number, size: number) =>
+    size > 0 ? Math.max(0, Math.min(edge - origin, size)) / size : 0;
+  const x = normalizeEdge(rect.left, area.left, area.width);
+  const y = normalizeEdge(rect.top, area.top, area.height);
+  const right = normalizeEdge(rect.left + rect.width, area.left, area.width);
+  const bottom = normalizeEdge(rect.top + rect.height, area.top, area.height);
   return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
+}
+
+export function normalizeViewportRect(rect: Box): PageMarkRect {
+  return normalizeRectToArea(rect, viewportBox());
 }
 
 function establishesFixedContainingBlock(style: CSSStyleDeclaration): boolean {
