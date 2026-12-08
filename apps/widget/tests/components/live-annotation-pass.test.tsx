@@ -1156,6 +1156,39 @@ describe('notes', () => {
     expect(mark.note).toBe('Edited');
   });
 
+  it('saves and closes an open note on a mode switch, so I and Escape still work', async () => {
+    await renderPass();
+    const stored = () => liveAnnotationSession.load('proj_key')?.marks.map((mark) => mark.note);
+
+    await clickAt(10, 10, document.body, 40, 40);
+    await typeNote('  Typed, not saved  ');
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    expect(noteInput()).toBeNull();
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    expect(stored()).toEqual(['Typed, not saved']);
+
+    expect(key('i').defaultPrevented).toBe(true);
+    await settle();
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+
+    // An empty note keeps the mark without a note, as Enter does.
+    await clickAt(100, 100, document.body, 140, 140);
+    press(t('liveAnnotation.bar.mark'));
+    await settle();
+    expect(noteInput()).toBeNull();
+    expect(pins()).toHaveLength(2);
+    expect(stored()).toEqual(['Typed, not saved', undefined]);
+
+    key('Escape');
+    await settle();
+    expect(
+      container
+        .querySelector('[data-live-annotation-row]')
+        ?.getAttribute('data-live-annotation-row')
+    ).toBe('discard');
+  });
+
   it('ignores I while a note input is open', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
