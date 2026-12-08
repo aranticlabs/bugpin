@@ -3209,13 +3209,55 @@ describe('presses on the pass UI', () => {
 
   it('lets host listeners see presses again after the pass ends', async () => {
     await renderPass();
-    pressControl(button(t('liveAnnotation.bar.interact')));
+    // The press on the bar is still down when the pass ends.
+    fire(button(t('liveAnnotation.bar.interact')), 'pointerdown');
     render(null, container);
     await settle();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    const release = ['pointerup', 'mouseup', 'click'] as const;
+    release.forEach((type) => fire(hostButton, type));
+    expect(seen).toEqual(release.flatMap((type) => [type, type, type]));
+
+    // A new pass starts without the old press. Interact mode leaves host presses to the host.
+    await renderPass();
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    seen.length = 0;
+    release.forEach((type) => fire(hostButton, type));
+    expect(seen).toEqual(release.flatMap((type) => [type, type, type]));
+  });
+
+  it('ends a press on the bar whose release never came at the next press of that pointer', async () => {
+    await interact();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    // A right press opens the native context menu, which takes the release.
+    fire(button(t('liveAnnotation.bar.undo')), 'pointerdown', { button: 2 });
     seen.length = 0;
 
-    pressControl(document.body.appendChild(document.createElement('button')));
+    pressControl(hostButton);
     expect(seen).toEqual(PRESS_EVENTS.flatMap((type) => [type, type, type]));
+  });
+
+  it("ends a canceled press at once and takes only its own pointer's click", async () => {
+    await interact();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    const undo = button(t('liveAnnotation.bar.undo'));
+    fire(undo, 'pointerdown');
+    fire(undo, 'pointercancel');
+    fire(hostButton, 'click');
+    // Released over the page, the press waits for its own click; another pointer's is the host's.
+    fire(undo, 'pointerdown');
+    fire(hostButton, 'pointerup');
+    hostButton.dispatchEvent(
+      new window.PointerEvent('click', {
+        bubbles: true,
+        composed: true,
+        pointerId: 2,
+        pointerType: 'mouse',
+        detail: 1,
+      })
+    );
+    expect(seen).toEqual(Array(6).fill('click'));
   });
 
   it('leaves presses on the host page to the host', async () => {

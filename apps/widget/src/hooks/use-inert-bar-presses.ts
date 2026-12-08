@@ -299,8 +299,9 @@ function isUiPressEvent(event: Event, onUi: boolean): boolean {
   const { pointerId, pointerType = '' } = event as Partial<PointerEvent>;
   const isDown = press !== null && !press.released;
   if (type === 'pointerdown') {
-    // Another finger while a press on the pass UI is down leaves that press alone.
-    if (!isDown) {
+    // Another finger while a press on the pass UI is down leaves that press alone. The same
+    // pointer pressing again ends it, since its release never came (a native context menu).
+    if (!isDown || press.pointerId === pointerId) {
       endUiPress();
       if (onUi) presses.ui = { pointerId: pointerId ?? 0, pointerType, released: false };
     }
@@ -309,7 +310,9 @@ function isUiPressEvent(event: Event, onUi: boolean): boolean {
   if (type === 'pointerup' || type === 'pointercancel') {
     // The release of a press that went down on the page, such as a Box drag, is the page's.
     if (!press || press.pointerId !== pointerId) return onUi && isDown;
-    if (!press.released) {
+    // No mouseup or click follows a pointercancel.
+    if (type === 'pointercancel') endUiPress();
+    else if (!press.released) {
       press.released = true;
       press.timer = setTimeout(endUiPress, TRAILING_CLICK_MS);
     }
@@ -318,7 +321,8 @@ function isUiPressEvent(event: Event, onUi: boolean): boolean {
   // A mouse or pen press ends with mouseup wherever the pointer is. A touch press sends its
   // mouse events to the control it touched.
   if (type === 'mouseup') return !!press && (onUi || press.pointerType !== 'touch');
-  if (type === 'click' && press?.released && isPointerClick(event as MouseEvent)) {
+  const ownClick = pointerId === undefined || pointerId === press?.pointerId;
+  if (type === 'click' && press?.released && ownClick && isPointerClick(event as MouseEvent)) {
     // A press that ends off the control clicks a common ancestor on the page, once.
     endUiPress();
     return true;
