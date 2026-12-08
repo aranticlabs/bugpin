@@ -240,6 +240,108 @@ export function pageElementAtPoint(x: number, y: number): Element | undefined {
   return element;
 }
 
+/** Children as rendered: an open shadow root's, or the flattened elements a slot shows */
+function flatChildren(element: Element): Element[] {
+  const slot = element as HTMLSlotElement;
+  if (typeof slot.assignedElements === 'function') return slot.assignedElements({ flatten: true });
+  return Array.from((element.shadowRoot ?? element).children);
+}
+
+/** Whether a box starts a stacking context of its own without a z-index */
+function stacksWithoutZIndex(style: CSSStyleDeclaration): boolean {
+  return (
+    style.position === 'fixed' ||
+    style.position === 'sticky' ||
+    parseFloat(style.opacity) < 1 ||
+    style.isolation === 'isolate' ||
+    (style.mixBlendMode || 'normal') !== 'normal' ||
+    isSet(style.clipPath) ||
+    establishesFixedContainingBlock(style)
+  );
+}
+
+/**
+ * Where a box paints: for each stacking context from the outermost, its layer there and its tree
+ * order. Lexical order of these keys is paint order, and a box paints above its ancestors.
+ */
+type PaintKey = number[];
+
+function paintsAbove(a: PaintKey, b: PaintKey): boolean {
+  for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return a.length > b.length;
+}
+
+interface PaintSearch {
+  x: number;
+  y: number;
+  order: number;
+  hit?: { element: Element; key: PaintKey };
+}
+
+/**
+ * Visits a box and its flat-tree descendants and keeps the topmost box at the point. `context` is
+ * the key of the enclosing stacking context. `flow` is the key flow content paints under: that
+ * context's, or the nearest positioned ancestor's in it, which paints its flow content as one unit.
+ */
+function searchPaint(
+  search: PaintSearch,
+  element: Element,
+  style: CSSStyleDeclaration,
+  parentDisplay: string,
+  context: PaintKey,
+  flow: PaintKey
+): void {
+  if (style.display === 'none' || element.matches('[data-bugpin-exclude],[inert]')) return;
+  const positioned = style.position !== 'static';
+  // z-index applies to positioned boxes and to flex and grid items.
+  const zIndex =
+    positioned || /flex|grid/.test(parentDisplay) ? parseInt(style.zIndex, 10) : Number.NaN;
+  const stacks = !isNaN(zIndex) || stacksWithoutZIndex(style);
+  const ownsLayer = positioned || stacks;
+  // Negative z-index paints below the flow, positioned boxes and stacking contexts without a
+  // z-index above it, and positive z-index above those.
+  const layer = isNaN(zIndex) ? (ownsLayer ? 1 : 0) : zIndex < 0 ? zIndex : zIndex + 1;
+  const key = [...(ownsLayer ? context : flow), layer, search.order++];
+  const { x, y } = search;
+  const rect = element.getBoundingClientRect();
+  const inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+  if (
+    inside &&
+    style.visibility === 'visible' &&
+    style.pointerEvents !== 'none' &&
+    (!search.hit || paintsAbove(key, search.hit.key))
+  ) {
+    search.hit = { element, key };
+  }
+  // Content an overflow container clips, such as scrolled-out rows, is not under the point.
+  if (!inside && !(isVisibleOverflow(style.overflowX) && isVisibleOverflow(style.overflowY))) {
+    return;
+  }
+  for (const child of flatChildren(element)) {
+    searchPaint(
+      search,
+      child,
+      getComputedStyle(child),
+      // A box without one of its own leaves its children in its parent's flex or grid layout.
+      style.display === 'contents' ? parentDisplay : style.display,
+      stacks ? key : context,
+      ownsLayer ? key : flow
+    );
+  }
+}
+
+/**
+ * The topmost element of `root`'s flat tree at a point, found by geometry rather than by the
+ * browser's hit testing, which skips inert content. It follows open shadow roots and slots, skips
+ * excluded and inert subtrees, hidden and `pointer-events: none` boxes and clipped overflow, and
+ * orders boxes by the stacking contexts, z-index layers and tree order they paint in.
+ */
+export function elementInTreeAtPoint(root: Element, x: number, y: number): Element | undefined {
+  const search: PaintSearch = { x, y, order: 0 };
+  searchPaint(search, root, getComputedStyle(root), '', [], []);
+  return search.hit?.element;
+}
+
 /**
  * Resolves which scroller a wheel delta on one axis belongs to, following the
  * browser's chaining rules: the innermost container that can still move, unless an

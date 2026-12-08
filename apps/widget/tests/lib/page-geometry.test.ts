@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
   closestAcrossShadow,
   clippingContainersOf,
+  elementInTreeAtPoint,
   normalizeRectToArea,
   normalizeViewportRect,
   pageElementAtPoint,
@@ -10,6 +11,7 @@ import {
   visualViewportBox,
   visualViewportOffset,
   wheelTarget,
+  type Box,
 } from '../../src/lib/page-geometry';
 import { installDom } from '../helpers/dom';
 import type { PageMarkRect } from '@shared/page-marks';
@@ -151,6 +153,180 @@ describe('pageElementAtPoint', () => {
     });
 
     expect(pageElementAtPoint(5, 5)).toBeUndefined();
+  });
+});
+
+describe('elementInTreeAtPoint', () => {
+  /** jsdom does no layout, so each element gets its box here. */
+  function boxed(style: string, box: Box, parent: Element | ShadowRoot): HTMLElement {
+    const node = document.createElement('div');
+    node.setAttribute('style', style);
+    parent.append(node);
+    node.getBoundingClientRect = () =>
+      ({
+        ...box,
+        right: box.left + box.width,
+        bottom: box.top + box.height,
+      }) as DOMRect;
+    return node;
+  }
+  const full = { left: 0, top: 0, width: 200, height: 200 };
+
+  it('finds the deepest element whose box holds the point, or the root itself', () => {
+    const root = boxed('', full, document.body);
+    const card = boxed('', { left: 10, top: 10, width: 100, height: 100 }, root);
+    const label = boxed('', { left: 20, top: 20, width: 20, height: 20 }, card);
+
+    expect(elementInTreeAtPoint(root, 25, 25)).toBe(label);
+    expect(elementInTreeAtPoint(root, 80, 80)).toBe(card);
+    expect(elementInTreeAtPoint(root, 150, 150)).toBe(root);
+    expect(elementInTreeAtPoint(root, 300, 300)).toBeUndefined();
+  });
+
+  it('takes the sibling painted on top', () => {
+    const root = boxed('', full, document.body);
+    const raised = boxed('position: relative; z-index: 2', full, root);
+    const positioned = boxed('position: absolute', full, root);
+    const later = boxed('', full, root);
+    boxed('position: absolute; z-index: -1', full, root);
+
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(raised);
+    raised.remove();
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(positioned);
+    positioned.remove();
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(later);
+  });
+
+  it('keeps an overlay of an earlier subtree above later content in the flow', () => {
+    const root = boxed('', full, document.body);
+    const fieldA = boxed('', { left: 0, top: 0, width: 200, height: 40 }, root);
+    boxed('', { left: 0, top: 0, width: 200, height: 40 }, fieldA);
+    const dropdown = boxed(
+      'position: absolute; z-index: 50',
+      { left: 0, top: 40, width: 100, height: 90 },
+      fieldA
+    );
+    const option = boxed('', { left: 0, top: 70, width: 100, height: 30 }, dropdown);
+    const badge = boxed('position: relative', { left: 80, top: 70, width: 20, height: 20 }, option);
+    const fieldB = boxed('', { left: 0, top: 40, width: 200, height: 120 }, root);
+    const input = boxed('', { left: 0, top: 40, width: 200, height: 60 }, fieldB);
+
+    expect(elementInTreeAtPoint(root, 10, 80)).toBe(option);
+    expect(elementInTreeAtPoint(root, 85, 75)).toBe(badge);
+    expect(elementInTreeAtPoint(root, 10, 50)).toBe(dropdown);
+    expect(elementInTreeAtPoint(root, 150, 50)).toBe(input);
+    expect(elementInTreeAtPoint(root, 150, 120)).toBe(fieldB);
+  });
+
+  it('paints a negative z-index below the flow but above its stacking context', () => {
+    // A modal dialog is fixed in the top layer, so it starts a stacking context.
+    const root = boxed('position: fixed', full, document.body);
+    const field = boxed('', full, root);
+    const behind = boxed('position: relative; z-index: -1', full, field);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(field);
+
+    // With no flow content over it, it is still above its stacking context's own box.
+    root.append(behind);
+    field.remove();
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(behind);
+  });
+
+  it('paints the flow content of a positioned box with it, above later flow content', () => {
+    const root = boxed('', full, document.body);
+    const card = boxed('position: relative', full, root);
+    const text = boxed('', full, card);
+    boxed('', full, root);
+
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(text);
+  });
+
+  it.each([
+    ['position: absolute'],
+    ['position: sticky'],
+    ['position: relative; z-index: 0'],
+    ['opacity: 0.5'],
+  ])('keeps an earlier %s child above later flow content of a positioned box', (overlay) => {
+    const root = boxed('position: fixed', full, document.body);
+    const wrapper = boxed('position: relative', full, root);
+    const icon = boxed(overlay, { left: 0, top: 0, width: 40, height: 40 }, wrapper);
+    const input = boxed('', full, wrapper);
+
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(icon);
+    expect(elementInTreeAtPoint(root, 50, 50)).toBe(input);
+  });
+
+  it('keeps z-index on flex items behind a display: contents wrapper', () => {
+    const root = boxed('display: flex', full, document.body);
+    const contents = boxed('display: contents', full, root);
+    const item = boxed('z-index: 2', full, contents);
+    boxed('', full, root);
+
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(item);
+  });
+
+  it('confines z-index to the stacking context a box really starts', () => {
+    const root = boxed('', full, document.body);
+    const faded = boxed('opacity: 0.5', full, root);
+    const popup = boxed('position: absolute; z-index: 100', full, faded);
+    const raised = boxed('position: relative; z-index: 1', full, root);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(raised);
+
+    // Without opacity the box starts no stacking context, so the popup's z-index counts in the root.
+    faded.style.opacity = '1';
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(popup);
+  });
+
+  it('applies z-index to flex items without a position', () => {
+    const root = boxed('display: flex', full, document.body);
+    const item = boxed('z-index: 2', full, root);
+    boxed('', full, root);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(item);
+
+    root.style.display = 'block';
+    expect(elementInTreeAtPoint(root, 5, 5)).not.toBe(item);
+  });
+
+  it('skips boxes the browser would not hit, but not their hit-testable children', () => {
+    const root = boxed('', full, document.body);
+    const excluded = boxed('', full, root);
+    excluded.setAttribute('data-bugpin-exclude', '');
+    const inert = boxed('', full, root);
+    inert.setAttribute('inert', '');
+    boxed('display: none', full, root);
+    const hidden = boxed('visibility: hidden', full, root);
+    const passive = boxed('pointer-events: none', full, root);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(root);
+
+    const clickable = boxed('pointer-events: auto', full, passive);
+    const shown = boxed('visibility: visible', full, hidden);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(clickable);
+    clickable.remove();
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(shown);
+    expect(elementInTreeAtPoint(excluded, 5, 5)).toBeUndefined();
+  });
+
+  it('follows overflow that shows, and skips overflow that is clipped', () => {
+    const root = boxed('', full, document.body);
+    const list = boxed('overflow-y: auto', { left: 0, top: 100, width: 200, height: 100 }, root);
+    const scrolledOut = boxed('', { left: 0, top: 20, width: 200, height: 40 }, list);
+    expect(elementInTreeAtPoint(root, 5, 30)).toBe(root);
+
+    list.style.overflowY = 'visible';
+    expect(elementInTreeAtPoint(root, 5, 30)).toBe(scrolledOut);
+  });
+
+  it('looks into open shadow roots and finds slotted elements', () => {
+    const root = boxed('', full, document.body);
+    const host = boxed('', full, root);
+    const slotted = boxed('', { left: 0, top: 0, width: 50, height: 50 }, host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    const wrapper = boxed('', full, shadow);
+    wrapper.append(document.createElement('slot'));
+    const badge = boxed('', { left: 150, top: 150, width: 20, height: 20 }, wrapper);
+
+    expect(elementInTreeAtPoint(root, 10, 10)).toBe(slotted);
+    expect(elementInTreeAtPoint(root, 155, 155)).toBe(badge);
+    expect(elementInTreeAtPoint(root, 100, 100)).toBe(wrapper);
   });
 });
 

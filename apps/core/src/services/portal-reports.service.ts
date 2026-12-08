@@ -113,11 +113,11 @@ function toPageMarkNotes(annotations?: ReportAnnotations): PortalPageMarkNotes[]
   if (!Array.isArray(groups)) return [];
   return groups.flatMap((group) => {
     if (typeof group?.fileId !== 'string' || !Array.isArray(group.marks)) return [];
-    const marks = group.marks.flatMap((mark) =>
-      typeof mark?.number === 'number' && typeof mark.note === 'string' && mark.note
-        ? [{ number: mark.number, note: mark.note }]
-        : []
-    );
+    const marks = group.marks.flatMap((mark) => {
+      // A report sent straight to the API can hold a note of only whitespace.
+      const note = typeof mark?.note === 'string' ? mark.note.trim() : '';
+      return typeof mark?.number === 'number' && note ? [{ number: mark.number, note }] : [];
+    });
     return marks.length ? [{ fileId: group.fileId, marks }] : [];
   });
 }

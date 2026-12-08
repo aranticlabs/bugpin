@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { hasHostModal, navigationTarget } from '../../src/lib/live-annotation-dom';
+import {
+  hasHostModal,
+  hostModalElementAtPoint,
+  navigationTarget,
+} from '../../src/lib/live-annotation-dom';
 import { installDom } from '../helpers/dom';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -75,16 +79,23 @@ describe('navigationTarget', () => {
   });
 });
 
-describe('hasHostModal', () => {
-  /** jsdom has no modal dialogs, so a root reports one through its querySelector. */
-  function withModal(root: Document | ShadowRoot, dialog: Element) {
-    const querySelectorAll = root.querySelectorAll.bind(root);
-    root.querySelectorAll = ((selector: string) =>
-      selector === 'dialog:modal'
-        ? [dialog]
-        : querySelectorAll(selector)) as typeof root.querySelectorAll;
-  }
+/** jsdom has no modal dialogs, so a root reports them through its querySelector. */
+function withModal(root: Document | ShadowRoot, ...dialogs: Element[]) {
+  const querySelectorAll = root.querySelectorAll.bind(root);
+  root.querySelectorAll = ((selector: string) =>
+    selector === 'dialog:modal'
+      ? dialogs
+      : querySelectorAll(selector)) as typeof root.querySelectorAll;
+}
 
+/** jsdom does no layout, so an element gets its box here. */
+function placed<T extends Element>(element: T, left: number, top: number, size = 100): T {
+  element.getBoundingClientRect = () =>
+    ({ left, top, right: left + size, bottom: top + size, width: size, height: size }) as DOMRect;
+  return element;
+}
+
+describe('hasHostModal', () => {
   it('finds a modal dialog in an open shadow root of the page', () => {
     const host = document.body.appendChild(document.createElement('app-shell'));
     const shadow = host.attachShadow({ mode: 'open' });
@@ -119,5 +130,54 @@ describe('hasHostModal', () => {
     withModal(shadow, shadow.appendChild(document.createElement('dialog')));
 
     expect(hasHostModal()).toBe(false);
+  });
+});
+
+describe('hostModalElementAtPoint', () => {
+  function dialogWithButton(left: number, top: number, parent: Element | ShadowRoot) {
+    const dialog = placed(parent.appendChild(document.createElement('dialog')), left, top);
+    // A modal dialog is open; jsdom hides a closed one.
+    dialog.open = true;
+    const button = placed(dialog.appendChild(document.createElement('button')), left, top, 50);
+    return { dialog, button };
+  }
+
+  it('finds the element in the host modal dialog by geometry, without hit testing', () => {
+    const { dialog, button } = dialogWithButton(0, 0, document.body);
+    withModal(document, dialog);
+    document.elementFromPoint = () => document.documentElement;
+
+    expect(hostModalElementAtPoint(10, 10)).toBe(button);
+    expect(hostModalElementAtPoint(80, 80)).toBe(dialog);
+    // The backdrop around the dialog is not an element of the host.
+    expect(hostModalElementAtPoint(300, 300)).toBeUndefined();
+  });
+
+  it('searches the last modal dialog first, as it is shown on top', () => {
+    const lower = dialogWithButton(0, 0, document.body);
+    const upper = dialogWithButton(20, 20, document.body);
+    withModal(document, lower.dialog, upper.dialog);
+
+    expect(hostModalElementAtPoint(30, 30)).toBe(upper.button);
+    expect(hostModalElementAtPoint(5, 5)).toBe(lower.button);
+  });
+
+  it("finds a modal dialog in an open shadow root and skips the widget's own", () => {
+    const widget = document.body.appendChild(document.createElement('div'));
+    widget.setAttribute('data-bugpin-exclude', 'true');
+    const own = dialogWithButton(0, 0, widget);
+    withModal(document, own.dialog);
+    expect(hostModalElementAtPoint(10, 10)).toBeUndefined();
+
+    const shadow = document.body.appendChild(document.createElement('app-shell')).attachShadow({
+      mode: 'open',
+    });
+    const host = dialogWithButton(0, 0, shadow);
+    withModal(shadow, host.dialog);
+    expect(hostModalElementAtPoint(10, 10)).toBe(host.button);
+  });
+
+  it('finds nothing without a host modal dialog', () => {
+    expect(hostModalElementAtPoint(10, 10)).toBeUndefined();
   });
 });

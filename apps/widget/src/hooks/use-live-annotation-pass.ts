@@ -47,6 +47,8 @@ interface UseLiveAnnotationPassOptions {
   paused: boolean;
   /** Whether a press that places a mark is in progress, such as a Box drag */
   isPlacing: () => boolean;
+  /** Runs Done. Absent while Done must wait, as it does behind the oversized message. */
+  onDone?: () => void;
   onCancel: () => void;
   /** The reporter declined the leave-page row, with Stay or Escape */
   onStay: () => void;
@@ -78,6 +80,7 @@ export function useLiveAnnotationPass({
   initial,
   paused,
   isPlacing,
+  onDone,
   onCancel,
   onStay,
 }: UseLiveAnnotationPassOptions) {
@@ -111,6 +114,8 @@ export function useLiveAnnotationPass({
   rowOpenRef.current = confirm !== null || pendingLink !== null;
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
   const pendingLinkRef = useRef(pendingLink);
   pendingLinkRef.current = pendingLink;
   const onStayRef = useRef(onStay);
@@ -273,6 +278,8 @@ export function useLiveAnnotationPass({
 
   const setMode = useCallback(
     (next: LiveAnnotationMode) => {
+      // The bar takes focus from an open note input, so the note is saved and closed, as for a row.
+      commitEditing();
       setPendingLink(null);
       // A switch says which mode it entered; the mode a pass starts or resumes in does not.
       if (next !== modeRef.current) showHint(next, MODE_HINT_MS);
@@ -281,7 +288,7 @@ export function useLiveAnnotationPass({
       // A suspended pass is on another page, where its elements say nothing about its marks.
       if (!suspendedRef.current) setMarks(measureMarks(marksRef.current));
     },
-    [setMarks, showHint]
+    [commitEditing, setMarks, showHint]
   );
 
   const toggleMode = useCallback(
@@ -441,8 +448,32 @@ export function useLiveAnnotationPass({
         else requestCancel();
         return;
       }
+      const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
+      // Enter runs Done without moving the pointer, which would close a menu open on :hover.
+      // Enter on a focused pass control is that control's own.
+      if (event.key === 'Enter') {
+        const done = onDoneRef.current;
+        if (
+          !done ||
+          hasModifier ||
+          event.shiftKey ||
+          event.repeat ||
+          // Enter that confirms an IME candidate is the input method's.
+          event.isComposing ||
+          rowOpenRef.current ||
+          suspendedRef.current ||
+          !marksRef.current.length ||
+          isLiveAnnotationUiEvent(event)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        done();
+        return;
+      }
       const isToggle = event.key === 'i' || event.key === 'I';
-      if (!isToggle || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!isToggle || event.repeat || hasModifier) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       toggleMode();

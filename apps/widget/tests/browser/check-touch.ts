@@ -24,15 +24,35 @@ interface LiveAnnotationState {
   hostTouchEnds: number;
   canceled: number;
   layer: string | undefined;
+  pins: number;
+  note: string | null;
+  noteFocused: boolean;
+  hostModal: boolean;
+  hostFocused: boolean;
+}
+
+interface CheckBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 interface LiveAnnotationCheck {
   center: (label: string) => Point;
   hostButton: () => Point;
+  hostLabel: () => Point;
+  testElement: (testId: string) => Point;
+  compareWithBrowser: () => { mismatches: string[]; seen: string[] };
+  hostLabelBox: () => CheckBox | null;
+  highlight: () => CheckBox | null;
   barIsHitTested: (label: string) => boolean;
   state: () => LiveAnnotationState;
+  captured: () => { testAttribute?: string; note?: string }[] | null;
   restart: () => Promise<void>;
 }
+
+type LiveAnnotationWindow = { liveAnnotationCheck: LiveAnnotationCheck };
 
 const liveAnnotation = (page: Page) => ({
   center: (label: string) =>
@@ -69,6 +89,29 @@ const liveAnnotation = (page: Page) => ({
         window as unknown as { liveAnnotationCheck: LiveAnnotationCheck }
       ).liveAnnotationCheck.restart()
     ),
+  hostLabel: () =>
+    page.evaluate(() =>
+      (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.hostLabel()
+    ),
+  testElement: (testId: string) =>
+    page.evaluate(
+      (id) => (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.testElement(id),
+      testId
+    ),
+  compareWithBrowser: () =>
+    page.evaluate(() =>
+      (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.compareWithBrowser()
+    ),
+  hostLabelBox: () =>
+    page.evaluate(() =>
+      (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.hostLabelBox()
+    ),
+  highlight: () =>
+    page.evaluate(() =>
+      (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.highlight()
+    ),
+  captured: () =>
+    page.evaluate(() => (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.captured()),
 });
 
 function expectState(
@@ -132,6 +175,117 @@ async function driveLiveAnnotationHostModal(page: Page) {
   // The swallowed click ends the guard, so the next press on the backdrop is the host's again.
   await page.mouse.click(tapped.x, tapped.y);
   expectState(await check.state(), { backdropClicks: 1 }, 'Backdrop click after Cancel');
+}
+
+/**
+ * Mark mode under a host modal, reached from Interact by the inert bar's Mark control. A press on
+ * an element inside the host dialog marks it, its note takes typing, Enter and Escape, and Done
+ * leaves the host dialog open, modal and focused as before. The host never sees a press.
+ */
+async function driveLiveAnnotationMarkUnderHostModal(page: Page, touch: boolean) {
+  const check = liveAnnotation(page);
+  const step = (name: string) => `${touch ? 'Touch' : 'Mouse'}: ${name}`;
+  const press = async (point: Point) => {
+    if (touch) await page.touchscreen.tap(point.x, point.y);
+    else await page.mouse.click(point.x, point.y);
+    await page.waitForTimeout(100);
+  };
+  const before = await check.state();
+  expectState(
+    before,
+    { layer: 'popover', hostModal: true, hostFocused: true },
+    step('Interact before Mark')
+  );
+
+  // In Interact mode the layer is not modal, so the browser's hit testing is the ground truth.
+  const { mismatches, seen } = await check.compareWithBrowser();
+  if (mismatches.length) {
+    throw new Error(`${step('Lookup by position')}: ${mismatches.slice(0, 10).join('; ')}`);
+  }
+  for (const testId of [
+    'host-label',
+    'option-2',
+    'option-badge',
+    'field-b-input',
+    'field-b',
+    'icon',
+    'zero',
+    'sticky',
+    'faded',
+    'wrapper-input',
+  ]) {
+    if (!seen.includes(testId)) {
+      throw new Error(`${step('Lookup by position')}: the grid never reached ${testId}`);
+    }
+  }
+
+  await press(await check.center('Mark|Element'));
+  expectState(await check.state(), { layer: 'modal', hostClicks: 0 }, step('Mark from Interact'));
+
+  const label = await check.hostLabel();
+  if (!touch) {
+    await page.mouse.move(label.x, label.y);
+    await page.waitForTimeout(50);
+    const highlight = JSON.stringify(await check.highlight());
+    const expected = JSON.stringify(await check.hostLabelBox());
+    if (highlight !== expected) {
+      throw new Error(`${step('Hover')}: highlight ${highlight}, expected ${expected}`);
+    }
+  }
+
+  await press(label);
+  expectState(
+    await check.state(),
+    { pins: 1, note: '', noteFocused: true, hostClicks: 0, hostModal: true },
+    step('Element mark in the host dialog')
+  );
+  await page.keyboard.type('Total is wrong');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(50);
+  expectState(
+    await check.state(),
+    { pins: 1, note: null, hostModal: true },
+    step('Enter saves the note')
+  );
+
+  // Escape on a mark placed right now removes it, and never closes the host dialog.
+  await press(label);
+  await page.keyboard.type('Draft');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(50);
+  expectState(
+    await check.state(),
+    { pins: 1, note: null, hostModal: true, layer: 'modal' },
+    step('Escape on the note')
+  );
+
+  // The open dropdown hangs over the field below it, which comes later in the document.
+  await press(await check.testElement('option-2'));
+  await page.keyboard.type('Wrong option');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(50);
+  expectState(await check.state(), { pins: 2, note: null }, step('Mark a dropdown option'));
+
+  await press(await check.center('Done'));
+  const marks = JSON.stringify(await check.captured());
+  const expected = JSON.stringify([
+    { testAttribute: 'data-testid=host-label', note: 'Total is wrong' },
+    { testAttribute: 'data-testid=option-2', note: 'Wrong option' },
+  ]);
+  if (marks !== expected)
+    throw new Error(`${step('Done')}: captured ${marks}, expected ${expected}`);
+  expectState(
+    await check.state(),
+    {
+      layer: undefined,
+      hostModal: true,
+      hostFocused: before.hostFocused,
+      hostClicks: 0,
+      backdropClicks: 0,
+      hostTouchEnds: 0,
+    },
+    step('Host dialog after Done')
+  );
 }
 
 interface TouchCheckMark {
@@ -522,6 +676,120 @@ async function barCenteredUnderRootZoom(page: Page) {
   }
 }
 
+interface MenusCapture {
+  clickMenuOpen: boolean;
+  hoverMenuOpen: boolean;
+  marksOnItems: boolean[];
+}
+
+/** Calls a method of `window.liveAnnotationMenusCheck` in the page. */
+function menusCheck<T>(page: Page, method: string, arg?: string): Promise<T> {
+  return page.evaluate(
+    ([name, value]) => {
+      const check = (window as unknown as Record<string, Record<string, (arg?: string) => T>>)
+        .liveAnnotationMenusCheck;
+      return check[name as string](value);
+    },
+    [method, arg] as const
+  );
+}
+
+/**
+ * A click menu stays open when Done is clicked, and a hover menu stays open when Done runs by
+ * Enter with the pointer still on it. Each capture shows its menu with the mark on the item.
+ */
+async function driveLiveAnnotationMenus(page: Page) {
+  const click = async (point: Point) => {
+    await page.mouse.click(point.x, point.y);
+    await page.waitForTimeout(50);
+  };
+  const markItem = async (id: string, step: string) => {
+    await click(await menusCheck<Point>(page, 'center', id));
+    if (!(await menusCheck<boolean>(page, 'editing'))) {
+      throw new Error(`${step}: no note input opened for the marked item`);
+    }
+    // Enter saves the note; the pointer stays on the item.
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(50);
+  };
+  const expectCaptured = async (menu: 'clickMenuOpen' | 'hoverMenuOpen', step: string) => {
+    const captured = await menusCheck<MenusCapture | null>(page, 'captured');
+    if (!captured) throw new Error(`${step}: Done did not capture the pass`);
+    if (!captured[menu]) throw new Error(`${step}: the menu was closed at the capture`);
+    if (captured.marksOnItems.length !== 1 || !captured.marksOnItems[0]) {
+      throw new Error(`${step}: the mark is not on the menu item: ${JSON.stringify(captured)}`);
+    }
+  };
+
+  // The click menu opens in Interact mode, and its item is marked in Mark mode.
+  await page.keyboard.press('i');
+  await click(await menusCheck<Point>(page, 'center', 'click-trigger'));
+  if (!(await menusCheck<boolean>(page, 'clickMenuOpen'))) {
+    throw new Error('Interact: the click menu did not open');
+  }
+  await page.keyboard.press('i');
+  await page.waitForTimeout(50);
+  if ((await menusCheck<string>(page, 'mode')) !== 'mark')
+    throw new Error('I did not switch to Mark');
+  await markItem('click-item', 'Click menu');
+  const expectOpen = async (step: string) => {
+    if (!(await menusCheck<boolean>(page, 'clickMenuOpen'))) {
+      throw new Error(`${step}: the click menu closed`);
+    }
+  };
+  for (const label of ['Interact', 'Mark', 'Undo']) {
+    await click(await menusCheck<Point>(page, 'control', label));
+    await expectOpen(label);
+  }
+  await markItem('click-item', 'Click menu after Undo');
+  for (const label of ['Clear all marks', 'Keep marks']) {
+    await click(await menusCheck<Point>(page, 'control', label));
+    await expectOpen(label);
+  }
+  // In Interact mode nothing else keeps presses from the page, so a press that starts on the
+  // bar and is released over the page shows that its mouseup and click stay from the host too.
+  await click(await menusCheck<Point>(page, 'control', 'Interact'));
+  await expectOpen('Interact before releases on the page');
+  const onPage = { x: 20, y: 500 };
+  const pressAndRelease = async (start: Point, end: Point) => {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(50);
+  };
+  // Released off Undo, the press does nothing, so the capture below still has its mark.
+  await pressAndRelease(await menusCheck<Point>(page, 'control', 'Undo'), onPage);
+  await expectOpen('Undo released on the page');
+  // The bar follows the pointer by pointer capture, even where the pointer leaves the bar.
+  await pressAndRelease(await menusCheck<Point>(page, 'dragHandle'), onPage);
+  const left = await menusCheck<string>(page, 'barLeft');
+  await page.mouse.move(onPage.x + 100, onPage.y + 50, { steps: 4 });
+  if (!left || left !== (await menusCheck<string>(page, 'barLeft'))) {
+    throw new Error(`Drag: the bar did not follow the drag and stop at release (${left})`);
+  }
+  await expectOpen('Drag released on the page');
+  await click(await menusCheck<Point>(page, 'control', 'Done'));
+  await expectCaptured('clickMenuOpen', 'Done by click on the click menu');
+
+  await menusCheck<void>(page, 'restart');
+  await page.mouse.move(0, 0);
+  if (await menusCheck<boolean>(page, 'hoverMenuOpen')) {
+    throw new Error('The hover menu was open without the pointer, so the check proves nothing');
+  }
+  for (const id of ['hover-trigger', 'hover-item']) {
+    const point = await menusCheck<Point>(page, 'center', id);
+    await page.mouse.move(point.x, point.y, { steps: 4 });
+  }
+  if (!(await menusCheck<boolean>(page, 'hoverMenuOpen'))) {
+    throw new Error('Mark: the hover menu did not open under the pointer');
+  }
+  await markItem('hover-item', 'Hover menu');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(50);
+  await expectCaptured('hoverMenuOpen', 'Done by Enter on the hover menu');
+}
+
 const checks: Check[] = [
   { entry: 'annotation-touch.tsx', passed: 'Mouse drag passed after touchend and touchcancel.' },
   {
@@ -546,6 +814,17 @@ const checks: Check[] = [
     passed:
       'The inert marking bar took mouse and touch presses under a host modal in Interact mode.',
     drive: driveLiveAnnotationHostModal,
+    hasTouch: true,
+  },
+  {
+    entry: 'live-annotation-host-modal.tsx',
+    passed: 'A mouse hover and click in Mark mode marked an element inside a host modal.',
+    drive: (page) => driveLiveAnnotationMarkUnderHostModal(page, false),
+  },
+  {
+    entry: 'live-annotation-host-modal.tsx',
+    passed: 'A touch tap in Element mode marked an element inside a host modal.',
+    drive: (page) => driveLiveAnnotationMarkUnderHostModal(page, true),
     hasTouch: true,
   },
   {
@@ -585,6 +864,12 @@ const checks: Check[] = [
       }),
     isMobile: true,
     styled: true,
+  },
+  {
+    entry: 'live-annotation-menus.tsx',
+    passed:
+      'A click menu stayed open through bar presses and Done, and a hover menu at Done by Enter.',
+    drive: driveLiveAnnotationMenus,
   },
 ];
 

@@ -29,17 +29,22 @@ export async function bakePasses(
       image.blob ? image.blob.size : dataUrlToBlob(image.dataUrl).size;
     // A pass that Done already reduced continues from its own ratio, never below the last step.
     const current = item.imagePixelRatio ?? pagePixelRatio(page);
+    let scale = 1;
     let image = await compose(item, marks);
     for (const ratio of reducedPixelRatios(current)) {
       if (sizeOf(image) <= maxScreenshotSize) break;
-      image = await compose(item, marks, ratio / current);
+      scale = ratio / current;
+      image = await compose(item, marks, scale);
     }
     const size = sizeOf(image);
     if (size > maxScreenshotSize) return { ok: false, index, size };
+    // The size of the uploaded copy, rounded as the canvas of composeMarks rounds it.
+    const scaled = (side?: number) => side && Math.round(side * scale);
+    const copy = { ...item, width: scaled(item.width), height: scaled(item.height) };
     baked.push(
       image.blob
-        ? { ...item, mimeType: 'image/png', blob: image.blob, dataUrl: undefined }
-        : { ...item, mimeType: 'image/png', dataUrl: image.dataUrl, blob: undefined }
+        ? { ...copy, mimeType: 'image/png', blob: image.blob, dataUrl: undefined }
+        : { ...copy, mimeType: 'image/png', dataUrl: image.dataUrl, blob: undefined }
     );
   }
   return { ok: true, media: baked };
