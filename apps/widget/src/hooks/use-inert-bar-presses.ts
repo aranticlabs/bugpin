@@ -13,6 +13,38 @@ const SECONDARY_BUTTON = 2;
 
 const MOUSE_EVENTS = ['mousedown', 'mousemove', 'mouseup', 'auxclick', 'contextmenu'] as const;
 const TOUCH_EVENTS = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+/** The events of a press that host outside-click handlers listen to, in order */
+const PRESS_EVENTS = [
+  'pointerdown',
+  'mousedown',
+  'touchstart',
+  'pointerup',
+  'mouseup',
+  'touchend',
+  'click',
+] as const;
+/** The pass UI handles these itself, so it gets a copy of them */
+const FORWARDED_EVENTS = new Set<string>(['pointerdown', 'pointerup', 'click']);
+/** What the pass UI reads from a forwarded event */
+const FORWARDED_FIELDS = [
+  'bubbles',
+  'cancelable',
+  'view',
+  'detail',
+  'screenX',
+  'screenY',
+  'clientX',
+  'clientY',
+  'button',
+  'buttons',
+  'ctrlKey',
+  'shiftKey',
+  'altKey',
+  'metaKey',
+  'pointerId',
+  'pointerType',
+  'isPrimary',
+] as const;
 
 /** Finds the inert bar control under a `pointerdown`, or null when the press is not the bar's */
 type ControlFinder = (event: PointerEvent) => HTMLButtonElement | null;
@@ -46,6 +78,10 @@ const presses = {
   owned: null as OwnedPress | null,
   /** True while a control runs its own click, which must reach the control */
   activating: false,
+  /** Whether the last press went down on the pass UI, so its release is the UI's as well */
+  uiPress: false,
+  /** The copy of a press event that the pass UI is handling */
+  copy: null as Event | null,
 };
 
 function stopEvent(event: Event): void {
@@ -238,6 +274,35 @@ function handleBlur(event: FocusEvent): void {
   }
 }
 
+/**
+ * Keeps a press on the pass UI from the host page, so a host menu that closes on an outside
+ * `pointerdown`, `mousedown` or `click` stays open for the capture. Only a listener on `window`
+ * in the capture phase runs before the host's `document` listeners, and stopping the event there
+ * also keeps it from the pass UI. The pass UI gets a copy instead, which is not composed and so
+ * never leaves the widget's shadow root. Mouse and touch events are only stopped: the pass UI has
+ * no listeners for them, and stopping an event keeps its default actions, such as focus. Host
+ * listeners on `window` in the capture phase that were added before the pass started run first.
+ */
+function isolate(event: Event): void {
+  const { type } = event;
+  if (event === presses.copy) return;
+  // The release of a press that went down on the page, such as a Box drag, is the page's.
+  const ui = isLiveAnnotationUiEvent(event) && (!/up|end/.test(type) || presses.uiPress);
+  if (type === 'pointerdown') presses.uiPress = ui;
+  if (!ui) return;
+  event.stopImmediatePropagation();
+  if (!FORWARDED_EVENTS.has(type)) return;
+  const init: Record<string, unknown> = {};
+  FORWARDED_FIELDS.forEach((field) => (init[field] = event[field as keyof Event]));
+  const copy = new (event.constructor as typeof MouseEvent)(type, init);
+  presses.copy = copy;
+  try {
+    if (!event.composedPath()[0].dispatchEvent(copy)) event.preventDefault();
+  } finally {
+    presses.copy = null;
+  }
+}
+
 function listen(target: Window, add: boolean): void {
   const method = add ? target.addEventListener : target.removeEventListener;
   const on = <K extends keyof WindowEventMap>(
@@ -253,6 +318,7 @@ function listen(target: Window, add: boolean): void {
   on('click', handleClick);
   on('keydown', handleKeyDown);
   on('blur', handleBlur);
+  PRESS_EVENTS.forEach((type) => on(type, isolate));
 }
 
 function install(): void {
@@ -261,6 +327,7 @@ function install(): void {
   if (presses.target) listen(presses.target, false);
   releaseOwnedPress();
   presses.finders = [];
+  presses.uiPress = false;
   presses.target = window;
   listen(window, true);
 }
@@ -286,7 +353,8 @@ function retain(finder: ControlFinder): () => void {
  * control. Every event of that press is kept from the host page, wherever it ends and whether
  * or not the control still exists, and a main-button press that ends over its control activates
  * it once. Every other press is left alone, other fingers of a multi-touch included. The listeners are added in a layout effect, so they
- * run before the pass's own `window` listeners.
+ * run before the pass's own `window` listeners. They also keep every press on the pass UI from
+ * the host page (`isolate`), with or without a host modal dialog.
  */
 export function useInertBarPresses(
   barRef: { current: Element | null },
