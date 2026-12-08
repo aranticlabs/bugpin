@@ -197,7 +197,18 @@ async function driveLiveAnnotationMarkUnderHostModal(page: Page, touch: boolean)
   if (mismatches.length) {
     throw new Error(`${step('Lookup by position')}: ${mismatches.slice(0, 10).join('; ')}`);
   }
-  for (const testId of ['host-label', 'option-2', 'option-badge', 'field-b-input', 'field-b']) {
+  for (const testId of [
+    'host-label',
+    'option-2',
+    'option-badge',
+    'field-b-input',
+    'field-b',
+    'icon',
+    'zero',
+    'sticky',
+    'faded',
+    'wrapper-input',
+  ]) {
     if (!seen.includes(testId)) {
       throw new Error(`${step('Lookup by position')}: the grid never reached ${testId}`);
     }

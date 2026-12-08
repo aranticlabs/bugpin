@@ -243,8 +243,8 @@ interface PaintSearch {
 
 /**
  * Visits a box and its flat-tree descendants and keeps the topmost box at the point. `context` is
- * the key of the enclosing stacking context, and `inherited` the layer a box without a z-index or
- * a position of its own paints in: a positioned ancestor's in the same context, else the flow.
+ * the key of the enclosing stacking context. `flow` is the key flow content paints under: that
+ * context's, or the nearest positioned ancestor's in it, which paints its flow content as one unit.
  */
 function searchPaint(
   search: PaintSearch,
@@ -252,7 +252,7 @@ function searchPaint(
   style: CSSStyleDeclaration,
   parentDisplay: string,
   context: PaintKey,
-  inherited: number
+  flow: PaintKey
 ): void {
   if (style.display === 'none' || element.matches('[data-bugpin-exclude],[inert]')) return;
   const positioned = style.position !== 'static';
@@ -260,16 +260,11 @@ function searchPaint(
   const zIndex =
     positioned || /flex|grid/.test(parentDisplay) ? parseInt(style.zIndex, 10) : Number.NaN;
   const stacks = !isNaN(zIndex) || stacksWithoutZIndex(style);
+  const ownsLayer = positioned || stacks;
   // Negative z-index paints below the flow, positioned boxes and stacking contexts without a
   // z-index above it, and positive z-index above those.
-  const layer = isNaN(zIndex)
-    ? positioned || stacks
-      ? 1
-      : inherited
-    : zIndex < 0
-      ? zIndex
-      : zIndex + 1;
-  const key = [...context, layer, search.order++];
+  const layer = isNaN(zIndex) ? (ownsLayer ? 1 : 0) : zIndex < 0 ? zIndex : zIndex + 1;
+  const key = [...(ownsLayer ? context : flow), layer, search.order++];
   const { x, y } = search;
   const rect = element.getBoundingClientRect();
   const inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
@@ -290,9 +285,10 @@ function searchPaint(
       search,
       child,
       getComputedStyle(child),
-      style.display,
+      // A box without one of its own leaves its children in its parent's flex or grid layout.
+      style.display === 'contents' ? parentDisplay : style.display,
       stacks ? key : context,
-      stacks ? 0 : layer
+      ownsLayer ? key : flow
     );
   }
 }
@@ -305,7 +301,7 @@ function searchPaint(
  */
 export function elementInTreeAtPoint(root: Element, x: number, y: number): Element | undefined {
   const search: PaintSearch = { x, y, order: 0 };
-  searchPaint(search, root, getComputedStyle(root), '', [], 0);
+  searchPaint(search, root, getComputedStyle(root), '', [], []);
   return search.hit?.element;
 }
 

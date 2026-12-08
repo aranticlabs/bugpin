@@ -74,7 +74,7 @@ async function setUp() {
   await wait(50);
 
   const dialog = document.createElement('dialog');
-  dialog.style.cssText = 'margin:0;inset:0 auto auto 0;width:240px;height:320px;padding:0';
+  dialog.style.cssText = 'margin:0;inset:0 auto auto 0;width:240px;height:400px;padding:0';
   const hostButton = document.createElement('button');
   hostButton.style.cssText = 'display:block;width:100%;height:120px';
   // A label inside the button, so a mark must go deeper than the dialog's own children.
@@ -92,7 +92,8 @@ async function setUp() {
   });
   dialog.addEventListener('touchend', () => hostTouchEnds++);
   // A form under the button: field A's open dropdown hangs over field B, which comes later in
-  // the document, and field B holds a box with a negative z-index behind its flow content.
+  // the document, and field B holds a box with a negative z-index behind its flow content. In a
+  // relative wrapper, earlier positioned and stacking boxes sit over a later static input.
   const form = document.createElement('div');
   form.innerHTML = `
     <div data-testid="field-a" style="height:40px">
@@ -106,6 +107,13 @@ async function setUp() {
     <div data-testid="field-b" style="height:120px">
       <input data-testid="field-b-input" style="display:block;box-sizing:border-box;width:100%;height:60px">
       <span data-testid="behind" style="display:block;position:relative;z-index:-1;height:40px">Behind</span>
+    </div>
+    <div data-testid="wrapper" style="position:relative;height:80px">
+      <span data-testid="icon" style="position:absolute;left:0;top:0;width:40px;height:40px">i</span>
+      <span data-testid="zero" style="position:absolute;z-index:0;left:40px;top:0;width:40px;height:40px">0</span>
+      <div data-testid="sticky" style="position:sticky;top:0;width:40px;height:40px;margin:0 0 -40px 80px">S</div>
+      <div data-testid="faded" style="opacity:0.9;width:40px;height:40px;margin:0 0 -40px 120px">F</div>
+      <input data-testid="wrapper-input" style="display:block;box-sizing:border-box;width:100%;height:40px">
     </div>`;
   dialog.append(hostButton, form);
   document.body.append(dialog);

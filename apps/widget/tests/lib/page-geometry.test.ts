@@ -238,6 +238,30 @@ describe('elementInTreeAtPoint', () => {
     expect(elementInTreeAtPoint(root, 5, 5)).toBe(text);
   });
 
+  it.each([
+    ['position: absolute'],
+    ['position: sticky'],
+    ['position: relative; z-index: 0'],
+    ['opacity: 0.5'],
+  ])('keeps an earlier %s child above later flow content of a positioned box', (overlay) => {
+    const root = boxed('position: fixed', full, document.body);
+    const wrapper = boxed('position: relative', full, root);
+    const icon = boxed(overlay, { left: 0, top: 0, width: 40, height: 40 }, wrapper);
+    const input = boxed('', full, wrapper);
+
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(icon);
+    expect(elementInTreeAtPoint(root, 50, 50)).toBe(input);
+  });
+
+  it('keeps z-index on flex items behind a display: contents wrapper', () => {
+    const root = boxed('display: flex', full, document.body);
+    const contents = boxed('display: contents', full, root);
+    const item = boxed('z-index: 2', full, contents);
+    boxed('', full, root);
+
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(item);
+  });
+
   it('confines z-index to the stacking context a box really starts', () => {
     const root = boxed('', full, document.body);
     const faded = boxed('opacity: 0.5', full, root);
