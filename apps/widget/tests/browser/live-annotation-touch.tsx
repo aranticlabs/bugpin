@@ -1,6 +1,8 @@
 import { render } from 'preact';
 import { LiveAnnotationPass } from '../../src/components/LiveAnnotationPass';
 import type { LiveMark } from '../../src/capture/live-annotation';
+import { adoptStylesheet } from '../../src/lib/adopt-stylesheet';
+import styles from '../../src/styles/main.css?inline';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -33,6 +35,7 @@ async function setUp() {
   const host = document.createElement('div');
   document.body.append(host);
   const root = host.attachShadow({ mode: 'open' });
+  adoptStylesheet(root, styles);
   const mount = document.createElement('div');
   root.append(mount);
   let captured: CapturedMark[] | null = null;

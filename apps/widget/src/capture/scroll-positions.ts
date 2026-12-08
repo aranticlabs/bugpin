@@ -117,8 +117,8 @@ function asBox(clone: HTMLElement): HTMLElement {
 /**
  * Scroll a clone without script. The serialized SVG is rendered as a static image,
  * where a mandatory scroll snap container still snaps during layout. The only snap
- * area left is an invisible marker at the wanted position. The marker is as large
- * as the visible area, so the position is always within the scrollable range.
+ * areas left are invisible markers at the wanted position. Each is as large as the
+ * visible area, so the position is always within the scrollable range.
  */
 function scrollClone(clone: HTMLElement, { x, y, width, height }: ScrollState): void {
   // Not every browser lists the snap properties among the copied styles, so the page's
@@ -143,24 +143,34 @@ function scrollClone(clone: HTMLElement, { x, y, width, height }: ScrollState): 
     if (!/flex|grid/.test(clone.parentElement?.style.display ?? '')) style.zIndex = 'auto';
   }
 
-  const marker = clone.ownerDocument.createElement('bugpin-scroll-marker');
-  marker.setAttribute(
-    'style',
-    [
-      'all:initial',
-      'display:block',
-      'position:absolute',
-      `left:${x}px`,
-      `top:${y}px`,
-      `width:${width}px`,
-      `height:${height}px`,
-      'visibility:hidden',
-      'scroll-snap-align:start',
-    ]
-      .map((declaration) => `${declaration} !important`)
-      .join(';')
-  );
-  clone.appendChild(marker);
+  // A snap area only snaps an axis while it overlaps the unscrolled box on the other axis, so
+  // each axis gets a marker that reaches across the other one, from 0 to the wanted position.
+  // The alignment names the block axis first, which is horizontal in vertical writing modes.
+  const vertical = /^(vertical|sideways)/.test(style.writingMode);
+  const markers: [number, number, number, number, boolean][] = [
+    [x, Math.min(0, y), width, Math.abs(y) + height, !vertical],
+    [Math.min(0, x), y, Math.abs(x) + width, height, vertical],
+  ];
+  for (const [left, top, markerWidth, markerHeight, inline] of markers) {
+    const marker = clone.ownerDocument.createElement('bugpin-scroll-marker');
+    marker.setAttribute(
+      'style',
+      [
+        'all:initial',
+        'display:block',
+        'position:absolute',
+        `left:${left}px`,
+        `top:${top}px`,
+        `width:${markerWidth}px`,
+        `height:${markerHeight}px`,
+        'visibility:hidden',
+        `scroll-snap-align:${inline ? 'none start' : 'start none'}`,
+      ]
+        .map((declaration) => `${declaration} !important`)
+        .join(';')
+    );
+    clone.appendChild(marker);
+  }
 }
 
 /**

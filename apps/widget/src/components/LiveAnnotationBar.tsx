@@ -11,6 +11,7 @@ import {
   Undo2,
   X,
 } from 'lucide-preact';
+import { visualViewportBox } from '../lib/page-geometry';
 import { cn } from '../lib/utils';
 import { Alert, Button, Card, Separator, Tooltip } from './ui';
 import {
@@ -23,6 +24,7 @@ import {
   type CaptureBarPosition,
 } from './CaptureBar';
 import { useLocale } from '../hooks/use-locale.js';
+import { useVisualViewport } from '../hooks/use-visual-viewport';
 import type {
   LiveAnnotationConfirm,
   LiveAnnotationHint,
@@ -188,12 +190,27 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   elementRef,
 }) => {
   useLocale();
+  const view = useVisualViewport();
   const { barRef, style, positionClass, tooltipSide, handlePointerDown, barHandlers } =
     useCaptureBar(
       position,
       onPositionChange,
-      [suspended, hint, isLeavingPage, confirm, Boolean(oversizedCapture), mode, touchTool],
-      false
+      // A frame resize, such as for a phone keyboard, clamps the bar once its new scale is drawn.
+      [
+        suspended,
+        hint,
+        isLeavingPage,
+        confirm,
+        Boolean(oversizedCapture),
+        mode,
+        touchTool,
+        view.width,
+        view.height,
+        view.scale,
+      ],
+      false,
+      // The bar sits on the screen frame of LiveAnnotationLayer.
+      visualViewportBox
     );
   const themeClass = useCaptureBarThemeClass(position);
   const isMarking = mode === 'mark';
@@ -219,7 +236,8 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
       aria-label={t('liveAnnotation.bar.label')}
       class={cn(
         CAPTURE_BAR_CLASS,
-        'pointer-events-auto',
+        // On the screen frame: 100vw is the layout viewport, which a page wider than a phone widens.
+        'pointer-events-auto max-w-[calc(100%-16px)]',
         themeClass,
         CAPTURE_BAR_SHADOW_CLASS,
         positionClass

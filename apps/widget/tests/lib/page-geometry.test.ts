@@ -8,6 +8,8 @@ import {
   pageElementAtPoint,
   viewportBox,
   viewportScrolls,
+  visualViewportBox,
+  visualViewportOffset,
   wheelTarget,
   type Box,
 } from '../../src/lib/page-geometry';
@@ -340,6 +342,77 @@ describe('closestAcrossShadow', () => {
     expect(closestAcrossShadow(slotted, '[data-bugpin-private]')).toBe(privateArea);
     expect(closestAcrossShadow(slotted, '[data-bugpin-exclude]')).toBe(shadow.firstElementChild);
     expect(closestAcrossShadow(slotted, '[contenteditable]')).toBeNull();
+  });
+});
+
+function visualViewport(value: Partial<VisualViewport> | undefined): void {
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value });
+}
+
+// Values measured in Chromium mobile emulation of a 412 x 915 phone.
+describe('visualViewportOffset', () => {
+  beforeEach(() => scrollable(document.documentElement, { clientWidth: 412, clientHeight: 915 }));
+
+  it('moves the capture to a panned visual viewport on a page wider than the screen', () => {
+    visualViewport({ offsetLeft: 459, offsetTop: 458, width: 412, height: 915, scale: 1 });
+    expect(visualViewportOffset()).toEqual({ x: 459, y: 458 });
+  });
+
+  it('keeps the capture where the viewport box contains a pinch-zoomed visual viewport', () => {
+    visualViewport({ offsetLeft: 143, offsetTop: 82, width: 214.55, height: 476.5, scale: 1.92 });
+    expect(visualViewportOffset()).toEqual({ x: 0, y: 0 });
+  });
+
+  it('moves the capture to a visual viewport that is panned and pinch-zoomed', () => {
+    visualViewport({ offsetLeft: 542, offsetTop: 640, width: 251.67, height: 558.94, scale: 1.64 });
+    expect(visualViewportOffset()).toEqual({ x: 542, y: 640 });
+  });
+
+  it('moves the capture only on the axis where the visual viewport leaves the box', () => {
+    visualViewport({ offsetLeft: 100, offsetTop: 461, width: 206, height: 457.5, scale: 2 });
+    expect(visualViewportOffset()).toEqual({ x: 0, y: 461 });
+  });
+
+  it('moves the capture to a visual viewport at a negative offset, as on a right-to-left page', () => {
+    visualViewport({ offsetLeft: -459, offsetTop: 0, width: 412, height: 915, scale: 1 });
+    expect(visualViewportOffset()).toEqual({ x: -459, y: 0 });
+  });
+
+  it('keeps the capture for a desktop viewport and fractional visual viewport sizes', () => {
+    visualViewport({ offsetLeft: -0.4, offsetTop: 0, width: 412, height: 915, scale: 1 });
+    expect(visualViewportOffset()).toEqual({ x: 0, y: 0 });
+
+    visualViewport({ offsetLeft: 0, offsetTop: 0, width: 412.6, height: 915.4, scale: 1 });
+    expect(visualViewportOffset()).toEqual({ x: 0, y: 0 });
+  });
+
+  it('keeps the capture without a visual viewport', () => {
+    visualViewport(undefined);
+    expect(visualViewportOffset()).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('visualViewportBox', () => {
+  it('reads the visual viewport in viewport CSS pixels', () => {
+    visualViewport({ offsetLeft: 542, offsetTop: 640, width: 251.5, height: 559, scale: 1.64 });
+    expect(visualViewportBox()).toEqual({
+      left: 542,
+      top: 640,
+      width: 251.5,
+      height: 559,
+      scale: 1.64,
+    });
+  });
+
+  it('reads a visual viewport a pixel or less from the origin at scale 1 as unmoved', () => {
+    visualViewport({ offsetLeft: 0.4, offsetTop: -0.6, width: 1279.6, height: 720, scale: 1.004 });
+    expect(visualViewportBox()).toEqual({ left: 0, top: 0, width: 1279.6, height: 720, scale: 1 });
+  });
+
+  it('falls back to the window without a visual viewport', () => {
+    visualViewport(undefined);
+    Object.defineProperties(window, { innerWidth: { value: 815 }, innerHeight: { value: 615 } });
+    expect(visualViewportBox()).toEqual({ left: 0, top: 0, width: 815, height: 615, scale: 1 });
   });
 });
 

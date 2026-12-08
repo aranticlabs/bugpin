@@ -28,6 +28,9 @@ export interface CaptureOptions {
   // Runs after the capture's last wait, right before the page is cloned or the frame is
   // grabbed. A caller that measures the page here measures the layout the image shows.
   beforeRender?: () => void;
+  // Moves a visible capture this far from the window's scroll position, in viewport CSS pixels,
+  // such as to the visual viewport of a panned phone screen. `area` starts at this offset.
+  viewportOffset?: { x: number; y: number };
 }
 
 // Guardrails to prevent crashes
@@ -515,6 +518,7 @@ export async function captureScreenshotWithArea(
     pixelRatioOverride,
     screenCaptureSession,
     beforeRender,
+    viewportOffset,
   } = options;
 
   // Use Screen Capture API if enabled, fall back to html-to-image on failure
@@ -564,13 +568,27 @@ export async function captureScreenshotWithArea(
   const viewportElement = getViewportElement();
   let viewportWidth = viewportElement.clientWidth;
   let viewportHeight = viewportElement.clientHeight;
-  let visibleArea: Box = { left: 0, top: 0, width: viewportWidth, height: viewportHeight };
   const triggerScroll = { x: scrollX, y: scrollY };
-
   const scrollSupport = method === 'visible' && (await canRenderScrollPositions());
+  // The image starts at the offset, while the window scroll stays the window's. Without scroll
+  // support, the image is cropped from a render that starts at the page's origin, so it cannot
+  // start left of or above it.
+  const wanted = (method === 'visible' && viewportOffset) || { x: 0, y: 0 };
+  const offset = scrollSupport ? wanted : { x: Math.max(0, wanted.x), y: Math.max(0, wanted.y) };
+  scrollX += offset.x;
+  scrollY += offset.y;
+  let visibleArea: Box = {
+    left: offset.x,
+    top: offset.y,
+    width: viewportWidth,
+    height: viewportHeight,
+  };
+
   // Without scroll support, a scrolled area of an unscrolled window is captured by itself.
   const scrolledArea =
-    method === 'visible' && !scrollSupport && !scrollX && !scrollY ? findScrolledArea() : null;
+    method === 'visible' && !scrollSupport && !triggerScroll.x && !triggerScroll.y
+      ? findScrolledArea()
+      : null;
   if (scrolledArea) {
     element = scrolledArea;
     scrollX = scrolledArea.scrollLeft;

@@ -5,7 +5,13 @@ import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import { describeElement } from '../capture/element-selector';
 import { boxBetween, boxOf, movedPastThreshold, type LiveMark } from '../capture/live-annotation';
 import type { EditingNote } from '../hooks/use-live-annotation-pass';
-import { closestAcrossShadow, pageElementAtPoint, type Box } from '../lib/page-geometry';
+import { useVisualViewport } from '../hooks/use-visual-viewport';
+import {
+  closestAcrossShadow,
+  pageElementAtPoint,
+  type Box,
+  type VisualViewportBox,
+} from '../lib/page-geometry';
 import { hostModalElementAtPoint, isLiveAnnotationUiEvent } from '../lib/live-annotation-dom';
 import { cn } from '../lib/utils';
 import { t } from '../i18n/index.js';
@@ -83,18 +89,29 @@ function pinPosition(rect: Box): Point {
   };
 }
 
-function notePosition(pin: Point): Point {
-  const right = pin.x + PIN_SIZE + VIEWPORT_MARGIN;
-  const fitsRight = right + NOTE_WIDTH <= window.innerWidth - VIEWPORT_MARGIN;
+/**
+ * Where the note input goes next to a mark's pin and how wide it is, in pixels of the screen frame
+ * of `view`.
+ */
+function notePosition(rect: Box, view: VisualViewportBox): Point & { width: number } {
+  const { scale } = view;
+  const pin = pinPosition(rect);
+  const x = (pin.x - view.left) * scale;
+  const y = (pin.y - view.top) * scale;
+  const width = view.width * scale;
+  // A screen narrower than the note input gets a narrower one.
+  const noteWidth = Math.min(NOTE_WIDTH, width - 2 * VIEWPORT_MARGIN);
+  const right = x + PIN_SIZE * scale + VIEWPORT_MARGIN;
+  const fitsRight = right + noteWidth <= width - VIEWPORT_MARGIN;
+  // A pin outside the visual viewport still gets its note input on the screen.
   return {
-    x: fitsRight
-      ? right
-      : clamp(
-          pin.x - NOTE_WIDTH - VIEWPORT_MARGIN,
-          VIEWPORT_MARGIN,
-          window.innerWidth - NOTE_WIDTH - VIEWPORT_MARGIN
-        ),
-    y: clamp(pin.y, VIEWPORT_MARGIN, window.innerHeight - NOTE_HEIGHT - VIEWPORT_MARGIN),
+    x: clamp(
+      fitsRight ? right : x - noteWidth - VIEWPORT_MARGIN,
+      VIEWPORT_MARGIN,
+      width - noteWidth - VIEWPORT_MARGIN
+    ),
+    y: clamp(y, VIEWPORT_MARGIN, view.height * scale - NOTE_HEIGHT - VIEWPORT_MARGIN),
+    width: noteWidth,
   };
 }
 
@@ -161,6 +178,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   const onPlacingChangeRef = useRef(onPlacingChange);
   onPlacingChangeRef.current = onPlacingChange;
   const picking = mode === 'mark' && !marksHidden;
+  const view = useVisualViewport();
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -373,8 +391,8 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   };
 
   const editedMark = editing && !marksHidden ? marks[editing.index] : undefined;
-  const notePin = editedMark ? pinPosition(editedMark.rect) : null;
-  const noteAt = notePin ? notePosition(notePin) : null;
+  const noteAt = editedMark ? notePosition(editedMark.rect, view) : null;
+  const screenMoved = view.left !== 0 || view.top !== 0 || view.scale !== 1;
 
   const content = (
     <>
@@ -436,47 +454,66 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
             </div>
           );
         })}
-      {editing && editedMark && noteAt && (
-        <div
-          data-bugpin-exclude
-          data-live-annotation-ui
-          data-live-annotation-note
-          class="pointer-events-auto fixed flex items-center gap-1 rounded-lg border border-solid border-border bg-background p-1 text-foreground shadow-lg"
-          style={{ left: `${noteAt.x}px`, top: `${noteAt.y}px`, width: `${NOTE_WIDTH}px` }}
-          onKeyUp={(event) => event.stopPropagation()}
-        >
-          <input
-            ref={noteInputRef}
-            type="text"
-            class={cn(FORM_CONTROL_CLASS, 'h-8 min-w-0 flex-1 text-sm')}
-            aria-label={t('liveAnnotation.note.label', { number: editing.index + 1 })}
-            placeholder={t('liveAnnotation.note.placeholder')}
-            maxLength={PAGE_MARK_LIMITS.maxNoteLength}
-            value={editing.draft}
-            onInput={(event) => onDraftChange(event.currentTarget.value)}
-            onKeyDown={handleNoteKeyDown}
-          />
-          <Button
-            size="icon"
-            variant="ghost"
-            class="h-8 w-8"
-            aria-label={t('liveAnnotation.note.save')}
-            onClick={onCommitNote}
+      {/* The screen frame: the visual viewport at screen size, so the bar and the note input stay
+          on the screen and keep their size while the page is panned or pinch-zoomed. Unmoved, it
+          leaves them on the viewport, as a transform would make it their containing block. */}
+      <div
+        class={cn(
+          'pointer-events-none fixed',
+          screenMoved ? 'left-0 top-0 origin-top-left' : 'inset-0'
+        )}
+        style={
+          screenMoved
+            ? {
+                width: `${view.width * view.scale}px`,
+                height: `${view.height * view.scale}px`,
+                transform: `translate(${view.left}px,${view.top}px) scale(${1 / view.scale})`,
+              }
+            : undefined
+        }
+      >
+        {editing && editedMark && noteAt && (
+          <div
+            data-bugpin-exclude
+            data-live-annotation-ui
+            data-live-annotation-note
+            class="pointer-events-auto fixed flex items-center gap-1 rounded-lg border border-solid border-border bg-background p-1 text-foreground shadow-lg"
+            style={{ left: `${noteAt.x}px`, top: `${noteAt.y}px`, width: `${noteAt.width}px` }}
+            onKeyUp={(event) => event.stopPropagation()}
           >
-            <Check class="h-4 w-4" />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            class="h-8 w-8"
-            aria-label={t('liveAnnotation.note.delete')}
-            onClick={() => onDeleteMark(editing.index)}
-          >
-            <Trash2 class="h-4 w-4" />
-          </Button>
-        </div>
-      )}
-      {children}
+            <input
+              ref={noteInputRef}
+              type="text"
+              class={cn(FORM_CONTROL_CLASS, 'h-8 min-w-0 flex-1 text-sm')}
+              aria-label={t('liveAnnotation.note.label', { number: editing.index + 1 })}
+              placeholder={t('liveAnnotation.note.placeholder')}
+              maxLength={PAGE_MARK_LIMITS.maxNoteLength}
+              value={editing.draft}
+              onInput={(event) => onDraftChange(event.currentTarget.value)}
+              onKeyDown={handleNoteKeyDown}
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              class="h-8 w-8"
+              aria-label={t('liveAnnotation.note.save')}
+              onClick={onCommitNote}
+            >
+              <Check class="h-4 w-4" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="h-8 w-8"
+              aria-label={t('liveAnnotation.note.delete')}
+              onClick={() => onDeleteMark(editing.index)}
+            >
+              <Trash2 class="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+        {children}
+      </div>
     </>
   );
 

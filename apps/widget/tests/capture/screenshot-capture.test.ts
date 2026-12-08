@@ -539,6 +539,41 @@ describe('captureScreenshot', () => {
     expect(result.shift).toEqual({ x: 0, y: -60 });
   });
 
+  it('starts a visible capture at the viewport offset and keeps the window scroll', async () => {
+    setupDom();
+    (window as unknown as { scrollY: number }).scrollY = 100;
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const result = await captureScreenshotWithArea({
+      method: 'visible',
+      viewportOffset: { x: 300, y: 50 },
+    });
+
+    expect(result.area).toEqual({ left: 300, top: 50, width: 800, height: 600 });
+    expect(result.windowScroll).toEqual({ x: 0, y: 100 });
+    expect(result.shift).toEqual({ x: 0, y: 0 });
+  });
+
+  it('keeps a negative viewport offset inside the page origin without scroll support', async () => {
+    setupDom();
+    globalThis.Image = class {
+      decode = async () => {
+        throw new Error('unsupported');
+      };
+    } as unknown as typeof Image;
+    resetScrollSupport();
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    // The crop cannot reach left of the render's origin, so only the vertical offset applies.
+    const result = await captureScreenshotWithArea({
+      method: 'visible',
+      viewportOffset: { x: -459, y: 50 },
+    });
+
+    expect(result.area).toEqual({ left: 0, top: 50, width: 800, height: 600 });
+    expect([lastOptions?.width, lastOptions?.height]).toEqual([800, 650]);
+  });
+
   it('reports a full-page area and shift for a window scroll during the asset waits', async () => {
     setupDom();
     const view = window as unknown as { scrollY: number };
@@ -652,6 +687,27 @@ describe('captureScreenshot', () => {
       expect([lastOptions?.width, lastOptions?.height]).toEqual([400, 420]);
       // Cropped to the visible rows, in device pixels.
       expect(drawn[drawn.length - 1]?.slice(0, 4)).toEqual([0, 240, 800, 600]);
+    });
+
+    it('captures the area by itself for a moved visual viewport of an unscrolled window', async () => {
+      const { area } = setupScrolledArea(false);
+      area.getBoundingClientRect = () => ({
+        width: 404,
+        height: 304,
+        top: 80,
+        left: 50,
+        right: 454,
+        bottom: 384,
+      });
+      const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+      const result = await captureScreenshotWithArea({
+        method: 'visible',
+        viewportOffset: { x: 300, y: 50 },
+      });
+
+      expect(toCanvasSpy.mock.calls[0]?.[0]).toBe(area);
+      expect(result.area).toEqual({ left: 50, top: 80, width: 400, height: 300 });
     });
 
     it('reports the area it captured, so marks can be placed on its image', async () => {

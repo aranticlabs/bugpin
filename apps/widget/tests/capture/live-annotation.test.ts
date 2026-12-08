@@ -271,7 +271,36 @@ describe('captureLiveAnnotation', () => {
     expect(capture.mock.calls[0][0]).toEqual({
       method: 'visible',
       useScreenCaptureAPI: false,
+      viewportOffset: { x: 0, y: 0 },
       beforeRender: expect.any(Function),
+    });
+  });
+
+  it('captures where a phone shows a panned page wider than the screen', async () => {
+    // Values measured in Chromium mobile emulation: the visual viewport moved, the window did not.
+    viewport(412, 915);
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: { offsetLeft: 459, offsetTop: 458, width: 412, height: 915, scale: 1 },
+    });
+    const area = { left: 459, top: 458, width: 412, height: 915 };
+    const capture = captureReturning(area);
+    const marks: LiveMark[] = [{ rect: { left: 600, top: 900, width: 160, height: 60 } }];
+
+    const { pageMarks } = await captureLiveAnnotation(marks, window.location.href, { capture });
+
+    expect(capture.mock.calls[0][0].viewportOffset).toEqual({ x: 459, y: 458 });
+    const [{ rect }] = pageMarks.marks;
+    expect(rect.x * 412 + 459).toBeCloseTo(600);
+    expect(rect.y * 915 + 458).toBeCloseTo(900);
+    expect(rect.width * 412).toBeCloseTo(160);
+    expect(rect.height * 915).toBeCloseTo(60);
+    // The page state keeps the window's scroll offset and viewport size.
+    expect(pageMarks.page).toMatchObject({
+      scrollX: 0,
+      scrollY: 0,
+      viewportWidth: 412,
+      viewportHeight: 915,
     });
   });
 
