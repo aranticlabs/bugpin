@@ -582,6 +582,38 @@ it('shows only numbered Live annotation notes to the original reporter', async (
   expect((await detail(item.id, other.cookie)).pageMarkNotes).toEqual([]);
 });
 
+it('trims Live annotation notes and leaves out marks with only whitespace', async () => {
+  const item = await report();
+  const annotated = await file(item.id);
+  const blank = await file(item.id);
+  const group = pageMarkGroup();
+  const { rect } = group.marks[0]!;
+  await reportsRepo.update(item.id, {
+    annotations: {
+      version: 1,
+      pageMarks: [
+        {
+          ...group,
+          fileId: annotated.id,
+          marks: [
+            { number: 1, rect, note: ' \n\t ' },
+            { number: 2, rect, note: '  Total is wrong \n' },
+          ],
+        },
+        {
+          ...pageMarkGroup('blank.png'),
+          fileId: blank.id,
+          marks: [{ number: 1, rect, note: '   ' }],
+        },
+      ],
+    },
+  });
+
+  expect((await detail(item.id)).pageMarkNotes).toEqual([
+    { fileId: annotated.id, marks: [{ number: 2, note: 'Total is wrong' }] },
+  ]);
+});
+
 it('treats unversioned stored annotations as absent', async () => {
   const item = await report();
   const screenshot = await file(item.id);

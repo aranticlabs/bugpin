@@ -273,6 +273,8 @@ export function useLiveAnnotationPass({
 
   const setMode = useCallback(
     (next: LiveAnnotationMode) => {
+      // The bar takes focus from an open note input, so the note is saved and closed, as for a row.
+      commitEditing();
       setPendingLink(null);
       // A switch says which mode it entered; the mode a pass starts or resumes in does not.
       if (next !== modeRef.current) showHint(next, MODE_HINT_MS);
@@ -281,7 +283,7 @@ export function useLiveAnnotationPass({
       // A suspended pass is on another page, where its elements say nothing about its marks.
       if (!suspendedRef.current) setMarks(measureMarks(marksRef.current));
     },
-    [setMarks, showHint]
+    [commitEditing, setMarks, showHint]
   );
 
   const toggleMode = useCallback(

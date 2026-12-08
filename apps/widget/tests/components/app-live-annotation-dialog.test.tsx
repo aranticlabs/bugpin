@@ -538,6 +538,34 @@ describe('submitting passes', () => {
     expect(dialog().media[0]).toMatchObject({ id: 'pass', dataUrl: CLEAN });
   });
 
+  it('bakes a pass reduced at Done from the ratio Done left it at', async () => {
+    const small = async () => ({ dataUrl: 'data:image/png;base64,YQ==' });
+    // Done reduces the 5-byte capture to ratio 0.75, and the full-size bake at submit is too large.
+    composeMarks
+      .mockImplementationOnce(small)
+      .mockImplementationOnce(async () => ({ dataUrl: BAKED }))
+      .mockImplementationOnce(small);
+    await renderApp({ maxScreenshotSize: 4 });
+    document.dispatchEvent(new window.CustomEvent('bugpin:live-annotation'));
+    await settle();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+    expect(dialog().media[0]).toMatchObject({ imagePixelRatio: 0.75, width: 800, height: 600 });
+
+    await submit();
+
+    // From ratio 0.75 the next step is 0.5, not 0.75 again as for a pass at the page's ratio 1.
+    expect(composeMarks.mock.calls.map(([, , scale]) => scale)).toEqual([
+      0.75,
+      undefined,
+      0.5 / 0.75,
+    ]);
+    const [[input]] = submitReport.mock.calls;
+    const data = JSON.parse(buildSubmitFormData(input).formData.get('data') as string);
+    expect(data.mediaMetadata[0]).toMatchObject({ width: 533, height: 400 });
+  });
+
   it('keeps the clean images and shows the oversized message when every bake is too large', async () => {
     for (let step = 0; step < 3; step++) composeMarks.mockImplementationOnce(tooLarge);
     await seedDraft([plainScreenshot('plain'), capturedPass('pass', 2)]);
