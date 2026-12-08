@@ -195,6 +195,71 @@ describe('elementInTreeAtPoint', () => {
     expect(elementInTreeAtPoint(root, 5, 5)).toBe(later);
   });
 
+  it('keeps an overlay of an earlier subtree above later content in the flow', () => {
+    const root = boxed('', full, document.body);
+    const fieldA = boxed('', { left: 0, top: 0, width: 200, height: 40 }, root);
+    boxed('', { left: 0, top: 0, width: 200, height: 40 }, fieldA);
+    const dropdown = boxed(
+      'position: absolute; z-index: 50',
+      { left: 0, top: 40, width: 100, height: 90 },
+      fieldA
+    );
+    const option = boxed('', { left: 0, top: 70, width: 100, height: 30 }, dropdown);
+    const badge = boxed('position: relative', { left: 80, top: 70, width: 20, height: 20 }, option);
+    const fieldB = boxed('', { left: 0, top: 40, width: 200, height: 120 }, root);
+    const input = boxed('', { left: 0, top: 40, width: 200, height: 60 }, fieldB);
+
+    expect(elementInTreeAtPoint(root, 10, 80)).toBe(option);
+    expect(elementInTreeAtPoint(root, 85, 75)).toBe(badge);
+    expect(elementInTreeAtPoint(root, 10, 50)).toBe(dropdown);
+    expect(elementInTreeAtPoint(root, 150, 50)).toBe(input);
+    expect(elementInTreeAtPoint(root, 150, 120)).toBe(fieldB);
+  });
+
+  it('paints a negative z-index below the flow but above its stacking context', () => {
+    // A modal dialog is fixed in the top layer, so it starts a stacking context.
+    const root = boxed('position: fixed', full, document.body);
+    const field = boxed('', full, root);
+    const behind = boxed('position: relative; z-index: -1', full, field);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(field);
+
+    // With no flow content over it, it is still above its stacking context's own box.
+    root.append(behind);
+    field.remove();
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(behind);
+  });
+
+  it('paints the flow content of a positioned box with it, above later flow content', () => {
+    const root = boxed('', full, document.body);
+    const card = boxed('position: relative', full, root);
+    const text = boxed('', full, card);
+    boxed('', full, root);
+
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(text);
+  });
+
+  it('confines z-index to the stacking context a box really starts', () => {
+    const root = boxed('', full, document.body);
+    const faded = boxed('opacity: 0.5', full, root);
+    const popup = boxed('position: absolute; z-index: 100', full, faded);
+    const raised = boxed('position: relative; z-index: 1', full, root);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(raised);
+
+    // Without opacity the box starts no stacking context, so the popup's z-index counts in the root.
+    faded.style.opacity = '1';
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(popup);
+  });
+
+  it('applies z-index to flex items without a position', () => {
+    const root = boxed('display: flex', full, document.body);
+    const item = boxed('z-index: 2', full, root);
+    boxed('', full, root);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(item);
+
+    root.style.display = 'block';
+    expect(elementInTreeAtPoint(root, 5, 5)).not.toBe(item);
+  });
+
   it('skips boxes the browser would not hit, but not their hit-testable children', () => {
     const root = boxed('', full, document.body);
     const excluded = boxed('', full, root);

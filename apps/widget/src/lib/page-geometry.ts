@@ -205,55 +205,108 @@ export function pageElementAtPoint(x: number, y: number): Element | undefined {
 
 /** Children as rendered: an open shadow root's, or the flattened elements a slot shows */
 function flatChildren(element: Element): Element[] {
-  if (element.localName === 'slot') {
-    return (element as HTMLSlotElement).assignedElements({ flatten: true });
-  }
+  const slot = element as HTMLSlotElement;
+  if (typeof slot.assignedElements === 'function') return slot.assignedElements({ flatten: true });
   return Array.from((element.shadowRoot ?? element).children);
 }
 
-/** Positioned boxes paint by z-index above the normal flow, negative z-index below it. */
-function paintLayer(style: CSSStyleDeclaration): number {
-  if (style.position === 'static') return 0;
-  const zIndex = parseInt(style.zIndex, 10) || 0;
-  return zIndex < 0 ? zIndex : zIndex + 1;
+/** Whether a box starts a stacking context of its own without a z-index */
+function stacksWithoutZIndex(style: CSSStyleDeclaration): boolean {
+  return (
+    style.position === 'fixed' ||
+    style.position === 'sticky' ||
+    parseFloat(style.opacity) < 1 ||
+    style.isolation === 'isolate' ||
+    (style.mixBlendMode || 'normal') !== 'normal' ||
+    isSet(style.clipPath) ||
+    establishesFixedContainingBlock(style)
+  );
 }
 
-function topmostAt(
+/**
+ * Where a box paints: for each stacking context from the outermost, its layer there and its tree
+ * order. Lexical order of these keys is paint order, and a box paints above its ancestors.
+ */
+type PaintKey = number[];
+
+function paintsAbove(a: PaintKey, b: PaintKey): boolean {
+  for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return a.length > b.length;
+}
+
+interface PaintSearch {
+  x: number;
+  y: number;
+  order: number;
+  hit?: { element: Element; key: PaintKey };
+}
+
+/**
+ * Visits a box and its flat-tree descendants and keeps the topmost box at the point. `context` is
+ * the key of the enclosing stacking context, and `inherited` the layer a box without a z-index or
+ * a position of its own paints in: a positioned ancestor's in the same context, else the flow.
+ */
+function searchPaint(
+  search: PaintSearch,
   element: Element,
   style: CSSStyleDeclaration,
-  x: number,
-  y: number
-): Element | undefined {
-  if (style.display === 'none' || element.matches('[data-bugpin-exclude],[inert]')) {
-    return undefined;
-  }
+  parentDisplay: string,
+  context: PaintKey,
+  inherited: number
+): void {
+  if (style.display === 'none' || element.matches('[data-bugpin-exclude],[inert]')) return;
+  const positioned = style.position !== 'static';
+  // z-index applies to positioned boxes and to flex and grid items.
+  const zIndex =
+    positioned || /flex|grid/.test(parentDisplay) ? parseInt(style.zIndex, 10) : Number.NaN;
+  const stacks = !isNaN(zIndex) || stacksWithoutZIndex(style);
+  // Negative z-index paints below the flow, positioned boxes and stacking contexts without a
+  // z-index above it, and positive z-index above those.
+  const layer = isNaN(zIndex)
+    ? positioned || stacks
+      ? 1
+      : inherited
+    : zIndex < 0
+      ? zIndex
+      : zIndex + 1;
+  const key = [...context, layer, search.order++];
+  const { x, y } = search;
   const rect = element.getBoundingClientRect();
   const inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
-  // Content an overflow container clips, such as scrolled-out rows, is not under the point.
-  if (inside || (isVisibleOverflow(style.overflowX) && isVisibleOverflow(style.overflowY))) {
-    // Later siblings paint above earlier ones; the sort is stable, so the layer decides first.
-    const children = flatChildren(element)
-      .map((child) => ({ child, style: getComputedStyle(child) }))
-      .reverse()
-      .sort((a, b) => paintLayer(b.style) - paintLayer(a.style));
-    for (const candidate of children) {
-      const hit = topmostAt(candidate.child, candidate.style, x, y);
-      if (hit) return hit;
-    }
+  if (
+    inside &&
+    style.visibility === 'visible' &&
+    style.pointerEvents !== 'none' &&
+    (!search.hit || paintsAbove(key, search.hit.key))
+  ) {
+    search.hit = { element, key };
   }
-  return inside && style.visibility === 'visible' && style.pointerEvents !== 'none'
-    ? element
-    : undefined;
+  // Content an overflow container clips, such as scrolled-out rows, is not under the point.
+  if (!inside && !(isVisibleOverflow(style.overflowX) && isVisibleOverflow(style.overflowY))) {
+    return;
+  }
+  for (const child of flatChildren(element)) {
+    searchPaint(
+      search,
+      child,
+      getComputedStyle(child),
+      style.display,
+      stacks ? key : context,
+      stacks ? 0 : layer
+    );
+  }
 }
 
 /**
  * The topmost element of `root`'s flat tree at a point, found by geometry rather than by the
  * browser's hit testing, which skips inert content. It follows open shadow roots and slots, skips
  * excluded and inert subtrees, hidden and `pointer-events: none` boxes and clipped overflow, and
- * approximates paint order by z-index and document order between siblings.
+ * orders boxes by the stacking contexts, z-index layers and tree order they paint in.
  */
 export function elementInTreeAtPoint(root: Element, x: number, y: number): Element | undefined {
-  return topmostAt(root, getComputedStyle(root), x, y);
+  const search: PaintSearch = { x, y, order: 0 };
+  searchPaint(search, root, getComputedStyle(root), '', [], 0);
+  return search.hit?.element;
 }
 
 /**

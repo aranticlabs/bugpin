@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { LiveAnnotationPass } from '../../src/components/LiveAnnotationPass';
 import type { LiveMark } from '../../src/capture/live-annotation';
+import { hostModalElementAtPoint } from '../../src/lib/live-annotation-dom';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -73,9 +74,9 @@ async function setUp() {
   await wait(50);
 
   const dialog = document.createElement('dialog');
-  dialog.style.cssText = 'margin:0;inset:0 auto auto 0;width:200px;height:120px;padding:0';
+  dialog.style.cssText = 'margin:0;inset:0 auto auto 0;width:240px;height:320px;padding:0';
   const hostButton = document.createElement('button');
-  hostButton.style.cssText = 'width:100%;height:100%';
+  hostButton.style.cssText = 'display:block;width:100%;height:120px';
   // A label inside the button, so a mark must go deeper than the dialog's own children.
   const hostLabel = document.createElement('span');
   hostLabel.setAttribute('data-testid', 'host-label');
@@ -90,7 +91,23 @@ async function setUp() {
     if (event.target === dialog) backdropClicks++;
   });
   dialog.addEventListener('touchend', () => hostTouchEnds++);
-  dialog.append(hostButton);
+  // A form under the button: field A's open dropdown hangs over field B, which comes later in
+  // the document, and field B holds a box with a negative z-index behind its flow content.
+  const form = document.createElement('div');
+  form.innerHTML = `
+    <div data-testid="field-a" style="height:40px">
+      <button data-testid="combo" style="display:block;width:100%;height:40px">Choose</button>
+      <ul data-testid="dropdown" style="position:absolute;z-index:50;margin:0;padding:0;list-style:none;width:160px;background:#fff">
+        <li data-testid="option-1" style="height:30px">One</li>
+        <li data-testid="option-2" style="height:30px">Two</li>
+        <li data-testid="option-3" style="height:30px">Three <span data-testid="option-badge" style="position:relative">new</span></li>
+      </ul>
+    </div>
+    <div data-testid="field-b" style="height:120px">
+      <input data-testid="field-b-input" style="display:block;box-sizing:border-box;width:100%;height:60px">
+      <span data-testid="behind" style="display:block;position:relative;z-index:-1;height:40px">Behind</span>
+    </div>`;
+  dialog.append(hostButton, form);
   document.body.append(dialog);
   dialog.showModal();
   await wait(50);
@@ -118,6 +135,32 @@ async function setUp() {
         return document.elementFromPoint(x, y) === host;
       },
       hostLabel: () => center(hostLabel),
+      testElement: (testId: string) => {
+        const element = dialog.querySelector(`[data-testid="${testId}"]`);
+        if (!element) throw new Error(`Missing host element "${testId}"`);
+        return center(element);
+      },
+      /**
+       * The lookup by position against the browser's own hit testing, on a grid over the host
+       * dialog. Only valid while the pass layer is not modal, so the browser still hit-tests the
+       * host dialog and gives the ground truth.
+       */
+      compareWithBrowser: () => {
+        const name = (element: Element | null | undefined) =>
+          element?.getAttribute('data-testid') ?? element?.localName ?? 'none';
+        const mismatches: string[] = [];
+        const seen = new Set<string>();
+        const { width, height } = dialog.getBoundingClientRect();
+        for (let y = 5; y < height; y += 10) {
+          for (let x = 5; x < width; x += 10) {
+            const expected = name(document.elementFromPoint(x, y));
+            const actual = name(hostModalElementAtPoint(x, y));
+            seen.add(expected);
+            if (actual !== expected) mismatches.push(`(${x},${y}) ${actual}, browser ${expected}`);
+          }
+        }
+        return { mismatches, seen: Array.from(seen) };
+      },
       hostLabelBox: () => box(hostLabel),
       /** The box the layer gave its hover highlight; the page has no widget styles to place it. */
       highlight: () => {

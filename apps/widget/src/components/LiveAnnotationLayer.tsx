@@ -187,7 +187,8 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   /** The page element under a point, ignoring the pass UI and excluded subtrees. */
   const pickElement = useCallback(
     (x: number, y: number): Element | null => {
-      const root = rootRef.current;
+      // The lookup by position needs no hidden layer, so a modal layer keeps its styles.
+      const root = modal ? null : rootRef.current;
       const previous = {
         visibility: root?.style.visibility ?? '',
         pointer: root?.style.pointerEvents ?? '',

@@ -37,6 +37,8 @@ interface LiveAnnotationCheck {
   center: (label: string) => Point;
   hostButton: () => Point;
   hostLabel: () => Point;
+  testElement: (testId: string) => Point;
+  compareWithBrowser: () => { mismatches: string[]; seen: string[] };
   hostLabelBox: () => CheckBox | null;
   highlight: () => CheckBox | null;
   barIsHitTested: (label: string) => boolean;
@@ -85,6 +87,15 @@ const liveAnnotation = (page: Page) => ({
   hostLabel: () =>
     page.evaluate(() =>
       (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.hostLabel()
+    ),
+  testElement: (testId: string) =>
+    page.evaluate(
+      (id) => (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.testElement(id),
+      testId
+    ),
+  compareWithBrowser: () =>
+    page.evaluate(() =>
+      (window as unknown as LiveAnnotationWindow).liveAnnotationCheck.compareWithBrowser()
     ),
   hostLabelBox: () =>
     page.evaluate(() =>
@@ -175,7 +186,22 @@ async function driveLiveAnnotationMarkUnderHostModal(page: Page, touch: boolean)
     await page.waitForTimeout(100);
   };
   const before = await check.state();
-  expectState(before, { layer: 'popover', hostModal: true }, step('Interact before Mark'));
+  expectState(
+    before,
+    { layer: 'popover', hostModal: true, hostFocused: true },
+    step('Interact before Mark')
+  );
+
+  // In Interact mode the layer is not modal, so the browser's hit testing is the ground truth.
+  const { mismatches, seen } = await check.compareWithBrowser();
+  if (mismatches.length) {
+    throw new Error(`${step('Lookup by position')}: ${mismatches.slice(0, 10).join('; ')}`);
+  }
+  for (const testId of ['host-label', 'option-2', 'option-badge', 'field-b-input', 'field-b']) {
+    if (!seen.includes(testId)) {
+      throw new Error(`${step('Lookup by position')}: the grid never reached ${testId}`);
+    }
+  }
 
   await press(await check.center('Mark|Element'));
   expectState(await check.state(), { layer: 'modal', hostClicks: 0 }, step('Mark from Interact'));
@@ -217,10 +243,18 @@ async function driveLiveAnnotationMarkUnderHostModal(page: Page, touch: boolean)
     step('Escape on the note')
   );
 
+  // The open dropdown hangs over the field below it, which comes later in the document.
+  await press(await check.testElement('option-2'));
+  await page.keyboard.type('Wrong option');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(50);
+  expectState(await check.state(), { pins: 2, note: null }, step('Mark a dropdown option'));
+
   await press(await check.center('Done'));
   const marks = JSON.stringify(await check.captured());
   const expected = JSON.stringify([
     { testAttribute: 'data-testid=host-label', note: 'Total is wrong' },
+    { testAttribute: 'data-testid=option-2', note: 'Wrong option' },
   ]);
   if (marks !== expected)
     throw new Error(`${step('Done')}: captured ${marks}, expected ${expected}`);
