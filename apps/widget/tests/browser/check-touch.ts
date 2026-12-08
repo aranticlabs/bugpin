@@ -390,6 +390,120 @@ async function driveLiveAnnotationTouch(page: Page) {
   }
 }
 
+interface MenusCapture {
+  clickMenuOpen: boolean;
+  hoverMenuOpen: boolean;
+  marksOnItems: boolean[];
+}
+
+/** Calls a method of `window.liveAnnotationMenusCheck` in the page. */
+function menusCheck<T>(page: Page, method: string, arg?: string): Promise<T> {
+  return page.evaluate(
+    ([name, value]) => {
+      const check = (window as unknown as Record<string, Record<string, (arg?: string) => T>>)
+        .liveAnnotationMenusCheck;
+      return check[name as string](value);
+    },
+    [method, arg] as const
+  );
+}
+
+/**
+ * A click menu stays open when Done is clicked, and a hover menu stays open when Done runs by
+ * Enter with the pointer still on it. Each capture shows its menu with the mark on the item.
+ */
+async function driveLiveAnnotationMenus(page: Page) {
+  const click = async (point: Point) => {
+    await page.mouse.click(point.x, point.y);
+    await page.waitForTimeout(50);
+  };
+  const markItem = async (id: string, step: string) => {
+    await click(await menusCheck<Point>(page, 'center', id));
+    if (!(await menusCheck<boolean>(page, 'editing'))) {
+      throw new Error(`${step}: no note input opened for the marked item`);
+    }
+    // Enter saves the note; the pointer stays on the item.
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(50);
+  };
+  const expectCaptured = async (menu: 'clickMenuOpen' | 'hoverMenuOpen', step: string) => {
+    const captured = await menusCheck<MenusCapture | null>(page, 'captured');
+    if (!captured) throw new Error(`${step}: Done did not capture the pass`);
+    if (!captured[menu]) throw new Error(`${step}: the menu was closed at the capture`);
+    if (captured.marksOnItems.length !== 1 || !captured.marksOnItems[0]) {
+      throw new Error(`${step}: the mark is not on the menu item: ${JSON.stringify(captured)}`);
+    }
+  };
+
+  // The click menu opens in Interact mode, and its item is marked in Mark mode.
+  await page.keyboard.press('i');
+  await click(await menusCheck<Point>(page, 'center', 'click-trigger'));
+  if (!(await menusCheck<boolean>(page, 'clickMenuOpen'))) {
+    throw new Error('Interact: the click menu did not open');
+  }
+  await page.keyboard.press('i');
+  await page.waitForTimeout(50);
+  if ((await menusCheck<string>(page, 'mode')) !== 'mark')
+    throw new Error('I did not switch to Mark');
+  await markItem('click-item', 'Click menu');
+  const expectOpen = async (step: string) => {
+    if (!(await menusCheck<boolean>(page, 'clickMenuOpen'))) {
+      throw new Error(`${step}: the click menu closed`);
+    }
+  };
+  for (const label of ['Interact', 'Mark', 'Undo']) {
+    await click(await menusCheck<Point>(page, 'control', label));
+    await expectOpen(label);
+  }
+  await markItem('click-item', 'Click menu after Undo');
+  for (const label of ['Clear all marks', 'Keep marks']) {
+    await click(await menusCheck<Point>(page, 'control', label));
+    await expectOpen(label);
+  }
+  // In Interact mode nothing else keeps presses from the page, so a press that starts on the
+  // bar and is released over the page shows that its mouseup and click stay from the host too.
+  await click(await menusCheck<Point>(page, 'control', 'Interact'));
+  await expectOpen('Interact before releases on the page');
+  const onPage = { x: 20, y: 500 };
+  const pressAndRelease = async (start: Point, end: Point) => {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(50);
+  };
+  // Released off Undo, the press does nothing, so the capture below still has its mark.
+  await pressAndRelease(await menusCheck<Point>(page, 'control', 'Undo'), onPage);
+  await expectOpen('Undo released on the page');
+  // The bar follows the pointer by pointer capture, even where the pointer leaves the bar.
+  await pressAndRelease(await menusCheck<Point>(page, 'dragHandle'), onPage);
+  const left = await menusCheck<string>(page, 'barLeft');
+  await page.mouse.move(onPage.x + 100, onPage.y + 50, { steps: 4 });
+  if (!left || left !== (await menusCheck<string>(page, 'barLeft'))) {
+    throw new Error(`Drag: the bar did not follow the drag and stop at release (${left})`);
+  }
+  await expectOpen('Drag released on the page');
+  await click(await menusCheck<Point>(page, 'control', 'Done'));
+  await expectCaptured('clickMenuOpen', 'Done by click on the click menu');
+
+  await menusCheck<void>(page, 'restart');
+  await page.mouse.move(0, 0);
+  if (await menusCheck<boolean>(page, 'hoverMenuOpen')) {
+    throw new Error('The hover menu was open without the pointer, so the check proves nothing');
+  }
+  for (const id of ['hover-trigger', 'hover-item']) {
+    const point = await menusCheck<Point>(page, 'center', id);
+    await page.mouse.move(point.x, point.y, { steps: 4 });
+  }
+  if (!(await menusCheck<boolean>(page, 'hoverMenuOpen'))) {
+    throw new Error('Mark: the hover menu did not open under the pointer');
+  }
+  await markItem('hover-item', 'Hover menu');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(50);
+  await expectCaptured('hoverMenuOpen', 'Done by Enter on the hover menu');
+}
+
 const checks: Check[] = [
   { entry: 'annotation-touch.tsx', passed: 'Mouse drag passed after touchend and touchcancel.' },
   {
@@ -432,6 +546,12 @@ const checks: Check[] = [
     passed: 'A touch tap in Element mode marked the element and a drag in Box mode drew a box.',
     drive: driveLiveAnnotationTouch,
     hasTouch: true,
+  },
+  {
+    entry: 'live-annotation-menus.tsx',
+    passed:
+      'A click menu stayed open through bar presses and Done, and a hover menu at Done by Enter.',
+    drive: driveLiveAnnotationMenus,
   },
 ];
 

@@ -13,9 +13,53 @@ const SECONDARY_BUTTON = 2;
 
 const MOUSE_EVENTS = ['mousedown', 'mousemove', 'mouseup', 'auxclick', 'contextmenu'] as const;
 const TOUCH_EVENTS = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+/**
+ * The events of a press that host outside-click handlers listen to, in order, and
+ * `pointercancel`, which ends a press without being kept from the page
+ */
+const PRESS_EVENTS = [
+  'pointerdown',
+  'mousedown',
+  'touchstart',
+  'pointerup',
+  'pointercancel',
+  'mouseup',
+  'touchend',
+  'click',
+] as const;
+/** The pass UI handles these itself, so it gets a copy of them */
+const FORWARDED_EVENTS = new Set<string>(['pointerdown', 'pointerup', 'click']);
+/** What the pass UI reads from a forwarded event */
+const FORWARDED_FIELDS = [
+  'bubbles',
+  'cancelable',
+  'view',
+  'detail',
+  'screenX',
+  'screenY',
+  'clientX',
+  'clientY',
+  'button',
+  'buttons',
+  'ctrlKey',
+  'shiftKey',
+  'altKey',
+  'metaKey',
+  'pointerId',
+  'pointerType',
+  'isPrimary',
+] as const;
 
 /** Finds the inert bar control under a `pointerdown`, or null when the press is not the bar's */
 type ControlFinder = (event: PointerEvent) => HTMLButtonElement | null;
+
+/** A press whose `pointerdown` landed on the pass UI. Its events are the UI's wherever they end. */
+interface UiPress {
+  pointerId: number;
+  pointerType: string;
+  released: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
 
 /** A press whose `pointerdown` landed on an inert bar control. Its events are the bar's. */
 interface OwnedPress {
@@ -46,6 +90,10 @@ const presses = {
   owned: null as OwnedPress | null,
   /** True while a control runs its own click, which must reach the control */
   activating: false,
+  /** The last press that went down on the pass UI, until its click or a moment after release */
+  ui: null as UiPress | null,
+  /** The copy of a press event that the pass UI is handling */
+  copy: null as Event | null,
 };
 
 function stopEvent(event: Event): void {
@@ -229,12 +277,85 @@ function handleClick(event: MouseEvent): void {
  */
 function handleKeyDown(): void {
   if (presses.owned?.released) endOwnedPress();
+  if (presses.ui?.released) endUiPress();
 }
 
 /** A release outside the window never arrives, so a press still down ends when focus leaves. */
 function handleBlur(event: FocusEvent): void {
-  if (event.target === presses.target && presses.owned && !presses.owned.released) {
-    endOwnedPress();
+  if (event.target !== presses.target) return;
+  endUiPress();
+  if (presses.owned && !presses.owned.released) endOwnedPress();
+}
+
+function endUiPress(): void {
+  if (presses.ui?.timer !== undefined) clearTimeout(presses.ui.timer);
+  presses.ui = null;
+}
+
+/** Whether an event belongs to the press on the pass UI, and updates that press */
+function isUiPressEvent(event: Event, onUi: boolean): boolean {
+  const { type } = event;
+  const press = presses.ui;
+  const { pointerId, pointerType = '' } = event as Partial<PointerEvent>;
+  const isDown = press !== null && !press.released;
+  if (type === 'pointerdown') {
+    // Another finger while a press on the pass UI is down leaves that press alone. The same
+    // pointer pressing again ends it, since its release never came (a native context menu).
+    if (!isDown || press.pointerId === pointerId) {
+      endUiPress();
+      if (onUi) presses.ui = { pointerId: pointerId ?? 0, pointerType, released: false };
+    }
+    return onUi;
+  }
+  if (type === 'pointerup' || type === 'pointercancel') {
+    // The release of a press that went down on the page, such as a Box drag, is the page's.
+    if (!press || press.pointerId !== pointerId) return onUi && isDown;
+    // No mouseup or click follows a pointercancel.
+    if (type === 'pointercancel') endUiPress();
+    else if (!press.released) {
+      press.released = true;
+      press.timer = setTimeout(endUiPress, TRAILING_CLICK_MS);
+    }
+    return true;
+  }
+  // A mouse or pen press ends with mouseup wherever the pointer is. A touch press sends its
+  // mouse events to the control it touched.
+  if (type === 'mouseup') return !!press && (onUi || press.pointerType !== 'touch');
+  const ownClick = pointerId === undefined || pointerId === press?.pointerId;
+  if (type === 'click' && press?.released && ownClick && isPointerClick(event as MouseEvent)) {
+    // A press that ends off the control clicks a common ancestor on the page, once.
+    endUiPress();
+    return true;
+  }
+  return onUi;
+}
+
+/**
+ * Keeps a press on the pass UI from the host page, so a host menu that closes on an outside
+ * `pointerdown`, `mousedown` or `click` stays open for the capture. Only a listener on `window`
+ * in the capture phase runs before the host's `document` listeners, and stopping the event there
+ * also keeps it from the pass UI. The pass UI gets a copy instead, which is not composed and so
+ * never leaves the widget's shadow root. Mouse and touch events are only stopped: the pass UI has
+ * no listeners for them, and stopping an event keeps its default actions, such as focus. Host
+ * listeners on `window` in the capture phase that were added before the pass started run first.
+ */
+function isolate(event: Event): void {
+  const { type } = event;
+  if (event === presses.copy) return;
+  const onUi = isLiveAnnotationUiEvent(event);
+  // pointercancel only ends the press; the page keeps it.
+  if (!isUiPressEvent(event, onUi) || type === 'pointercancel') return;
+  event.stopImmediatePropagation();
+  // A release off the pass UI is only kept from the page.
+  if (!onUi || !FORWARDED_EVENTS.has(type)) return;
+  const init: Record<string, unknown> = {};
+  FORWARDED_FIELDS.forEach((field) => (init[field] = event[field as keyof Event]));
+  const copy = new (event.constructor as typeof MouseEvent)(type, init);
+  presses.copy = copy;
+  try {
+    if (!event.composedPath()[0].dispatchEvent(copy)) event.preventDefault();
+  } finally {
+    presses.copy = null;
   }
 }
 
@@ -253,6 +374,7 @@ function listen(target: Window, add: boolean): void {
   on('click', handleClick);
   on('keydown', handleKeyDown);
   on('blur', handleBlur);
+  PRESS_EVENTS.forEach((type) => on(type, isolate));
 }
 
 function install(): void {
@@ -261,12 +383,14 @@ function install(): void {
   if (presses.target) listen(presses.target, false);
   releaseOwnedPress();
   presses.finders = [];
+  endUiPress();
   presses.target = window;
   listen(window, true);
 }
 
 function uninstallWhenIdle(): void {
   if (!presses.target || presses.finders.length || presses.owned) return;
+  endUiPress();
   listen(presses.target, false);
   presses.target = null;
 }
@@ -286,7 +410,8 @@ function retain(finder: ControlFinder): () => void {
  * control. Every event of that press is kept from the host page, wherever it ends and whether
  * or not the control still exists, and a main-button press that ends over its control activates
  * it once. Every other press is left alone, other fingers of a multi-touch included. The listeners are added in a layout effect, so they
- * run before the pass's own `window` listeners.
+ * run before the pass's own `window` listeners. They also keep every press on the pass UI from
+ * the host page (`isolate`), with or without a host modal dialog.
  */
 export function useInertBarPresses(
   barRef: { current: Element | null },

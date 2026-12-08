@@ -34,6 +34,7 @@ import type {
 } from '../storage/live-annotation-session.js';
 
 const MODE_SHORTCUT = 'I';
+const DONE_SHORTCUT = 'Enter';
 
 interface LiveAnnotationBarProps {
   /** Receives the bar element, so presses on it can be found by position while it is inert */
@@ -298,14 +299,24 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
 
         <Separator orientation="vertical" class="h-5" />
 
-        <Button
-          class="h-9 gap-1.5 px-3 text-sm"
-          disabled={markCount === 0 || suspended}
-          onClick={onDone}
+        <Tooltip
+          content={
+            // Enter waits behind the oversized message, so the tooltip does not offer it then.
+            oversizedCapture
+              ? t('liveAnnotation.bar.done')
+              : `${t('liveAnnotation.bar.done')} (${DONE_SHORTCUT})`
+          }
+          side={tooltipSide}
         >
-          <Check class="w-4 h-4" aria-hidden="true" />
-          <span>{t('liveAnnotation.bar.done')}</span>
-        </Button>
+          <Button
+            class="h-9 gap-1.5 px-3 text-sm"
+            disabled={markCount === 0 || suspended}
+            onClick={onDone}
+          >
+            <Check class="w-4 h-4" aria-hidden="true" />
+            <span>{t('liveAnnotation.bar.done')}</span>
+          </Button>
+        </Tooltip>
         <CaptureBarButton
           label={t('liveAnnotation.bar.cancel')}
           side={tooltipSide}

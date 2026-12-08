@@ -78,6 +78,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
     initial,
     paused: capturing,
     isPlacing,
+    onDone: oversizedCapture ? undefined : () => void capture({}),
     onCancel,
     onStay: forgetLink,
   });

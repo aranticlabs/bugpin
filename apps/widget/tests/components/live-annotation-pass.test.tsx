@@ -525,12 +525,11 @@ describe('desktop Mark mode', () => {
       false,
     ]);
 
-    // The pass UI keeps its own events.
+    // Presses on the pass UI are not canceled, and the host never sees them.
     const barEvent = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
     bar()?.dispatchEvent(barEvent);
-    expect(seen).toEqual(['mousedown']);
+    expect(seen).toEqual([]);
     expect(barEvent.defaultPrevented).toBe(false);
-    seen.length = 0;
 
     press(t('liveAnnotation.bar.interact'));
     await settle();
@@ -2973,5 +2972,501 @@ describe('capture', () => {
 
     finish(true);
     await settle();
+  });
+});
+
+describe('presses on the pass UI', () => {
+  const PRESS_EVENTS = [
+    'pointerdown',
+    'mousedown',
+    'touchstart',
+    'pointerup',
+    'mouseup',
+    'touchend',
+    'click',
+  ] as const;
+  let seen: string[];
+  let removeHostListeners: () => void;
+
+  beforeEach(() => {
+    // The widget renders the pass in its shadow root, which a copy of a press never leaves.
+    const shadowHost = document.body.appendChild(document.createElement('div'));
+    shadowHost.setAttribute('data-bugpin-exclude', 'true');
+    container = shadowHost
+      .attachShadow({ mode: 'open' })
+      .appendChild(document.createElement('div'));
+    seen = [];
+    const removers = PRESS_EVENTS.flatMap((type) =>
+      [true, false].flatMap((capture) => {
+        const listener = () => seen.push(type);
+        document.addEventListener(type, listener, capture);
+        // A window listener in the capture phase added before the pass would run first.
+        if (!capture) window.addEventListener(type, listener);
+        return () => {
+          document.removeEventListener(type, listener, capture);
+          window.removeEventListener(type, listener, capture);
+        };
+      })
+    );
+    removeHostListeners = () => removers.forEach((remove) => remove());
+  });
+
+  afterEach(() => removeHostListeners());
+
+  function fire(target: Element, type: string, init: PointerEventInit = {}) {
+    const options = { bubbles: true, cancelable: true, composed: true, ...init };
+    const event = type.startsWith('touch')
+      ? new window.TouchEvent(type, options)
+      : type.startsWith('pointer')
+        ? new window.PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, ...options })
+        : new window.MouseEvent(type, { button: 0, detail: 1, ...options });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  /** A whole mouse or touch press on a control, as a browser sends it */
+  function pressControl(target: Element) {
+    PRESS_EVENTS.forEach((type) => fire(target, type));
+  }
+
+  async function addMark() {
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+  }
+
+  it('keeps every event of a press on a bar control from host listeners and still acts', async () => {
+    await renderPass();
+    // Host listeners added during the pass, in the window capture phase too, run after it.
+    const lateWindowCapture = mock(() => undefined);
+    PRESS_EVENTS.forEach((type) => window.addEventListener(type, lateWindowCapture, true));
+
+    pressControl(button(t('liveAnnotation.bar.interact')));
+    await settle();
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    pressControl(button(t('liveAnnotation.bar.mark')));
+    await settle();
+    expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
+    expect(seen).toEqual([]);
+    expect(lateWindowCapture).not.toHaveBeenCalled();
+    // Presses that place a mark are the layer's, which registers again on every mode switch.
+    const clearHost = () => {
+      seen.length = 0;
+      lateWindowCapture.mockClear();
+    };
+    await addMark();
+    clearHost();
+
+    pressControl(button(t('liveAnnotation.bar.undo')));
+    await settle();
+    expect(pins()).toHaveLength(0);
+    await addMark();
+    clearHost();
+    pressControl(button(t('liveAnnotation.bar.clear')));
+    await settle();
+    pressControl(button(t('liveAnnotation.bar.keepMarks')));
+    await settle();
+    expect(pins()).toHaveLength(1);
+    pressControl(button(t('liveAnnotation.bar.done')));
+    await settle();
+
+    expect(onCapture).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
+    expect(lateWindowCapture).not.toHaveBeenCalled();
+    PRESS_EVENTS.forEach((type) => window.removeEventListener(type, lateWindowCapture, true));
+  });
+
+  it('keeps presses on the bar from the host in Interact mode too', async () => {
+    await renderPass();
+    await addMark();
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    seen.length = 0;
+
+    pressControl(button(t('liveAnnotation.bar.cancel')));
+    await settle();
+    expect(container.querySelector('[data-live-annotation-row="discard"]')).not.toBeNull();
+    pressControl(button(t('liveAnnotation.bar.discard')));
+    await settle();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
+  });
+
+  it('keeps the click of Enter or Space on a focused bar control from the host', async () => {
+    await renderPass();
+    fire(button(t('liveAnnotation.bar.interact')), 'click', { detail: 0 });
+    await settle();
+    expect(button(t('liveAnnotation.bar.interact')).getAttribute('aria-pressed')).toBe('true');
+    expect(seen).toEqual([]);
+  });
+
+  it('keeps the cancel state of a press the pass UI cancels itself', async () => {
+    await renderPass();
+    const control = button(t('liveAnnotation.bar.interact'));
+    control.addEventListener('pointerdown', (event) => event.preventDefault());
+
+    expect(fire(control, 'pointerdown').defaultPrevented).toBe(true);
+    expect(fire(control, 'mousedown').defaultPrevented).toBe(false);
+  });
+
+  it('drags the bar by its handle without the host seeing the press', async () => {
+    await renderPass();
+    const handle = container.querySelector('[data-live-annotation-bar-drag-handle]') as Element;
+    const card = bar() as HTMLElement;
+
+    fire(handle, 'pointerdown', { clientX: 10, clientY: 10 });
+    fire(card, 'pointermove', { clientX: 110, clientY: 60 });
+    await settle();
+    expect(card.style.left).toBe('100px');
+    expect(card.style.top).toBe('50px');
+
+    fire(card, 'pointerup', { clientX: 110, clientY: 60 });
+    fire(card, 'pointermove', { clientX: 300, clientY: 300 });
+    await settle();
+    expect(card.style.left).toBe('100px');
+    expect(seen).toEqual([]);
+  });
+
+  it('keeps presses on pins and the note input from the host', async () => {
+    await renderPass();
+    await addMark();
+    seen.length = 0;
+
+    pressControl(pins()[0]);
+    await settle();
+    expect(noteInput()).not.toBeNull();
+    pressControl(noteInput() as HTMLInputElement);
+    pressControl(button(t('liveAnnotation.note.save')));
+    await settle();
+    expect(noteInput()).toBeNull();
+    expect(seen).toEqual([]);
+  });
+
+  it('leaves the release of a Box drag that ends over the bar to the drag', async () => {
+    await renderPass();
+    const card = bar() as HTMLElement;
+
+    fire(document.body, 'pointerdown', { clientX: 300, clientY: 300 });
+    fire(document.body, 'pointermove', { clientX: 400, clientY: 400 });
+    fire(card, 'pointerup', { clientX: 400, clientY: 400 });
+    await settle();
+
+    expect(pins()).toHaveLength(1);
+    expect(container.querySelector('[data-live-annotation-draft]')).toBeNull();
+  });
+
+  async function interact() {
+    await renderPass();
+    await addMark();
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    seen.length = 0;
+  }
+
+  /** A press that goes down on `start` and is released over the page, as a slide off would be */
+  function pressReleasedOnPage(start: Element, page: Element) {
+    fire(start, 'pointerdown');
+    fire(start, 'mousedown');
+    fire(page, 'pointerup');
+    fire(page, 'mouseup');
+    // The click goes to the nearest common ancestor of the press and the release.
+    fire(document.body, 'click');
+  }
+
+  it('keeps the release of a press on the pass UI from the host when it ends on the page', async () => {
+    await interact();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    const handle = container.querySelector('[data-live-annotation-bar-drag-handle]') as Element;
+    for (const start of [button(t('liveAnnotation.bar.undo')), handle]) {
+      pressReleasedOnPage(start, hostButton);
+    }
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    pressReleasedOnPage(noteInput() as HTMLInputElement, hostButton);
+    await settle();
+    expect(seen).toEqual([]);
+    // Released off its control, Undo did not run.
+    expect(pins()).toHaveLength(1);
+
+    // The next press on the page is the host's again, and so is a keyboard click.
+    pressControl(hostButton);
+    expect(seen).toEqual(PRESS_EVENTS.flatMap((type) => [type, type, type]));
+    seen.length = 0;
+    pressReleasedOnPage(button(t('liveAnnotation.bar.undo')), hostButton);
+    seen.length = 0;
+    fire(hostButton, 'click', { detail: 0 });
+    expect(seen).toEqual(['click', 'click', 'click']);
+  });
+
+  it('lets a keyboard click on the host through after a release with no click yet', async () => {
+    await interact();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    const undo = button(t('liveAnnotation.bar.undo'));
+    fire(undo, 'pointerdown');
+    fire(hostButton, 'pointerup');
+    fire(hostButton, 'click', { detail: 0 });
+    expect(seen).toEqual(['click', 'click', 'click']);
+    seen.length = 0;
+
+    // A key after the release ends the press, so the click of the key reaches the host.
+    fire(undo, 'pointerdown');
+    fire(hostButton, 'pointerup');
+    key('Enter', hostButton);
+    fire(hostButton, 'click');
+    expect(seen).toEqual(['click', 'click', 'click']);
+  });
+
+  it('leaves another finger on the page to the host during a press on the bar', async () => {
+    await interact();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    const touch = { pointerType: 'touch' };
+    fire(button(t('liveAnnotation.bar.undo')), 'pointerdown', touch);
+    fire(hostButton, 'pointerdown', { ...touch, pointerId: 2, isPrimary: false });
+    fire(hostButton, 'pointerup', { ...touch, pointerId: 2, isPrimary: false });
+    // A separate mouse is not the finger's press either.
+    fire(hostButton, 'mouseup');
+    expect(seen).toEqual([
+      'pointerdown',
+      'pointerdown',
+      'pointerdown',
+      'pointerup',
+      'pointerup',
+      'pointerup',
+      'mouseup',
+      'mouseup',
+      'mouseup',
+    ]);
+    seen.length = 0;
+    fire(button(t('liveAnnotation.bar.undo')), 'pointerup', touch);
+    expect(seen).toEqual([]);
+  });
+
+  it('lets host listeners see presses again after the pass ends', async () => {
+    await renderPass();
+    // The press on the bar is still down when the pass ends.
+    fire(button(t('liveAnnotation.bar.interact')), 'pointerdown');
+    render(null, container);
+    await settle();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    const release = ['pointerup', 'mouseup', 'click'] as const;
+    release.forEach((type) => fire(hostButton, type));
+    expect(seen).toEqual(release.flatMap((type) => [type, type, type]));
+
+    // A new pass starts without the old press. Interact mode leaves host presses to the host.
+    await renderPass();
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    seen.length = 0;
+    release.forEach((type) => fire(hostButton, type));
+    expect(seen).toEqual(release.flatMap((type) => [type, type, type]));
+  });
+
+  it('ends a press on the bar whose release never came at the next press of that pointer', async () => {
+    await interact();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    // A right press opens the native context menu, which takes the release.
+    fire(button(t('liveAnnotation.bar.undo')), 'pointerdown', { button: 2 });
+    seen.length = 0;
+
+    pressControl(hostButton);
+    expect(seen).toEqual(PRESS_EVENTS.flatMap((type) => [type, type, type]));
+  });
+
+  it("ends a canceled press at once and takes only its own pointer's click", async () => {
+    await interact();
+    const hostButton = document.body.appendChild(document.createElement('button'));
+    const undo = button(t('liveAnnotation.bar.undo'));
+    fire(undo, 'pointerdown');
+    fire(undo, 'pointercancel');
+    fire(hostButton, 'click');
+    // Released over the page, the press waits for its own click; another pointer's is the host's.
+    fire(undo, 'pointerdown');
+    fire(hostButton, 'pointerup');
+    hostButton.dispatchEvent(
+      new window.PointerEvent('click', {
+        bubbles: true,
+        composed: true,
+        pointerId: 2,
+        pointerType: 'mouse',
+        detail: 1,
+      })
+    );
+    expect(seen).toEqual(Array(6).fill('click'));
+  });
+
+  it('leaves presses on the host page to the host', async () => {
+    await renderPass();
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    seen.length = 0;
+
+    pressControl(document.body.appendChild(document.createElement('button')));
+    expect(seen).toEqual(PRESS_EVENTS.flatMap((type) => [type, type, type]));
+  });
+});
+
+describe('Enter for Done', () => {
+  async function markedPass(oversized: { sizeMb: number; limitMb: number } | null = null) {
+    render(
+      <LiveAnnotationPass
+        apiKey="proj_key"
+        preferredAttributes={['data-testid']}
+        initial={null}
+        oversizedCapture={oversized}
+        onCapture={onCapture as never}
+        onCancel={onCancel as never}
+        onDismissOversizedCapture={() => undefined}
+      />,
+      container
+    );
+    await settle();
+    await clickAt(10, 10, document.body, 40, 40);
+    key('Enter', noteInput() as HTMLInputElement);
+    await settle();
+  }
+
+  function enter(target: EventTarget = document.body, init: KeyboardEventInit = {}) {
+    const event = new window.KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      ...init,
+    });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it('shows the shortcut on Done', async () => {
+    await renderPass();
+    const tooltip = button(t('liveAnnotation.bar.done')).parentElement?.querySelector(
+      '[role="tooltip"]'
+    );
+    expect(tooltip?.textContent).toBe(`${t('liveAnnotation.bar.done')} (Enter)`);
+  });
+
+  it('does not offer the shortcut on Done while the oversized message is open', async () => {
+    await markedPass({ sizeMb: 12, limitMb: 10 });
+    const tooltip = button(t('liveAnnotation.bar.done')).parentElement?.querySelector(
+      '[role="tooltip"]'
+    );
+    expect(tooltip?.textContent).toBe(t('liveAnnotation.bar.done'));
+  });
+
+  it('runs Done in Mark and Interact mode and keeps the key from the host', async () => {
+    await markedPass();
+    const hostKeys = mock(() => undefined);
+    document.addEventListener('keydown', hostKeys, true);
+
+    const event = enter();
+    await settle();
+    expect(event.defaultPrevented).toBe(true);
+    expect(onCapture).toHaveBeenCalledTimes(1);
+    expect(hostKeys).not.toHaveBeenCalled();
+
+    // The capture failed, so the pass is back.
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    enter(document.body.appendChild(document.createElement('button')));
+    await settle();
+    expect(onCapture).toHaveBeenCalledTimes(2);
+    document.removeEventListener('keydown', hostKeys, true);
+  });
+
+  it('leaves Enter on a focused Done to the button, which runs Done once', async () => {
+    await markedPass();
+    const done = button(t('liveAnnotation.bar.done'));
+    expect(enter(done).defaultPrevented).toBe(false);
+    // The browser then clicks the focused button.
+    done.dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true, cancelable: true, composed: true })
+    );
+    await settle();
+    expect(onCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Enter that confirms an IME candidate to the input method', async () => {
+    await markedPass();
+    expect(enter(document.body, { isComposing: true }).defaultPrevented).toBe(false);
+    await settle();
+    expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('does nothing without marks', async () => {
+    await renderPass();
+    expect(enter().defaultPrevented).toBe(false);
+    await settle();
+    expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('does nothing with a modifier key, a repeat or focus on a bar control', async () => {
+    await markedPass();
+    for (const modifier of ['shiftKey', 'ctrlKey', 'altKey', 'metaKey', 'repeat']) {
+      expect(enter(document.body, { [modifier]: true }).defaultPrevented).toBe(false);
+    }
+    // Enter on a focused control activates that control instead.
+    expect(enter(button(t('liveAnnotation.bar.undo'))).defaultPrevented).toBe(false);
+    await settle();
+    expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('does nothing in a text entry element of the host or while a note is open', async () => {
+    await markedPass();
+    enter(document.body.appendChild(document.createElement('input')));
+    enter(document.body.appendChild(document.createElement('textarea')));
+    pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(noteInput()).not.toBeNull();
+    expect(enter().defaultPrevented).toBe(false);
+    await settle();
+    expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while a Clear, Cancel or leave-page row is open', async () => {
+    await markedPass();
+    for (const control of ['clear', 'cancel'] as const) {
+      press(t(`liveAnnotation.bar.${control}`));
+      await settle();
+      expect(enter().defaultPrevented).toBe(false);
+      press(t('liveAnnotation.bar.keepMarks'));
+      await settle();
+    }
+
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/cart';
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(container.querySelector('[data-live-annotation-row="leave"]')).not.toBeNull();
+    expect(enter().defaultPrevented).toBe(false);
+    await settle();
+    expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while the oversized message is open', async () => {
+    await markedPass({ sizeMb: 12, limitMb: 10 });
+    expect(enter().defaultPrevented).toBe(false);
+    await settle();
+    expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while the pass is suspended', async () => {
+    await markedPass();
+    window.history.pushState({}, '', '/cart');
+    await settle();
+    expect(enter().defaultPrevented).toBe(false);
+    await settle();
+    expect(onCapture).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while the pass is being captured', async () => {
+    onCapture = mock(() => new Promise<boolean>(() => undefined));
+    await markedPass();
+    enter();
+    await settle();
+    expect(enter().defaultPrevented).toBe(false);
+    await settle();
+    expect(onCapture).toHaveBeenCalledTimes(1);
   });
 });
