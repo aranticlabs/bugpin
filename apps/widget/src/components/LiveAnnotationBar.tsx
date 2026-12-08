@@ -24,6 +24,7 @@ import {
   type CaptureBarPosition,
 } from './CaptureBar';
 import { useLocale } from '../hooks/use-locale.js';
+import { useVisualViewport } from '../hooks/use-visual-viewport';
 import type {
   LiveAnnotationConfirm,
   LiveAnnotationHint,
@@ -188,11 +189,24 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   elementRef,
 }) => {
   useLocale();
+  const view = useVisualViewport();
   const { barRef, style, positionClass, tooltipSide, handlePointerDown, barHandlers } =
     useCaptureBar(
       position,
       onPositionChange,
-      [suspended, hint, isLeavingPage, confirm, Boolean(oversizedCapture), mode, touchTool],
+      // A frame resize, such as for a phone keyboard, clamps the bar once its new scale is drawn.
+      [
+        suspended,
+        hint,
+        isLeavingPage,
+        confirm,
+        Boolean(oversizedCapture),
+        mode,
+        touchTool,
+        view.width,
+        view.height,
+        view.scale,
+      ],
       false,
       // The bar sits on the screen frame of LiveAnnotationLayer.
       visualViewportBox

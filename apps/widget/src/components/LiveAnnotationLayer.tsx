@@ -5,10 +5,10 @@ import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import { describeElement } from '../capture/element-selector';
 import { boxBetween, boxOf, movedPastThreshold, type LiveMark } from '../capture/live-annotation';
 import type { EditingNote } from '../hooks/use-live-annotation-pass';
+import { useVisualViewport } from '../hooks/use-visual-viewport';
 import {
   closestAcrossShadow,
   pageElementAtPoint,
-  visualViewportBox,
   type Box,
   type VisualViewportBox,
 } from '../lib/page-geometry';
@@ -107,32 +107,6 @@ function notePosition(rect: Box, view: VisualViewportBox): Point {
     ),
     y: clamp(y, VIEWPORT_MARGIN, view.height * scale - NOTE_HEIGHT - VIEWPORT_MARGIN),
   };
-}
-
-/** The visual viewport, kept current while the reporter pans or pinch-zooms. */
-function useVisualViewport(): VisualViewportBox {
-  const [view, setView] = useState(visualViewportBox);
-  useEffect(() => {
-    const visual = window.visualViewport;
-    // The visual viewport also scrolls with the page, which leaves the box as it was.
-    const update = () =>
-      setView((previous) => {
-        const next = visualViewportBox();
-        const same = (Object.keys(next) as (keyof VisualViewportBox)[]).every(
-          (key) => next[key] === previous[key]
-        );
-        return same ? previous : next;
-      });
-    window.addEventListener('resize', update);
-    visual?.addEventListener('resize', update);
-    visual?.addEventListener('scroll', update);
-    return () => {
-      window.removeEventListener('resize', update);
-      visual?.removeEventListener('resize', update);
-      visual?.removeEventListener('scroll', update);
-    };
-  }, []);
-  return view;
 }
 
 function isVisibleBox(box: Box): boolean {

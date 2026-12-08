@@ -68,15 +68,13 @@ export interface VisualViewportBox extends Box {
  */
 export function visualViewportBox(): VisualViewportBox {
   const visual = window.visualViewport;
-  return visual
-    ? {
-        left: visual.offsetLeft,
-        top: visual.offsetTop,
-        width: visual.width,
-        height: visual.height,
-        scale: visual.scale,
-      }
-    : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight, scale: 1 };
+  if (!visual) {
+    return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight, scale: 1 };
+  }
+  const { offsetLeft: left, offsetTop: top, width, height, scale } = visual;
+  // A desktop browser can report sub-pixel offsets and a scale just off 1 for an unmoved one.
+  const moved = Math.abs(left) > 1 || Math.abs(top) > 1 || Math.abs(scale - 1) > 0.01;
+  return moved ? { left, top, width, height, scale } : { left: 0, top: 0, width, height, scale: 1 };
 }
 
 /**

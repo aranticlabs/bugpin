@@ -1095,6 +1095,19 @@ describe('visual viewport', () => {
     expect(screenFrame().className).toContain('inset-0');
   });
 
+  it('leaves the frame off for sub-pixel offsets and a scale just off 1', async () => {
+    Object.assign(visual, {
+      offsetLeft: 0.4,
+      offsetTop: 0.7,
+      width: 1024,
+      height: 768,
+      scale: 1.004,
+    });
+    await renderPass();
+
+    expect(screenFrame().getAttribute('style')).toBeNull();
+  });
+
   it('frames a visual viewport that is only panned or only pinch-zoomed', async () => {
     Object.assign(visual, { offsetLeft: 300, offsetTop: 0, width: 412, height: 915, scale: 1 });
     await renderPass();
@@ -1123,6 +1136,49 @@ describe('visual viewport', () => {
     await settle();
 
     expect(card.style.top).toBe(`${(257.5 - 20) * 2 - 8}px`);
+  });
+
+  it('keeps a bar dragged to the edge in place when a pinch changes the scale', async () => {
+    Object.assign(visual, { width: 412, height: 915, scale: 1 });
+    await renderPass();
+    const card = bar() as HTMLElement;
+    // The bar is 200 x 40 screen pixels, which the frame's committed scale makes viewport pixels.
+    const frameScale = () =>
+      Number(/scale\(([\d.]+)\)/.exec(screenFrame().style.transform)?.[1] ?? 1);
+    card.getBoundingClientRect = () =>
+      ({ left: 552, top: 650, width: 200 * frameScale(), height: 40 * frameScale() }) as DOMRect;
+    const grip = card.querySelector('[data-live-annotation-bar-drag-handle]') as HTMLElement;
+    pointer('pointerdown', 552, 650, grip);
+    pointer('pointermove', 2000, 2000, card);
+    pointer('pointerup', 2000, 2000, card);
+    await settle();
+    // The right and bottom edges of the 412 x 915 screen, less the bar and the margin.
+    const atEdge = { left: `${412 - 200 - 8}px`, top: `${915 - 40 - 8}px` };
+    expect({ left: card.style.left, top: card.style.top }).toEqual(atEdge);
+
+    for (const scale of [2, 1]) {
+      Object.assign(visual, { width: 412 / scale, height: 915 / scale, scale });
+      visual.dispatchEvent(new window.Event('resize'));
+      await settle();
+      expect({ left: card.style.left, top: card.style.top }).toEqual(atEdge);
+    }
+  });
+
+  it('keeps an open note input mounted and focused when the frame turns off', async () => {
+    await renderPass();
+    pageElement('button', { left: 560, top: 700, width: 80, height: 30 }, { 'data-testid': 'pay' });
+    await clickAt(600, 715);
+    const input = noteInput() as HTMLInputElement;
+    input.focus();
+
+    Object.assign(visual, { offsetLeft: 0, offsetTop: 0, width: 412, height: 915, scale: 1 });
+    visual.dispatchEvent(new window.Event('resize'));
+    await settle();
+
+    expect(screenFrame().style.cssText).toBe('');
+    expect(noteInput()).toBe(input);
+    expect(input.isConnected).toBe(true);
+    expect(document.activeElement).toBe(input);
   });
 
   it('moves the screen frame when the visual viewport pans or zooms', async () => {

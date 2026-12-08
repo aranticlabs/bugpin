@@ -149,14 +149,8 @@ export function useCaptureBar(
     };
 
     keepInViewport();
-    // A phone keyboard resizes the visual viewport, not the window.
-    const visual = frame === windowFrame ? null : window.visualViewport;
     window.addEventListener('resize', keepInViewport);
-    visual?.addEventListener('resize', keepInViewport);
-    return () => {
-      window.removeEventListener('resize', keepInViewport);
-      visual?.removeEventListener('resize', keepInViewport);
-    };
+    return () => window.removeEventListener('resize', keepInViewport);
   }, [onPositionChange, frame, ...layoutKeys]);
 
   useEffect(() => {

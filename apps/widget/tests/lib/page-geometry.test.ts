@@ -228,6 +228,11 @@ describe('visualViewportBox', () => {
     });
   });
 
+  it('reads a visual viewport a pixel or less from the origin at scale 1 as unmoved', () => {
+    visualViewport({ offsetLeft: 0.4, offsetTop: -0.6, width: 1279.6, height: 720, scale: 1.004 });
+    expect(visualViewportBox()).toEqual({ left: 0, top: 0, width: 1279.6, height: 720, scale: 1 });
+  });
+
   it('falls back to the window without a visual viewport', () => {
     visualViewport(undefined);
     Object.defineProperties(window, { innerWidth: { value: 815 }, innerHeight: { value: 615 } });
