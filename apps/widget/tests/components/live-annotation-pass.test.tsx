@@ -1181,22 +1181,38 @@ describe('visual viewport', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('moves the screen frame when the visual viewport pans or zooms', async () => {
+  it('moves the screen frame when the visual viewport pans', async () => {
     await renderPass();
 
-    Object.assign(visual, {
-      offsetLeft: 300,
-      offsetTop: 100,
-      width: 103,
-      height: 228.75,
-      scale: 4,
-    });
+    Object.assign(visual, { offsetLeft: 300, offsetTop: 100 });
     visual.dispatchEvent(new window.Event('scroll'));
+    await settle();
+
+    expect(screenFrame().style.transform).toBe('translate(300px,100px) scale(0.5)');
+  });
+
+  it('resizes the screen frame when the visual viewport zooms', async () => {
+    await renderPass();
+
+    Object.assign(visual, { width: 103, height: 228.75, scale: 4 });
     visual.dispatchEvent(new window.Event('resize'));
     await settle();
 
-    expect(screenFrame().style.transform).toBe('translate(300px,100px) scale(0.25)');
+    expect(screenFrame().style.transform).toBe('translate(542px,640px) scale(0.25)');
     expect(screenFrame().style.width).toBe('412px');
+  });
+
+  it('narrows the note input to a screen narrower than it', async () => {
+    Object.assign(visual, { width: 130, height: 457.5, scale: 2 });
+    await renderPass();
+    pageElement('button', { left: 560, top: 700, width: 80, height: 30 }, { 'data-testid': 'pay' });
+
+    await clickAt(600, 715);
+
+    // The 260px screen leaves 244px between its margins.
+    const note = container.querySelector<HTMLElement>('[data-live-annotation-note]');
+    expect(note?.style.width).toBe('244px');
+    expect(note?.style.left).toBe('8px');
   });
 
   it('keeps the pins on the page and opens the note input on the screen', async () => {

@@ -89,23 +89,29 @@ function pinPosition(rect: Box): Point {
   };
 }
 
-/** Where the note input goes next to a mark's pin, in pixels of the screen frame of `view`. */
-function notePosition(rect: Box, view: VisualViewportBox): Point {
+/**
+ * Where the note input goes next to a mark's pin and how wide it is, in pixels of the screen frame
+ * of `view`.
+ */
+function notePosition(rect: Box, view: VisualViewportBox): Point & { width: number } {
   const { scale } = view;
   const pin = pinPosition(rect);
   const x = (pin.x - view.left) * scale;
   const y = (pin.y - view.top) * scale;
   const width = view.width * scale;
+  // A screen narrower than the note input gets a narrower one.
+  const noteWidth = Math.min(NOTE_WIDTH, width - 2 * VIEWPORT_MARGIN);
   const right = x + PIN_SIZE * scale + VIEWPORT_MARGIN;
-  const fitsRight = right + NOTE_WIDTH <= width - VIEWPORT_MARGIN;
+  const fitsRight = right + noteWidth <= width - VIEWPORT_MARGIN;
   // A pin outside the visual viewport still gets its note input on the screen.
   return {
     x: clamp(
-      fitsRight ? right : x - NOTE_WIDTH - VIEWPORT_MARGIN,
+      fitsRight ? right : x - noteWidth - VIEWPORT_MARGIN,
       VIEWPORT_MARGIN,
-      width - NOTE_WIDTH - VIEWPORT_MARGIN
+      width - noteWidth - VIEWPORT_MARGIN
     ),
     y: clamp(y, VIEWPORT_MARGIN, view.height * scale - NOTE_HEIGHT - VIEWPORT_MARGIN),
+    width: noteWidth,
   };
 }
 
@@ -466,7 +472,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
             data-live-annotation-ui
             data-live-annotation-note
             class="pointer-events-auto fixed flex items-center gap-1 rounded-lg border border-solid border-border bg-background p-1 text-foreground shadow-lg"
-            style={{ left: `${noteAt.x}px`, top: `${noteAt.y}px`, width: `${NOTE_WIDTH}px` }}
+            style={{ left: `${noteAt.x}px`, top: `${noteAt.y}px`, width: `${noteAt.width}px` }}
             onKeyUp={(event) => event.stopPropagation()}
           >
             <input

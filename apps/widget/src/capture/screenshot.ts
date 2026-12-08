@@ -569,8 +569,12 @@ export async function captureScreenshotWithArea(
   let viewportWidth = viewportElement.clientWidth;
   let viewportHeight = viewportElement.clientHeight;
   const triggerScroll = { x: scrollX, y: scrollY };
-  // The image starts at the offset, while the window scroll stays the window's.
-  const offset = (method === 'visible' && viewportOffset) || { x: 0, y: 0 };
+  const scrollSupport = method === 'visible' && (await canRenderScrollPositions());
+  // The image starts at the offset, while the window scroll stays the window's. Without scroll
+  // support, the image is cropped from a render that starts at the page's origin, so it cannot
+  // start left of or above it.
+  const wanted = (method === 'visible' && viewportOffset) || { x: 0, y: 0 };
+  const offset = scrollSupport ? wanted : { x: Math.max(0, wanted.x), y: Math.max(0, wanted.y) };
   scrollX += offset.x;
   scrollY += offset.y;
   let visibleArea: Box = {
@@ -580,10 +584,11 @@ export async function captureScreenshotWithArea(
     height: viewportHeight,
   };
 
-  const scrollSupport = method === 'visible' && (await canRenderScrollPositions());
   // Without scroll support, a scrolled area of an unscrolled window is captured by itself.
   const scrolledArea =
-    method === 'visible' && !scrollSupport && !scrollX && !scrollY ? findScrolledArea() : null;
+    method === 'visible' && !scrollSupport && !triggerScroll.x && !triggerScroll.y
+      ? findScrolledArea()
+      : null;
   if (scrolledArea) {
     element = scrolledArea;
     scrollX = scrolledArea.scrollLeft;
