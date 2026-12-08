@@ -1,4 +1,4 @@
-import { closestAcrossShadow } from './page-geometry';
+import { closestAcrossShadow, elementInTreeAtPoint } from './page-geometry';
 
 /** Marks the pass UI that takes pointer input: the bar, the pins and the note input. */
 const LIVE_ANNOTATION_UI_ATTRIBUTE = 'data-live-annotation-ui';
@@ -107,11 +107,15 @@ export function hostShadowRoots(root: Document | ShadowRoot | Element = document
   return roots;
 }
 
-/** A modal dialog under `root` that is not the widget's own, such as the pass layer's dialog */
-function hasModalIn(root: Document | ShadowRoot): boolean {
-  return Array.from(root.querySelectorAll(MODAL_SELECTOR)).some(
+/** The modal dialogs under `root` that are not the widget's own, such as the pass layer's dialog */
+function modalsIn(root: Document | ShadowRoot): Element[] {
+  return Array.from(root.querySelectorAll(MODAL_SELECTOR)).filter(
     (dialog) => !dialog.closest(WIDGET_SELECTOR)
   );
+}
+
+function hasModalIn(root: Document | ShadowRoot): boolean {
+  return modalsIn(root).length > 0;
 }
 
 /**
@@ -127,6 +131,26 @@ export function hasHostModal(shadowRoots?: readonly ShadowRoot[]): boolean {
     // Engines without :modal support have no way to report a modal dialog.
     return false;
   }
+}
+
+/**
+ * The host element at a point while the pass layer is a modal dialog of its own. That dialog makes
+ * the host page inert, so the browser's hit testing finds nothing there, and the host's modal
+ * dialogs are searched by geometry instead, the last one in the document first.
+ */
+export function hostModalElementAtPoint(x: number, y: number): Element | undefined {
+  let dialogs: Element[] = [];
+  try {
+    dialogs = modalsIn(document);
+    if (!dialogs.length) dialogs = hostShadowRoots().flatMap(modalsIn);
+  } catch {
+    // Engines without :modal support have no way to report a modal dialog.
+  }
+  for (const dialog of dialogs.reverse()) {
+    const element = elementInTreeAtPoint(dialog, x, y);
+    if (element) return element;
+  }
+  return undefined;
 }
 
 /** Where a mouse, pointer or touch event happened, in viewport CSS pixels. */

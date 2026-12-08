@@ -6,7 +6,7 @@ import { describeElement } from '../capture/element-selector';
 import { boxBetween, boxOf, movedPastThreshold, type LiveMark } from '../capture/live-annotation';
 import type { EditingNote } from '../hooks/use-live-annotation-pass';
 import { closestAcrossShadow, pageElementAtPoint, type Box } from '../lib/page-geometry';
-import { isLiveAnnotationUiEvent } from '../lib/live-annotation-dom';
+import { hostModalElementAtPoint, isLiveAnnotationUiEvent } from '../lib/live-annotation-dom';
 import { cn } from '../lib/utils';
 import { t } from '../i18n/index.js';
 import type {
@@ -185,28 +185,34 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   }, [modal]);
 
   /** The page element under a point, ignoring the pass UI and excluded subtrees. */
-  const pickElement = useCallback((x: number, y: number): Element | null => {
-    const root = rootRef.current;
-    const previous = {
-      visibility: root?.style.visibility ?? '',
-      pointer: root?.style.pointerEvents ?? '',
-    };
-    if (root) {
-      root.style.visibility = 'hidden';
-      root.style.pointerEvents = 'none';
-    }
-    let element: Element | undefined;
-    try {
-      element = pageElementAtPoint(x, y);
-    } finally {
+  const pickElement = useCallback(
+    (x: number, y: number): Element | null => {
+      // The lookup by position needs no hidden layer, so a modal layer keeps its styles.
+      const root = modal ? null : rootRef.current;
+      const previous = {
+        visibility: root?.style.visibility ?? '',
+        pointer: root?.style.pointerEvents ?? '',
+      };
       if (root) {
-        root.style.visibility = previous.visibility;
-        root.style.pointerEvents = previous.pointer;
+        root.style.visibility = 'hidden';
+        root.style.pointerEvents = 'none';
       }
-    }
-    if (!element || closestAcrossShadow(element, EXCLUDED_SELECTOR)) return null;
-    return element;
-  }, []);
+      let element: Element | undefined;
+      try {
+        // A modal layer leaves the host page inert, its modal dialog included, so the browser's hit
+        // testing finds none of it there. Geometry finds the host dialog's element instead.
+        element = modal ? hostModalElementAtPoint(x, y) : pageElementAtPoint(x, y);
+      } finally {
+        if (root) {
+          root.style.visibility = previous.visibility;
+          root.style.pointerEvents = previous.pointer;
+        }
+      }
+      if (!element || closestAcrossShadow(element, EXCLUDED_SELECTOR)) return null;
+      return element;
+    },
+    [modal]
+  );
 
   useEffect(() => {
     if (!picking) {

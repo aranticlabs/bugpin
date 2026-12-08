@@ -1832,15 +1832,16 @@ describe('host modal dialogs', () => {
     // The bar stays inside the layer, so it remains interactive above the host modal.
     expect(layer().querySelector('[data-live-annotation-bar]')).not.toBeNull();
 
-    // Marks are placed through the dialog surface, which hides itself while hit-testing.
-    const target = pageElement(
-      'button',
-      { left: 100, top: 100, width: 80, height: 30 },
-      {
-        'data-testid': 'in-modal',
-      }
-    );
+    // The layer's dialog leaves the host page inert, so the element is found by geometry in the
+    // host's modal dialog, never by the browser's hit testing.
+    hostDialog.open = true;
+    const target = hostDialog.appendChild(document.createElement('button'));
+    target.setAttribute('data-testid', 'in-modal');
+    placeAt(target, { left: 100, top: 100, width: 80, height: 30 });
+    const elementFromPoint = mock(() => document.documentElement);
+    document.elementFromPoint = elementFromPoint as unknown as typeof document.elementFromPoint;
     await clickAt(110, 110, layer());
+    expect(elementFromPoint).not.toHaveBeenCalled();
     expect(pins()).toHaveLength(1);
     expect(layer().querySelector('[data-live-annotation-pin]')).not.toBeNull();
     const [mark] = await capturedMarks();
