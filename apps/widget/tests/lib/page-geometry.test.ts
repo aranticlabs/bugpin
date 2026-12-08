@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
   closestAcrossShadow,
   clippingContainersOf,
+  elementInTreeAtPoint,
   normalizeRectToArea,
   normalizeViewportRect,
   pageElementAtPoint,
   viewportBox,
   viewportScrolls,
   wheelTarget,
+  type Box,
 } from '../../src/lib/page-geometry';
 import { installDom } from '../helpers/dom';
 import type { PageMarkRect } from '@shared/page-marks';
@@ -149,6 +151,91 @@ describe('pageElementAtPoint', () => {
     });
 
     expect(pageElementAtPoint(5, 5)).toBeUndefined();
+  });
+});
+
+describe('elementInTreeAtPoint', () => {
+  /** jsdom does no layout, so each element gets its box here. */
+  function boxed(style: string, box: Box, parent: Element | ShadowRoot): HTMLElement {
+    const node = document.createElement('div');
+    node.setAttribute('style', style);
+    parent.append(node);
+    node.getBoundingClientRect = () =>
+      ({
+        ...box,
+        right: box.left + box.width,
+        bottom: box.top + box.height,
+      }) as DOMRect;
+    return node;
+  }
+  const full = { left: 0, top: 0, width: 200, height: 200 };
+
+  it('finds the deepest element whose box holds the point, or the root itself', () => {
+    const root = boxed('', full, document.body);
+    const card = boxed('', { left: 10, top: 10, width: 100, height: 100 }, root);
+    const label = boxed('', { left: 20, top: 20, width: 20, height: 20 }, card);
+
+    expect(elementInTreeAtPoint(root, 25, 25)).toBe(label);
+    expect(elementInTreeAtPoint(root, 80, 80)).toBe(card);
+    expect(elementInTreeAtPoint(root, 150, 150)).toBe(root);
+    expect(elementInTreeAtPoint(root, 300, 300)).toBeUndefined();
+  });
+
+  it('takes the sibling painted on top', () => {
+    const root = boxed('', full, document.body);
+    const raised = boxed('position: relative; z-index: 2', full, root);
+    const positioned = boxed('position: absolute', full, root);
+    const later = boxed('', full, root);
+    boxed('position: absolute; z-index: -1', full, root);
+
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(raised);
+    raised.remove();
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(positioned);
+    positioned.remove();
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(later);
+  });
+
+  it('skips boxes the browser would not hit, but not their hit-testable children', () => {
+    const root = boxed('', full, document.body);
+    const excluded = boxed('', full, root);
+    excluded.setAttribute('data-bugpin-exclude', '');
+    const inert = boxed('', full, root);
+    inert.setAttribute('inert', '');
+    boxed('display: none', full, root);
+    const hidden = boxed('visibility: hidden', full, root);
+    const passive = boxed('pointer-events: none', full, root);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(root);
+
+    const clickable = boxed('pointer-events: auto', full, passive);
+    const shown = boxed('visibility: visible', full, hidden);
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(clickable);
+    clickable.remove();
+    expect(elementInTreeAtPoint(root, 5, 5)).toBe(shown);
+    expect(elementInTreeAtPoint(excluded, 5, 5)).toBeUndefined();
+  });
+
+  it('follows overflow that shows, and skips overflow that is clipped', () => {
+    const root = boxed('', full, document.body);
+    const list = boxed('overflow-y: auto', { left: 0, top: 100, width: 200, height: 100 }, root);
+    const scrolledOut = boxed('', { left: 0, top: 20, width: 200, height: 40 }, list);
+    expect(elementInTreeAtPoint(root, 5, 30)).toBe(root);
+
+    list.style.overflowY = 'visible';
+    expect(elementInTreeAtPoint(root, 5, 30)).toBe(scrolledOut);
+  });
+
+  it('looks into open shadow roots and finds slotted elements', () => {
+    const root = boxed('', full, document.body);
+    const host = boxed('', full, root);
+    const slotted = boxed('', { left: 0, top: 0, width: 50, height: 50 }, host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    const wrapper = boxed('', full, shadow);
+    wrapper.append(document.createElement('slot'));
+    const badge = boxed('', { left: 150, top: 150, width: 20, height: 20 }, wrapper);
+
+    expect(elementInTreeAtPoint(root, 10, 10)).toBe(slotted);
+    expect(elementInTreeAtPoint(root, 155, 155)).toBe(badge);
+    expect(elementInTreeAtPoint(root, 100, 100)).toBe(wrapper);
   });
 });
 

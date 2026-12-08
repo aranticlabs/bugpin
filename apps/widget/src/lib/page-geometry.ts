@@ -203,6 +203,59 @@ export function pageElementAtPoint(x: number, y: number): Element | undefined {
   return element;
 }
 
+/** Children as rendered: an open shadow root's, or the flattened elements a slot shows */
+function flatChildren(element: Element): Element[] {
+  if (element.localName === 'slot') {
+    return (element as HTMLSlotElement).assignedElements({ flatten: true });
+  }
+  return Array.from((element.shadowRoot ?? element).children);
+}
+
+/** Positioned boxes paint by z-index above the normal flow, negative z-index below it. */
+function paintLayer(style: CSSStyleDeclaration): number {
+  if (style.position === 'static') return 0;
+  const zIndex = parseInt(style.zIndex, 10) || 0;
+  return zIndex < 0 ? zIndex : zIndex + 1;
+}
+
+function topmostAt(
+  element: Element,
+  style: CSSStyleDeclaration,
+  x: number,
+  y: number
+): Element | undefined {
+  if (style.display === 'none' || element.matches('[data-bugpin-exclude],[inert]')) {
+    return undefined;
+  }
+  const rect = element.getBoundingClientRect();
+  const inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+  // Content an overflow container clips, such as scrolled-out rows, is not under the point.
+  if (inside || (isVisibleOverflow(style.overflowX) && isVisibleOverflow(style.overflowY))) {
+    // Later siblings paint above earlier ones; the sort is stable, so the layer decides first.
+    const children = flatChildren(element)
+      .map((child) => ({ child, style: getComputedStyle(child) }))
+      .reverse()
+      .sort((a, b) => paintLayer(b.style) - paintLayer(a.style));
+    for (const candidate of children) {
+      const hit = topmostAt(candidate.child, candidate.style, x, y);
+      if (hit) return hit;
+    }
+  }
+  return inside && style.visibility === 'visible' && style.pointerEvents !== 'none'
+    ? element
+    : undefined;
+}
+
+/**
+ * The topmost element of `root`'s flat tree at a point, found by geometry rather than by the
+ * browser's hit testing, which skips inert content. It follows open shadow roots and slots, skips
+ * excluded and inert subtrees, hidden and `pointer-events: none` boxes and clipped overflow, and
+ * approximates paint order by z-index and document order between siblings.
+ */
+export function elementInTreeAtPoint(root: Element, x: number, y: number): Element | undefined {
+  return topmostAt(root, getComputedStyle(root), x, y);
+}
+
 /**
  * Resolves which scroller a wheel delta on one axis belongs to, following the
  * browser's chaining rules: the innermost container that can still move, unless an
