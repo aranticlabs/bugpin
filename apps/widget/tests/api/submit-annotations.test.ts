@@ -240,6 +240,27 @@ describe('bakePasses', () => {
     expect(compose.mock.calls.map(([, , scale]) => scale)).toEqual([undefined, 0.5, 0.375, 0.25]);
   });
 
+  it('sends the size of the baked image that is uploaded', async () => {
+    const sizes = [9, 7, 3];
+    const compose = mock(
+      async (_image: MediaData, _marks: readonly PageMark[], _scale?: number) => ({
+        blob: new Blob([new Uint8Array(sizes.shift() ?? 1)]),
+      })
+    );
+    const reduced = { ...pass(1), width: 2560, height: 1441 };
+    const fits = { ...pass(1), width: 1280, height: 720 };
+    const result = await bakePasses([reduced, fits], 4, compose);
+    if (!result.ok) throw new Error('Expected the passes to fit');
+
+    // Ratio 0.75 of an image at ratio 2 is 0.375 of its size, rounded as the canvas rounds it.
+    expect(compose.mock.calls[2][2]).toBe(0.375);
+    const { data } = submittedData(result.media);
+    expect(data.mediaMetadata).toMatchObject([
+      { width: 960, height: 540 },
+      { width: 1280, height: 720 },
+    ]);
+  });
+
   it('never submits the stored pixel ratio of a pass image', () => {
     const { data } = submittedData([{ ...pass(1), imagePixelRatio: 0.75 }]);
     expect(JSON.stringify(data)).not.toContain('imagePixelRatio');

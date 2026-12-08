@@ -267,6 +267,8 @@ describe('draft storage', () => {
         mimeType: 'image/png',
         width: 1280,
         height: 720,
+        // Done reduced the image, so a bake at submit continues from this ratio.
+        imagePixelRatio: 0.75,
         pageMarks: {
           page,
           marks: [
@@ -283,6 +285,7 @@ describe('draft storage', () => {
     const [pass] = restored?.media ?? [];
     expect(pass?.dataUrl).toBe(clean);
     expect(pass?.pageMarks?.marks).toHaveLength(3);
+    expect(pass?.imagePixelRatio).toBe(0.75);
 
     const edited = removeMark(setMarkNote(pass!.pageMarks!, 2, 'Shipping'), 1);
     expect(edited?.marks).toEqual([
@@ -294,6 +297,7 @@ describe('draft storage', () => {
     const reloaded = await draftStorage.load(apiKey);
     expect(reloaded?.media[0]?.dataUrl).toBe(clean);
     expect(reloaded?.media[0]?.pageMarks).toEqual({ page, marks: edited!.marks });
+    expect(reloaded?.media[0]?.imagePixelRatio).toBe(0.75);
   });
 
   it('clears drafts and media owned by another or unknown reporter', async () => {
