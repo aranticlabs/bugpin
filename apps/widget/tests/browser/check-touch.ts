@@ -306,18 +306,29 @@ async function driveLiveAnnotationMenus(page: Page) {
     await click(await menusCheck<Point>(page, 'control', label));
     await expectOpen(label);
   }
+  // In Interact mode nothing else keeps presses from the page, so a press that starts on the
+  // bar and is released over the page shows that its mouseup and click stay from the host too.
+  await click(await menusCheck<Point>(page, 'control', 'Interact'));
+  await expectOpen('Interact before releases on the page');
+  const onPage = { x: 20, y: 500 };
+  const pressAndRelease = async (start: Point, end: Point) => {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(50);
+  };
+  // Released off Undo, the press does nothing, so the capture below still has its mark.
+  await pressAndRelease(await menusCheck<Point>(page, 'control', 'Undo'), onPage);
+  await expectOpen('Undo released on the page');
   // The bar follows the pointer by pointer capture, even where the pointer leaves the bar.
-  const handle = await menusCheck<Point>(page, 'dragHandle');
-  await page.mouse.move(handle.x, handle.y);
-  await page.mouse.down();
-  await page.mouse.move(handle.x + 200, handle.y + 150, { steps: 4 });
-  await page.mouse.up();
+  await pressAndRelease(await menusCheck<Point>(page, 'dragHandle'), onPage);
   const left = await menusCheck<string>(page, 'barLeft');
-  await page.mouse.move(handle.x + 300, handle.y + 200, { steps: 4 });
+  await page.mouse.move(onPage.x + 100, onPage.y + 50, { steps: 4 });
   if (!left || left !== (await menusCheck<string>(page, 'barLeft'))) {
     throw new Error(`Drag: the bar did not follow the drag and stop at release (${left})`);
   }
-  await expectOpen('Drag');
+  await expectOpen('Drag released on the page');
   await click(await menusCheck<Point>(page, 'control', 'Done'));
   await expectCaptured('clickMenuOpen', 'Done by click on the click menu');
 

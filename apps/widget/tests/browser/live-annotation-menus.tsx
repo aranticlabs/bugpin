@@ -28,7 +28,7 @@ const STYLE = `
 
 /**
  * Two host menus during a Live annotation pass: one that closes on an outside `pointerdown`,
- * `mousedown` or `click` on the document, and one that is open only through CSS `:hover`. The
+ * `mousedown`, `mouseup` or `click`, and one that is open only through CSS `:hover`. The
  * runner opens each one, marks an item and runs Done, by a click for the click menu and by Enter
  * for the hover menu, so the pointer never leaves it (check-touch.ts drives the steps).
  */
@@ -52,6 +52,7 @@ async function setUp() {
   // Host libraries listen in either phase, so the menu closes on any of them.
   document.addEventListener('pointerdown', closeOnOutsidePress, true);
   document.addEventListener('mousedown', closeOnOutsidePress);
+  window.addEventListener('mouseup', closeOnOutsidePress);
   document.addEventListener('click', closeOnOutsidePress);
 
   const host = document.createElement('div');

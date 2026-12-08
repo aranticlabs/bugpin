@@ -456,6 +456,8 @@ export function useLiveAnnotationPass({
           hasModifier ||
           event.shiftKey ||
           event.repeat ||
+          // Enter that confirms an IME candidate is the input method's.
+          event.isComposing ||
           rowOpenRef.current ||
           suspendedRef.current ||
           !marksRef.current.length ||
