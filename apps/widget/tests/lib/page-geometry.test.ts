@@ -197,7 +197,15 @@ describe('visualViewportOffset', () => {
     expect(visualViewportOffset()).toEqual({ x: 0, y: 461 });
   });
 
+  it('moves the capture to a visual viewport at a negative offset, as on a right-to-left page', () => {
+    visualViewport({ offsetLeft: -459, offsetTop: 0, width: 412, height: 915, scale: 1 });
+    expect(visualViewportOffset()).toEqual({ x: -459, y: 0 });
+  });
+
   it('keeps the capture for a desktop viewport and fractional visual viewport sizes', () => {
+    visualViewport({ offsetLeft: -0.4, offsetTop: 0, width: 412, height: 915, scale: 1 });
+    expect(visualViewportOffset()).toEqual({ x: 0, y: 0 });
+
     visualViewport({ offsetLeft: 0, offsetTop: 0, width: 412.6, height: 915.4, scale: 1 });
     expect(visualViewportOffset()).toEqual({ x: 0, y: 0 });
   });

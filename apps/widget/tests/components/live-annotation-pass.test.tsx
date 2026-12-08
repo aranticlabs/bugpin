@@ -1080,6 +1080,49 @@ describe('visual viewport', () => {
     expect(screenFrame().style.transform).toBe('translate(542px,640px) scale(0.5)');
     expect(screenFrame().style.width).toBe('412px');
     expect(screenFrame().style.height).toBe('915px');
+    // 100vw would be the layout viewport, which is wider than the screen on a wide page.
+    expect(bar()?.className).toContain('max-w-[calc(100%-16px)]');
+    expect(bar()?.className).not.toContain('100vw');
+  });
+
+  it('leaves the bar and the note input on the viewport while the visual viewport is unmoved', async () => {
+    Object.assign(visual, { offsetLeft: 0, offsetTop: 0, width: 1024, height: 768, scale: 1 });
+    await renderPass();
+
+    // A transform or a size would make the frame the containing block of the fixed bar, which
+    // moves it on a page with root CSS zoom.
+    expect(screenFrame().getAttribute('style')).toBeNull();
+    expect(screenFrame().className).toContain('inset-0');
+  });
+
+  it('frames a visual viewport that is only panned or only pinch-zoomed', async () => {
+    Object.assign(visual, { offsetLeft: 300, offsetTop: 0, width: 412, height: 915, scale: 1 });
+    await renderPass();
+    expect(screenFrame().style.transform).toBe('translate(300px,0px) scale(1)');
+
+    Object.assign(visual, { offsetLeft: 0, offsetTop: 0, width: 206, height: 457.5, scale: 2 });
+    visual.dispatchEvent(new window.Event('resize'));
+    await settle();
+    expect(screenFrame().style.transform).toBe('translate(0px,0px) scale(0.5)');
+    expect(screenFrame().style.width).toBe('412px');
+  });
+
+  it('keeps the bar inside the visual viewport when a phone keyboard shrinks it', async () => {
+    await renderPass();
+    const card = bar() as HTMLElement;
+    placeAt(card, { left: 590, top: 690, width: 100, height: 20 });
+    const grip = card.querySelector('[data-live-annotation-bar-drag-handle]') as HTMLElement;
+    pointer('pointerdown', 600, 700, grip);
+    pointer('pointermove', 600, 1100, card);
+    pointer('pointerup', 600, 1100, card);
+    await settle();
+    expect(card.style.top).toBe(`${(457.5 - 20) * 2 - 8}px`);
+
+    Object.assign(visual, { height: 257.5 });
+    visual.dispatchEvent(new window.Event('resize'));
+    await settle();
+
+    expect(card.style.top).toBe(`${(257.5 - 20) * 2 - 8}px`);
   });
 
   it('moves the screen frame when the visual viewport pans or zooms', async () => {

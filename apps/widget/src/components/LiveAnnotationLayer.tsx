@@ -114,10 +114,20 @@ function useVisualViewport(): VisualViewportBox {
   const [view, setView] = useState(visualViewportBox);
   useEffect(() => {
     const visual = window.visualViewport;
-    const update = () => setView(visualViewportBox());
+    // The visual viewport also scrolls with the page, which leaves the box as it was.
+    const update = () =>
+      setView((previous) => {
+        const next = visualViewportBox();
+        const same = (Object.keys(next) as (keyof VisualViewportBox)[]).every(
+          (key) => next[key] === previous[key]
+        );
+        return same ? previous : next;
+      });
+    window.addEventListener('resize', update);
     visual?.addEventListener('resize', update);
     visual?.addEventListener('scroll', update);
     return () => {
+      window.removeEventListener('resize', update);
       visual?.removeEventListener('resize', update);
       visual?.removeEventListener('scroll', update);
     };
@@ -396,6 +406,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
 
   const editedMark = editing && !marksHidden ? marks[editing.index] : undefined;
   const noteAt = editedMark ? notePosition(editedMark.rect, view) : null;
+  const screenMoved = view.left !== 0 || view.top !== 0 || view.scale !== 1;
 
   const content = (
     <>
@@ -458,14 +469,22 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
           );
         })}
       {/* The screen frame: the visual viewport at screen size, so the bar and the note input stay
-          on the screen and keep their size while the page is panned or pinch-zoomed. */}
+          on the screen and keep their size while the page is panned or pinch-zoomed. Unmoved, it
+          leaves them on the viewport, as a transform would make it their containing block. */}
       <div
-        class="pointer-events-none fixed left-0 top-0 origin-top-left"
-        style={{
-          width: `${view.width * view.scale}px`,
-          height: `${view.height * view.scale}px`,
-          transform: `translate(${view.left}px,${view.top}px) scale(${1 / view.scale})`,
-        }}
+        class={cn(
+          'pointer-events-none fixed',
+          screenMoved ? 'left-0 top-0 origin-top-left' : 'inset-0'
+        )}
+        style={
+          screenMoved
+            ? {
+                width: `${view.width * view.scale}px`,
+                height: `${view.height * view.scale}px`,
+                transform: `translate(${view.left}px,${view.top}px) scale(${1 / view.scale})`,
+              }
+            : undefined
+        }
       >
         {editing && editedMark && noteAt && (
           <div

@@ -87,10 +87,13 @@ export function visualViewportBox(): VisualViewportBox {
 export function visualViewportOffset(): { x: number; y: number } {
   const { width, height } = viewportBox();
   const visual = visualViewportBox();
-  // A pixel of tolerance, as the visual viewport reports fractional sizes.
+  // A pixel of tolerance, as the visual viewport reports fractional sizes. A right-to-left page
+  // can show it at a negative offset.
+  const outside = (start: number, size: number, box: number) =>
+    start < -1 || start + size > box + 1;
   return {
-    x: visual.left + visual.width > width + 1 ? visual.left : 0,
-    y: visual.top + visual.height > height + 1 ? visual.top : 0,
+    x: outside(visual.left, visual.width, width) ? visual.left : 0,
+    y: outside(visual.top, visual.height, height) ? visual.top : 0,
   };
 }
 

@@ -506,6 +506,22 @@ async function markOnMovedViewport(
   }
 }
 
+/** On a desktop page with root CSS zoom, the bar stays centered on the viewport and on the screen. */
+async function barCenteredUnderRootZoom(page: Page) {
+  await viewportCheck(page, 'setWide', false);
+  await viewportCheck(page, 'setRootZoom', 1.5);
+  await page.waitForTimeout(100);
+  const { left, right, width } = await viewportCheck<Record<'left' | 'right' | 'width', number>>(
+    page,
+    'barSpan'
+  );
+  console.log(`  Root CSS zoom: bar ${left}..${right} of ${width}`);
+  if (left < 0 || right > width) throw new Error('Root CSS zoom: the bar leaves the screen');
+  if (Math.abs((left + right) / 2 - width / 2) > 2) {
+    throw new Error('Root CSS zoom: the bar is not centered');
+  }
+}
+
 const checks: Check[] = [
   { entry: 'annotation-touch.tsx', passed: 'Mouse drag passed after touchend and touchcancel.' },
   {
@@ -537,6 +553,12 @@ const checks: Check[] = [
     passed: 'A touch tap in Element mode marked the element and a drag in Box mode drew a box.',
     drive: driveLiveAnnotationTouch,
     hasTouch: true,
+    styled: true,
+  },
+  {
+    entry: 'live-annotation-visual-viewport.tsx',
+    passed: 'The marking bar stayed centered on a desktop page with root CSS zoom.',
+    drive: barCenteredUnderRootZoom,
     styled: true,
   },
   {

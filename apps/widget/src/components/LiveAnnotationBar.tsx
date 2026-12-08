@@ -221,7 +221,8 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
       aria-label={t('liveAnnotation.bar.label')}
       class={cn(
         CAPTURE_BAR_CLASS,
-        'pointer-events-auto',
+        // On the screen frame: 100vw is the layout viewport, which a page wider than a phone widens.
+        'pointer-events-auto max-w-[calc(100%-16px)]',
         themeClass,
         CAPTURE_BAR_SHADOW_CLASS,
         positionClass

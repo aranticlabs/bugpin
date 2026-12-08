@@ -149,25 +149,34 @@ export function useCaptureBar(
     };
 
     keepInViewport();
+    // A phone keyboard resizes the visual viewport, not the window.
+    const visual = frame === windowFrame ? null : window.visualViewport;
     window.addEventListener('resize', keepInViewport);
-    return () => window.removeEventListener('resize', keepInViewport);
-  }, [onPositionChange, ...layoutKeys]);
+    visual?.addEventListener('resize', keepInViewport);
+    return () => {
+      window.removeEventListener('resize', keepInViewport);
+      visual?.removeEventListener('resize', keepInViewport);
+    };
+  }, [onPositionChange, frame, ...layoutKeys]);
 
   useEffect(() => {
     if (ownTopLayer) barRef.current?.showPopover?.();
   }, [ownTopLayer]);
 
-  const handlePointerDown = useCallback((event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    const bar = barRef.current;
-    if (!bar || event.button !== 0) return;
-    const rect = bar.getBoundingClientRect();
-    const { scale } = frame();
-    dragOffsetRef.current = {
-      x: (event.clientX - rect.left) * scale,
-      y: (event.clientY - rect.top) * scale,
-    };
-    bar.setPointerCapture?.(event.pointerId);
-  }, []);
+  const handlePointerDown = useCallback(
+    (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+      const bar = barRef.current;
+      if (!bar || event.button !== 0) return;
+      const rect = bar.getBoundingClientRect();
+      const { scale } = frame();
+      dragOffsetRef.current = {
+        x: (event.clientX - rect.left) * scale,
+        y: (event.clientY - rect.top) * scale,
+      };
+      bar.setPointerCapture?.(event.pointerId);
+    },
+    [frame]
+  );
 
   const handlePointerMove = useCallback(
     (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
@@ -184,7 +193,7 @@ export function useCaptureBar(
         )
       );
     },
-    [onPositionChange]
+    [onPositionChange, frame]
   );
 
   const handlePointerUp = useCallback(() => {

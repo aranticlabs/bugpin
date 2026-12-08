@@ -100,7 +100,8 @@ async function setUp() {
   target.setAttribute('data-testid', 'buy');
   target.textContent = 'Buy now';
   target.style.cssText =
-    'position:absolute;left:600px;top:900px;width:160px;height:60px;border:0;background:#f00';
+    // The text has the background's color, so the color check cannot land on a glyph.
+    'position:absolute;left:600px;top:900px;width:160px;height:60px;border:0;background:#f00;color:#f00';
   page.append(target);
   document.body.append(page);
 
@@ -201,6 +202,15 @@ async function setUp() {
         page.style.width = wide ? '1200px' : '100%';
         target.style.left = wide ? '600px' : '180px';
         target.style.top = wide ? '900px' : '300px';
+      },
+      /** Zooms the page with CSS `zoom` on its root, which the widget's host inherits */
+      setRootZoom: (zoom: number) => {
+        document.documentElement.style.zoom = String(zoom);
+      },
+      /** The bar's left and right edges and the visual viewport's width, in viewport pixels */
+      barSpan: () => {
+        const { left, right } = bar().getBoundingClientRect();
+        return { left, right, width: viewportState().width };
       },
       center: (label: string) => centerOf(control(label)),
       target: () => centerOf(target),
