@@ -28,6 +28,9 @@ export interface CaptureOptions {
   // Runs after the capture's last wait, right before the page is cloned or the frame is
   // grabbed. A caller that measures the page here measures the layout the image shows.
   beforeRender?: () => void;
+  // Moves a visible capture this far from the window's scroll position, in viewport CSS pixels,
+  // such as to the visual viewport of a panned phone screen. `area` starts at this offset.
+  viewportOffset?: { x: number; y: number };
 }
 
 // Guardrails to prevent crashes
@@ -515,6 +518,7 @@ export async function captureScreenshotWithArea(
     pixelRatioOverride,
     screenCaptureSession,
     beforeRender,
+    viewportOffset,
   } = options;
 
   // Use Screen Capture API if enabled, fall back to html-to-image on failure
@@ -564,8 +568,17 @@ export async function captureScreenshotWithArea(
   const viewportElement = getViewportElement();
   let viewportWidth = viewportElement.clientWidth;
   let viewportHeight = viewportElement.clientHeight;
-  let visibleArea: Box = { left: 0, top: 0, width: viewportWidth, height: viewportHeight };
   const triggerScroll = { x: scrollX, y: scrollY };
+  // The image starts at the offset, while the window scroll stays the window's.
+  const offset = (method === 'visible' && viewportOffset) || { x: 0, y: 0 };
+  scrollX += offset.x;
+  scrollY += offset.y;
+  let visibleArea: Box = {
+    left: offset.x,
+    top: offset.y,
+    width: viewportWidth,
+    height: viewportHeight,
+  };
 
   const scrollSupport = method === 'visible' && (await canRenderScrollPositions());
   // Without scroll support, a scrolled area of an unscrolled window is captured by itself.

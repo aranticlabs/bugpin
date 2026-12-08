@@ -1,4 +1,5 @@
 import { chromium, type Page } from 'playwright-core';
+import { build } from 'vite';
 
 interface Check {
   entry: string;
@@ -6,6 +7,10 @@ interface Check {
   /** Pages that need real input set `data-ready` and are driven here before they pass */
   drive?: (page: Page) => Promise<void>;
   hasTouch?: boolean;
+  /** Emulates a phone, whose visual viewport can pan and zoom inside the layout viewport */
+  isMobile?: boolean;
+  /** Pages that check where the widget lays out its UI need its compiled Tailwind styles */
+  styled?: boolean;
 }
 
 interface Point {
@@ -236,6 +241,271 @@ async function driveLiveAnnotationTouch(page: Page) {
   }
 }
 
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface ViewportState {
+  clientWidth: number;
+  clientHeight: number;
+  scrollX: number;
+  scrollY: number;
+  offsetLeft: number;
+  offsetTop: number;
+  scale: number;
+  width: number;
+  height: number;
+}
+
+interface CapturedPass {
+  viewport: ViewportState;
+  area: Box;
+  rects: Box[];
+  marks: { rect: { x: number; y: number; width: number; height: number } }[];
+  colors: [number, number, number][];
+}
+
+type ViewportCheckWindow = {
+  liveAnnotationViewportCheck: Record<string, (argument?: unknown) => unknown>;
+};
+
+/** Calls a helper of live-annotation-visual-viewport.tsx in the page. */
+function viewportCheck<T>(page: Page, name: string, argument?: unknown): Promise<T> {
+  return page.evaluate(
+    ([helper, value]) =>
+      (window as unknown as ViewportCheckWindow).liveAnnotationViewportCheck[helper](value),
+    [name, argument] as const
+  ) as Promise<T>;
+}
+
+/**
+ * Touch points through CDP, one array of fingers per step. The steps are a frame apart: sent at
+ * once, a pan would look like a fast swipe and fling the page on.
+ */
+async function touchSteps(page: Page, steps: Point[][]) {
+  const cdp = await page.context().newCDPSession(page);
+  const points = (fingers: Point[]) =>
+    fingers.map(({ x, y }, id) => ({ x, y, id, radiusX: 1, radiusY: 1, force: 1 }));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(steps[0]) });
+  for (const fingers of steps.slice(1)) {
+    await page.waitForTimeout(16);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(fingers) });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+  await page.waitForTimeout(400);
+}
+
+/** A one-finger pan by `by`. The finger rests before it lifts, so the page does not fling on. */
+function pan(page: Page, from: Point, by: Point) {
+  const steps = 20;
+  return touchSteps(
+    page,
+    Array.from({ length: steps + 6 }, (_, step) => {
+      const done = Math.min(step, steps) / steps;
+      return [{ x: from.x + by.x * done, y: from.y + by.y * done }];
+    })
+  );
+}
+
+/** A two-finger pinch around `center`, spreading each finger by `spread`. */
+function pinch(page: Page, center: Point, spread: number) {
+  const steps = 10;
+  return touchSteps(
+    page,
+    Array.from({ length: steps + 1 }, (_, step) => {
+      const offset = 30 + (spread * step) / steps;
+      return [
+        { x: center.x - offset, y: center.y - offset },
+        { x: center.x + offset, y: center.y + offset },
+      ];
+    })
+  );
+}
+
+/**
+ * A point at a fraction of the visual viewport, as touch input takes it. CDP touch points are CSS
+ * pixels from the visual viewport's origin, so the screen is the visual viewport's size.
+ */
+async function screenPoint(page: Page, x: number, y: number): Promise<Point> {
+  const { width, height } = await viewportCheck<ViewportState>(page, 'viewport');
+  return { x: width * x, y: height * y };
+}
+
+/**
+ * Pans until the element to mark is near the middle of the screen, in steps that keep the finger
+ * on the screen. Pans can overshoot, so it measures again after each one.
+ */
+async function panToTarget(page: Page) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const middle = await screenPoint(page, 0.5, 0.5);
+    const target = await viewportCheck<Point>(page, 'target');
+    const step = (distance: number) => Math.max(-middle.x, Math.min(middle.x, distance)) * 0.8;
+    const by = { x: step(middle.x - target.x), y: step(middle.y - target.y) };
+    if (Math.hypot(by.x, by.y) < 20) return;
+    await pan(page, { x: middle.x - by.x / 2, y: middle.y - by.y / 2 }, by);
+  }
+}
+
+async function zoomToTarget(page: Page) {
+  await pinch(page, await screenPoint(page, 0.5, 0.5), 38);
+  const { scale } = await viewportCheck<ViewportState>(page, 'viewport');
+  if (scale < 1.5) throw new Error(`The pinch zoomed to ${scale} only`);
+  await panToTarget(page);
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+
+/** Waits until the visual viewport stops moving, as a pan or pinch may still be settling. */
+async function settle(page: Page) {
+  let last = '';
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const now = JSON.stringify(await viewportCheck(page, 'viewport'));
+    if (now === last) return;
+    last = now;
+    await page.waitForTimeout(150);
+  }
+  throw new Error('The visual viewport did not settle');
+}
+
+/** Where a normalized mark lies in viewport CSS pixels, given the captured area. */
+function denormalize(
+  { x, y, width, height }: CapturedPass['marks'][number]['rect'],
+  area: Box
+): Box {
+  return {
+    left: area.left + x * area.width,
+    top: area.top + y * area.height,
+    width: width * area.width,
+    height: height * area.height,
+  };
+}
+
+function expectBox(actual: Box, expected: Box, step: string) {
+  const sides = ['left', 'top', 'width', 'height'] as const;
+  if (sides.some((side) => !near(actual[side], expected[side]))) {
+    throw new Error(`${step}: ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
+  }
+}
+
+/**
+ * Places an Element mark and a Box mark while the visual viewport is panned or zoomed, presses
+ * Done, and checks each mark against the page and the image. `moveViewport` pans or pinches first.
+ */
+async function markOnMovedViewport(
+  page: Page,
+  scenario: string,
+  wide: boolean,
+  moveViewport: (page: Page) => Promise<void>
+) {
+  const call = <T>(name: string, argument?: unknown) => viewportCheck<T>(page, name, argument);
+  const fail = (problem: string) => {
+    throw new Error(`${scenario}: ${problem}`);
+  };
+  const tap = async (point: Point) => {
+    await page.touchscreen.tap(point.x, point.y);
+    await page.waitForTimeout(150);
+  };
+  const saveNote = async (step: string) => {
+    if (!(await call<boolean>('editing'))) fail(`${step}: no note input opened`);
+    if (!(await call<boolean>('noteOnScreen'))) fail(`${step}: the note input is off the screen`);
+    await tap(await call<Point>('center', 'Save note'));
+    if (await call<boolean>('editing')) fail(`${step}: Save note was not reached`);
+  };
+
+  await call('setWide', wide);
+  await moveViewport(page);
+  await settle(page);
+  const moved = await call<ViewportState>('viewport');
+  console.log(`  ${scenario}: visual viewport ${JSON.stringify(moved)}`);
+  if (!moved.offsetLeft && !moved.offsetTop) fail('the visual viewport did not move');
+  if (!(await call<boolean>('barOnScreen'))) fail('the bar is off the screen');
+  if (!(await call<boolean>('targetOnScreen')))
+    fail('the middle of the element to mark is off the screen');
+
+  await tap(await call<Point>('center', 'Element'));
+  await tap(await call<Point>('target'));
+  await saveNote('Element tap');
+
+  await tap(await call<Point>('center', 'Box'));
+  const from = await screenPoint(page, 0.1, 0.75);
+  const to = await screenPoint(page, 0.4, 0.85);
+  const drawn = {
+    from: await call<Point>('fromInput', from),
+    to: await call<Point>('fromInput', to),
+  };
+  await touchSteps(
+    page,
+    Array.from({ length: 9 }, (_, step) => [
+      { x: from.x + ((to.x - from.x) * step) / 8, y: from.y + ((to.y - from.y) * step) / 8 },
+    ])
+  );
+  await saveNote('Box drag');
+  const pins = await call<number>('pins');
+  if (pins !== 2) fail(`${pins} marks, expected 2`);
+
+  // Once a mark exists the scroll lock cancels touchmove, which also stops pans and pinches of
+  // the visual viewport. One that got through must leave the pins on their marks.
+  for (const mode of ['Element', 'Interact']) {
+    await tap(await call<Point>('center', mode));
+    const locked = await call<ViewportState>('viewport');
+    await pan(page, await screenPoint(page, 0.8, 0.6), await screenPoint(page, -0.3, -0.2));
+    await pinch(page, await screenPoint(page, 0.5, 0.6), 30);
+    await settle(page);
+    const after = await call<ViewportState>('viewport');
+    const keys = ['offsetLeft', 'offsetTop', 'scale', 'scrollX', 'scrollY'] as const;
+    const moved = keys.some((key) => !near(after[key], locked[key]));
+    console.log(
+      `  ${scenario}: a pan and a pinch in ${mode} with marks placed ${moved ? `moved the page to ${JSON.stringify(after)}` : 'did not move the page'}`
+    );
+    if (!(await call<boolean>('pinOnTarget'))) fail(`the pin left its element in ${mode}`);
+    if (!(await call<boolean>('barOnScreen'))) fail(`the bar left the screen in ${mode}`);
+  }
+  await tap(await call<Point>('center', 'Element'));
+
+  await tap(await call<Point>('center', 'Done'));
+  for (let attempt = 0; attempt < 50 && !(await call('captured')); attempt++) {
+    const failure = await call<string | null>('failure');
+    if (failure) fail(`the capture failed: ${failure}`);
+    await page.waitForTimeout(100);
+  }
+  const captured = await call<CapturedPass | null>('captured');
+  if (!captured) return fail('Done did not capture');
+  const marks = captured.marks.map((mark) => mark.rect);
+  console.log(
+    `  ${scenario}: area ${JSON.stringify(captured.area)}, marks ${JSON.stringify(marks)}`
+  );
+  const { area, viewport } = captured;
+  if (
+    viewport.offsetLeft < area.left - 1 ||
+    viewport.offsetTop < area.top - 1 ||
+    viewport.offsetLeft + viewport.width > area.left + area.width + 1 ||
+    viewport.offsetTop + viewport.height > area.top + area.height + 1
+  ) {
+    fail('the image misses part of what the reporter saw');
+  }
+  expectBox(captured.rects[0], await call<Box>('targetRect'), `${scenario}, Element tap`);
+  const [element, box] = captured.marks;
+  expectBox(denormalize(element.rect, area), captured.rects[0], `${scenario}, Element mark`);
+  expectBox(
+    denormalize(box.rect, area),
+    {
+      left: drawn.from.x,
+      top: drawn.from.y,
+      width: drawn.to.x - drawn.from.x,
+      height: drawn.to.y - drawn.from.y,
+    },
+    `${scenario}, Box mark`
+  );
+  const [red, green, blue] = captured.colors[0];
+  if (red < 200 || green > 60 || blue > 60) {
+    fail(`the image shows rgb(${red}, ${green}, ${blue}) under the Element mark`);
+  }
+}
+
 const checks: Check[] = [
   { entry: 'annotation-touch.tsx', passed: 'Mouse drag passed after touchend and touchcancel.' },
   {
@@ -267,20 +537,77 @@ const checks: Check[] = [
     passed: 'A touch tap in Element mode marked the element and a drag in Box mode drew a box.',
     drive: driveLiveAnnotationTouch,
     hasTouch: true,
+    styled: true,
+  },
+  {
+    entry: 'live-annotation-visual-viewport.tsx',
+    passed: 'Marks on a panned page wider than the screen landed on their elements in the image.',
+    drive: (page) => markOnMovedViewport(page, 'Panned wide page', true, panToTarget),
+    isMobile: true,
+    styled: true,
+  },
+  {
+    entry: 'live-annotation-visual-viewport.tsx',
+    passed: 'Marks on a pinch-zoomed page landed on their elements in the image.',
+    drive: (page) => markOnMovedViewport(page, 'Pinch-zoomed page', false, zoomToTarget),
+    isMobile: true,
+    styled: true,
+  },
+  {
+    entry: 'live-annotation-visual-viewport.tsx',
+    passed: 'Marks on a panned and pinch-zoomed wide page landed on their elements in the image.',
+    drive: (page) =>
+      markOnMovedViewport(page, 'Panned and pinch-zoomed wide page', true, async (moved) => {
+        await panToTarget(moved);
+        await zoomToTarget(moved);
+      }),
+    isMobile: true,
+    styled: true,
   },
 ];
 
+/** Bundles an entry with the widget's Vite config, which compiles its Tailwind styles. */
+async function bundleWithStyles(entry: string): Promise<string> {
+  const output = await build({
+    configFile: `${import.meta.dir}/../../vite.config.ts`,
+    logLevel: 'warn',
+    build: {
+      lib: { entry, name: 'Check', formats: ['iife'], fileName: () => 'check.js' },
+      write: false,
+      emptyOutDir: false,
+      minify: false,
+    },
+  });
+  const [result] = Array.isArray(output) ? output : [output];
+  if (!('output' in result)) throw new Error(`Vite did not bundle ${entry}`);
+  return result.output[0].code;
+}
+
+async function bundle(entry: string, styled: boolean): Promise<string> {
+  if (styled) return bundleWithStyles(entry);
+  const result = await Bun.build({ entrypoints: [entry], target: 'browser' });
+  if (!result.success) throw new Error(result.logs.map((log) => log.message).join('\n'));
+  return result.outputs[0].text();
+}
+
 const browser = await chromium.launch();
 try {
-  for (const { entry, passed, drive, hasTouch } of checks) {
-    const bundle = await Bun.build({
-      entrypoints: [`${import.meta.dir}/${entry}`],
-      target: 'browser',
-    });
-    if (!bundle.success) throw new Error(bundle.logs.map((log) => log.message).join('\n'));
+  for (const { entry, passed, drive, hasTouch, isMobile, styled = false } of checks) {
+    const script = await bundle(`${import.meta.dir}/${entry}`, styled);
 
-    const page = await browser.newPage({ hasTouch });
-    await page.addScriptTag({ content: await bundle.outputs[0].text() });
+    const page = await browser.newPage(
+      isMobile
+        ? {
+            hasTouch: true,
+            isMobile,
+            viewport: { width: 412, height: 915 },
+            deviceScaleFactor: 2.625,
+          }
+        : { hasTouch }
+    );
+    // A phone page declares its viewport, which only applies in standards mode.
+    if (isMobile) await page.setContent('<!doctype html><html><head></head><body></body></html>');
+    await page.addScriptTag({ content: script });
     if (drive) {
       await page.locator('html[data-ready], html[data-error]').waitFor();
       if ((await page.locator('html').getAttribute('data-error')) === null) {

@@ -58,6 +58,42 @@ export function viewportBox(): Box {
   return { left: 0, top: 0, width: clientWidth, height: clientHeight };
 }
 
+export interface VisualViewportBox extends Box {
+  scale: number;
+}
+
+/**
+ * What the reporter sees, in viewport CSS pixels. On a phone, panning and pinch-zoom move it
+ * inside the layout viewport, which element boxes and pointer events are measured in.
+ */
+export function visualViewportBox(): VisualViewportBox {
+  const visual = window.visualViewport;
+  return visual
+    ? {
+        left: visual.offsetLeft,
+        top: visual.offsetTop,
+        width: visual.width,
+        height: visual.height,
+        scale: visual.scale,
+      }
+    : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight, scale: 1 };
+}
+
+/**
+ * How far the visible capture moves from the window's scroll position to show what the reporter
+ * sees. On each axis where the visual viewport lies outside the viewport box, the capture starts
+ * at the visual viewport instead, so a panned page wider than the screen is captured where it was.
+ */
+export function visualViewportOffset(): { x: number; y: number } {
+  const { width, height } = viewportBox();
+  const visual = visualViewportBox();
+  // A pixel of tolerance, as the visual viewport reports fractional sizes.
+  return {
+    x: visual.left + visual.width > width + 1 ? visual.left : 0,
+    y: visual.top + visual.height > height + 1 ? visual.top : 0,
+  };
+}
+
 /**
  * Normalizes a viewport rect to 0..1 coordinates of `area`, the captured part of the viewport.
  * A rect outside the area is clamped to its nearest edge.

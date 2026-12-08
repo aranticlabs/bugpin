@@ -1053,6 +1053,97 @@ describe('Space on host controls', () => {
   });
 });
 
+describe('visual viewport', () => {
+  // A phone that is panned and pinch-zoomed to twice the size: the reporter sees 206 x 457.5 CSS
+  // pixels from (542, 640), drawn on a 412 x 915 screen.
+  let visual: EventTarget &
+    Record<'offsetLeft' | 'offsetTop' | 'width' | 'height' | 'scale', number>;
+
+  beforeEach(() => {
+    visual = Object.assign(new window.EventTarget(), {
+      offsetLeft: 542,
+      offsetTop: 640,
+      width: 206,
+      height: 457.5,
+      scale: 2,
+    });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: visual });
+  });
+
+  function screenFrame(): HTMLElement {
+    return bar()?.parentElement as HTMLElement;
+  }
+
+  it('draws the bar on a screen frame over the visual viewport, at screen size', async () => {
+    await renderPass();
+
+    expect(screenFrame().style.transform).toBe('translate(542px,640px) scale(0.5)');
+    expect(screenFrame().style.width).toBe('412px');
+    expect(screenFrame().style.height).toBe('915px');
+  });
+
+  it('moves the screen frame when the visual viewport pans or zooms', async () => {
+    await renderPass();
+
+    Object.assign(visual, {
+      offsetLeft: 300,
+      offsetTop: 100,
+      width: 103,
+      height: 228.75,
+      scale: 4,
+    });
+    visual.dispatchEvent(new window.Event('scroll'));
+    visual.dispatchEvent(new window.Event('resize'));
+    await settle();
+
+    expect(screenFrame().style.transform).toBe('translate(300px,100px) scale(0.25)');
+    expect(screenFrame().style.width).toBe('412px');
+  });
+
+  it('keeps the pins on the page and opens the note input on the screen', async () => {
+    await renderPass();
+    pageElement('button', { left: 560, top: 700, width: 80, height: 30 }, { 'data-testid': 'pay' });
+
+    await clickAt(600, 715);
+
+    // The pin stays at its element in viewport pixels and moves with the page.
+    expect(pins()[0].style.left).toBe('548px');
+    expect(pins()[0].style.top).toBe('688px');
+    // The pin is 12 screen pixels from the left edge, so the note input goes on its right.
+    const note = container.querySelector<HTMLElement>('[data-live-annotation-note]');
+    expect(note?.parentElement).toBe(screenFrame());
+    expect(note?.style.left).toBe('68px');
+    expect(note?.style.top).toBe('96px');
+  });
+
+  it('keeps the note input on the screen for a mark outside the visual viewport', async () => {
+    await renderPass();
+    pageElement('button', { left: 100, top: 100, width: 80, height: 30 }, { 'data-testid': 'pay' });
+
+    await clickAt(140, 115);
+
+    const note = container.querySelector<HTMLElement>('[data-live-annotation-note]');
+    expect(note?.style.left).toBe('8px');
+    expect(note?.style.top).toBe('8px');
+  });
+
+  it('drags the bar in screen pixels of the zoomed visual viewport', async () => {
+    await renderPass();
+    const card = bar() as HTMLElement;
+    placeAt(card, { left: 590, top: 690, width: 100, height: 20 });
+    const grip = card.querySelector('[data-live-annotation-bar-drag-handle]') as HTMLElement;
+
+    pointer('pointerdown', 600, 700, grip);
+    pointer('pointermove', 610, 720, card);
+    pointer('pointerup', 610, 720, card);
+    await settle();
+
+    // 10 viewport pixels from the bar's corner are 20 on the screen, which the drag keeps.
+    expect(card.style.left).toBe(`${(610 - 542) * 2 - 20}px`);
+    expect(card.style.top).toBe(`${(720 - 640) * 2 - 20}px`);
+  });
+});
+
 describe('notes', () => {
   it('saves a note with Enter and keeps an empty one as no note', async () => {
     await renderPass();

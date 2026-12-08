@@ -2,7 +2,12 @@ import { PAGE_MARK_LIMITS, type PageMark, type PageMarkPage } from '@shared/page
 import { redactSensitiveText } from '@shared/privacy';
 import { resolveMarkElement } from './element-selector';
 import type { captureScreenshotWithArea } from './screenshot';
-import { getViewportElement, normalizeRectToArea, type Box } from '../lib/page-geometry';
+import {
+  getViewportElement,
+  normalizeRectToArea,
+  visualViewportOffset,
+  type Box,
+} from '../lib/page-geometry';
 import type { CapturedPageMarks } from '../components/ScreenshotManager';
 import type { PersistedLiveMark } from '../storage/live-annotation-session';
 
@@ -93,6 +98,8 @@ interface CaptureLiveAnnotationOptions {
 /**
  * Captures the viewport for a pass with DOM capture, whatever the project's capture settings are:
  * a share picker would close open menus, and a full-page capture would break the mark rects.
+ * `page` keeps the window's scroll offset and viewport size, while the image starts at the
+ * visual viewport where the viewport box does not contain it.
  */
 export async function captureLiveAnnotation(
   marks: readonly LiveMark[],
@@ -106,6 +113,9 @@ export async function captureLiveAnnotation(
   const { dataUrl, area, windowScroll, shift, pixelRatio } = await capture({
     method: 'visible',
     useScreenCaptureAPI: false,
+    // Marks and element boxes are in layout viewport coordinates, but a phone shows the visual
+    // viewport, which panning and pinch-zoom move away from the layout viewport's origin.
+    viewportOffset: visualViewportOffset(),
     // The capture waits for fonts and images, which can move marked elements. Measuring right
     // before it renders keeps the marks on the layout the image shows.
     beforeRender: () => {
@@ -127,7 +137,7 @@ export async function captureLiveAnnotation(
           }
     );
   }
-  // The page state describes the scroll offset the image shows, which the marks are placed on.
+  // The page state describes the window scroll offset of the layout the image shows.
   if (windowScroll) page = { ...page, scrollX: windowScroll.x, scrollY: windowScroll.y };
   return { dataUrl, pixelRatio, pageMarks: { page, marks: toPageMarks(measured, area) } };
 }

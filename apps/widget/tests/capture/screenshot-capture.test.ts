@@ -539,6 +539,21 @@ describe('captureScreenshot', () => {
     expect(result.shift).toEqual({ x: 0, y: -60 });
   });
 
+  it('starts a visible capture at the viewport offset and keeps the window scroll', async () => {
+    setupDom();
+    (window as unknown as { scrollY: number }).scrollY = 100;
+    const { captureScreenshotWithArea } = await import('../../src/capture/screenshot');
+
+    const result = await captureScreenshotWithArea({
+      method: 'visible',
+      viewportOffset: { x: 300, y: 50 },
+    });
+
+    expect(result.area).toEqual({ left: 300, top: 50, width: 800, height: 600 });
+    expect(result.windowScroll).toEqual({ x: 0, y: 100 });
+    expect(result.shift).toEqual({ x: 0, y: 0 });
+  });
+
   it('reports a full-page area and shift for a window scroll during the asset waits', async () => {
     setupDom();
     const view = window as unknown as { scrollY: number };

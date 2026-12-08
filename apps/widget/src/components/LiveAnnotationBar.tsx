@@ -11,6 +11,7 @@ import {
   Undo2,
   X,
 } from 'lucide-preact';
+import { visualViewportBox } from '../lib/page-geometry';
 import { cn } from '../lib/utils';
 import { Alert, Button, Card, Separator, Tooltip } from './ui';
 import {
@@ -192,7 +193,9 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
       position,
       onPositionChange,
       [suspended, hint, isLeavingPage, confirm, Boolean(oversizedCapture), mode, touchTool],
-      false
+      false,
+      // The bar sits on the screen frame of LiveAnnotationLayer.
+      visualViewportBox
     );
   const themeClass = useCaptureBarThemeClass(position);
   const isMarking = mode === 'mark';

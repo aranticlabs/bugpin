@@ -87,15 +87,30 @@ function applyTo(viewport: ScrollState | null, root = document.documentElement):
   return clone;
 }
 
-/** The position a clone is scrolled to by its marker, or null without a marker. */
-function markerOf(element: Element): string[] | null {
-  const marker = element.querySelector(':scope > bugpin-scroll-marker');
-  if (!marker) return null;
-  // jsdom does not parse the `all` shorthand, so the declarations are read as text.
+/** A marker's style declaration. jsdom does not parse the `all` shorthand, so it is read as text. */
+function declaration(marker: Element, name: string): string {
   const style = marker.getAttribute('style') ?? '';
-  return ['left', 'top', 'width', 'height'].map(
-    (name) => style.match(new RegExp(`(?:^|;)${name}:([^ ;]+) !important`))?.[1] ?? ''
-  );
+  return style.match(new RegExp(`(?:^|;)${name}:([^;]+?) !important`))?.[1] ?? '';
+}
+
+/**
+ * The position and visible size a clone is scrolled to by its markers, or null without them.
+ * The left and width come from the marker that snaps the x axis, the rest from the y axis one.
+ */
+function markerOf(element: Element): string[] | null {
+  const markers = Array.from(element.querySelectorAll(':scope > bugpin-scroll-marker'));
+  if (!markers.length) return null;
+  const snaps = (align: string) =>
+    markers.find((marker) => declaration(marker, 'scroll-snap-align') === align);
+  const x = snaps('none start');
+  const y = snaps('start none');
+  if (markers.length !== 2 || !x || !y) throw new Error('Expected one marker per axis');
+  return [
+    declaration(x, 'left'),
+    declaration(y, 'top'),
+    declaration(x, 'width'),
+    declaration(y, 'height'),
+  ];
 }
 
 const BOX = 'overflow-x: auto; overflow-y: auto';
@@ -130,6 +145,47 @@ describe('recordScrollPositions', () => {
     const clone = applyTo({ ...WINDOW, x: 300, y: 0 });
 
     expect(markerOf(clone)).toEqual(['300px', '0px', '900px', '600px']);
+  });
+
+  // Chromium ignores a snap area on one axis unless it overlaps the unscrolled box on the other,
+  // which a single marker at a position beyond one visible width and height does not.
+  it('reaches each marker across the other axis from the unscrolled position', () => {
+    const clone = applyTo({ ...WINDOW, x: 1000, y: 700 });
+    const [x, y] = Array.from(clone.querySelectorAll(':scope > bugpin-scroll-marker'));
+
+    expect(['left', 'top', 'width', 'height'].map((name) => declaration(x, name))).toEqual([
+      '1000px',
+      '0px',
+      '900px',
+      '1300px',
+    ]);
+    expect(['left', 'top', 'width', 'height'].map((name) => declaration(y, name))).toEqual([
+      '0px',
+      '700px',
+      '1900px',
+      '600px',
+    ]);
+  });
+
+  it('reaches a marker back to 0 from a negative position', () => {
+    document.body.innerHTML = `<div id="chat" style="${BOX}"></div>`;
+    setScroll(byId(document, 'chat'), 0, -180);
+    const x = byId(applyTo(null), 'chat').querySelector(':scope > bugpin-scroll-marker');
+
+    expect(x && ['top', 'height'].map((name) => declaration(x, name))).toEqual(['-180px', '380px']);
+  });
+
+  it('names the snap axes for the writing mode of the scrolled box', () => {
+    document.documentElement.style.writingMode = 'vertical-rl';
+    const clone = applyTo({ ...WINDOW, x: 300, y: 100 });
+    const aligns = Array.from(clone.querySelectorAll(':scope > bugpin-scroll-marker')).map(
+      (marker) => [declaration(marker, 'left'), declaration(marker, 'scroll-snap-align')]
+    );
+
+    expect(aligns).toEqual([
+      ['300px', 'start none'],
+      ['0px', 'none start'],
+    ]);
   });
 
   it('leaves the clone unchanged when nothing is scrolled', () => {

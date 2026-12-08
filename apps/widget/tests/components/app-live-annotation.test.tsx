@@ -226,6 +226,7 @@ describe('finishing a pass', () => {
     expect(captureScreenshotWithArea).toHaveBeenCalledWith({
       method: 'visible',
       useScreenCaptureAPI: false,
+      viewportOffset: { x: 0, y: 0 },
       beforeRender: expect.any(Function),
     });
     expect(composeMarks).not.toHaveBeenCalled();
