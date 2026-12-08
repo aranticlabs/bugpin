@@ -299,7 +299,15 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
 
         <Separator orientation="vertical" class="h-5" />
 
-        <Tooltip content={`${t('liveAnnotation.bar.done')} (${DONE_SHORTCUT})`} side={tooltipSide}>
+        <Tooltip
+          content={
+            // Enter waits behind the oversized message, so the tooltip does not offer it then.
+            oversizedCapture
+              ? t('liveAnnotation.bar.done')
+              : `${t('liveAnnotation.bar.done')} (${DONE_SHORTCUT})`
+          }
+          side={tooltipSide}
+        >
           <Button
             class="h-9 gap-1.5 px-3 text-sm"
             disabled={markCount === 0 || suspended}

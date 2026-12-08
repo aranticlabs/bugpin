@@ -3311,6 +3311,14 @@ describe('Enter for Done', () => {
     expect(tooltip?.textContent).toBe(`${t('liveAnnotation.bar.done')} (Enter)`);
   });
 
+  it('does not offer the shortcut on Done while the oversized message is open', async () => {
+    await markedPass({ sizeMb: 12, limitMb: 10 });
+    const tooltip = button(t('liveAnnotation.bar.done')).parentElement?.querySelector(
+      '[role="tooltip"]'
+    );
+    expect(tooltip?.textContent).toBe(t('liveAnnotation.bar.done'));
+  });
+
   it('runs Done in Mark and Interact mode and keeps the key from the host', async () => {
     await markedPass();
     const hostKeys = mock(() => undefined);

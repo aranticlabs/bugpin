@@ -62,6 +62,8 @@ async function setUp() {
   root.append(mount);
   let captured: Capture | null = null;
 
+  // The hidden container, not the item, has display: none, so the item's boxes tell.
+  const hoverMenuOpen = () => element('hover-item').getClientRects().length > 0;
   const isOn = (mark: LiveMark, id: string) => {
     const rect = element(id).getBoundingClientRect();
     return (
@@ -82,7 +84,7 @@ async function setUp() {
           // The pass UI is gone here, as for the real screenshot.
           captured = {
             clickMenuOpen: clickMenu.classList.contains('open'),
-            hoverMenuOpen: getComputedStyle(element('hover-item')).display !== 'none',
+            hoverMenuOpen: hoverMenuOpen(),
             marksOnItems: marks.map((mark) => isOn(mark, 'click-item') || isOn(mark, 'hover-item')),
           };
           render(null, mount);
@@ -119,7 +121,7 @@ async function setUp() {
       mode: () => (control('Mark').getAttribute('aria-pressed') === 'true' ? 'mark' : 'interact'),
       editing: () => root.querySelector('[data-live-annotation-note]') !== null,
       clickMenuOpen: () => clickMenu.classList.contains('open'),
-      hoverMenuOpen: () => getComputedStyle(element('hover-item')).display !== 'none',
+      hoverMenuOpen,
       captured: () => captured,
       restart: async () => {
         captured = null;

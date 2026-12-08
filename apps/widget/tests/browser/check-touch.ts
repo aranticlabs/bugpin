@@ -333,6 +333,10 @@ async function driveLiveAnnotationMenus(page: Page) {
   await expectCaptured('clickMenuOpen', 'Done by click on the click menu');
 
   await menusCheck<void>(page, 'restart');
+  await page.mouse.move(0, 0);
+  if (await menusCheck<boolean>(page, 'hoverMenuOpen')) {
+    throw new Error('The hover menu was open without the pointer, so the check proves nothing');
+  }
   for (const id of ['hover-trigger', 'hover-item']) {
     const point = await menusCheck<Point>(page, 'center', id);
     await page.mouse.move(point.x, point.y, { steps: 4 });
