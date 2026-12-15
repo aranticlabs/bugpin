@@ -206,7 +206,7 @@ describe('pass cards', () => {
     ]);
     expect(items[0].textContent).toContain('data-testid="pay"');
     expect(items[1].textContent).toContain(t('liveAnnotation.pass.box'));
-    const notes = Array.from(first.querySelectorAll('input')) as HTMLInputElement[];
+    const notes = Array.from(first.querySelectorAll('textarea')) as HTMLTextAreaElement[];
     expect(notes.map((input) => input.value)).toEqual(['Pay button', '']);
     expect(notes[0].maxLength).toBe(500);
     expect(notes[1].getAttribute('aria-label')).toBe(t('liveAnnotation.note.label', { number: 2 }));
@@ -217,8 +217,8 @@ describe('pass cards', () => {
       (_id: string, _pageMarks: CapturedPageMarks, _persist: boolean) => undefined
     );
     await show({ onChangePassMarks });
-    const input = cards()[0].querySelectorAll('input')[1] as HTMLInputElement;
-    input.value = 'Shipping is missing';
+    const input = cards()[0].querySelectorAll('textarea')[1] as HTMLTextAreaElement;
+    input.value = 'Shipping\nis missing';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
     input.dispatchEvent(new window.Event('change', { bubbles: true }));
 
@@ -229,8 +229,8 @@ describe('pass cards', () => {
         pageMarks.marks[1].note,
       ])
     ).toEqual([
-      ['pass-1', false, 'Shipping is missing'],
-      ['pass-1', true, 'Shipping is missing'],
+      ['pass-1', false, 'Shipping\nis missing'],
+      ['pass-1', true, 'Shipping\nis missing'],
     ]);
   });
 

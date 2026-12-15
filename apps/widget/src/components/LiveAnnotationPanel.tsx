@@ -2,7 +2,8 @@ import { FunctionComponent } from 'preact';
 import { useState } from 'preact/hooks';
 import { MousePointerClick, Pencil, Trash2, X } from 'lucide-preact';
 import { PAGE_MARK_LIMITS, type PageMark } from '@shared/page-marks';
-import { Button, Input } from './ui';
+import { Button } from './ui';
+import { LiveAnnotationNote } from './LiveAnnotationNote';
 import { MediaCaptureFeedback } from './MediaPanelShared';
 import { MarkOverlay } from './MarkOverlay';
 import type { CapturedPageMarks } from './ScreenshotManager';
@@ -204,12 +205,9 @@ const PassCard: FunctionComponent<{
                 {mark.number}
               </span>
               <div class="min-w-0 flex-1 flex flex-col gap-1">
-                <Input
-                  class="h-9"
+                <LiveAnnotationNote
+                  number={mark.number}
                   value={mark.note ?? ''}
-                  maxLength={PAGE_MARK_LIMITS.maxNoteLength}
-                  placeholder={t('liveAnnotation.note.placeholder')}
-                  aria-label={t('liveAnnotation.note.label', { number: mark.number })}
                   disabled={disabled}
                   onInput={(event) =>
                     onChangeMarks(

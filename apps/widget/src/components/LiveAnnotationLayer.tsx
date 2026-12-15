@@ -1,7 +1,6 @@
 import { ComponentChildren, FunctionComponent, JSX } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Check, Trash2 } from 'lucide-preact';
-import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import { describeElement } from '../capture/element-selector';
 import { boxBetween, boxOf, movedPastThreshold, type LiveMark } from '../capture/live-annotation';
 import type { EditingNote } from '../hooks/use-live-annotation-pass';
@@ -20,7 +19,7 @@ import type {
   LiveAnnotationTouchTool,
 } from '../storage/live-annotation-session';
 import { Button } from './ui';
-import { FORM_CONTROL_CLASS } from './ui/form-control';
+import { LiveAnnotationNote } from './LiveAnnotationNote';
 
 const EXCLUDED_SELECTOR = '[data-bugpin-exclude]';
 const PIN_SIZE = 24;
@@ -168,7 +167,6 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   children,
 }) => {
   const rootRef = useRef<HTMLElement | null>(null);
-  const noteInputRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<Drag | null>(null);
   const [hover, setHover] = useState<Box | null>(null);
   const [draftBox, setDraftBox] = useState<Box | null>(null);
@@ -374,14 +372,9 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
     };
   }, [picking, isTouch, touchTool, preferredAttributes, pickElement]);
 
-  const editingIndex = editing?.index ?? null;
-  useEffect(() => {
-    if (editingIndex !== null) noteInputRef.current?.focus();
-  }, [editingIndex]);
-
-  const handleNoteKeyDown = (event: JSX.TargetedKeyboardEvent<HTMLInputElement>) => {
+  const handleNoteKeyDown = (event: JSX.TargetedKeyboardEvent<HTMLTextAreaElement>) => {
     event.stopPropagation();
-    if (event.key === 'Enter' && !event.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       onCommitNote();
     } else if (event.key === 'Escape') {
@@ -478,16 +471,18 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
             data-live-annotation-ui
             data-live-annotation-note
             class="pointer-events-auto fixed flex items-center gap-1 rounded-lg border border-solid border-border bg-background p-1 text-foreground shadow-lg"
-            style={{ left: `${noteAt.x}px`, top: `${noteAt.y}px`, width: `${noteAt.width}px` }}
+            style={{
+              left: `${noteAt.x}px`,
+              top: `${noteAt.y}px`,
+              width: `${noteAt.width}px`,
+              // Shift a growing note upward only when it would cross the bottom margin.
+              transform: `translateY(min(0px, calc(${view.height * view.scale - VIEWPORT_MARGIN - noteAt.y}px - 100%)))`,
+            }}
             onKeyUp={(event) => event.stopPropagation()}
           >
-            <input
-              ref={noteInputRef}
-              type="text"
-              class={cn(FORM_CONTROL_CLASS, 'h-8 min-w-0 flex-1 text-sm')}
-              aria-label={t('liveAnnotation.note.label', { number: editing.index + 1 })}
-              placeholder={t('liveAnnotation.note.placeholder')}
-              maxLength={PAGE_MARK_LIMITS.maxNoteLength}
+            <LiveAnnotationNote
+              number={editing.index + 1}
+              screenHeight={view.height * view.scale}
               value={editing.draft}
               onInput={(event) => onDraftChange(event.currentTarget.value)}
               onKeyDown={handleNoteKeyDown}

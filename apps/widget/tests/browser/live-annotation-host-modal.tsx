@@ -131,7 +131,8 @@ async function setUp() {
     const { left, top, width, height } = element.getBoundingClientRect();
     return { left, top, width, height };
   };
-  const noteInput = () => root.querySelector<HTMLInputElement>('[data-live-annotation-note] input');
+  const noteInput = () =>
+    root.querySelector<HTMLTextAreaElement>('[data-live-annotation-note] textarea');
 
   Object.assign(window, {
     liveAnnotationCheck: {
@@ -187,6 +188,7 @@ async function setUp() {
         layer: layer(),
         pins: root.querySelectorAll('[data-live-annotation-pin]').length,
         note: noteInput()?.value ?? null,
+        noteHeight: noteInput()?.offsetHeight ?? 0,
         noteFocused: !!noteInput() && root.activeElement === noteInput(),
         hostModal: dialog.open && dialog.matches(':modal'),
         hostFocused: document.activeElement === hostButton,

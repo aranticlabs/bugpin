@@ -193,7 +193,7 @@ async function placeMark(element: Element) {
     );
   }
   await settle();
-  const input = container.querySelector('[data-live-annotation-note] input');
+  const input = container.querySelector('[data-live-annotation-note] textarea');
   input?.dispatchEvent(
     new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
   );

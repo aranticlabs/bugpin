@@ -26,6 +26,7 @@ interface LiveAnnotationState {
   layer: string | undefined;
   pins: number;
   note: string | null;
+  noteHeight: number;
   noteFocused: boolean;
   hostModal: boolean;
   hostFocused: boolean;
@@ -240,6 +241,16 @@ async function driveLiveAnnotationMarkUnderHostModal(page: Page, touch: boolean)
     step('Element mark in the host dialog')
   );
   await page.keyboard.type('Total is wrong');
+  const singleLineHeight = (await check.state()).noteHeight;
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('Tax is missing');
+  const multiline = await check.state();
+  expectState(
+    multiline,
+    { note: 'Total is wrong\nTax is missing', noteFocused: true },
+    step('Shift+Enter adds a line')
+  );
+  if (multiline.noteHeight <= singleLineHeight) throw new Error(step('Note did not grow'));
   await page.keyboard.press('Enter');
   await page.waitForTimeout(50);
   expectState(
@@ -269,7 +280,7 @@ async function driveLiveAnnotationMarkUnderHostModal(page: Page, touch: boolean)
   await press(await check.center('Done'));
   const marks = JSON.stringify(await check.captured());
   const expected = JSON.stringify([
-    { testAttribute: 'data-testid=host-label', note: 'Total is wrong' },
+    { testAttribute: 'data-testid=host-label', note: 'Total is wrong\nTax is missing' },
     { testAttribute: 'data-testid=option-2', note: 'Wrong option' },
   ]);
   if (marks !== expected)

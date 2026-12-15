@@ -128,7 +128,9 @@ async function placeMark(element: Element, note?: string) {
     );
   }
   await settle();
-  const input = container.querySelector('[data-live-annotation-note] input') as HTMLInputElement;
+  const input = container.querySelector(
+    '[data-live-annotation-note] textarea'
+  ) as HTMLTextAreaElement;
   if (note) {
     input.value = note;
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
