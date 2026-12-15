@@ -113,7 +113,7 @@ function pageElement(box: Box, testId: string): HTMLElement {
   return element;
 }
 
-async function placeMark(element: Element, note?: string) {
+async function placeMark(element: Element, note = 'Check this element') {
   for (const type of ['pointerdown', 'pointerup']) {
     element.dispatchEvent(
       new window.PointerEvent(type, {

@@ -10,6 +10,7 @@ interface LiveAnnotationNoteProps {
   value: string;
   disabled?: boolean;
   onInput: JSX.GenericEventHandler<HTMLTextAreaElement>;
+  onBlur?: JSX.FocusEventHandler<HTMLTextAreaElement>;
   onChange?: JSX.GenericEventHandler<HTMLTextAreaElement>;
   onKeyDown?: JSX.KeyboardEventHandler<HTMLTextAreaElement>;
   screenHeight?: number;
@@ -43,12 +44,14 @@ export function LiveAnnotationNote({
     <textarea
       ref={ref}
       rows={1}
+      required
       class={cn(
         FORM_CONTROL_CLASS,
         'min-h-8 min-w-0 resize-none py-1 leading-5',
-        screenHeight !== undefined && 'flex-1'
+        screenHeight !== undefined &&
+          'min-h-10 rounded-t-xl border-transparent bg-transparent py-2 focus:border-transparent focus:ring-0'
       )}
-      style={{ maxHeight: Math.min(140, (screenHeight ?? Infinity) - 28) }}
+      style={{ maxHeight: 140 }}
       aria-label={t('liveAnnotation.note.label', { number })}
       placeholder={t('liveAnnotation.note.placeholder')}
       maxLength={PAGE_MARK_LIMITS.maxNoteLength}

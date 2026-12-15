@@ -112,7 +112,8 @@ const en = {
   'liveAnnotation.bar.tooLarge':
     'Your marks and notes are kept. The screenshot is {size}MB (max. {limit}MB) even at the lowest resolution.',
   'liveAnnotation.note.label': 'Note for mark {number}',
-  'liveAnnotation.note.placeholder': 'Add a note (optional)',
+  'liveAnnotation.note.placeholder': 'Add a note',
+  'liveAnnotation.note.shortcuts': 'Enter to save\nShift+Enter for a new line',
   'liveAnnotation.note.save': 'Save note',
   'liveAnnotation.note.delete': 'Delete mark',
   'liveAnnotation.pin.label': 'Mark {number}',

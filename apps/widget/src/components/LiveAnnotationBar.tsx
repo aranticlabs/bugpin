@@ -45,6 +45,7 @@ interface LiveAnnotationBarProps {
   mode: LiveAnnotationMode;
   touchTool: LiveAnnotationTouchTool;
   markCount: number;
+  noteIncomplete: boolean;
   maxMarks: number;
   suspended: boolean;
   suspendedPath: string;
@@ -166,6 +167,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
   mode,
   touchTool,
   markCount,
+  noteIncomplete,
   maxMarks,
   suspended,
   suspendedPath,
@@ -328,7 +330,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
         >
           <Button
             class="h-9 gap-1.5 px-3 text-sm"
-            disabled={markCount === 0 || suspended}
+            disabled={markCount === 0 || suspended || noteIncomplete}
             onClick={onDone}
           >
             <Check class="w-4 h-4" aria-hidden="true" />
@@ -414,7 +416,7 @@ export const LiveAnnotationBar: FunctionComponent<LiveAnnotationBarProps> = ({
           <div class="mt-1.5 flex gap-1.5">
             <Button
               class="h-7 px-2.5 text-xs"
-              disabled={markCount === 0 || suspended}
+              disabled={markCount === 0 || suspended || noteIncomplete}
               onClick={onRetry}
             >
               {t('liveAnnotation.bar.tryAgain')}

@@ -60,11 +60,11 @@ describe('Live annotation passes', () => {
     expect(nextPassMarkCap(media(25, 25, 25, 25))).toBe(0);
   });
 
-  it('sets a note within the note limit and removes a blank one', () => {
+  it('sets a note within the note limit and rejects a blank replacement', () => {
     const edited = setMarkNote(pageMarks(2), 2, 'x'.repeat(600));
     expect(edited.marks[1].note).toHaveLength(500);
     expect(edited.marks[0]).not.toHaveProperty('note');
-    expect(setMarkNote(edited, 2, '  ').marks[1]).not.toHaveProperty('note');
+    expect(setMarkNote(edited, 2, '  ')).toBe(edited);
   });
 
   it('deletes a mark and numbers the rest from 1, or the pass with its last mark', () => {

@@ -1,12 +1,13 @@
 import { ComponentChildren, FunctionComponent, JSX } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { Check, Trash2 } from 'lucide-preact';
+import { Trash2 } from 'lucide-preact';
 import { describeElement } from '../capture/element-selector';
 import { boxBetween, boxOf, movedPastThreshold, type LiveMark } from '../capture/live-annotation';
 import type { EditingNote } from '../hooks/use-live-annotation-pass';
 import { useVisualViewport } from '../hooks/use-visual-viewport';
 import {
   closestAcrossShadow,
+  distanceOutside,
   pageElementAtPoint,
   type Box,
   type VisualViewportBox,
@@ -18,13 +19,14 @@ import type {
   LiveAnnotationMode,
   LiveAnnotationTouchTool,
 } from '../storage/live-annotation-session';
-import { Button } from './ui';
+import { Button, Tooltip } from './ui';
 import { LiveAnnotationNote } from './LiveAnnotationNote';
 
 const EXCLUDED_SELECTOR = '[data-bugpin-exclude]';
 const PIN_SIZE = 24;
 const NOTE_WIDTH = 280;
-const NOTE_HEIGHT = 44;
+// Reserve the fully expanded field, action row and two lines of shortcut text.
+const NOTE_WITH_TOOLTIP_HEIGHT = 240;
 const VIEWPORT_MARGIN = 8;
 const ROOT_CLASS =
   'fixed inset-0 z-top m-0 h-full max-h-none w-full max-w-none overflow-visible border-0 bg-transparent p-0 backdrop:pointer-events-none backdrop:bg-transparent';
@@ -109,7 +111,7 @@ function notePosition(rect: Box, view: VisualViewportBox): Point & { width: numb
       VIEWPORT_MARGIN,
       width - noteWidth - VIEWPORT_MARGIN
     ),
-    y: clamp(y, VIEWPORT_MARGIN, view.height * scale - NOTE_HEIGHT - VIEWPORT_MARGIN),
+    y: clamp(y, VIEWPORT_MARGIN, view.height * scale - VIEWPORT_MARGIN),
     width: noteWidth,
   };
 }
@@ -169,6 +171,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   const rootRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [hover, setHover] = useState<Box | null>(null);
+  const [preview, setPreview] = useState<LiveMark | null>(null);
   const [draftBox, setDraftBox] = useState<Box | null>(null);
   const [shields, setShields] = useState<Box[]>([]);
   const onPlaceMarkRef = useRef(onPlaceMark);
@@ -245,6 +248,40 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
     };
   }, [picking, marks.length]);
 
+  const previewMarks = useRef<readonly LiveMark[]>([]);
+  previewMarks.current = isTouch || editing || marksHidden ? [] : marks;
+
+  // Register before the Mark mode listener stops propagation, including inside host dialogs.
+  useLayoutEffect(() => {
+    const hide = () => setPreview(null);
+    const previewAt = (event: PointerEvent) => {
+      const available = previewMarks.current;
+      if (!available.length || dragRef.current || event.buttons || event.pointerType === 'touch') {
+        hide();
+        return;
+      }
+      const target = event.composedPath()[0];
+      const pin = target instanceof HTMLElement && target.getAttribute('data-live-annotation-pin');
+      const mark = pin
+        ? available[Number(pin) - 1]
+        : !isLiveAnnotationUiEvent(event) &&
+          available.find(
+            ({ rect, note }) => note && distanceOutside(rect, event.clientX, event.clientY) === 0
+          );
+      setPreview(mark && mark.note ? mark : null);
+    };
+    window.addEventListener('pointermove', previewAt, true);
+    window.addEventListener('blur', hide);
+    document.addEventListener('pointerleave', hide);
+    return () => {
+      window.removeEventListener('pointermove', previewAt, true);
+      window.removeEventListener('blur', hide);
+      document.removeEventListener('pointerleave', hide);
+    };
+  }, []);
+
+  useLayoutEffect(() => setPreview(null), [marks, mode, marksHidden, editing?.index]);
+
   useEffect(() => {
     if (!picking) return;
     const allowsBox = !isTouch || touchTool === 'box';
@@ -270,6 +307,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
       if (isLiveAnnotationUiEvent(event)) return;
       stopEvent(event);
       if (event.button !== 0 || !event.isPrimary) return;
+      setPreview(null);
       dragRef.current = {
         pointerId: event.pointerId,
         start: { x: event.clientX, y: event.clientY },
@@ -384,7 +422,8 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
   };
 
   const editedMark = editing && !marksHidden ? marks[editing.index] : undefined;
-  const noteAt = editedMark ? notePosition(editedMark.rect, view) : null;
+  const activeMark = marksHidden ? null : (editedMark ?? preview);
+  const noteAt = activeMark ? notePosition(activeMark.rect, view) : null;
   const screenMoved = view.left !== 0 || view.top !== 0 || view.scale !== 1;
 
   const content = (
@@ -394,7 +433,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
           key={`shield-${index}`}
           data-live-annotation-shield
           aria-hidden="true"
-          class="pointer-events-auto fixed bg-transparent"
+          class="pointer-events-auto fixed cursor-pointer bg-transparent"
           style={boxStyle(box)}
         />
       ))}
@@ -432,7 +471,7 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
                 data-live-annotation-ui
                 data-live-annotation-pin={number}
                 aria-label={t('liveAnnotation.pin.label', { number })}
-                title={mark.note}
+                aria-description={mark.note}
                 class="pointer-events-auto fixed flex items-center justify-center rounded-full border-2 border-solid border-white bg-brand p-0 text-xs font-semibold text-white shadow-md cursor-pointer"
                 style={{
                   left: `${pin.x}px`,
@@ -465,49 +504,84 @@ export const LiveAnnotationLayer: FunctionComponent<LiveAnnotationLayerProps> = 
             : undefined
         }
       >
-        {editing && editedMark && noteAt && (
+        {children}
+        {noteAt && (
           <div
             data-bugpin-exclude
             data-live-annotation-ui
-            data-live-annotation-note
-            class="pointer-events-auto fixed flex items-center gap-1 rounded-lg border border-solid border-border bg-background p-1 text-foreground shadow-lg"
+            data-live-annotation-note={editing ? '' : undefined}
+            data-live-annotation-preview={editing ? undefined : ''}
+            class={cn(
+              'fixed z-top flex flex-col rounded-xl border border-solid border-border bg-background text-foreground shadow-lg',
+              editing ? 'pointer-events-auto focus-within:border-ring' : 'pointer-events-none'
+            )}
             style={{
               left: `${noteAt.x}px`,
               top: `${noteAt.y}px`,
               width: `${noteAt.width}px`,
+              maxHeight: `${view.height * view.scale - 2 * VIEWPORT_MARGIN}px`,
               // Shift a growing note upward only when it would cross the bottom margin.
               transform: `translateY(min(0px, calc(${view.height * view.scale - VIEWPORT_MARGIN - noteAt.y}px - 100%)))`,
             }}
             onKeyUp={(event) => event.stopPropagation()}
           >
-            <LiveAnnotationNote
-              number={editing.index + 1}
-              screenHeight={view.height * view.scale}
-              value={editing.draft}
-              onInput={(event) => onDraftChange(event.currentTarget.value)}
-              onKeyDown={handleNoteKeyDown}
-            />
-            <Button
-              size="icon"
-              variant="ghost"
-              class="h-8 w-8"
-              aria-label={t('liveAnnotation.note.save')}
-              onClick={onCommitNote}
-            >
-              <Check class="h-4 w-4" />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              class="h-8 w-8"
-              aria-label={t('liveAnnotation.note.delete')}
-              onClick={() => onDeleteMark(editing.index)}
-            >
-              <Trash2 class="h-4 w-4" />
-            </Button>
+            {editing ? (
+              <>
+                <LiveAnnotationNote
+                  number={editing.index + 1}
+                  screenHeight={view.height * view.scale}
+                  value={editing.draft}
+                  onInput={(event) => onDraftChange(event.currentTarget.value)}
+                  onKeyDown={handleNoteKeyDown}
+                />
+                <div class="flex shrink-0 items-center justify-between border-t border-solid border-border p-1.5">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    aria-label={t('liveAnnotation.note.delete')}
+                    title={t('liveAnnotation.note.delete')}
+                    onClick={() => onDeleteMark(editing.index)}
+                  >
+                    <Trash2 class="h-4 w-4" />
+                  </Button>
+                  <Tooltip
+                    content={t('liveAnnotation.note.shortcuts')}
+                    side={
+                      noteAt.y + NOTE_WITH_TOOLTIP_HEIGHT <= view.height * view.scale
+                        ? 'bottom'
+                        : 'top'
+                    }
+                    align="end"
+                    disabled={isTouch}
+                  >
+                    <Button
+                      size="sm"
+                      class="gap-1.5 rounded-md"
+                      disabled={!editing.draft.trim()}
+                      onClick={onCommitNote}
+                      aria-label={t('liveAnnotation.note.save')}
+                    >
+                      {t('liveAnnotation.note.save')}
+                      {!isTouch && (
+                        <span aria-hidden="true" class="text-sm leading-none opacity-75">
+                          ↵
+                        </span>
+                      )}
+                    </Button>
+                  </Tooltip>
+                </div>
+              </>
+            ) : (
+              <div
+                class="overflow-hidden whitespace-pre-wrap break-words px-3 py-2 text-sm leading-5"
+                role="tooltip"
+              >
+                {preview?.note}
+              </div>
+            )}
           </div>
         )}
-        {children}
       </div>
     </>
   );

@@ -115,7 +115,8 @@ const ptBR: WidgetCatalog = {
   'liveAnnotation.bar.tooLarge':
     'Suas marcações e notas foram mantidas. A captura de tela tem {size} MB (máx. {limit} MB) mesmo na menor resolução.',
   'liveAnnotation.note.label': 'Nota da marcação {number}',
-  'liveAnnotation.note.placeholder': 'Adicione uma nota (opcional)',
+  'liveAnnotation.note.placeholder': 'Adicione uma nota',
+  'liveAnnotation.note.shortcuts': 'Enter para salvar\nShift+Enter para uma nova linha',
   'liveAnnotation.note.save': 'Salvar nota',
   'liveAnnotation.note.delete': 'Excluir marcação',
   'liveAnnotation.pin.label': 'Marcação {number}',

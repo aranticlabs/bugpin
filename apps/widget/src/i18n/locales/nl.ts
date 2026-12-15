@@ -116,7 +116,8 @@ const nl: WidgetCatalog = {
   'liveAnnotation.bar.tooLarge':
     'Je markeringen en notities blijven bewaard. De schermafbeelding is zelfs bij de laagste resolutie {size}MB (max. {limit}MB).',
   'liveAnnotation.note.label': 'Notitie bij markering {number}',
-  'liveAnnotation.note.placeholder': 'Notitie toevoegen (optioneel)',
+  'liveAnnotation.note.placeholder': 'Notitie toevoegen',
+  'liveAnnotation.note.shortcuts': 'Enter om op te slaan\nShift+Enter voor een nieuwe regel',
   'liveAnnotation.note.save': 'Notitie opslaan',
   'liveAnnotation.note.delete': 'Markering verwijderen',
   'liveAnnotation.pin.label': 'Markering {number}',

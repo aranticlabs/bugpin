@@ -106,7 +106,8 @@ const zh: WidgetCatalog = {
   'liveAnnotation.bar.tooLarge':
     '标记和备注已保留。即使使用最低分辨率，截图仍为 {size}MB（上限 {limit}MB）。',
   'liveAnnotation.note.label': '标记 {number} 的备注',
-  'liveAnnotation.note.placeholder': '添加备注（可选）',
+  'liveAnnotation.note.placeholder': '添加备注',
+  'liveAnnotation.note.shortcuts': '按 Enter 保存\n按 Shift+Enter 换行',
   'liveAnnotation.note.save': '保存备注',
   'liveAnnotation.note.delete': '删除标记',
   'liveAnnotation.pin.label': '标记 {number}',

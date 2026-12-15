@@ -115,7 +115,8 @@ const fr: WidgetCatalog = {
   'liveAnnotation.bar.tooLarge':
     "Vos marques et notes sont conservées. La capture d'écran fait {size} Mo (max. {limit} Mo) même à la résolution la plus basse.",
   'liveAnnotation.note.label': 'Note de la marque {number}',
-  'liveAnnotation.note.placeholder': 'Ajouter une note (facultatif)',
+  'liveAnnotation.note.placeholder': 'Ajouter une note',
+  'liveAnnotation.note.shortcuts': 'Entrée pour enregistrer\nMaj+Entrée pour aller à la ligne',
   'liveAnnotation.note.save': 'Enregistrer la note',
   'liveAnnotation.note.delete': 'Supprimer la marque',
   'liveAnnotation.pin.label': 'Marque {number}',

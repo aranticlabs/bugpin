@@ -102,6 +102,7 @@ const PassCard: FunctionComponent<{
   onDismissOversized,
 }) => {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [draft, setDraft] = useState<{ number: number; text: string } | null>(null);
   const path = pagePath(pass.pageMarks.page.url);
   const deleteMark = (number: number) => {
     const next = removeMark(pass.pageMarks, number);
@@ -207,22 +208,21 @@ const PassCard: FunctionComponent<{
               <div class="min-w-0 flex-1 flex flex-col gap-1">
                 <LiveAnnotationNote
                   number={mark.number}
-                  value={mark.note ?? ''}
+                  value={draft?.number === mark.number ? draft.text : (mark.note ?? '')}
                   disabled={disabled}
                   onInput={(event) =>
-                    onChangeMarks(
-                      pass.id,
-                      setMarkNote(pass.pageMarks, mark.number, event.currentTarget.value),
-                      false
-                    )
+                    setDraft({ number: mark.number, text: event.currentTarget.value })
                   }
-                  onChange={(event) =>
-                    onChangeMarks(
-                      pass.id,
-                      setMarkNote(pass.pageMarks, mark.number, event.currentTarget.value),
-                      true
-                    )
-                  }
+                  onChange={(event) => {
+                    const next = setMarkNote(
+                      pass.pageMarks,
+                      mark.number,
+                      event.currentTarget.value
+                    );
+                    setDraft(null);
+                    if (next !== pass.pageMarks) onChangeMarks(pass.id, next, true);
+                  }}
+                  onBlur={() => setDraft(null)}
                 />
                 <span class="truncate text-xs text-muted-foreground" title={markTarget(mark)}>
                   {markTarget(mark)}

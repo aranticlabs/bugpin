@@ -35,7 +35,7 @@ interface LiveAnnotationPassProps {
 }
 
 // Widget UI is excluded, so it inherits a normal cursor.
-const CROSSHAIR_CSS = '*{cursor:crosshair!important}[data-bugpin-exclude]{cursor:auto!important}';
+const PICK_CURSOR_CSS = '*{cursor:pointer!important}[data-bugpin-exclude]{cursor:auto!important}';
 
 function isCoarsePointer(): boolean {
   try {
@@ -93,22 +93,20 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
   const layerIsModal = picking && hostModalOpen;
   useInertBarPresses(barRef, layerIsModal, !capturing);
 
-  // A crosshair over the page shows that a click places a mark. It is an adopted stylesheet of its
-  // own, so no host element or attribute changes; without constructable stylesheets there is no
-  // crosshair. It is gone in Interact mode, while suspended, and before the capture starts.
-  const crosshair = picking && !isTouch && !capturing;
-  const removeCrosshairRef = useRef(() => undefined as void);
-  /** Changes with every capture, so a failed capture brings the crosshair back */
+  // Adopt a separate sheet so picking never mutates host elements or attributes.
+  const showPickCursor = picking && !isTouch && !capturing;
+  const removePickCursorRef = useRef(() => undefined as void);
+  /** Changes with every capture, so a failed capture brings the pointer back */
   const [captureAttempt, setCaptureAttempt] = useState(0);
   useEffect(() => {
-    if (!crosshair) return;
+    if (!showPickCursor) return;
     const removers = [document, ...hostShadowRoots()].map((root) =>
-      adoptStylesheet(root, CROSSHAIR_CSS, { fallback: false })
+      adoptStylesheet(root, PICK_CURSOR_CSS, { fallback: false })
     );
     const remove = () => removers.splice(0).forEach((removeSheet) => removeSheet());
-    removeCrosshairRef.current = remove;
+    removePickCursorRef.current = remove;
     return remove;
-  }, [crosshair, captureAttempt]);
+  }, [showPickCursor, captureAttempt]);
 
   const capturingRef = useRef(false);
   const suspendedRef = useRef(pass.suspended);
@@ -122,7 +120,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
       lastCaptureRef.current = options;
       // Unmounting the pass UI keeps the bar, pins and highlights out of the screenshot.
       capturingRef.current = true;
-      removeCrosshairRef.current();
+      removePickCursorRef.current();
       setCaptureAttempt((attempt) => attempt + 1);
       setCapturing(true);
       let finished = false;
@@ -167,6 +165,7 @@ export const LiveAnnotationPass: FunctionComponent<LiveAnnotationPassProps> = ({
         mode={pass.mode}
         touchTool={pass.touchTool}
         markCount={pass.marks.length}
+        noteIncomplete={!!pass.editing && !pass.editing.draft.trim()}
         maxMarks={cap}
         suspended={pass.suspended}
         suspendedPath={pass.suspendedPath}

@@ -193,7 +193,13 @@ async function placeMark(element: Element) {
     );
   }
   await settle();
-  const input = container.querySelector('[data-live-annotation-note] textarea');
+  const input = container.querySelector<HTMLTextAreaElement>(
+    '[data-live-annotation-note] textarea'
+  );
+  if (input) {
+    input.value = 'Check this element';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  }
   input?.dispatchEvent(
     new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
   );
@@ -367,6 +373,7 @@ describe('the report mark limit', () => {
       mode: 'mark',
       touchTool: 'element',
       marks: Array.from({ length: 25 }, (_, index) => ({
+        note: 'Check area',
         rect: { left: index, top: 10, width: 5, height: 5 },
       })),
     } as Parameters<typeof liveAnnotationSession.save>[1]);
@@ -389,6 +396,7 @@ describe('the report mark limit', () => {
       mode: 'mark',
       touchTool: 'element',
       marks: Array.from({ length: 8 }, (_, index) => ({
+        note: 'Check area',
         rect: { left: index, top: 10, width: 5, height: 5 },
       })),
     } as Parameters<typeof liveAnnotationSession.save>[1]);

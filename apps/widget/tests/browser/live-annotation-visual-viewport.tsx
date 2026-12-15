@@ -232,7 +232,18 @@ async function setUp() {
       barOnScreen: () => onScreen(bar()) && keepsScreenSize(bar()),
       noteOnScreen: () => {
         const note = root.querySelector<HTMLElement>('[data-live-annotation-note]');
-        return note ? onScreen(note) && keepsScreenSize(note) : null;
+        if (!note) return null;
+        const field = note.querySelector('textarea')?.getBoundingClientRect();
+        const actions = Array.from(note.querySelectorAll('button'));
+        return (
+          onScreen(note) &&
+          keepsScreenSize(note) &&
+          !!field &&
+          actions.length === 2 &&
+          actions.every(
+            (button) => onScreen(button) && button.getBoundingClientRect().top >= field.bottom
+          )
+        );
       },
       pins: () => root.querySelectorAll('[data-live-annotation-pin]').length,
       /** Whether the first pin sits on the corner of the element to mark, as the layer puts it */

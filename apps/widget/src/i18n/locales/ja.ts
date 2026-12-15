@@ -113,7 +113,8 @@ const ja: WidgetCatalog = {
   'liveAnnotation.bar.tooLarge':
     'マークとメモは保持されています。最も低い解像度でもスクリーンショットは{size}MBです（上限: {limit}MB）。',
   'liveAnnotation.note.label': 'マーク{number}のメモ',
-  'liveAnnotation.note.placeholder': 'メモを追加（任意）',
+  'liveAnnotation.note.placeholder': 'メモを追加',
+  'liveAnnotation.note.shortcuts': 'Enter で保存\nShift+Enter で改行',
   'liveAnnotation.note.save': 'メモを保存',
   'liveAnnotation.note.delete': 'マークを削除',
   'liveAnnotation.pin.label': 'マーク{number}',

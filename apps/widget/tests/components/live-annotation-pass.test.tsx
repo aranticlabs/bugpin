@@ -110,6 +110,11 @@ async function typeNote(text: string) {
   await settle();
 }
 
+async function saveNote() {
+  await typeNote('Check this area');
+  key('Enter', noteInput() as HTMLTextAreaElement);
+}
+
 async function renderPass(
   props: Partial<{ initial: PersistedLiveAnnotationPass | null; maxMarks: number }> = {}
 ) {
@@ -206,9 +211,9 @@ describe('marking bar', () => {
   it('asks before Clear removes every mark and keeps them on Keep marks or Escape', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await clickAt(100, 100, document.body, 140, 140);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     const row = () => container.querySelector('[data-live-annotation-row="clear"]');
     expect(button(t('liveAnnotation.bar.clear')).getAttribute('aria-label')).toBe(
       t('liveAnnotation.bar.clear')
@@ -247,7 +252,7 @@ describe('marking bar', () => {
   it('asks before Cancel or Escape discards a pass with marks', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     const row = () => container.querySelector('[data-live-annotation-row="discard"]');
 
     press(t('liveAnnotation.bar.cancel'));
@@ -289,7 +294,7 @@ describe('marking bar', () => {
     expect(hint()?.textContent).toBe(t('liveAnnotation.bar.markHint'));
   });
 
-  it('adds a crosshair stylesheet in Mark mode only and removes it when the pass ends', async () => {
+  it('adds a pointer cursor stylesheet in Mark mode only and removes it when the pass ends', async () => {
     const realSheet = globalThis.CSSStyleSheet;
     globalThis.CSSStyleSheet = window.CSSStyleSheet;
     const shadowHost = document.body.appendChild(document.createElement('div'));
@@ -297,51 +302,51 @@ describe('marking bar', () => {
     for (const root of [document, shadow]) {
       (root as Document).adoptedStyleSheets = [];
     }
-    const crosshairs = (root: Document | ShadowRoot) =>
+    const pickCursorSheets = (root: Document | ShadowRoot) =>
       root.adoptedStyleSheets.filter((sheet) =>
-        Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('crosshair'))
+        Array.from(sheet.cssRules).some((rule) => /cursor:\s*pointer/.test(rule.cssText))
       ).length;
 
     try {
       await renderPass();
-      expect(crosshairs(document)).toBe(1);
-      expect(crosshairs(shadow)).toBe(1);
+      expect(pickCursorSheets(document)).toBe(1);
+      expect(pickCursorSheets(shadow)).toBe(1);
       expect(shadowHost.getAttribute('style')).toBeNull();
 
       key('i');
       await settle();
-      expect(crosshairs(document)).toBe(0);
-      expect(crosshairs(shadow)).toBe(0);
+      expect(pickCursorSheets(document)).toBe(0);
+      expect(pickCursorSheets(shadow)).toBe(0);
 
       key('i');
       await settle();
-      expect(crosshairs(document)).toBe(1);
+      expect(pickCursorSheets(document)).toBe(1);
 
-      // Suspended on another URL, the page is not marked, so it has no crosshair.
+      // Suspended on another URL, the page is not marked, so it has no pointer cursor.
       await clickAt(10, 10, document.body, 40, 40);
-      key('Enter', noteInput() as HTMLTextAreaElement);
+      await saveNote();
       window.history.pushState({}, '', '/cart');
       await settle();
-      expect(crosshairs(document)).toBe(0);
+      expect(pickCursorSheets(document)).toBe(0);
       window.history.pushState({}, '', '/checkout');
       await settle();
-      expect(crosshairs(document)).toBe(1);
+      expect(pickCursorSheets(document)).toBe(1);
 
       // The capture starts without it, and a failed capture brings it back.
       const atCapture: number[] = [];
       onCapture.mockImplementation(async () => {
-        atCapture.push(crosshairs(document), crosshairs(shadow));
+        atCapture.push(pickCursorSheets(document), pickCursorSheets(shadow));
         return false;
       });
       press(t('liveAnnotation.bar.done'));
       await settle();
       expect(atCapture).toEqual([0, 0]);
-      expect(crosshairs(document)).toBe(1);
+      expect(pickCursorSheets(document)).toBe(1);
 
       render(null, container);
       await settle();
-      expect(crosshairs(document)).toBe(0);
-      expect(crosshairs(shadow)).toBe(0);
+      expect(pickCursorSheets(document)).toBe(0);
+      expect(pickCursorSheets(shadow)).toBe(0);
     } finally {
       globalThis.CSSStyleSheet = realSheet;
     }
@@ -392,14 +397,14 @@ describe('marking bar', () => {
   it('closes an open row when marks change or Done runs', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     const row = () => container.querySelector('[data-live-annotation-row]');
 
     press(t('liveAnnotation.bar.clear'));
     await settle();
     await clickAt(100, 100, document.body, 140, 140);
     expect(row()).toBeNull();
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
 
     press(t('liveAnnotation.bar.cancel'));
     await settle();
@@ -414,7 +419,7 @@ describe('marking bar', () => {
     await settle();
     expect(row()).toBeNull();
     expect(noteInput()).not.toBeNull();
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
 
     // A failed capture brings the pass back without the stale row.
     press(t('liveAnnotation.bar.clear'));
@@ -427,7 +432,7 @@ describe('marking bar', () => {
     expect(pins()).toHaveLength(1);
   });
 
-  it('adds no crosshair and no style element without constructable stylesheets', async () => {
+  it('adds no pointer cursor and no style element without constructable stylesheets', async () => {
     const shadowHost = document.body.appendChild(document.createElement('div'));
     const shadow = shadowHost.attachShadow({ mode: 'open' });
     const headStyles = document.head.querySelectorAll('style').length;
@@ -437,7 +442,7 @@ describe('marking bar', () => {
     expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
     expect(document.head.querySelectorAll('style').length).toBe(headStyles);
     expect(shadow.querySelectorAll('style').length).toBe(0);
-    expect(document.documentElement.outerHTML).not.toContain('crosshair');
+    expect(document.documentElement.outerHTML).not.toMatch(/cursor:\s*pointer/);
   });
 
   it('keeps the shortcuts on host content that is not editable', async () => {
@@ -590,12 +595,13 @@ describe('desktop Mark mode', () => {
 
     await clickAt(110, 110, target, 115, 110);
     expect(pins()).toHaveLength(1);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
 
     await clickAt(200, 200, document.body, 206, 200);
     expect(pins()).toHaveLength(2);
 
+    await typeNote('Check this area');
     const [elementMark, regionMark] = await capturedMarks();
     expect(elementMark.element).toEqual({
       selector: '[data-testid="buy"]',
@@ -620,6 +626,7 @@ describe('desktop Mark mode', () => {
     await clickAt(45, 45);
     expect(pins()).toHaveLength(1);
 
+    await typeNote('Check this area');
     const [mark] = await capturedMarks();
     expect(mark.element).toBeUndefined();
     expect(mark.rect).toEqual({ left: 40, top: 40, width: 20, height: 10 });
@@ -671,6 +678,7 @@ describe('desktop Mark mode', () => {
     ]);
 
     await clickAt(100, 350, shield);
+    await typeNote('Check this area');
     const [mark] = await capturedMarks();
     expect(mark.target).toBe(frame);
     expect(mark.element?.tag).toBe('iframe');
@@ -710,7 +718,7 @@ describe('touch Mark mode', () => {
     })) as unknown as typeof window.matchMedia;
   });
 
-  it('says which mode a switch entered in touch wording, without a crosshair', async () => {
+  it('says which mode a switch entered in touch wording, without a pointer cursor', async () => {
     await renderPass();
     const hint = () => container.querySelector('[data-live-annotation-hint]')?.textContent;
 
@@ -720,7 +728,7 @@ describe('touch Mark mode', () => {
     press(t('liveAnnotation.bar.box'));
     await settle();
     expect(hint()).toBe(t('liveAnnotation.bar.markHintTouch'));
-    expect(document.head.innerHTML).not.toContain('crosshair');
+    expect(document.head.innerHTML).not.toMatch(/cursor:\s*pointer/);
   });
 
   it('splits Mark into Element and Box', async () => {
@@ -744,7 +752,7 @@ describe('touch Mark mode', () => {
     expect(pins()).toHaveLength(0);
     await clickAt(110, 110, target);
     expect(pins()).toHaveLength(1);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
 
     press(t('liveAnnotation.bar.box'));
     await settle();
@@ -760,6 +768,7 @@ describe('touch Mark mode', () => {
     pointer('pointerup', 360, 340);
     await settle();
 
+    await typeNote('Check this area');
     const [elementMark, boxMark] = await capturedMarks();
     expect(elementMark.element?.selector).toBe('[data-testid="buy"]');
     expect(boxMark.element).toBeUndefined();
@@ -789,6 +798,7 @@ describe('touch Box drags', () => {
     await settle();
 
     expect(pins()).toHaveLength(1);
+    await typeNote('Check this area');
     const [mark] = await capturedMarks();
     expect(mark.rect).toEqual({ left: 300, top: 300, width: 60, height: 40 });
   });
@@ -818,7 +828,7 @@ describe('scroll hint on touch', () => {
     // Element mode places an element mark with a tap.
     await clickAt(20, 20, target);
     expect(pins()).toHaveLength(1);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
 
     press(t('liveAnnotation.bar.box'));
     await settle();
@@ -852,7 +862,7 @@ describe('Try again after an oversized capture', () => {
   it('is disabled while the pass is suspended and enabled again on return', async () => {
     await oversizedPass({ sizeMb: 12, limitMb: 10 });
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
 
     window.history.pushState({}, '', '/cart');
     await settle();
@@ -870,7 +880,7 @@ describe('Try again after an oversized capture', () => {
   it('is disabled once Undo or Clear leaves no marks', async () => {
     await oversizedPass({ sizeMb: 12, limitMb: 10 });
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     expect(button(t('liveAnnotation.bar.tryAgain')).disabled).toBe(false);
 
     press(t('liveAnnotation.bar.undo'));
@@ -882,7 +892,7 @@ describe('Try again after an oversized capture', () => {
   it('does not follow a declined link on a retry after Stay', async () => {
     await oversizedPass(null);
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     const link = document.body.appendChild(document.createElement('a'));
@@ -910,7 +920,7 @@ describe('Try again after an oversized capture', () => {
   it('does not follow a link dismissed with Escape on a retry', async () => {
     await oversizedPass(null);
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     const link = document.body.appendChild(document.createElement('a'));
@@ -939,7 +949,7 @@ describe('Try again after an oversized capture', () => {
   it('keeps the link of Capture first for the retry', async () => {
     await oversizedPass(null);
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     const link = document.body.appendChild(document.createElement('a'));
@@ -963,7 +973,7 @@ describe('Try again after an oversized capture', () => {
   it('keeps the link of Capture first when Keep marks closes a confirmation row', async () => {
     await oversizedPass(null);
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     const link = document.body.appendChild(document.createElement('a'));
@@ -993,7 +1003,7 @@ describe('Space on host controls', () => {
   it('lets Space activate a focused host control and blocks it elsewhere', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
 
     const hostButton = document.body.appendChild(document.createElement('button'));
@@ -1011,7 +1021,7 @@ describe('Space on host controls', () => {
   it('keeps Space from scrolling when the page leaves it unhandled on an ARIA control', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
     const tab = document.body.appendChild(document.createElement('div'));
     tab.setAttribute('role', 'tab');
@@ -1032,7 +1042,7 @@ describe('Space on host controls', () => {
   it('treats only content that is actually editable as text entry', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
     const tab = document.body.appendChild(document.createElement('div'));
     tab.setAttribute('role', 'tab');
@@ -1259,44 +1269,57 @@ describe('visual viewport', () => {
 });
 
 describe('notes', () => {
-  it('saves a note with Enter and keeps an empty one as no note', async () => {
+  it('requires text for Save, Enter and Done and never stores a blank draft', async () => {
     await renderPass();
-
     await clickAt(10, 10, document.body, 40, 40);
+    expect(button(t('liveAnnotation.note.save')).disabled).toBe(true);
+    await typeNote('  \n  ');
+    expect(button(t('liveAnnotation.note.save')).disabled).toBe(true);
+    expect(button(t('liveAnnotation.bar.done')).disabled).toBe(true);
+    key('Enter', noteInput() as HTMLTextAreaElement);
+    press(t('liveAnnotation.bar.done'));
+    await settle();
     expect(noteInput()).not.toBeNull();
+    expect(onCapture).not.toHaveBeenCalled();
+    expect(liveAnnotationSession.load('proj_key')?.marks).toEqual([]);
+
     await typeNote('  Total is wrong  ');
+    expect(button(t('liveAnnotation.note.save')).disabled).toBe(false);
     key('Enter', noteInput() as HTMLTextAreaElement);
     await settle();
     expect(noteInput()).toBeNull();
-
-    await clickAt(100, 100, document.body, 140, 140);
+    pins()[0].click();
+    await settle();
+    await typeNote('  ');
     key('Enter', noteInput() as HTMLTextAreaElement);
     await settle();
-
-    const marks = await capturedMarks();
-    expect(marks.map((mark) => mark.note)).toEqual(['Total is wrong', undefined]);
+    expect(noteInput()).not.toBeNull();
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+    expect((await capturedMarks()).map((mark) => mark.note)).toEqual(['Total is wrong']);
   });
 
-  it('keeps the open mark when the next one is placed', async () => {
+  it('drops a blank draft when the next mark is placed', async () => {
     await renderPass();
-
     await clickAt(10, 10, document.body, 40, 40);
     await clickAt(100, 100, document.body, 140, 140);
-
-    expect(pins()).toHaveLength(2);
+    expect(pins()).toHaveLength(1);
     expect(noteInput()?.getAttribute('aria-label')).toBe(
-      t('liveAnnotation.note.label', { number: 2 })
+      t('liveAnnotation.note.label', { number: 1 })
     );
+    await typeNote('Second area');
     const marks = await capturedMarks();
-    expect(marks.map((mark) => mark.note)).toEqual([undefined, undefined]);
+    expect(marks.map((mark) => mark.note)).toEqual(['Second area']);
+    expect(marks[0].rect.left).toBe(100);
   });
 
   it('removes the mark just placed on Escape and renumbers the rest', async () => {
     await renderPass();
 
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await clickAt(100, 100, document.body, 140, 140);
+    await typeNote('Second area');
     await clickAt(200, 200, document.body, 240, 240);
     expect(pins().map((pin) => pin.textContent)).toEqual(['1', '2', '3']);
 
@@ -1313,7 +1336,7 @@ describe('notes', () => {
     await typeNote('First');
     key('Enter', noteInput() as HTMLTextAreaElement);
     await clickAt(100, 100, document.body, 140, 140);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
 
     pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -1336,6 +1359,41 @@ describe('notes', () => {
     expect(marks[0].rect.left).toBe(100);
   });
 
+  it('previews multiline notes over the mark and pin without opening the editor', async () => {
+    await renderPass();
+    const target = pageElement(
+      'button',
+      { left: 100, top: 100, width: 120, height: 40 },
+      { 'data-testid': 'buy' }
+    );
+    const preview = () => container.querySelector('[data-live-annotation-preview]');
+    await clickAt(150, 110, target);
+    const save = button(t('liveAnnotation.note.save'));
+    expect(save.textContent).toContain('↵');
+    expect(save.parentElement?.querySelector('[role="tooltip"]')?.textContent).toBe(
+      t('liveAnnotation.note.shortcuts')
+    );
+    await typeNote('First\nSecond');
+    key('Enter', noteInput() as HTMLTextAreaElement);
+    await settle();
+
+    pointer('pointermove', 150, 110, target);
+    await settle();
+    expect(preview()?.textContent).toBe('First\nSecond');
+    expect(noteInput()).toBeNull();
+    pointer('pointermove', 300, 300);
+    await settle();
+    expect(preview()).toBeNull();
+
+    pointer('pointermove', 95, 95, pins()[0]);
+    await settle();
+    expect(preview()?.textContent).toBe('First\nSecond');
+    pins()[0].click();
+    await settle();
+    expect(preview()).toBeNull();
+    expect(noteInput()?.value).toBe('First\nSecond');
+  });
+
   it('saves an edited note on an existing pin with Enter and keeps it on Escape', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
@@ -1349,7 +1407,7 @@ describe('notes', () => {
     key('Enter', noteInput() as HTMLTextAreaElement);
     await settle();
     expect(noteInput()).toBeNull();
-    expect(pins()[0].title).toBe('Edited');
+    expect(pins()[0].getAttribute('aria-description')).toBe('Edited');
 
     pins()[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     await settle();
@@ -1377,13 +1435,12 @@ describe('notes', () => {
     await settle();
     expect(button(t('liveAnnotation.bar.mark')).getAttribute('aria-pressed')).toBe('true');
 
-    // An empty note keeps the mark without a note, as Enter does.
     await clickAt(100, 100, document.body, 140, 140);
     press(t('liveAnnotation.bar.mark'));
     await settle();
     expect(noteInput()).toBeNull();
-    expect(pins()).toHaveLength(2);
-    expect(stored()).toEqual(['Typed, not saved', undefined]);
+    expect(pins()).toHaveLength(1);
+    expect(stored()).toEqual(['Typed, not saved']);
 
     key('Escape');
     await settle();
@@ -1423,7 +1480,10 @@ describe('mark cap', () => {
   it('never holds more marks than its cap and shows a hint', async () => {
     await renderPass({ maxMarks: 2 });
 
-    for (const x of [10, 100, 200]) await clickAt(x, 10, document.body, x + 30, 40);
+    for (const x of [10, 100, 200]) {
+      await clickAt(x, 10, document.body, x + 30, 40);
+      if (x !== 200) await saveNote();
+    }
 
     expect(pins()).toHaveLength(2);
     expect(container.querySelector('[data-live-annotation-hint="markLimit"]')).not.toBeNull();
@@ -1434,6 +1494,7 @@ describe('mark cap', () => {
 
     for (let index = 0; index <= PAGE_MARK_LIMITS.maxMarksPerPass; index++) {
       await clickAt(index * 10, 10, document.body, index * 10 + 8, 40);
+      if (index < PAGE_MARK_LIMITS.maxMarksPerPass) await saveNote();
     }
 
     expect(pins()).toHaveLength(PAGE_MARK_LIMITS.maxMarksPerPass);
@@ -1453,7 +1514,7 @@ describe('scroll lock', () => {
     expect(key('ArrowDown').defaultPrevented).toBe(false);
 
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
 
     expect(wheel()).toBe(true);
@@ -1475,6 +1536,7 @@ describe('scroll lock', () => {
     expect(wheel()).toBe(false);
 
     await clickAt(10, 10, document.body, 40, 40);
+    await saveNote();
     press(t('liveAnnotation.bar.clear'));
     await settle();
     expect(wheel()).toBe(true);
@@ -1498,7 +1560,7 @@ describe('scroll lock', () => {
   it('leaves touch drags on the bar alone', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
 
     const handle = container.querySelector('[data-live-annotation-bar-drag-handle]') as HTMLElement;
@@ -1510,7 +1572,7 @@ describe('scroll lock', () => {
   it('cancels the scroll of a Box drag for the next mark without a hint', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
 
     pointer('pointerdown', 100, 100);
@@ -1522,7 +1584,7 @@ describe('scroll lock', () => {
     expect(scrollHint()).toBeNull();
     expect(pins()).toHaveLength(2);
 
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     expect(touchMove(document.body).defaultPrevented).toBe(true);
     await settle();
     expect(scrollHint()).not.toBeNull();
@@ -1531,7 +1593,7 @@ describe('scroll lock', () => {
   it('lets scroll keys reach editable elements', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
 
     const input = document.body.appendChild(document.createElement('textarea'));
@@ -1543,7 +1605,7 @@ describe('link guard', () => {
   async function markThenInteract() {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
   }
@@ -1642,7 +1704,7 @@ describe('link guard', () => {
     press(t('liveAnnotation.bar.mark'));
     await settle();
     await clickAt(100, 100, document.body, 140, 140);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
 
@@ -1680,7 +1742,7 @@ describe('URL changes', () => {
     for (const element of [live, replaced, removed]) {
       const box = element.getBoundingClientRect();
       await clickAt(box.left + 5, box.top + 5, element);
-      key('Enter', noteInput() as HTMLTextAreaElement);
+      await saveNote();
     }
     await settle();
     expect(pins()).toHaveLength(3);
@@ -1760,7 +1822,7 @@ describe('URL changes', () => {
   it('goes quiet after the pass ends when another script wrapped pushState', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     const wrapped = window.history.pushState;
     const hostWrapper = function (this: History, ...args: Parameters<History['pushState']>) {
       wrapped.apply(this, args);
@@ -1834,7 +1896,7 @@ describe('URL changes', () => {
     window.history.pushState({}, '', '/cart');
     await settle();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
 
     expect(button(t('liveAnnotation.bar.done')).disabled).toBe(false);
@@ -1918,7 +1980,10 @@ describe('sessionStorage', () => {
         scrollY: 0,
         mode: 'mark',
         touchTool: 'element',
-        marks: [10, 20, 30, 40].map((left) => ({ rect: { left, top: 1, width: 5, height: 5 } })),
+        marks: [10, 20, 30, 40].map((left) => ({
+          note: 'Check area',
+          rect: { left, top: 1, width: 5, height: 5 },
+        })),
       },
     });
 
@@ -1936,7 +2001,7 @@ describe('sessionStorage', () => {
         scrollY: 0,
         mode: 'mark',
         touchTool: 'element',
-        marks: [{ rect: { left: 1, top: 1, width: 5, height: 5 } }],
+        marks: [{ note: 'Check area', rect: { left: 1, top: 1, width: 5, height: 5 } }],
       },
     });
 
@@ -1954,7 +2019,7 @@ describe('sessionStorage', () => {
         scrollY: 0,
         mode: 'mark',
         touchTool: 'element',
-        marks: [{ rect: { left: 1, top: 1, width: 5, height: 5 } }],
+        marks: [{ note: 'Check area', rect: { left: 1, top: 1, width: 5, height: 5 } }],
       },
     });
 
@@ -2049,6 +2114,7 @@ describe('host modal dialogs', () => {
     expect(elementFromPoint).not.toHaveBeenCalled();
     expect(pins()).toHaveLength(1);
     expect(layer().querySelector('[data-live-annotation-pin]')).not.toBeNull();
+    await typeNote('Check this area');
     const [mark] = await capturedMarks();
     expect(mark.target).toBe(target);
   });
@@ -2137,9 +2203,9 @@ describe('host modal dialogs', () => {
   it('runs Undo, Clear and Done by position and keeps disabled controls inactive', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await clickAt(100, 100, document.body, 140, 140);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     hostModalOpen = true;
@@ -2180,7 +2246,7 @@ describe('host modal dialogs', () => {
   it('asks before Cancel discards the pass by position', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     hostModalOpen = true;
@@ -2198,7 +2264,7 @@ describe('host modal dialogs', () => {
   it('keeps Stay and Capture first of the link guard usable by position', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     hostModalOpen = true;
@@ -2234,7 +2300,7 @@ describe('host modal dialogs', () => {
   it('does not take a press on an inert bar over a host link for leaving the page', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     hostModalOpen = true;
@@ -2268,7 +2334,7 @@ describe('host modal dialogs', () => {
   it('checks for a host modal again when a suspended pass resumes in Mark mode', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     window.history.pushState({}, '', '/cart');
     await settle();
     expect(layer().getAttribute('data-live-annotation-layer')).toBe('popover');
@@ -2291,7 +2357,7 @@ describe('host modal dialogs', () => {
         scrollY: 0,
         mode: 'interact',
         touchTool: 'element',
-        marks: [{ rect: { left: 1, top: 1, width: 5, height: 5 } }],
+        marks: [{ note: 'Check area', rect: { left: 1, top: 1, width: 5, height: 5 } }],
       },
     });
 
@@ -2320,7 +2386,7 @@ describe('host modal dialogs', () => {
   it('keeps the click of a press on Stay from the host link once Stay is gone', async () => {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     hostModalOpen = true;
@@ -2432,7 +2498,7 @@ describe('host modal dialogs', () => {
   async function passAskingToLeave() {
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     press(t('liveAnnotation.bar.interact'));
     await settle();
     hostModalOpen = true;
@@ -3141,7 +3207,7 @@ describe('capture', () => {
     try {
       await renderPass();
       await clickAt(10, 10, document.body, 40, 40);
-      key('Enter', noteInput() as HTMLTextAreaElement);
+      await saveNote();
 
       press(t('liveAnnotation.bar.done'));
       await settle();
@@ -3166,7 +3232,7 @@ describe('capture', () => {
     );
     await renderPass();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
 
     press(t('liveAnnotation.bar.done'));
     await settle();
@@ -3237,7 +3303,7 @@ describe('presses on the pass UI', () => {
 
   async function addMark() {
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
   }
 
@@ -3527,7 +3593,7 @@ describe('Enter for Done', () => {
     );
     await settle();
     await clickAt(10, 10, document.body, 40, 40);
-    key('Enter', noteInput() as HTMLTextAreaElement);
+    await saveNote();
     await settle();
   }
 

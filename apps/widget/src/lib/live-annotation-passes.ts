@@ -1,4 +1,4 @@
-import { PAGE_MARK_LIMITS, type PageMark } from '@shared/page-marks';
+import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import type { CapturedMedia, CapturedPageMarks } from '../components/ScreenshotManager';
 
 export type CapturedPass = CapturedMedia & { pageMarks: CapturedPageMarks };
@@ -23,14 +23,10 @@ export function setMarkNote(
   note: string
 ): CapturedPageMarks {
   const text = note.slice(0, PAGE_MARK_LIMITS.maxNoteLength);
+  if (!text.trim()) return pageMarks;
   return {
     ...pageMarks,
-    marks: pageMarks.marks.map((mark) => {
-      if (mark.number !== number) return mark;
-      const next: PageMark = { ...mark, note: text };
-      if (!text.trim()) delete next.note;
-      return next;
-    }),
+    marks: pageMarks.marks.map((mark) => (mark.number === number ? { ...mark, note: text } : mark)),
   };
 }
 

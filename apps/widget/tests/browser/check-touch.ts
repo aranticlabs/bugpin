@@ -374,6 +374,7 @@ async function driveLiveAnnotationTouch(page: Page) {
     if (!(await check.editing())) {
       throw new Error(`${step}: no note input opened for the new mark`);
     }
+    await page.keyboard.type(step);
     await tap(await check.center('Save note'));
   };
 
@@ -577,6 +578,7 @@ async function markOnMovedViewport(
   const saveNote = async (step: string) => {
     if (!(await call<boolean>('editing'))) fail(`${step}: no note input opened`);
     if (!(await call<boolean>('noteOnScreen'))) fail(`${step}: the note input is off the screen`);
+    await page.keyboard.type(step);
     await tap(await call<Point>('center', 'Save note'));
     if (await call<boolean>('editing')) fail(`${step}: Save note was not reached`);
   };
@@ -719,6 +721,7 @@ async function driveLiveAnnotationMenus(page: Page) {
     if (!(await menusCheck<boolean>(page, 'editing'))) {
       throw new Error(`${step}: no note input opened for the marked item`);
     }
+    await page.keyboard.type(step);
     // Enter saves the note; the pointer stays on the item.
     await page.keyboard.press('Enter');
     await page.waitForTimeout(50);

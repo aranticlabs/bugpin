@@ -115,7 +115,8 @@ const de: WidgetCatalog = {
   'liveAnnotation.bar.tooLarge':
     'Deine Markierungen und Notizen bleiben erhalten. Der Screenshot ist selbst in der niedrigsten Auflösung {size} MB groß (max. {limit} MB).',
   'liveAnnotation.note.label': 'Notiz zu Markierung {number}',
-  'liveAnnotation.note.placeholder': 'Notiz hinzufügen (optional)',
+  'liveAnnotation.note.placeholder': 'Notiz hinzufügen',
+  'liveAnnotation.note.shortcuts': 'Enter zum Speichern\nUmschalt+Enter für eine neue Zeile',
   'liveAnnotation.note.save': 'Notiz speichern',
   'liveAnnotation.note.delete': 'Markierung löschen',
   'liveAnnotation.pin.label': 'Markierung {number}',

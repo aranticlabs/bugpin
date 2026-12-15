@@ -228,10 +228,20 @@ describe('pass cards', () => {
         persist,
         pageMarks.marks[1].note,
       ])
-    ).toEqual([
-      ['pass-1', false, 'Shipping\nis missing'],
-      ['pass-1', true, 'Shipping\nis missing'],
-    ]);
+    ).toEqual([['pass-1', true, 'Shipping\nis missing']]);
+  });
+
+  it('restores a saved note when a blank edit loses focus', async () => {
+    const onChangePassMarks = mock(() => undefined);
+    await show({ onChangePassMarks });
+    const input = cards()[0].querySelector('textarea') as HTMLTextAreaElement;
+    input.value = '  \n ';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await settle();
+    input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await settle();
+    expect(input.value).toBe('Pay button');
+    expect(onChangePassMarks).not.toHaveBeenCalled();
   });
 
   it('deletes a single mark and numbers the remaining marks from 1', async () => {

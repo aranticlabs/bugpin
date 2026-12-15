@@ -114,7 +114,8 @@ const it: WidgetCatalog = {
   'liveAnnotation.bar.tooLarge':
     'I tuoi segni e le note restano. Lo screenshot è di {size}MB (max. {limit}MB) anche alla risoluzione più bassa.',
   'liveAnnotation.note.label': 'Nota per il segno {number}',
-  'liveAnnotation.note.placeholder': 'Aggiungi una nota (facoltativa)',
+  'liveAnnotation.note.placeholder': 'Aggiungi una nota',
+  'liveAnnotation.note.shortcuts': 'Invio per salvare\nMaiusc+Invio per andare a capo',
   'liveAnnotation.note.save': 'Salva nota',
   'liveAnnotation.note.delete': 'Elimina segno',
   'liveAnnotation.pin.label': 'Segno {number}',
