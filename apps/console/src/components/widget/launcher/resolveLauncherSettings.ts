@@ -27,6 +27,7 @@ export function resolveLauncherSettings(
     buttonSizeUnit: value.buttonSizeUnit ?? global?.buttonSizeUnit ?? 'px',
     theme: value.theme ?? global?.theme ?? 'auto',
     enableHoverScaleEffect: value.enableHoverScaleEffect ?? global?.enableHoverScaleEffect ?? true,
+    enableQuickActions: value.enableQuickActions ?? global?.enableQuickActions ?? false,
     tooltipEnabled: value.tooltipEnabled ?? global?.tooltipEnabled ?? false,
     lightButtonColor: value.lightButtonColor ?? global?.lightButtonColor ?? '#02658D',
     lightTextColor: value.lightTextColor ?? global?.lightTextColor ?? '#ffffff',

@@ -15,6 +15,7 @@ import {
   WidgetLauncherButtonSettingsForm,
   WidgetLauncherPreview,
 } from '../../src/components/WidgetLauncherButtonSettingsForm';
+import { resolveLauncherSettings } from '../../src/components/widget/launcher/resolveLauncherSettings';
 
 vi.mock('../../src/components/ThemeColorPicker', () => ({
   ThemeColorPicker: ({
@@ -270,6 +271,7 @@ describe('WidgetLauncherButtonSettingsForm', () => {
       buttonSizeUnit: 'px' as const,
       theme: 'auto' as const,
       enableHoverScaleEffect: true,
+      enableQuickActions: false,
       tooltipEnabled: false,
       tooltipText: null,
       lightButtonColor: '#111111',
@@ -282,6 +284,20 @@ describe('WidgetLauncherButtonSettingsForm', () => {
       darkTextHoverColor: '#ffffff',
     },
   };
+
+  it('defaults Quick Actions to off and respects project overrides in both directions', () => {
+    const enabled = {
+      widgetLauncherButton: { ...globalSettings.widgetLauncherButton, enableQuickActions: true },
+    };
+    expect(resolveLauncherSettings({}, undefined).enableQuickActions).toBe(false);
+    expect(resolveLauncherSettings({}, enabled).enableQuickActions).toBe(true);
+    expect(resolveLauncherSettings({ enableQuickActions: false }, enabled).enableQuickActions).toBe(
+      false
+    );
+    expect(
+      resolveLauncherSettings({ enableQuickActions: true }, globalSettings).enableQuickActions
+    ).toBe(true);
+  });
 
   it('shows the colors on their own and resets project overrides inline', async () => {
     const user = userEvent.setup();
