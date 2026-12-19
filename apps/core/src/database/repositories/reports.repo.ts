@@ -293,6 +293,8 @@ interface ReportRow {
   reporter_email: string | null;
   reporter_name: string | null;
   reporter_locale: string;
+  prompt_id: string | null;
+  prompt_question: string | null;
   reporter_id: string | null;
   claimable_email: string | null;
   original_description: string | null;
@@ -350,6 +352,8 @@ function mapRowToReport(row: ReportRow & { project_name?: string }): Report {
     reporterEmail: row.reporter_email ?? undefined,
     reporterName: row.reporter_name ?? undefined,
     reporterLocale: mapRowLocale(row.reporter_locale),
+    promptId: row.prompt_id ?? undefined,
+    promptQuestion: row.prompt_question ?? undefined,
     reporterId: row.reporter_id ?? undefined,
     claimableEmail: row.claimable_email ?? undefined,
     originalDescription: row.original_description ?? undefined,
@@ -399,8 +403,8 @@ export const reportsRepo = {
       `INSERT INTO reports (
         id, project_id, source, title, description, status, priority,
         annotations, metadata, reporter_email, reporter_name, reporter_locale, assigned_to,
-        submission_id, created_at, updated_at, original_description, claimable_email, board_position
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${TOP_OF_COLUMN})`,
+        submission_id, created_at, updated_at, original_description, claimable_email, prompt_id, prompt_question, board_position
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${TOP_OF_COLUMN})`,
       [
         id,
         data.projectId,
@@ -420,6 +424,8 @@ export const reportsRepo = {
         now,
         data.description ?? null,
         data.claimableEmail ?? null,
+        data.promptId ?? null,
+        data.promptQuestion ?? null,
         status,
       ]
     );

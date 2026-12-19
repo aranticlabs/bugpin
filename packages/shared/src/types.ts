@@ -3,6 +3,7 @@ import type { MediaMetadata } from './media-metadata';
 import type { ReportAnnotations, SubmittedReportAnnotations } from './page-marks';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { ProjectPrompts } from './prompts';
 import type { ChannelSettings } from './channels';
 import type { PrioritySettings } from './priorities';
 import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
@@ -270,6 +271,8 @@ export interface StorageKeys {
 }
 
 export interface Report {
+  promptId?: string;
+  promptQuestion?: string;
   licenseLocked?: boolean;
   id: string;
   projectId: string;
@@ -470,6 +473,7 @@ export interface ProjectLanguageSettings {
 // Project Types
 
 export interface ProjectSettings {
+  promptOverrides?: ProjectPrompts;
   // Missing or null: inherit the instance-wide Reporter Portal defaults. null clears an override on PATCH.
   reporterPortal?: ReporterPortalProjectSettings | null;
   // Missing: inherit the instance-wide workflow. Set and cleared through the workflow endpoints.

@@ -54,10 +54,15 @@ function schemaMatches(db: Database, sql: string): boolean {
       const canonical = statement.trim().replace(' IF NOT EXISTS', '');
       const name = /^CREATE (?:TABLE|INDEX) (\w+)/.exec(canonical)?.[1];
       if (!name) throw new Error('Expected a CREATE TABLE or CREATE INDEX definition');
+      const stored = db
+        .query<{ sql: string }, [string]>('SELECT sql FROM sqlite_schema WHERE name = ?')
+        .get(name)?.sql;
+      // SQLite appends ALTER TABLE columns to the stored CREATE statement. Earlier
+      // schema checks must recognize the original table when repairing indexes.
       return (
-        db
-          .query<{ sql: string }, [string]>('SELECT sql FROM sqlite_schema WHERE name = ?')
-          .get(name)?.sql === canonical
+        stored === canonical ||
+        (name === 'reports' &&
+          stored?.replace(/, prompt_id TEXT, prompt_question TEXT\)$/, ')') === canonical)
       );
     });
 }
@@ -242,6 +247,13 @@ const migrations: Record<string, Migration> = {
         rebuildTable(db, 'reports', sql, copyColumns(db, 'reports'), 'reports_fts');
       }
     },
+  },
+  '029_widget_prompts.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'reports', 'prompt_id') &&
+      hasColumn(db, 'reports', 'prompt_question') &&
+      hasObjects(db, ['widget_prompt_preferences']),
+    apply: addMissingColumns,
   },
 };
 

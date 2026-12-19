@@ -495,7 +495,7 @@ function getStorageKeys(): StorageKeys {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key) result.localStorage.push(key);
+      if (key && !key.startsWith('bugpin-prompts-')) result.localStorage.push(key);
     }
   } catch {
     // localStorage not accessible

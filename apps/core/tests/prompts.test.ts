@@ -1,0 +1,219 @@
+import { afterEach, beforeEach, expect, it } from 'bun:test';
+import { Hono } from 'hono';
+import {
+  DEFAULT_PROMPT_TIMING,
+  resolvePrompts,
+  type Prompt,
+  type PromptPreferences,
+} from '@shared/prompts';
+import { SUPPORTED_LOCALES } from '@shared/types';
+import { getDb, runMigrations } from '../src/database/database';
+import { projectsRepo } from '../src/database/repositories/projects.repo';
+import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { sessionsRepo } from '../src/database/repositories/sessions.repo';
+import { usersRepo } from '../src/database/repositories/users.repo';
+import { promptRoutes } from '../src/routes/api/prompts';
+import { promptPreferencesRoutes } from '../src/routes/widget/prompt-preferences';
+import { promptsService } from '../src/services/prompts.service';
+import { Result } from '../src/utils/result';
+import { openPortalDatabase, portalOrigin } from './portal/helpers';
+
+const app = new Hono()
+  .route('/api/v2/prompts', promptRoutes)
+  .route('/api/v2/widget', promptPreferencesRoutes);
+const prompt: Prompt = {
+  id: 'checkout',
+  categoryId: 'rating',
+  name: 'Checkout',
+  enabled: true,
+  mode: 'automatic',
+  question: {
+    en: 'How was checkout?',
+    ...Object.fromEntries(SUPPORTED_LOCALES.map((l) => [l, l])),
+  },
+  maybeLater: true,
+  neverAsk: true,
+};
+const globalSettings = { timing: DEFAULT_PROMPT_TIMING, prompts: [prompt] };
+let close: () => void;
+beforeEach(async () => {
+  close = await openPortalDatabase();
+});
+afterEach(() => close());
+
+async function login(role: 'admin' | 'editor') {
+  const user = await usersRepo.create({
+    name: role,
+    email: role + '@example.test',
+    passwordHash: 'unused',
+    role,
+  });
+  const session = await sessionsRepo.create({
+    userId: user.id,
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  });
+  return (body?: unknown, projectId?: string) =>
+    app.request(portalOrigin + '/api/v2/prompts' + (projectId ? '/' + projectId : ''), {
+      method: body ? 'PUT' : 'GET',
+      headers: {
+        cookie: 'session=' + session.id,
+        origin: portalOrigin,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+}
+
+it('persists independent overrides, project-only prompts and reverting without affecting other projects', async () => {
+  const a = await projectsRepo.create({ name: 'First', settings: { activityCapture: false } });
+  const b = await projectsRepo.create({ name: 'Second' });
+  const admin = await login('admin');
+  expect(await (await admin()).json()).toEqual({
+    success: true,
+    global: { timing: DEFAULT_PROMPT_TIMING, prompts: [] },
+  });
+  expect((await admin(globalSettings)).status).toBe(200);
+  const local = { ...prompt, id: 'local' };
+  const overrides = {
+    prompts: [{ ...prompt, enabled: false }, local],
+    timing: { repeatDays: 50 },
+    order: ['local', 'checkout'],
+  };
+  expect((await admin(overrides, a.id)).status).toBe(200);
+  expect((await admin({ ...globalSettings, prompts: [prompt, local] })).status).toBe(400);
+  const changed = {
+    ...globalSettings,
+    prompts: [
+      { ...prompt, name: 'Updated' },
+      { ...prompt, id: 'new' },
+    ],
+  };
+  expect((await admin(changed)).status).toBe(200);
+  const bundle = Result.unwrap(await promptsService.bundle(a.id));
+  expect(bundle).toEqual({ global: changed, project: overrides });
+  expect(resolvePrompts(bundle.global, bundle.project).prompts.map((p) => p.id)).toEqual([
+    'local',
+    'checkout',
+    'new',
+  ]);
+  expect(Result.unwrap(await promptsService.bundle(b.id)).project).toEqual({ prompts: [] });
+  expect((await admin({ prompts: [] }, a.id)).status).toBe(200);
+  expect((await projectsRepo.findById(a.id))?.settings.activityCapture).toBe(false);
+  expect((await admin(undefined, 'missing')).status).toBe(404);
+  expect((await admin({ prompts: [] }, 'missing')).status).toBe(404);
+});
+
+it('limits prompt editing to admins and rejects malformed IDs, timing, translations and duplicates', async () => {
+  const editor = await login('editor');
+  expect((await editor(globalSettings)).status).toBe(403);
+  expect((await editor()).status).toBe(403);
+  const admin = await login('admin');
+  for (const overrides of [
+    { id: '' },
+    { id: 'a/b' },
+    { question: { en: ' ' } },
+    { question: { en: 'a', xx: 'b' } },
+    { mode: 'always' },
+    { timing: { repeatDays: -1 } },
+    { question: { en: 'a'.repeat(301) } },
+  ]) {
+    expect(
+      (await admin({ ...globalSettings, prompts: [{ ...prompt, ...overrides }] })).status
+    ).toBe(400);
+  }
+  expect((await admin({ ...globalSettings, prompts: [prompt, prompt] })).status).toBe(400);
+  expect((await admin({ prompts: [], order: ['missing'] }, 'x')).status).toBe(400);
+  expect((await admin({ prompts: [], order: ['a', 'a'] }, 'x')).status).toBe(400);
+});
+
+it('synchronizes restrictions across devices only within the validated widget project and visitor', async () => {
+  const a = await projectsRepo.create({
+    name: 'A',
+    settings: { security: { allowedOrigins: ['shop.example'] } },
+  });
+  const b = await projectsRepo.create({ name: 'B' });
+  const now = Date.now();
+  const fresh = { firstVisit: now, pauses: [] };
+  const sync = (
+    apiKey: string,
+    visitor: string,
+    preferences: PromptPreferences,
+    origin = 'https://shop.example'
+  ) =>
+    app.request('/api/v2/widget/prompt-preferences', {
+      method: 'POST',
+      headers: { 'x-api-key': apiKey, origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ visitorKey: visitor.repeat(64), preferences }),
+    });
+  const state = {
+    firstVisit: now - 50,
+    never: true,
+    pauses: [{ id: 'p', until: now + 100000, othersUntil: now + 50000 }],
+  };
+  expect((await sync(a.apiKey, 'a', state, 'https://different.example')).status).toBe(403);
+  expect((await sync('invalid', 'a', state)).status).toBe(401);
+  expect((await sync(a.apiKey, 'x', state)).status).toBe(400);
+  expect((await sync(a.apiKey, 'a', { ...state, firstVisit: -1 })).status).toBe(400);
+  expect((await sync(a.apiKey, 'a', state)).status).toBe(200);
+  const second = await sync(a.apiKey, 'a', fresh);
+  expect(second.headers.get('cache-control')).toBe('no-store');
+  expect(await second.json()).toMatchObject({ success: true, preferences: state });
+  for (const response of [await sync(b.apiKey, 'a', fresh), await sync(a.apiKey, 'b', fresh)]) {
+    const data = (await response.json()) as { preferences: PromptPreferences };
+    expect(data.preferences.never).toBeFalsy();
+    expect(data.preferences.pauses).toEqual([]);
+  }
+});
+
+it('preserves prompt attribution across reads and migration replay without attributing voluntary reports', async () => {
+  const { id: projectId } = await projectsRepo.create({ name: 'Project' });
+  const base = { projectId, title: 'Feedback', metadata: { timestamp: new Date().toISOString() } };
+  const manual = await reportsRepo.create(base);
+  const attribution = { promptId: 'checkout', promptQuestion: 'Wie war der Einkauf?' };
+  const prompted = await reportsRepo.create({ ...base, ...attribution });
+  getDb().run("DELETE FROM migrations WHERE name='029_widget_prompts.sql'");
+  await runMigrations();
+  expect(await reportsRepo.findById(prompted.id)).toMatchObject(attribution);
+  expect((await reportsRepo.findById(manual.id))?.promptId).toBeUndefined();
+  expect((await reportsRepo.findById(manual.id))?.promptQuestion).toBeUndefined();
+});
+
+it('accepts localized and dynamic attribution only for the selected public prompt category', async () => {
+  const selected = { id: 'rating', preset: 'rating', public: true };
+  const input = { promptId: 'checkout', promptQuestion: 'Wie war der Einkauf?' };
+  expect(await promptsService.forWidget(undefined, [selected])).toBeUndefined();
+  expect(await promptsService.attribution(undefined, undefined, {})).toEqual(Result.ok({}));
+  expect((await promptsService.attribution(undefined, selected, input)).success).toBe(false);
+  await promptsService.save(globalSettings);
+  expect(await promptsService.attribution(undefined, selected, input)).toEqual(Result.ok(input));
+  expect(
+    (await promptsService.attribution(undefined, selected, { promptQuestion: 'Dynamic' })).success
+  ).toBe(true);
+  for (const category of [
+    undefined,
+    { ...selected, id: 'other' },
+    { ...selected, public: false },
+    { ...selected, archived: true },
+    { ...selected, preset: 'feedback' },
+  ]) {
+    expect((await promptsService.attribution(undefined, category, input)).success).toBe(false);
+  }
+  for (const invalid of [
+    { promptId: 'checkout' },
+    { ...input, promptId: 'bad id' },
+    { ...input, promptId: 'other' },
+    { promptQuestion: ' ' },
+    { promptQuestion: 'x'.repeat(301) },
+  ]) {
+    expect((await promptsService.attribution(undefined, selected, invalid)).success).toBe(false);
+  }
+  expect(
+    (
+      await promptsService.attribution(
+        { prompts: [{ ...prompt, enabled: false }] },
+        selected,
+        input
+      )
+    ).success
+  ).toBe(false);
+});

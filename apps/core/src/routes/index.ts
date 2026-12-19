@@ -20,6 +20,8 @@ import { reporterMessagesRoutes } from './api/reporter-messages.js';
 import { reportHistoryRoutes } from './api/report-history.js';
 import { dashboardRoutes } from './api/dashboard.js';
 import { gamificationRoutes } from './api/gamification.js';
+import { promptRoutes } from './api/prompts.js';
+import { promptPreferencesRoutes } from './widget/prompt-preferences.js';
 import { widgetRoutes } from './widget/submit.js';
 import { githubWebhookRoutes } from './api/github-webhook.js';
 import { publicFilesRoutes } from './api/public-files.js';
@@ -101,6 +103,8 @@ export function createApiRouter(): Hono {
 
   // Mount widget routes (public)
   api.route('/widget', widgetRoutes);
+  api.route('/widget', promptPreferencesRoutes);
+  api.route('/prompts', promptRoutes);
 
   // Mount public files routes (public, no auth)
   api.route('/public/files', publicFilesRoutes);

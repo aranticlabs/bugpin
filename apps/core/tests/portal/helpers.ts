@@ -1,10 +1,15 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from '../../node_modules/hono';
 import { portalRoutes } from '../../src/routes/portal';
 import { config } from '../../src/config';
-import { closeDatabase, getDb, initDatabase, initSchema } from '../../src/database/database';
+import {
+  closeDatabase,
+  runMigrations,
+  initDatabase,
+  initSchema,
+} from '../../src/database/database';
 import { settingsRepo } from '../../src/database/repositories/settings.repo';
 import { settingsCacheService } from '../../src/services/settings-cache.service';
 import { clearAllRateLimits } from '../../src/middleware/rate-limit';
@@ -32,12 +37,7 @@ export async function openPortalDatabase(): Promise<() => void> {
   });
   await initDatabase();
   await initSchema();
-  getDb().exec(
-    readFileSync(
-      join(import.meta.dir, '../../src/database/migrations/020_add_portal_operator_access.sql'),
-      'utf8'
-    )
-  );
+  await runMigrations();
   await settingsRepo.updateAll({
     appUrl: portalOrigin,
     smtpEnabled: true,

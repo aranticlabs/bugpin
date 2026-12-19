@@ -643,9 +643,11 @@ export const schemas = {
           !('workflow' in settings) &&
           !('workflowLayout' in settings) &&
           !('priorities' in settings) &&
-          !('channels' in settings),
+          !('channels' in settings) &&
+          !('promptOverrides' in settings),
         {
-          message: 'Set custom workflow, priorities, or channels after creating the project',
+          message:
+            'Set custom workflow, priorities, channels or prompts after creating the project',
         }
       )
       .optional(),

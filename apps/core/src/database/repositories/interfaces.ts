@@ -47,6 +47,8 @@ export interface CreateReportData {
   reporterLocale?: LocaleCode;
   claimableEmail?: string;
   submissionId?: string;
+  promptId?: string;
+  promptQuestion?: string;
 }
 
 export interface IReportsRepository {
