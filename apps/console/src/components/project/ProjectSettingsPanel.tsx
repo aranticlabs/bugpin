@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { LocaleCode } from '@shared/types';
+import { Prompts } from '../../pages/widget/Prompts';
 import { Spinner } from '../ui/spinner';
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard';
 import { useColorMode } from '../widget/WidgetSettingsLayout';
@@ -14,7 +15,14 @@ import { ProjectReporterPortalSection } from './settings/ProjectReporterPortalSe
 import { useProjectSettingsForm } from './settings/useProjectSettingsForm';
 
 export type ProjectSettingsSection =
-  'general' | 'launcher' | 'dialog' | 'language' | 'capture' | 'notifications' | 'reporter-portal';
+  | 'general'
+  | 'launcher'
+  | 'dialog'
+  | 'prompts'
+  | 'language'
+  | 'capture'
+  | 'notifications'
+  | 'reporter-portal';
 
 interface ProjectSettingsPanelProps {
   projectId: string;
@@ -26,6 +34,10 @@ export function ProjectSettingsPanel({ projectId, section }: ProjectSettingsPane
   const { form, update, globalSettings } = settings;
   const [previewLocale, setPreviewLocale] = useState<LocaleCode>('en');
   const [colorMode, setColorMode] = useColorMode();
+  const [promptsMountedFor, setPromptsMountedFor] = useState(
+    section === 'prompts' ? projectId : null
+  );
+  if (section === 'prompts' && promptsMountedFor !== projectId) setPromptsMountedFor(projectId);
 
   if (settings.isLoading) {
     return (
@@ -78,6 +90,12 @@ export function ProjectSettingsPanel({ projectId, section }: ProjectSettingsPane
             colorMode={colorMode}
             onColorModeChange={setColorMode}
           />
+        )}
+
+        {promptsMountedFor === projectId && (
+          <div className={section === 'prompts' ? undefined : 'hidden'}>
+            <Prompts projectId={projectId} />
+          </div>
         )}
 
         {section === 'language' && (

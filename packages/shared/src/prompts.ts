@@ -18,9 +18,12 @@ export const DEFAULT_PROMPT_TIMING: PromptTiming = {
   betweenDays: 30,
 };
 
-export interface Prompt {
-  id: string;
+export interface Prompt extends PublicPrompt {
   name: string;
+}
+
+export interface PublicPrompt {
+  id: string;
   categoryId: string;
   question: LocalizedString;
   enabled: boolean;
@@ -28,6 +31,11 @@ export interface Prompt {
   maybeLater: boolean;
   neverAsk: boolean;
   timing?: Partial<PromptTiming>;
+}
+
+export interface PublicPromptSettings {
+  prompts: PublicPrompt[];
+  timing: PromptTiming;
 }
 
 export interface PromptSettings {
@@ -59,7 +67,7 @@ export interface PromptCategory {
 }
 
 export function promptKind(
-  prompt: Prompt,
+  prompt: PublicPrompt,
   categories: readonly PromptCategory[]
 ): PromptKind | undefined {
   const category = categories.find((c) => c.id === prompt.categoryId && c.public && !c.archived);
@@ -70,10 +78,21 @@ export function promptKind(
 }
 
 export function publicPrompts(
-  settings: PromptSettings,
+  settings: PublicPromptSettings,
   categories: readonly PromptCategory[]
-): PromptSettings | undefined {
-  const prompts = settings.prompts.filter((p) => promptKind(p, categories));
+): PublicPromptSettings | undefined {
+  const prompts = settings.prompts
+    .filter((p) => promptKind(p, categories))
+    .map((p) => ({
+      id: p.id,
+      categoryId: p.categoryId,
+      question: p.question,
+      enabled: p.enabled,
+      mode: p.mode,
+      maybeLater: p.maybeLater,
+      neverAsk: p.neverAsk,
+      timing: p.timing,
+    }));
   return prompts.length ? { ...settings, prompts } : undefined;
 }
 
@@ -122,7 +141,7 @@ export function mergePreferences(
 const DAY = 86_400_000;
 
 export function choosePrompt(
-  settings: PromptSettings,
+  settings: PublicPromptSettings,
   categories: readonly PromptCategory[],
   preferences: PromptPreferences,
   locale: LocaleCode,
@@ -162,11 +181,11 @@ export function choosePrompt(
 }
 
 export type PromptAction =
-  | { type: 'shown' | 'close' | 'later' | 'never'; promptId: string }
+  | { type: 'ignored' | 'close' | 'later' | 'never'; promptId: string }
   | { type: 'submitted'; promptId?: string; preset: string; rating?: number };
 
 export function recordPromptAction(
-  settings: PromptSettings,
+  settings: PublicPromptSettings,
   preferences: PromptPreferences,
   action: PromptAction,
   now: number
@@ -195,9 +214,7 @@ export function recordPromptAction(
       ? timing.submittedDays
       : action.type === 'later'
         ? timing.snoozeDays
-        : action.type === 'close'
-          ? timing.repeatDays
-          : 0;
+        : timing.repeatDays;
   return mergePreferences(
     preferences,
     {

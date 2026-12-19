@@ -3,7 +3,7 @@ import {
   recordPromptAction,
   type PromptAction,
   type PromptPreferences,
-  type PromptSettings,
+  type PublicPromptSettings,
 } from '@shared/prompts';
 import { WIDGET_API_PATH } from '../api/config-url.js';
 
@@ -11,7 +11,7 @@ interface PromptScope {
   serverUrl: string;
   apiKey: string;
   projectId: string;
-  prompts: PromptSettings;
+  prompts: PublicPromptSettings;
 }
 
 async function visitorKey(scope: string, userId: string): Promise<string> {
@@ -60,6 +60,7 @@ export function promptVisitor(config: PromptScope, userId?: string) {
       const response = await fetch(config.serverUrl + WIDGET_API_PATH + '/prompt-preferences', {
         method: 'POST',
         credentials: 'omit',
+        keepalive: true,
         referrerPolicy: 'no-referrer',
         headers: { 'Content-Type': 'application/json', 'X-API-Key': config.apiKey },
         body: JSON.stringify({ visitorKey: visitor, preferences }),

@@ -10,6 +10,7 @@ import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
 } from '../../../src/components/project/ProjectSettingsPanel';
+import { DEFAULT_PROMPT_TIMING } from '@shared/prompts';
 import type { Project, ProjectNotificationDefaults } from '@shared/types';
 import { toast } from 'sonner';
 
@@ -188,6 +189,7 @@ const SECTIONS: ProjectSettingsSection[] = [
   'general',
   'launcher',
   'dialog',
+  'prompts',
   'language',
   'capture',
   'notifications',
@@ -361,6 +363,30 @@ describe('ProjectSettingsPanel', () => {
         }),
       });
     });
+  });
+
+  it('keeps unsaved project prompt intervals when switching tabs', async () => {
+    setupMockResponses(notificationDefaults);
+    const base = mockGet.getMockImplementation()!;
+    mockGet.mockImplementation(async (url: string) => {
+      if (url === '/prompts/project-1')
+        return {
+          data: {
+            global: { prompts: [], timing: DEFAULT_PROMPT_TIMING },
+            project: { prompts: [] },
+          },
+        };
+      if (url === '/projects/project-1/categories')
+        return { data: { categories: { categories: [] } } };
+      return base(url);
+    });
+    const user = userEvent.setup();
+    renderWithQuery(<Harness initial="prompts" />);
+    await user.type(await screen.findByLabelText('First invitation'), '27');
+    await user.click(screen.getByRole('button', { name: 'Show general' }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Show prompts' }));
+    expect(screen.getByLabelText('First invitation')).toHaveValue(27);
   });
 
   it('keeps unsaved edits when switching sections before saving', async () => {

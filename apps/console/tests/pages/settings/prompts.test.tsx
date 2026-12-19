@@ -1,3 +1,6 @@
+import { http, HttpResponse } from 'msw';
+import { server } from '../../mocks/server';
+import { Prompts } from '../../../src/pages/widget/Prompts';
 import { expect, it, vi } from 'vitest';
 import { DEFAULT_PROMPT_TIMING, type Prompt } from '@shared/prompts';
 import { PromptEditor } from '../../../src/components/widget/PromptEditor';
@@ -80,3 +83,60 @@ it('keeps ineligible prompts unavailable and hides invalid choices', () => {
   expect(screen.getAllByText('Unavailable')).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Add prompt' })).toBeDisabled();
 });
+
+it.each([undefined, 'project-1'])(
+  'loads eligible categories and saves the correct scope for %s',
+  async (projectId) => {
+    const path = projectId ? '/api/v2/prompts/project-1' : '/api/v2/prompts';
+    const catPath = projectId
+      ? '/api/v2/projects/project-1/categories'
+      : '/api/v2/settings/categories';
+    const bundle = { global, project: projectId ? { prompts: [] } : undefined };
+    const writes: unknown[] = [];
+    server.use(
+      http.get(path, () => HttpResponse.json(bundle)),
+      http.get(catPath, () => HttpResponse.json({ categories: { categories: [category] } })),
+      http.put(path, async ({ request }) => {
+        writes.push(await request.json());
+        return HttpResponse.json(bundle);
+      })
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<Prompts projectId={projectId} />);
+    await user.click(await screen.findByRole('switch', { name: 'Enable Checkout' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const disabled = { ...prompt, enabled: false };
+    await waitFor(() =>
+      expect(writes).toEqual([
+        projectId ? { prompts: [disabled] } : { ...global, prompts: [disabled, global.prompts[1]] },
+      ])
+    );
+  }
+);
+
+it.each([false, true])(
+  'removes only prompts owned by the active scope (project = %s)',
+  async (isProject) => {
+    const user = userEvent.setup();
+    const save = vi.fn(async () => {});
+    const local = { ...prompt, id: 'local', name: 'Local' };
+    const project = isProject
+      ? { prompts: [local], order: ['local', 'delivery', 'checkout'] }
+      : undefined;
+    renderWithProviders(
+      <PromptEditor global={global} project={project} categories={[category]} onSave={save} />
+    );
+    if (isProject) expect(screen.queryByRole('button', { name: 'Remove Checkout' })).toBeNull();
+    await user.click(
+      screen.getByRole('button', { name: isProject ? 'Remove Local' : 'Remove Checkout' })
+    );
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        isProject
+          ? { prompts: [], order: ['delivery', 'checkout'] }
+          : { ...global, prompts: [global.prompts[1]] }
+      )
+    );
+  }
+);

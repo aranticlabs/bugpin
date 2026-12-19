@@ -32,7 +32,7 @@ import { SettingsCard } from '../ui/settings-card';
 import { SettingRow } from '../ui/setting-row';
 import { Switch } from '../ui/switch';
 
-interface Category extends PromptCategory {
+export interface PromptChoice extends PromptCategory {
   label: string;
   destination: string;
 }
@@ -98,7 +98,7 @@ function PromptDialog({
 }: {
   initial?: Prompt;
   ids: string[];
-  categories: Category[];
+  categories: PromptChoice[];
   defaults: PromptTiming;
   onApply: (prompt: Prompt) => void;
   onClose: () => void;
@@ -304,7 +304,7 @@ export function PromptEditor({
 }: {
   global: PromptSettings;
   project?: ProjectPrompts;
-  categories: Category[];
+  categories: PromptChoice[];
   onSave: (settings: ProjectPrompts | PromptSettings) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<ProjectPrompts>();
@@ -401,7 +401,23 @@ export function PromptEditor({
                       {category?.destination === 'reports' ? ' · Enters Reports' : ''}
                     </div>
                   </div>
-                  <div className="flex gap-1">
+                  <div className="flex items-center gap-2">
+                    {!inherited && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Remove ${p.name}`}
+                        onClick={() =>
+                          setDraft({
+                            ...layer,
+                            prompts: layer.prompts.filter((item) => item.id !== p.id),
+                            ...(layer.order && { order: layer.order.filter((id) => id !== p.id) }),
+                          })
+                        }
+                      >
+                        Remove
+                      </Button>
+                    )}
                     {inherited && custom && (
                       <Button
                         variant="ghost"

@@ -68,7 +68,9 @@ it('excludes hidden, archived, missing and incompatible categories regardless of
   }
   for (const destination of ['reports', 'feedback']) {
     const visible = [{ ...categories[0], destination }];
-    expect(publicPrompts(only, visible)).toEqual(only);
+    const offered = publicPrompts(only, visible)?.prompts[0];
+    expect(offered).not.toHaveProperty('name');
+    expect(offered).toMatchObject({ id: rating.id, maybeLater: true, neverAsk: true });
   }
   expect(
     choosePrompt({ ...only, prompts: [written] }, categories, fresh, 'en', 200 * day)
@@ -99,7 +101,8 @@ it('selects by priority at the exact first-visit deadline and lets eligible deve
 
 it('applies cross-prompt spacing on display, repeat, snooze and submission even to explicit requests', () => {
   const trigger = { kind: 'rating', id: 'checkout' } as const;
-  const shown = recordPromptAction(settings, fresh, { type: 'shown', promptId: 'checkout' }, 0);
+  const shown = recordPromptAction(settings, fresh, { type: 'ignored', promptId: 'checkout' }, 0);
+  expect(choose(30, shown)?.prompt).toEqual(other);
   expect(choose(29, shown, { kind: 'feedback' })).toBeUndefined();
   expect(choose(30, shown, { kind: 'feedback' })?.prompt).toEqual(written);
   for (const [type, days] of [
@@ -109,7 +112,7 @@ it('applies cross-prompt spacing on display, repeat, snooze and submission even 
   ] as const) {
     const prefs = recordPromptAction(
       settings,
-      shown,
+      fresh,
       { type, promptId: 'checkout', preset: 'rating' },
       0
     );

@@ -6,6 +6,7 @@ import {
   publicPrompts,
   type PromptCategory,
   type PromptSettings,
+  type PublicPromptSettings,
   type ProjectPrompts,
   type PromptPreferences,
 } from '@shared/prompts';
@@ -97,28 +98,23 @@ export const promptsService = {
   async forWidget(
     overrides: ProjectPrompts | undefined,
     categories: readonly PromptCategory[]
-  ): Promise<PromptSettings | undefined> {
+  ): Promise<PublicPromptSettings | undefined> {
     return publicPrompts(resolvePrompts(await this.global(), overrides), categories);
   },
 
-  async attribution(
-    overrides: ProjectPrompts | undefined,
-    category: PromptCategory | undefined,
-    input: Attribution
-  ): Promise<Result<Attribution>> {
+  attribution(category: PromptCategory | undefined, input: Attribution): Result<Attribution> {
     if (input.promptId === undefined && input.promptQuestion === undefined) return Result.ok({});
     const question = text.safeParse(input.promptQuestion);
     if (
       !question.success ||
-      !category ||
+      !category?.public ||
+      category.archived ||
+      (category.preset !== 'feedback' && category.preset !== 'rating') ||
       (input.promptId !== undefined && !id.safeParse(input.promptId).success)
     ) {
       return Result.fail('Invalid invitation details', 'INVALID_PROMPT');
     }
-    const settings = await this.forWidget(overrides, [category]);
-    if (!settings?.prompts.some((p) => input.promptId === undefined || input.promptId === p.id)) {
-      return Result.fail('This invitation is no longer available', 'INVALID_PROMPT');
-    }
+    // A queued response may outlive its invitation or its original translations.
     return Result.ok({ promptId: input.promptId, promptQuestion: question.data });
   },
 
@@ -127,7 +123,12 @@ export const promptsService = {
     if (projectId === undefined) return Result.ok({ global });
     const project = await projectsRepo.findById(projectId);
     if (!project) return Result.fail('Project not found', 'NOT_FOUND');
-    return Result.ok({ global, project: project.settings.promptOverrides ?? { prompts: [] } });
+    const layer = project.settings.promptOverrides ?? { prompts: [] };
+    const ids = new Set([...global.prompts, ...layer.prompts].map((p) => p.id));
+    return Result.ok({
+      global,
+      project: layer.order ? { ...layer, order: layer.order.filter((id) => ids.has(id)) } : layer,
+    });
   },
 
   save(input: unknown, projectId?: string): Promise<Result<PromptBundle>> {
@@ -155,8 +156,9 @@ export const promptsService = {
       if (!parsed.success) return Result.fail('Invalid project prompts', 'INVALID_PROMPTS');
       const global = await this.global();
       const resolved = resolvePrompts(global, parsed.data);
-      if (parsed.data.order?.some((item) => !resolved.prompts.some((p) => p.id === item))) {
-        return Result.fail('Unknown prompt in order', 'INVALID_PROMPTS');
+      if (parsed.data.order) {
+        const ids = new Set(resolved.prompts.map((p) => p.id));
+        parsed.data.order = parsed.data.order.filter((id) => ids.has(id));
       }
       const saved = projectsRepo.mutateSettings(projectId, (settings) => ({
         ...settings,

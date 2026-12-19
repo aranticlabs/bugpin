@@ -43,7 +43,7 @@ afterEach(() => {
 it('prioritizes an explicit invitation before automatic selection and never stacks prompts', async () => {
   start();
   session.request({ kind: 'feedback', question: 'What could we improve?' });
-  await Promise.resolve();
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
   session.request({ kind: 'rating' });
   expect(cards).toEqual(['What could we improve?']);
   session.dismiss('later');
@@ -55,7 +55,7 @@ it('never interrupts manual entry, capture or submission and closes on busy tran
   start();
   session.setBusy(true);
   session.request({ kind: 'feedback' });
-  await Promise.resolve();
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
   expect(cards).toEqual([]);
   session.setBusy(false);
   expect(cards).toEqual(['Rate us']);
@@ -66,7 +66,7 @@ it('never interrupts manual entry, capture or submission and closes on busy tran
 
 it('applies local queue acceptance immediately and keeps other prompts paused', async () => {
   start();
-  await Promise.resolve();
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
   document.dispatchEvent(
     new CustomEvent('bugpin:submitted', {
       detail: { preset: 'rating', promptId: 'checkout', rating: 5, queued: true },
@@ -89,7 +89,61 @@ it('applies a manual score even while the dialog is busy and unsubscribes on tea
   session.request({ kind: 'rating' });
   expect(cards).toEqual([]);
   session.dispose();
-  await Promise.resolve();
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
   session.request({ kind: 'feedback' });
   expect(cards).toEqual([]);
+});
+
+it('allows one eligible explicit request to replace an untouched automatic card', async () => {
+  start();
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
+  session.request({ kind: 'feedback', id: 'unknown' });
+  session.request({ kind: 'feedback', question: 'New question' });
+  session.request({ kind: 'rating' });
+  expect(cards).toEqual(['Rate us', 'New question']);
+  session.dismiss('later');
+  session.request({ kind: 'rating' });
+  expect(cards).toEqual(['Rate us', 'New question', undefined]);
+});
+
+it('preserves active input and applies repeat timing to ignored invitations on navigation', async () => {
+  start();
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
+  session.interact();
+  session.request({ kind: 'feedback', question: 'New question' });
+  expect(cards).toEqual(['Rate us']);
+  window.dispatchEvent(new Event('pagehide'));
+  session.dispose();
+  start();
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
+  session.request({ kind: 'feedback' });
+  expect(cards).toEqual(['Rate us', undefined]);
+});
+
+it('checks restrictions from other tabs before replacing an automatic invitation', async () => {
+  start();
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
+  const key = localStorage.key(0)!;
+  localStorage.setItem(key, JSON.stringify({ firstVisit: 0, never: true, pauses: [] }));
+  session.request({ kind: 'feedback', question: 'New question' });
+  expect(cards).toEqual(['Rate us']);
+});
+
+it('uses the submitted interval after opening a full form even when repeat is longer', async () => {
+  session = promptSession(
+    {
+      ...config,
+      prompts: { ...config.prompts, timing: { ...config.prompts.timing, submittedDays: 2 } },
+    },
+    () => {}
+  );
+  session.request({ kind: 'feedback' });
+  session.setBusy(true);
+  document.dispatchEvent(
+    new CustomEvent('bugpin:submitted', { detail: { preset: 'feedback', promptId: 'dashboard' } })
+  );
+  session.setBusy(false);
+  const saved = JSON.parse(localStorage.getItem(localStorage.key(0)!)!);
+  expect(saved.pauses[0].until).toBeLessThanOrEqual(Date.now() + 2 * 86400000);
+  expect(saved.pauses[0].until).toBeGreaterThan(Date.now() + 86400000);
 });

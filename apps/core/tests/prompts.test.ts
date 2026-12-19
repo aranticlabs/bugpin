@@ -122,7 +122,7 @@ it('limits prompt editing to admins and rejects malformed IDs, timing, translati
     ).toBe(400);
   }
   expect((await admin({ ...globalSettings, prompts: [prompt, prompt] })).status).toBe(400);
-  expect((await admin({ prompts: [], order: ['missing'] }, 'x')).status).toBe(400);
+
   expect((await admin({ prompts: [], order: ['a', 'a'] }, 'x')).status).toBe(400);
 });
 
@@ -178,42 +178,50 @@ it('preserves prompt attribution across reads and migration replay without attri
   expect((await reportsRepo.findById(manual.id))?.promptQuestion).toBeUndefined();
 });
 
-it('accepts localized and dynamic attribution only for the selected public prompt category', async () => {
+it('drops retired global IDs from persisted order and stale editor saves', async () => {
+  const project = await projectsRepo.create({ name: 'Shop' });
+  const admin = await login('admin');
+  await admin(globalSettings);
+  const local = { ...prompt, id: 'local' };
+  const layer = { prompts: [local], order: ['local', 'checkout'] };
+  expect((await admin(layer, project.id)).status).toBe(200);
+  expect((await admin({ ...globalSettings, prompts: [] })).status).toBe(200);
+  expect(Result.unwrap(await promptsService.bundle(project.id)).project?.order).toEqual(['local']);
+  expect((await admin(layer, project.id)).status).toBe(200);
+  expect((await projectsRepo.findById(project.id))?.settings.promptOverrides?.order).toEqual([
+    'local',
+  ]);
+});
+
+it('preserves bounded historical attribution without depending on current invitation settings', async () => {
   const selected = { id: 'rating', preset: 'rating', public: true };
   const input = { promptId: 'checkout', promptQuestion: 'Wie war der Einkauf?' };
-  expect(await promptsService.forWidget(undefined, [selected])).toBeUndefined();
-  expect(await promptsService.attribution(undefined, undefined, {})).toEqual(Result.ok({}));
-  expect((await promptsService.attribution(undefined, selected, input)).success).toBe(false);
+  expect(promptsService.attribution(undefined, {})).toEqual(Result.ok({}));
   await promptsService.save(globalSettings);
-  expect(await promptsService.attribution(undefined, selected, input)).toEqual(Result.ok(input));
+  expect((await promptsService.forWidget(undefined, [selected]))?.prompts[0]).not.toHaveProperty(
+    'name'
+  );
+  await promptsService.save({ ...globalSettings, prompts: [{ ...prompt, enabled: false }] });
+  expect(await promptsService.forWidget(undefined, [selected])).toBeUndefined();
+  expect(promptsService.attribution(selected, input)).toEqual(Result.ok(input));
   expect(
-    (await promptsService.attribution(undefined, selected, { promptQuestion: 'Dynamic' })).success
-  ).toBe(true);
+    promptsService.attribution({ ...selected, id: 'other', preset: 'feedback' }, input)
+  ).toEqual(Result.ok(input));
+  expect(promptsService.attribution(selected, { promptQuestion: 'Dynamic' }).success).toBe(true);
   for (const category of [
     undefined,
-    { ...selected, id: 'other' },
     { ...selected, public: false },
     { ...selected, archived: true },
-    { ...selected, preset: 'feedback' },
+    { ...selected, preset: 'bug-report' },
   ]) {
-    expect((await promptsService.attribution(undefined, category, input)).success).toBe(false);
+    expect(promptsService.attribution(category, input).success).toBe(false);
   }
   for (const invalid of [
     { promptId: 'checkout' },
     { ...input, promptId: 'bad id' },
-    { ...input, promptId: 'other' },
     { promptQuestion: ' ' },
     { promptQuestion: 'x'.repeat(301) },
   ]) {
-    expect((await promptsService.attribution(undefined, selected, invalid)).success).toBe(false);
+    expect(promptsService.attribution(selected, invalid).success).toBe(false);
   }
-  expect(
-    (
-      await promptsService.attribution(
-        { prompts: [{ ...prompt, enabled: false }] },
-        selected,
-        input
-      )
-    ).success
-  ).toBe(false);
 });

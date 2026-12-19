@@ -33,6 +33,7 @@ const SETTINGS_TABS: { value: ProjectSettingsSection; label: string }[] = [
   { value: 'general', label: 'General' },
   { value: 'launcher', label: 'Launcher Button' },
   { value: 'dialog', label: 'Dialog' },
+  { value: 'prompts', label: 'Prompts' },
   { value: 'language', label: 'Language' },
   { value: 'capture', label: 'Capture' },
   { value: 'notifications', label: 'Notifications' },

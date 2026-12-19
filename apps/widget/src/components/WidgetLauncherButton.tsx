@@ -1,5 +1,5 @@
 import { FileText, Image, MousePointerClick, Video, X } from 'lucide-preact';
-import type { FunctionComponent, JSX, RefObject } from 'preact';
+import type { ComponentChildren, FunctionComponent, JSX, RefObject } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon } from './Icon.js';
 import { cn } from '../lib/utils';
@@ -11,6 +11,7 @@ import type { LauncherTextBundle } from '../config.js';
 import { computeTooltipShift, LAUNCHER_TOOLTIP_DELAY_MS } from '@shared/tooltip-position.js';
 
 interface WidgetLauncherButtonProps {
+  invitation?: ComponentChildren;
   position: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
   buttonText: LauncherTextBundle;
   buttonShape: 'round' | 'rectangle';
@@ -57,6 +58,7 @@ function getPositionStyle(
 }
 
 export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> = ({
+  invitation,
   position,
   buttonText,
   buttonShape,
@@ -242,6 +244,20 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
         )}
       </button>
 
+      {invitation && (
+        <div
+          hidden={expanded}
+          class="absolute overflow-y-auto rounded-lg shadow-lg"
+          style={{
+            [horizontal]: 0,
+            [vertical]: 'calc(100% + 12px)',
+            width: `min(320px, 100vw - ${offsets[horizontal]} - 8px)`,
+            maxHeight: `calc(100dvh - ${offsets[vertical]} - 100% - 20px)`,
+          }}
+        >
+          {invitation}
+        </div>
+      )}
       {expanded && (
         <div
           ref={menuRef}
@@ -292,7 +308,7 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
         </div>
       )}
 
-      {!expanded && tooltipEnabled && resolvedTooltipText && tooltipVisible && (
+      {!invitation && !expanded && tooltipEnabled && resolvedTooltipText && tooltipVisible && (
         <div
           ref={tooltipRef}
           class={cn(

@@ -3,6 +3,10 @@ import type { WidgetCatalog } from '../catalog.js';
 const nl: WidgetCatalog = {
   'tooltip.launcher': 'Bug gevonden?',
 
+  'prompt.giveFeedback': 'Feedback geven',
+  'prompt.later': 'Misschien later',
+  'prompt.never': 'Niet meer vragen',
+
   'launcher.quickActions': 'Snelle acties',
   'launcher.closeMenu': 'Menu sluiten',
   'launcher.report': 'Melden',

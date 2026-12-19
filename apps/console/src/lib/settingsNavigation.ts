@@ -16,6 +16,7 @@ import {
   Shield,
   ShieldCheck,
   SlidersHorizontal,
+  Star,
   Tags,
   Trophy,
   User,
@@ -125,6 +126,13 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         path: '/settings/widget-defaults/dialog',
         icon: AppWindow,
         keywords: ['title', 'placeholders', 'form'],
+      },
+      {
+        title: 'Prompts',
+        description: 'Invite visitors to rate a product or give written feedback',
+        path: '/settings/widget-defaults/prompts',
+        icon: Star,
+        keywords: ['invitations', 'ratings', 'timing'],
       },
       {
         title: 'Capture',
