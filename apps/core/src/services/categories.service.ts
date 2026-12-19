@@ -1,4 +1,5 @@
 import {
+  categoryForm,
   defaultCategorySettings,
   type CategoryItem,
   type CategorySettings,
@@ -16,16 +17,23 @@ import { settingsCacheService } from './settings-cache.service.js';
 function effective(global: CategorySettings, settings?: ProjectSettings): CategorySettings {
   if (settings?.categories) return settings.categories;
   if (!settings?.archivedCategories?.length) return global;
-  return { ...global, categories: [...global.categories, ...settings.archivedCategories] };
+  const inherited = new Set(global.categories.map((item) => item.id));
+  const archives = settings.archivedCategories.filter((item) => !inherited.has(item.id));
+  return { ...global, categories: [...global.categories, ...archives] };
 }
 
-function presetConflict(items: CategoryItem[], constraints: Pick<CategoryItem, 'id' | 'preset'>[]) {
+type PresetConstraint = Pick<CategoryItem, 'id' | 'preset'> & { projectName?: string | null };
+
+function presetConflict(items: CategoryItem[], constraints: PresetConstraint[]) {
   const proposed = new Map(items.map((item) => [item.id, item]));
-  for (const { id, preset } of constraints) {
+  for (const { id, preset, projectName } of constraints) {
     const item = proposed.get(id);
     if (item && item.preset !== preset) {
+      const reason = projectName
+        ? `shares its preset with project “${projectName}”`
+        : 'has a shared or previously used preset';
       return Result.fail<never>(
-        `“${item.label}” has a shared or previously used preset. Duplicate the category to change it.`,
+        `“${item.label}” ${reason}. Duplicate the category to change it.`,
         'CATEGORY_ITEM_IN_USE'
       );
     }
@@ -33,13 +41,19 @@ function presetConflict(items: CategoryItem[], constraints: Pick<CategoryItem, '
   return undefined;
 }
 
-function lockedIds(categories: CategorySettings, projectId?: string, global?: CategorySettings) {
-  const constraints = new Set(categoriesRepo.presetConstraints(projectId).map((item) => item.id));
-  const locked = new Set(global?.categories.map((item) => item.id));
-  for (const { id } of categories.categories) {
-    if (constraints.has(id)) locked.add(id);
+function lockedIds(items: CategoryItem[], constraints: PresetConstraint[]) {
+  const locked = new Set(constraints.map(({ id }) => id));
+  return [...new Set(items.map(({ id }) => id).filter((id) => locked.has(id)))];
+}
+
+function builtinOptions(constraints: PresetConstraint[]): CategoryItem[] {
+  const options: CategoryItem[] = [];
+  for (const item of defaultCategorySettings().categories) {
+    const preset = constraints.find(({ id }) => id === item.id)?.preset ?? item.preset;
+    const restored = { ...item, preset, ...categoryForm(preset), public: false };
+    if (!presetConflict([restored], constraints)) options.push(restored);
   }
-  return [...locked];
+  return options;
 }
 
 export function submissionCategory(item?: CategoryItem): ReportCategories {
@@ -102,11 +116,14 @@ export const categoriesService = {
         projectCategories[project.id] = effective(categories, project.settings);
       }
     }
+    const constraints = categoriesRepo.presetConstraints();
+    const builtinCategories = builtinOptions(constraints);
     return {
       categories,
+      builtinCategories,
       projectCategories,
       customProjectIds,
-      lockedIds: lockedIds(categories),
+      lockedIds: lockedIds([...categories.categories, ...builtinCategories], constraints),
     };
   },
 
@@ -119,7 +136,10 @@ export const categoriesService = {
       categories,
       globalCategories: global,
       isCustom: Boolean(project.settings.categories),
-      lockedIds: lockedIds(categories, projectId, global),
+      lockedIds: lockedIds(
+        [...categories.categories, ...global.categories],
+        [...categoriesRepo.presetConstraints(projectId), ...global.categories]
+      ),
     });
   },
 
@@ -152,11 +172,14 @@ export const categoriesService = {
         );
     }
     const inheritedIds = new Set(inherited.map((item) => item.id));
-    const reserved = new Set(
-      [...defaultCategorySettings().categories, ...constraints].map((item) => item.id)
-    );
+    const builtinIds = new Set(defaultCategorySettings().categories.map(({ id }) => id));
+    const reserved = new Set(constraints.map(({ id }) => id));
+    let deletedIds: Set<string> | undefined;
     for (const { id } of next.categories) {
-      if (!existing.has(id) && !inheritedIds.has(id) && reserved.has(id)) {
+      if (existing.has(id) || inheritedIds.has(id)) continue;
+      if (!projectId && builtinIds.has(id)) continue;
+      deletedIds ??= categoriesRepo.deletedProjectCategoryIds();
+      if (builtinIds.has(id) || reserved.has(id) || deletedIds.has(id)) {
         return Result.fail(`Category ID "${id}" is already reserved.`, 'INVALID_CATEGORIES');
       }
     }

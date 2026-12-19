@@ -1,7 +1,11 @@
 import type { CategoryItem, CategoryPreset } from '@shared/categories';
 import { getDb } from '../database.js';
 
-type Preset = Pick<CategoryItem, 'id' | 'preset'>;
+type Preset = Pick<CategoryItem, 'id' | 'preset'> & { projectName: string | null };
+
+const PROJECT_CATEGORIES = `FROM projects p, json_each(coalesce(
+  p.settings -> '$.categories.categories', p.settings -> '$.archivedCategories'
+)) item`;
 
 export const categoriesRepo = {
   lockPreset(id: string | undefined, preset: CategoryPreset | undefined): void {
@@ -24,19 +28,26 @@ export const categoriesRepo = {
       .get(id)?.preset;
   },
 
-  // Deleted projects can be restored with the same category IDs.
   presetConstraints(excludeProjectId?: string): Preset[] {
     return getDb()
       .query<Preset, [string | null]>(
-        `SELECT id, preset FROM category_preset_locks
-         UNION
-         SELECT item.value ->> '$.id', item.value ->> '$.preset'
-         FROM projects p, json_each(coalesce(
-           p.settings -> '$.categories.categories', p.settings -> '$.archivedCategories'
-         )) item
-         WHERE p.id IS NOT ?`
+        `SELECT id, preset, NULL AS projectName FROM category_preset_locks
+         UNION ALL
+         SELECT item.value ->> '$.id', item.value ->> '$.preset', p.name
+         ${PROJECT_CATEGORIES}
+         WHERE p.deleted_at IS NULL AND p.id IS NOT ?`
       )
       .all(excludeProjectId ?? null);
+  },
+
+  deletedProjectCategoryIds(): Set<string> {
+    const rows = getDb()
+      .query<{ id: string }, []>(
+        `SELECT DISTINCT item.value ->> '$.id' AS id
+         ${PROJECT_CATEGORIES} WHERE p.deleted_at IS NOT NULL`
+      )
+      .all();
+    return new Set(rows.map(({ id }) => id));
   },
 
   referencedIds(projectId?: string): Set<string> {
