@@ -595,8 +595,14 @@ describe('report buffer', () => {
 });
 
 it('deduplicates offline ratings and retains a private, project-scoped recovery for seven days', async () => {
-  const { bufferReport, clearBuffer, getPendingCount, nextRecovery, syncPendingReports } =
-    await import('../../src/storage/report-buffer');
+  const {
+    bufferReport,
+    clearBuffer,
+    getPendingCount,
+    nextRecovery,
+    saveRecovery,
+    syncPendingReports,
+  } = await import('../../src/storage/report-buffer');
   await clearBuffer();
   const report = {
     submissionId: 'rating-once',
@@ -660,6 +666,16 @@ it('deduplicates offline ratings and retains a private, project-scoped recovery 
     expect(draft?.media?.[0]?.pageMarks?.marks[0]?.note).toBe('Here');
     expect(JSON.stringify(draft)).not.toContain('private');
     expect(draft?.metadata).toBeUndefined();
+    if (!draft) throw new Error('Missing recovery draft');
+    clock.mockReturnValue(1000 + 5 * 86400000);
+    await saveRecovery({ ...draft, categoryId: 'replacement', description: 'Revised' });
+    await syncPendingReports();
+    expect(sent).toHaveLength(1);
+    expect(await nextRecovery(report.apiKey, report.serverUrl)).toMatchObject({
+      submissionId: 'rating-once',
+      categoryId: 'replacement',
+      description: 'Revised',
+    });
     clock.mockReturnValue(1000 + 7 * 86400000);
     expect(await nextRecovery(report.apiKey, report.serverUrl)).toBeUndefined();
     expect(await getPendingCount()).toBe(0);

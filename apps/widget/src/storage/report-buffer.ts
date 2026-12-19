@@ -189,10 +189,14 @@ export async function removeBufferedReport(id: string): Promise<void> {
 /**
  * Update a buffered report (e.g., after a failed retry)
  */
+export async function saveRecovery(report: PendingReport): Promise<void> {
+  const database = await initDB();
+  await database.put(STORE_NAME, report);
+}
+
 async function updateBufferedReport(report: PendingReport): Promise<void> {
   try {
-    const database = await initDB();
-    await database.put(STORE_NAME, report);
+    await saveRecovery(report);
   } catch (error) {
     console.error('[BugPin] Failed to update buffered report:', error);
   }
@@ -332,7 +336,9 @@ async function syncAll(): Promise<SyncResult> {
 
       if (
         retryError instanceof BufferedSubmissionError &&
-        [400, 409, 422].includes(retryError.status ?? 0)
+        ([400, 409, 413, 415, 422].includes(retryError.status ?? 0) ||
+          retryError.code === 'SCREEN_RECORDING_DISABLED' ||
+          retryError.code === 'INVALID_CATEGORY')
       ) {
         report.recoverUntil = Date.now() + 7 * 24 * 60 * 60 * 1000;
         delete report.metadata;

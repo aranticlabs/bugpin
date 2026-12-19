@@ -35,6 +35,7 @@ interface CapturedMediaBase {
   durationMs?: number;
   recordingQuality?: RecordingQuality;
   annotations?: object;
+  baked?: boolean;
   source?: 'recording';
   recovered?: boolean;
   pageMarks?: CapturedPageMarks;
