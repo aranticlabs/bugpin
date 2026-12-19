@@ -2,11 +2,12 @@ import { FunctionComponent, JSX } from 'preact';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'preact/hooks';
 import { isRating } from '@shared/ratings';
 import type { CategoryItem } from '@shared/categories';
-import { categoryFormText } from '@shared/category-form-text';
 import { CategoryChooser } from './CategoryChooser';
 import {
   categoryInput,
   completed,
+  submissionSuccess,
+  configureDiagnostics,
   privateMedia,
   publicForms,
   type Entry,
@@ -17,7 +18,7 @@ import {
   removeBufferedReport,
   type PendingReport,
 } from '../storage/report-buffer';
-import { WidgetConfig } from '../config.js';
+import { liveAnnotationConfigFrom, WidgetConfig } from '../config.js';
 import { WidgetLauncherButton } from './WidgetLauncherButton.js';
 import { WidgetDialog, FormData, LIVE_ANNOTATION_TAB } from './WidgetDialog.js';
 import { VideoCaptureBar } from './VideoCaptureBar.js';
@@ -47,7 +48,7 @@ import { dataUrlToBlob } from '../lib/data-url.js';
 import { loadImageSize } from '../lib/image.js';
 import { captureContext, clearUserActivity } from '../capture/context.js';
 import { isRecordingSupported, type RecordingResult } from '../capture/recorder.js';
-import { submitReport } from '../api/submit.js';
+import { CategoryChangedError, fetchWidgetConfig, submitReport } from '../api/submit.js';
 import { createSubmissionId } from '../api/submit-form.js';
 import { draftStorage } from '../storage/draft-storage.js';
 import { recordingStore } from '../storage/recording-store.js';
@@ -63,7 +64,6 @@ import {
   type ScreenshotCaptureBarDependencies,
 } from '../hooks/use-screenshot-capture-bar.js';
 import { useCaptureShortcut } from '../hooks/use-capture-shortcut.js';
-import { useLocale } from '../hooks/use-locale.js';
 import { t } from '../i18n/index.js';
 import { cn } from '../lib/utils.js';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
@@ -214,7 +214,10 @@ interface AppProps {
   deps?: Partial<AppDependencies>;
 }
 
-export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
+export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }) => {
+  const [refreshed, setRefreshed] = useState<WidgetConfig>();
+  const config = refreshed ?? initialConfig;
+  const [changed, setChanged] = useState(false);
   const WidgetDialogComponent = deps?.WidgetDialog ?? WidgetDialog;
   const AnnotationCanvasComponent = deps?.AnnotationCanvas ?? AnnotationCanvas;
   const captureScreenshotFn = deps?.captureScreenshot ?? captureScreenshot;
@@ -226,7 +229,6 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const recordingStoreFn = deps?.recordingStore ?? recordingStore;
   const navigateFn = deps?.navigate ?? followLink;
   const composeMarksFn = deps?.composeMarks ?? composeMarks;
-  const locale = useLocale();
   const effectiveTheme = useEffectiveTheme(config.theme);
   const [step, setStep, stepRef] = useImmediateState<WidgetStep>('closed');
   const [launcherKey, setLauncherKey] = useState(0);
@@ -236,7 +238,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     null
   );
   const consentMode = typeof pending === 'string' ? pending : null;
-  const [submittedFeedback, setSubmittedFeedback] = useState(false);
+  const [submittedMessage, setSubmittedMessage] = useState<string>();
   const [submittedWithEmail, setSubmittedWithEmail] = useState(false);
   const [isSubmitting, setIsSubmitting, isSubmittingRef] = useImmediateState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -294,6 +296,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     });
     if (!category.diagnostics) setMedia(privateMedia(mediaRef.current));
     setChoosing(null);
+    setChanged(false);
   }, []);
 
   const canStartCapture = useCallback(() => {
@@ -432,7 +435,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     (items: CapturedMedia[]) => {
       if (
         (!categories && !config.configUnavailable) ||
-        categories?.some((c) => c.id === formDataRef.current.categoryId && c.diagnostics)
+        (!fromLauncher.current &&
+          !choosingRef.current &&
+          categories?.some((c) => c.id === formDataRef.current.categoryId && c.diagnostics))
       )
         return items;
       return privateMedia(items);
@@ -517,15 +522,18 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     const load = expiry.current
       .then(async () => {
         if (load !== draftLoad.current) return;
+        const requested = entry.current;
+        const specific = requested?.category ? config.apiKey + ':' + requested.category : undefined;
+        draftKey.current = specific ?? config.apiKey;
         let draft = await draftStorage.load(draftKey.current, config.reporterEmail);
         if (load !== draftLoad.current) return;
-        const requested = entry.current;
-        if (
-          requested?.category &&
-          (requested.invitation || (draft && draft.formData.categoryId !== requested.category))
-        ) {
-          draftKey.current = config.apiKey + ':' + requested.category;
-          draft = await draftStorage.load(draftKey.current, config.reporterEmail);
+        if (!draft && specific && !requested?.invitation) {
+          const general = await draftStorage.load(config.apiKey, config.reporterEmail);
+          if (load !== draftLoad.current) return;
+          if (general?.formData.categoryId === requested?.category) {
+            draftKey.current = config.apiKey;
+            draft = general;
+          }
         }
         if (load !== draftLoad.current || !draft) return;
         unreadMedia.current = !!draft.mediaUnavailable;
@@ -560,7 +568,15 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         if (formDataRef.current.rating !== beforeLoad.rating)
           fields.rating = formDataRef.current.rating;
         setFormData(fields);
-        setMedia(draftMedia(mergeDraftMedia(draft.media, mediaRef.current)));
+        // Before selection the persisted copy omits context. Keep the current pass in memory.
+        const awaitingChoice =
+          (choosingRef.current || fromLauncher.current || !fields.categoryId) &&
+          captureCategories?.some((item) => item.diagnostics);
+        setMedia(
+          awaitingChoice
+            ? mergeDraftMedia(mediaRef.current, draft.media)
+            : draftMedia(mergeDraftMedia(draft.media, mediaRef.current))
+        );
         setActiveTab(resultTab.current ?? draft.activeTab);
       })
       .catch((error: unknown) => {
@@ -636,6 +652,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     draftKey.current = config.apiKey;
     setChoosing(null);
     setRejected(undefined);
+    setChanged(false);
   }, [config, categories]);
 
   useLayoutEffect(() => {
@@ -648,7 +665,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       resetDraftLoad();
       if (pendingRef.current instanceof AbortController) pendingRef.current.abort();
     };
-  }, [config.apiKey, recordingStoreFn, recoverPendingRecordings]);
+  }, [config.apiKey, config.reporterEmail, recordingStoreFn]);
 
   const forgetStoredRecordings = useCallback(
     (items: CapturedMedia[]) => {
@@ -894,7 +911,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       showCapture('media');
       return false;
     },
-    [addScreenshot, captureScreenshotFn, config.captureMethod, reduceImageSize]
+    [addScreenshot, captureScreenshotFn, config.captureMethod, reduceImageSize, showCapture]
   );
 
   const screenshotCaptureBar = useScreenshotCaptureBar({
@@ -990,7 +1007,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       return;
     }
     void beginCapture('recording');
-  }, [recordingEnabled, canStartCapture, beginCapture]);
+  }, [recordingEnabled, allowCapture, canStartCapture, beginCapture]);
 
   const handleConsentConfirm = useCallback(() => {
     if (typeof pendingRef.current === 'string') void beginCapture(pendingRef.current);
@@ -1005,7 +1022,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     setStep('closed');
     void runCapture(null);
     return true;
-  }, [config.enableScreenshot, canStartCapture, runCapture]);
+  }, [config.enableScreenshot, categories, allowCapture, canStartCapture, runCapture]);
 
   useEffect(() => {
     const handleCapture = () => void handleExternalCapture();
@@ -1150,7 +1167,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           pageMarks,
           imagePixelRatio,
         };
-        setMedia([...mediaRef.current, item]);
+        const keepContext = fromLauncher.current && captureCategories?.some((c) => c.diagnostics);
+        setMedia([...mediaRef.current, ...(keepContext ? [item] : draftMedia([item]))]);
         liveAnnotationSession.clear(config.apiKey);
         const leave = followHref ? await saveDraftBeforeLeaving() : false;
         setLivePass(null);
@@ -1172,6 +1190,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       config.maxScreenshotSize,
       navigateFn,
       saveDraftBeforeLeaving,
+      showCapture,
+      captureCategories,
+      draftMedia,
     ]
   );
 
@@ -1191,7 +1212,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });
     },
-    [config.apiKey, forgetStoredRecordings]
+    [draftMedia, forgetStoredRecordings]
   );
 
   const handleChangePassMarks = useCallback(
@@ -1206,7 +1227,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });
     },
-    [config.apiKey]
+    [draftMedia]
   );
 
   const handleAnnotateMedia = useCallback((id: string) => {
@@ -1259,7 +1280,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           selected,
           formData,
           formData.invitation,
-          captureContextFn
+          rejectedRef.current ? null : captureContextFn
         );
         const allowed = selected?.fields.media === 'hidden' ? [] : mediaItems;
         const submitted = draftMedia(
@@ -1308,14 +1329,12 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           await removeBufferedReport(rejectedRef.current.id);
         forgetStoredRecordings(mediaItems);
 
+        const message = submissionSuccess(selected?.preset);
         setToast(
           result?.queued
             ? { message: t('submit.queued'), type: 'info' }
             : {
-                message:
-                  selected && selected.preset !== 'bug-report'
-                    ? categoryFormText[locale].done
-                    : t('toast.success.submit'),
+                message,
                 type: 'success',
               }
         );
@@ -1323,13 +1342,45 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         // Close modal and clear draft
         handleCloseWidget(true);
         if (!result?.queued && config.portalUrl) {
-          setSubmittedFeedback(!!selected && selected.preset !== 'bug-report');
+          setSubmittedMessage(message);
           setSubmittedWithEmail(Boolean(input.reporterEmail?.trim()));
           setToast(null);
           setStep('success');
         }
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (error instanceof CategoryChangedError) {
+          const updated = await fetchWidgetConfig(
+            config.apiKey,
+            config.serverUrl,
+            controller.signal
+          ).catch(() => undefined);
+          if (controller.signal.aborted || stepRef.current !== 'form') return;
+          if (updated?.categories?.length) {
+            const features = updated.features;
+            const next: WidgetConfig = {
+              ...config,
+              categories: updated.categories,
+              configUnavailable: false,
+              dialogPriorities: updated.dialogPriorities ?? config.dialogPriorities,
+              dialogDefaultPriority: updated.dialogDefaultPriority ?? config.dialogDefaultPriority,
+              dialogShowPriority: updated.dialogShowPriority ?? config.dialogShowPriority,
+              enableConsoleCapture: features?.consoleCapture ?? false,
+              enableNetworkCapture: features?.networkCapture ?? false,
+              enableStorageKeysCapture: features?.storageKeysCapture ?? false,
+              userActivityCapture: features?.userActivityCapture ?? 'disabled',
+              ...liveAnnotationConfigFrom(updated),
+            };
+            configureDiagnostics(next);
+            setRefreshed(next);
+            setFormData(withOfferedPriority(formDataRef.current, next));
+            setChanged(true);
+            setChoosing(publicForms(next) ?? []);
+          } else {
+            setToast({ message: t('toast.error.submit'), type: 'error' });
+          }
           return;
         }
         console.error('[BugPin] Failed to submit report:', error);
@@ -1346,7 +1397,6 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     [
       config,
       selected,
-      locale,
       draftMedia,
       handleCloseWidget,
       captureContextFn,
@@ -1522,6 +1572,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       {step === 'form' && choosing && (
         <CategoryChooser
           categories={choosing}
+          changed={changed}
           previous={rejected?.categoryId ?? formData.categoryId}
           onClose={handleRequestClose}
           onDiscard={
@@ -1579,7 +1630,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           hidePoweredBy={config.hidePoweredBy}
           portalUrl={config.portalUrl}
           submitted={step === 'success'}
-          submittedFeedback={submittedFeedback}
+          submittedMessage={submittedMessage}
           submittedWithEmail={submittedWithEmail}
           content={{
             title: config.dialogTitle,

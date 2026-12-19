@@ -28,9 +28,17 @@ interface Props {
   onClose: () => void;
   onDiscard?: () => void;
   previous?: string;
+  changed?: boolean;
 }
 
-export function CategoryChooser({ categories, onSelect, onClose, onDiscard, previous }: Props) {
+export function CategoryChooser({
+  categories,
+  onSelect,
+  onClose,
+  onDiscard,
+  previous,
+  changed,
+}: Props) {
   const locale = useLocale();
   const text = categoryFormText[locale];
   const focus = useDialogFocus(true, onClose);
@@ -46,13 +54,18 @@ export function CategoryChooser({ categories, onSelect, onClose, onDiscard, prev
         <h1 id="category-title" class="pr-10">
           {onDiscard ? text.review : text.choose}
         </h1>
-        {onDiscard && <p class="mt-2 text-sm text-muted-foreground">{text.recover}</p>}
+        {(changed || onDiscard) && (
+          <p role="status" class="mt-2 text-sm text-muted-foreground">
+            {changed ? text.changed : text.recover}
+          </p>
+        )}
         <div class="mt-4 flex flex-col gap-2">
           {categories.map((category) => {
             const item = localizeCategory(category, locale);
             return (
               <button
                 key={category.id}
+                aria-current={previous === category.id ? 'true' : undefined}
                 type="button"
                 onClick={() => onSelect(category)}
                 class="flex items-start gap-3 p-3 rounded border border-solid border-border text-left cursor-pointer hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
@@ -65,14 +78,14 @@ export function CategoryChooser({ categories, onSelect, onClose, onDiscard, prev
                   {item.description && (
                     <span class="block text-sm text-muted-foreground">{item.description}</span>
                   )}
-                  {onDiscard && (
+                  {(onDiscard || changed) && (
                     <span class="block text-xs">
                       {item.destination === 'feedback'
                         ? text.destinationFeedback
                         : text.destinationReports}
                     </span>
                   )}
-                  {previous === category.id && <span class="block text-xs">{text.review}</span>}
+                  {previous === category.id && <span class="block text-xs">{text.current}</span>}
                 </span>
               </button>
             );
