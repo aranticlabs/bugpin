@@ -123,7 +123,7 @@ beforeEach(() => {
       id: 'rpt_new',
       source: 'manual',
       projectId: body.projectId,
-      title: body.title,
+      title: body.title ?? baseReport.title,
     });
   };
   reportsService.getStats = async () =>
@@ -151,7 +151,7 @@ describe('reports routes', () => {
   it('lists reports with filter params', async () => {
     const app = createApp();
     const res = await app.request(
-      'http://localhost/reports?status=open,closed&assignedTo=usr_2&source=manual&limit=10',
+      'http://localhost/reports?status=open,closed&assignedTo=usr_2&source=manual&categoryId=uncategorized&limit=10',
       {
         headers: { cookie: 'session=sess_1', origin: 'http://localhost' },
       }
@@ -161,6 +161,7 @@ describe('reports routes', () => {
       status: ['open', 'closed'],
       assignedTo: 'usr_2',
       source: 'manual',
+      categoryId: 'uncategorized',
       limit: 10,
     });
   });
@@ -186,6 +187,44 @@ describe('reports routes', () => {
     });
     expect(rejected.status).toBe(400);
     expect(((await rejected.json()) as { error: string }).error).toBe('INVALID_CURSOR');
+  });
+
+  it('accepts a manual score without a title and rejects score edits', async () => {
+    userRole = 'editor';
+    const app = createApp();
+    const headers = {
+      cookie: 'session=sess_1',
+      origin: 'http://localhost',
+      'content-type': 'application/json',
+    };
+    const input = {
+      projectId: 'prj_1',
+      rating: 5,
+      submissionId: 'manual_01',
+      categoryId: 'rating',
+      channel: 'email',
+    };
+    const res = await app.request('http://localhost/reports', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(input),
+    });
+    expect(res.status).toBe(201);
+    expect(createManualPayload).toMatchObject(input);
+    for (const rating of [0, null, 4.2, 6, '5']) {
+      const bad = await app.request('http://localhost/reports', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ ...input, rating }),
+      });
+      expect(bad.status).toBe(400);
+    }
+    const edit = await app.request('http://localhost/reports/rpt_1', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ rating: 3 }),
+    });
+    expect(edit.status).toBe(400);
   });
 
   it('creates a manual report for admin/editor', async () => {

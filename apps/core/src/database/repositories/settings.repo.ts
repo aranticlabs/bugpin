@@ -22,6 +22,7 @@ import {
   DEFAULT_DIAGNOSTIC_SETTINGS,
   DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES,
   DEFAULT_REPORTER_PORTAL_LIMITS,
+  defaultCategorySettings,
   normalizeChannelSettings,
   normalizePrioritySettings,
   normalizeWorkflowSettings,
@@ -221,6 +222,7 @@ const KEY_MAP: Record<string, string> = {
   workflow: 'workflow',
   priorities: 'priorities',
   channels: 'channels',
+  categories: 'categories',
 };
 
 // Repository
@@ -460,6 +462,8 @@ function readAll(): AppSettings {
     // Priorities and channels
     priorities: normalizePrioritySettings(settings.priorities),
     channels: normalizeChannelSettings(settings.channels),
+    categories:
+      (settings.categories as AppSettings['categories'] | undefined) ?? defaultCategorySettings(),
   };
 }
 

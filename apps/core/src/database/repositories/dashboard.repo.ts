@@ -154,12 +154,12 @@ export const dashboardRepo = {
   ): ReportTimelineRow[] {
     const project = scope(projectId);
     const isDone = done(workflows);
-    const select = `SELECT r.id, r.created_at AS createdAt,
+    const select = `SELECT r.id, r.intake_at AS createdAt,
       CASE WHEN ${isDone.sql} THEN COALESCE(r.resolved_at, r.closed_at) END AS doneAt
-      FROM reports r`;
+      FROM actionable_reports r`;
     const rows = getDb()
       .query(
-        `${select} WHERE r.created_at >= ? ${project.sql}
+        `${select} WHERE r.intake_at >= ? ${project.sql}
          UNION
          ${select} WHERE ${isDone.sql} AND r.resolved_at >= ? ${project.sql}
          UNION
@@ -185,7 +185,9 @@ export const dashboardRepo = {
     const project = scope(projectId);
     const isOpen = openStatus(workflows);
     const row = getDb()
-      .query(`SELECT COUNT(*) AS count FROM reports r WHERE ${isOpen.sql} ${project.sql}`)
+      .query(
+        `SELECT COUNT(*) AS count FROM actionable_reports r WHERE ${isOpen.sql} ${project.sql}`
+      )
       .get(...isOpen.params, ...project.params) as { count: number };
     return row.count;
   },
@@ -198,7 +200,7 @@ export const dashboardRepo = {
     const isOpen = openStatus(workflows);
     return getDb()
       .query(
-        `SELECT r.priority AS priority, COUNT(*) AS count FROM reports r
+        `SELECT r.priority AS priority, COUNT(*) AS count FROM actionable_reports r
          WHERE ${isOpen.sql} ${project.sql} GROUP BY r.priority`
       )
       .all(...isOpen.params, ...project.params) as { priority: ReportPriority; count: number }[];
@@ -220,7 +222,7 @@ export const dashboardRepo = {
       .query(
         `SELECT ${columns.sql}, MAX(h.created_at) AS since
          FROM report_history h
-         JOIN reports r ON r.id = h.report_id
+         JOIN actionable_reports r ON r.id = h.report_id
          ${ATTENTION_JOINS}
          WHERE ${wasReopened.sql}
            AND h.created_at >= ? AND ${isOpen.sql} ${project.sql}
@@ -251,12 +253,12 @@ export const dashboardRepo = {
     const isUrgent = urgent(priorities);
     const rows = getDb()
       .query(
-        `SELECT ${columns.sql}, r.created_at AS since
-         FROM reports r
+        `SELECT ${columns.sql}, r.intake_at AS since
+         FROM actionable_reports r
          ${ATTENTION_JOINS}
          WHERE ${isOpen.sql} AND r.assigned_to IS NULL AND ${isUrgent.sql}
            ${project.sql}
-         ORDER BY priority_rank ASC, r.created_at ASC
+         ORDER BY priority_rank ASC, r.intake_at ASC
          LIMIT ?`
       )
       .all(
@@ -282,7 +284,7 @@ export const dashboardRepo = {
     const rows = getDb()
       .query(
         `SELECT ${columns.sql}, r.updated_at AS since
-         FROM reports r
+         FROM actionable_reports r
          ${ATTENTION_JOINS}
          WHERE ${isOpen.sql} AND r.updated_at < ? ${project.sql}
          ORDER BY priority_rank ASC, r.updated_at ASC
@@ -312,7 +314,7 @@ export const dashboardRepo = {
     const wasReopened = reopened(workflows);
     const row = getDb()
       .query(
-        `SELECT COUNT(*) AS count FROM reports r
+        `SELECT COUNT(*) AS count FROM actionable_reports r
          WHERE ${isOpen.sql} ${project.sql} AND (
            (r.assigned_to IS NULL AND ${isUrgent.sql})
            OR r.updated_at < ?
@@ -339,12 +341,12 @@ export const dashboardRepo = {
     const rows = getDb()
       .query(
         `SELECT h.id, h.report_id, r.title AS report_title, r.source AS report_source,
-           r.created_at AS report_created_at, h.user_id, u.name AS user_name,
+           r.intake_at AS report_created_at, h.user_id, u.name AS user_name,
            h.action, h.old_value, h.new_value, h.created_at
          FROM report_history h
-         JOIN reports r ON r.id = h.report_id
+         JOIN actionable_reports r ON r.id = h.report_id
          LEFT JOIN users u ON u.id = h.user_id
-         WHERE 1 = 1 ${project.sql}
+         WHERE (r.promoted_at IS NULL OR h.created_at >= r.promoted_at) ${project.sql}
          ORDER BY h.created_at DESC
          LIMIT ?`
       )
@@ -369,11 +371,11 @@ export const dashboardRepo = {
     return getDb()
       .query(
         `SELECT r.resolved_by AS resolvedBy, r.resolved_at AS resolvedAt,
-           r.created_at AS createdAt, r.priority AS priority,
+           r.intake_at AS createdAt, r.priority AS priority,
            (SELECT MAX(a.created_at) FROM report_history a
             WHERE a.report_id = r.id AND a.action = 'assignee_changed'
               AND a.new_value = r.resolved_by AND a.created_at <= r.resolved_at) AS assignedAt
-         FROM reports r
+         FROM actionable_reports r
          WHERE r.resolved_by IS NOT NULL AND r.resolved_at IS NOT NULL AND r.resolved_at >= ?`
       )
       .all(since) as ResolutionRow[];
@@ -390,9 +392,9 @@ export const dashboardRepo = {
         `SELECT COUNT(*) AS count, MIN(COALESCE(
            (SELECT MAX(a.created_at) FROM report_history a
             WHERE a.report_id = r.id AND a.action = 'assignee_changed' AND a.new_value = ?),
-           r.created_at
+           r.intake_at
          )) AS oldestAssignedAt
-         FROM reports r
+         FROM actionable_reports r
          WHERE ${isOpen.sql} AND r.assigned_to = ? ${scope(undefined).sql}`
       )
       .get(userId, ...isOpen.params, userId) as {

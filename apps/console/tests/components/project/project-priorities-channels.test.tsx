@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
+import { defaultCategorySettings } from '@shared/categories';
 import { DEFAULT_CHANNEL_SETTINGS, type ChannelSettings } from '@shared/channels';
 import { DEFAULT_PRIORITY_SETTINGS, type PrioritySettings } from '@shared/priorities';
 import { server } from '../../mocks/server';
@@ -48,6 +49,9 @@ function mockProjectPrioritiesChannels({
     http.get('/api/v2/settings/priorities/usage', () =>
       HttpResponse.json({ success: true, usage: { priorities: {} } })
     ),
+    http.get('/api/v2/projects/prj_1/categories', () =>
+      HttpResponse.json({ categories: defaultCategorySettings(), lockedIds: [], isCustom: false })
+    ),
     http.get('/api/v2/projects/prj_1/channels', () =>
       HttpResponse.json({
         success: true,
@@ -93,7 +97,7 @@ describe('Project priorities and channels tab', () => {
     await user.click(screen.getByRole('tab', { name: 'Channels' }));
     expect(await screen.findByText(/Inherits the global channels/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: /custom channels/i })).not.toBeChecked();
-    expect(screen.getByRole('link', { name: /priorities and channels/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /^report settings$/i })).toHaveAttribute(
       'href',
       '/settings/priorities-channels?tab=channels'
     );

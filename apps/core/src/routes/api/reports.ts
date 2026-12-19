@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { formRating } from '../../utils/submission-schema.js';
 import { z } from 'zod';
 import { reportsService } from '../../services/reports.service.js';
 import { workspaceViewsService } from '../../services/workspace-views.service.js';
@@ -32,6 +33,7 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
 
   const filter = {
     projectId: query.projectId,
+    categoryId: query.categoryId,
     reporterId: query.reporterId,
     channel: query.channel,
     reporterActivity: query.reporterActivity as 'new' | undefined,
@@ -93,6 +95,56 @@ reports.post(
   }
 );
 
+const categoryChange = z.object({ categoryId: z.string().min(1).max(200) }).strict();
+const promotion = z
+  .object({
+    title: z.string().trim().min(4).max(500),
+    description: z.string().trim().max(10000).optional(),
+    categoryId: categoryChange.shape.categoryId.optional(),
+    priority: z.string().min(1).max(200).optional(),
+    status: z.string().min(1).max(200).optional(),
+    assignedTo: z.string().min(1).max(200).nullable().optional(),
+  })
+  .strict();
+
+reports.patch(
+  '/:id/category',
+  authorize(['admin', 'editor']),
+  validate({ params: schemas.id, body: categoryChange }),
+  async (c) => {
+    const result = await reportsService.reclassify(
+      c.req.param('id'),
+      validatedBody(c, categoryChange).categoryId,
+      c.get('user').id
+    );
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, report: result.value });
+  }
+);
+
+reports.post(
+  '/:id/promote',
+  authorize(['admin', 'editor']),
+  validate({ params: schemas.id, body: promotion }),
+  async (c) => {
+    const result = await reportsService.promote(
+      c.req.param('id'),
+      validatedBody(c, promotion),
+      c.get('user').id
+    );
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, report: result.value });
+  }
+);
+
 reports.get('/reporter-activity/count', (c) => {
   const result = reportsService.reporterActivityCount();
   if (!result.success)
@@ -146,7 +198,7 @@ reports.post('/', authorize(['admin', 'editor']), async (c) => {
       }
     } else {
       body = Object.fromEntries(
-        Object.entries(formData).filter(
+        Object.entries({ ...formData, rating: formRating(formData.rating) }).filter(
           ([key, value]) => key !== 'files' && !(value instanceof File)
         )
       );
@@ -202,6 +254,9 @@ reports.post('/', authorize(['admin', 'editor']), async (c) => {
     {
       projectId: validation.data.projectId,
       title: validation.data.title,
+      rating: validation.data.rating,
+      categoryId: validation.data.categoryId,
+      submissionId: validation.data.submissionId,
       description: validation.data.description,
       priority: validation.data.priority,
       assignedTo:

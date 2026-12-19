@@ -4,9 +4,9 @@ import { githubSyncService } from './integrations/github-sync.service.js';
 import { syncQueueService } from './integrations/sync-queue.service.js';
 import { notificationsService } from './notifications.service.js';
 import { realtimeService } from './realtime.service.js';
-import type { Report, ReportSource } from '@shared/types';
+import type { Submission, ReportSource } from '@shared/types';
 
-export function publishSubmission(report: Report, source: ReportSource | 'promotion'): void {
+export function publishSubmission(report: Submission, source: ReportSource | 'promotion'): void {
   const hint = { reportId: report.id, projectId: report.projectId };
   const failed = (error: unknown) => logger.error('Submission event delivery failed', error, hint);
   realtimeService.publish('report.updated', hint);

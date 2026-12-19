@@ -1,5 +1,7 @@
 import type {
+  CategoryItem,
   FileType,
+  Report,
   MessageAuthorKind,
   ReportStatus,
   StatusCategory,
@@ -22,6 +24,8 @@ export type PortalEvent =
   | { type: 'workflow.updated'; data: Record<string, never> };
 
 export interface PortalProject {
+  categories?: CategoryItem[];
+  priorities?: { id: string; label: string }[];
   id: string;
   name: string;
   allowNewReports: boolean;
@@ -44,6 +48,8 @@ export interface PortalLatestReply {
 }
 
 export interface PortalReportSummary {
+  category?: Pick<CategoryItem, 'label'>;
+  rating?: Report['rating'];
   id: string;
   title: string;
   status: ReportStatus;
@@ -138,6 +144,8 @@ export interface PortalFeedbackPage {
 }
 
 export interface PortalReportDetail {
+  category?: Pick<CategoryItem, 'label'>;
+  rating?: Report['rating'];
   feedback?: boolean;
   id: string;
   title: string;

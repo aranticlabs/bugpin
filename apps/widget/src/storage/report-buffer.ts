@@ -1,5 +1,10 @@
+import { withoutPageContext } from '@shared/page-marks';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
-import { buildSubmitFormData, createSubmissionId, type MediaItem } from '../api/submit-form.js';
+import {
+  buildSubmitFormData,
+  createSubmissionId,
+  type SubmitFormDataInput,
+} from '../api/submit-form.js';
 import { WIDGET_API_PATH } from '../api/config-url.js';
 
 const DB_NAME = 'bugpin-reports';
@@ -13,19 +18,13 @@ const INITIAL_RETRY_DELAY = 5000; // 5 seconds
 const MAX_RETRY_DELAY = 300000; // 5 minutes
 const BACKOFF_MULTIPLIER = 2;
 
-interface PendingReport {
+export interface PendingReport extends SubmitFormDataInput {
   id: string;
   submissionId: string;
   apiKey: string;
   serverUrl: string;
-  title: string;
-  description?: string;
-  priority: string;
-  reporterEmail?: string;
-  reporterName?: string;
-  locale?: string;
-  media?: MediaItem[];
-  metadata: object;
+  ownerEmail?: string;
+  recoverUntil?: number;
   createdAt: string;
   retryCount: number;
   lastRetryAt?: string;
@@ -35,7 +34,8 @@ interface PendingReport {
 class BufferedSubmissionError extends Error {
   constructor(
     message: string,
-    readonly code?: string
+    readonly code?: string,
+    readonly status?: number
   ) {
     super(message);
     this.name = 'BufferedSubmissionError';
@@ -115,14 +115,14 @@ export async function bufferReport(
 
   const pendingReport: PendingReport = {
     ...report,
-    id: generateId(),
+    id: report.submissionId
+      ? JSON.stringify([report.serverUrl, report.apiKey, report.submissionId])
+      : generateId(),
     createdAt: new Date().toISOString(),
     retryCount: 0,
   };
 
   await database.put(STORE_NAME, pendingReport);
-
-  console.log('[BugPin] Report buffered for later submission:', pendingReport.id);
 
   // Try to sync if we're online
   if (isOnline()) {
@@ -145,6 +145,28 @@ export async function getPendingReports(): Promise<PendingReport[]> {
   }
 }
 
+export async function nextRecovery(
+  apiKey: string,
+  serverUrl: string,
+  ownerEmail?: string
+): Promise<PendingReport | undefined> {
+  const reports = await getPendingReports();
+  for (const report of reports) {
+    if (
+      report.recoverUntil === undefined ||
+      report.apiKey !== apiKey ||
+      report.serverUrl !== serverUrl
+    )
+      continue;
+    if (Date.now() >= report.recoverUntil) {
+      await removeBufferedReport(report.id);
+      continue;
+    }
+    if (report.ownerEmail === (ownerEmail?.trim().toLowerCase() || undefined)) return report;
+  }
+  return undefined;
+}
+
 /**
  * Get count of pending reports
  */
@@ -164,7 +186,6 @@ export async function removeBufferedReport(id: string): Promise<void> {
   try {
     const database = await initDB();
     await database.delete(STORE_NAME, id);
-    console.log('[BugPin] Removed buffered report:', id);
   } catch (error) {
     console.error('[BugPin] Failed to remove buffered report:', error);
   }
@@ -173,10 +194,14 @@ export async function removeBufferedReport(id: string): Promise<void> {
 /**
  * Update a buffered report (e.g., after a failed retry)
  */
+export async function saveRecovery(report: PendingReport): Promise<void> {
+  const database = await initDB();
+  await database.put(STORE_NAME, report);
+}
+
 async function updateBufferedReport(report: PendingReport): Promise<void> {
   try {
-    const database = await initDB();
-    await database.put(STORE_NAME, report);
+    await saveRecovery(report);
   } catch (error) {
     console.error('[BugPin] Failed to update buffered report:', error);
   }
@@ -207,7 +232,8 @@ async function submitReport(report: PendingReport): Promise<boolean> {
       };
       throw new BufferedSubmissionError(
         errorData.message || `HTTP ${serverResponse.status}`,
-        errorData.error
+        errorData.error,
+        serverResponse.status
       );
     }
 
@@ -268,6 +294,10 @@ async function syncAll(): Promise<SyncResult> {
   let failed = 0;
 
   for (const report of pending) {
+    if (report.recoverUntil !== undefined) {
+      if (Date.now() >= report.recoverUntil) await removeBufferedReport(report.id);
+      continue;
+    }
     // Check if enough time has passed since last retry
     if (report.lastRetryAt) {
       const lastRetry = new Date(report.lastRetryAt).getTime();
@@ -286,9 +316,9 @@ async function syncAll(): Promise<SyncResult> {
       await submitReport(report);
       await removeBufferedReport(report.id);
       synced++;
-      console.log('[BugPin] Successfully synced report:', report.id);
     } catch (error) {
       let retryError = error;
+      const originalMedia = report.media;
       if (
         error instanceof BufferedSubmissionError &&
         error.code === 'VIDEO_QUOTA_EXCEEDED' &&
@@ -309,6 +339,22 @@ async function syncAll(): Promise<SyncResult> {
 
       failed++;
 
+      if (
+        retryError instanceof BufferedSubmissionError &&
+        ([400, 409, 413, 415, 422].includes(retryError.status ?? 0) ||
+          retryError.code === 'SCREEN_RECORDING_DISABLED' ||
+          retryError.code === 'INVALID_CATEGORY')
+      ) {
+        report.recoverUntil = Date.now() + 7 * 24 * 60 * 60 * 1000;
+        delete report.metadata;
+        delete report.error;
+        report.media = originalMedia?.map(({ imagePixelRatio: _ratio, ...item }) =>
+          item.pageMarks ? { ...item, pageMarks: withoutPageContext(item.pageMarks) } : item
+        );
+        await updateBufferedReport(report);
+        continue;
+      }
+
       // Update retry count
       report.retryCount++;
       report.lastRetryAt = new Date().toISOString();
@@ -316,14 +362,10 @@ async function syncAll(): Promise<SyncResult> {
 
       // If max retries exceeded, remove the report
       if (report.retryCount >= MAX_RETRIES) {
-        console.error('[BugPin] Max retries exceeded, removing report:', report.id);
+        console.error('[BugPin] Max retries exceeded, removing report:', report.submissionId);
         await removeBufferedReport(report.id);
       } else {
         await updateBufferedReport(report);
-        console.log(
-          `[BugPin] Report retry scheduled (attempt ${report.retryCount}/${MAX_RETRIES}):`,
-          report.id
-        );
       }
     }
   }

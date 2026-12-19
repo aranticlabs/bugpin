@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ChevronDown, Copy, Download, FileCode, FileJson, FileText, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ExportAction, Report, UserPreferences } from '@shared/types';
+import type { ExportAction, UserPreferences } from '@shared/types';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { Button } from '../ui/button';
 import {
@@ -23,6 +23,7 @@ import {
   formatLabel,
   formatMimeType,
   renderExport,
+  type ExportReport,
   type ExportFormat,
 } from '../../lib/reportExport';
 import { CustomizeExportDialog } from './CustomizeExportDialog';
@@ -32,7 +33,7 @@ export type { ExportAction };
 type LastUsed = NonNullable<UserPreferences['lastExport']>;
 
 interface ExportDiagnosticsMenuProps {
-  report: Report;
+  report: ExportReport;
 }
 
 const FORMAT_ROWS: Array<{ format: ExportFormat; icon: typeof FileText }> = [

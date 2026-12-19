@@ -34,6 +34,7 @@ import type {
   WorkflowSettings,
   PrioritySettings,
   ChannelSettings,
+  CategorySettings,
 } from '@shared/types';
 import type { PasswordPolicy } from '@shared/password-policy';
 import { portalOperatorsRepo } from '../database/repositories/portal-operators.repo.js';
@@ -41,6 +42,7 @@ import { reporterPortalSettingsService } from './reporter-portal-settings.servic
 import { realtimeService } from './realtime.service.js';
 import { dropInheritedStartEdge, workflowService } from './workflow.service.js';
 import { prioritiesService } from './priorities.service.js';
+import { categoriesService } from './categories.service.js';
 import { channelsService } from './channels.service.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 
@@ -104,6 +106,7 @@ export interface UpdateSettingsInput {
   priorities?: Partial<PrioritySettings>;
   // Channel settings
   channels?: Partial<ChannelSettings>;
+  categories?: CategorySettings;
 }
 
 export interface TestEmailInput {
@@ -492,6 +495,11 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
     if (!valid.success) return valid;
     updates.priorities = valid.value;
   }
+  if (input.categories !== undefined) {
+    const valid = await categoriesService.validateUpdate(current.categories, input.categories);
+    if (!valid.success) return valid;
+    updates.categories = valid.value;
+  }
   if (input.channels !== undefined) {
     const mergedChannels = mergeDefined(current.channels, input.channels);
     const valid = channelsService.validateUpdate(current.channels, mergedChannels, {
@@ -522,6 +530,7 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
 
   if (updates.workflow) realtimeService.publish('workflow.updated', {});
   if (updates.priorities) realtimeService.publish('priorities.updated', {});
+  if (updates.categories) realtimeService.publish('categories.updated', {});
   if (updates.channels) realtimeService.publish('channels.updated', {});
 
   logger.info('Settings updated', { updates: Object.keys(updates) });

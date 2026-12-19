@@ -11,6 +11,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useIntegrations, useForwardReport } from '../../hooks/useIntegrations';
 import { useReporterMessages, useSendReporterMessage } from '../../hooks/useReporterMessages';
 import { PortalAccessConfirmation } from '../../components/report-detail/PortalAccessConfirmation';
+import { CategoryActions } from '../../components/report-detail/CategoryActions';
 import { FeedbackReview } from '../../components/report-detail/FeedbackReview';
 import { ConversationCard } from '../../components/report-detail/ConversationCard';
 import { usePreference } from '../../hooks/useUserPreferences';
@@ -98,7 +99,7 @@ import {
   type AppSettings,
   type FileRecord,
   type Project,
-  type Report,
+  type Submission,
   type ReportSource,
   type User,
 } from '@shared/types';
@@ -306,7 +307,7 @@ export function ReportDetail() {
     },
   });
 
-  const serverReport = data?.report as Report | undefined;
+  const serverReport = data?.report as Submission | undefined;
   const serverStatus = serverReport?.status;
   const serverPriority = serverReport?.priority;
   const serverAssignedTo = serverReport?.assignedTo;
@@ -343,7 +344,7 @@ export function ReportDetail() {
   }
 
   const { report, files } = data as {
-    report: Report;
+    report: Submission;
     files: FileRecord[];
   };
   const pageMarkGroups = pageMarkGroupsByFile(report.annotations);
@@ -387,7 +388,7 @@ export function ReportDetail() {
       reporter: false,
     };
     sections[section] = true;
-    return toPlain(report, { ...base, sections });
+    return toPlain(withCategoryLabel(categoryBundle, report), { ...base, sections });
   };
 
   const portal = conversation.portal;
@@ -529,7 +530,11 @@ export function ReportDetail() {
             Back to {origin.label}
           </Button>
           <h1 className="text-2xl font-bold">{report.title}</h1>
-          <ReportCategoryBadge {...report} />
+          <div className="flex flex-wrap gap-2 mt-2">
+            <ReportCategoryBadge {...report} />
+            {report.promotedAt && <Badge variant="secondary">Promoted</Badge>}
+            {!feedback && report.rating && <Badge variant="outline">{report.rating} / 5</Badge>}
+          </div>
         </div>
         <div className="flex gap-2">
           <ActivityDialog
@@ -713,6 +718,13 @@ export function ReportDetail() {
               <p className="whitespace-pre-wrap text-muted-foreground">
                 {report.description || 'No description provided'}
               </p>
+              {report.promotedAt && (
+                <details className="mt-4 text-sm">
+                  <summary className="cursor-pointer">Original feedback</summary>
+                  <p className="mt-2 font-medium">{report.originalTitle}</p>
+                  <p className="whitespace-pre-wrap break-words">{report.originalDescription}</p>
+                </details>
+              )}
             </CardContent>
           </Card>
 
@@ -1230,6 +1242,9 @@ export function ReportDetail() {
                         )}
                       </div>
                     </>
+                  )}
+                  {canEdit && (
+                    <CategoryActions key={report.id} report={report} users={assignableUsers} />
                   )}
                   <OwnerField report={report} canEdit={canEdit && (!feedback || hasRecipient)} />
                   <Separator />

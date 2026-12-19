@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw';
+import { defaultCategorySettings } from '@shared/categories';
 import { DEFAULT_CHANNEL_SETTINGS, type ChannelSettings } from '@shared/channels';
 import { DEFAULT_PRIORITY_SETTINGS, type PrioritySettings } from '@shared/priorities';
 import {
@@ -76,6 +77,9 @@ export function mockPrioritiesServer(priorities: PrioritySettings = DEFAULT_PRIO
 
 export function mockChannelsServer(channels: ChannelSettings = DEFAULT_CHANNEL_SETTINGS) {
   server.use(
+    http.get('/api/v2/settings/categories', () =>
+      HttpResponse.json({ categories: defaultCategorySettings(), lockedIds: [], isCustom: false })
+    ),
     http.get('/api/v2/settings/channels', () =>
       HttpResponse.json({
         success: true,

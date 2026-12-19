@@ -312,26 +312,26 @@ async function writeMessage(
     committed = result.success;
     if (result.success) {
       reporterOwnershipService.announce(ownershipChanges);
+      if (!reportsRepo.isActionable(reportId)) return result;
       const message = result.value;
-      if (access.value.status !== null)
-        void Promise.resolve()
-          .then(() =>
-            getEEHooks().onReportMessageCreated({
-              reportId,
-              projectId: access.value.projectId,
-              messageId: message.id,
-              authorKind: message.authorKind,
-              body: message.body,
-              createdAt: message.createdAt,
-              files: message.files.map(({ id, type, mimeType, sizeBytes }) => ({
-                id,
-                type,
-                mimeType,
-                sizeBytes,
-              })),
-            })
-          )
-          .catch(() => logger.warn('Message webhook dispatch failed', { reportId }));
+      void Promise.resolve()
+        .then(() =>
+          getEEHooks().onReportMessageCreated({
+            reportId,
+            projectId: access.value.projectId,
+            messageId: message.id,
+            authorKind: message.authorKind,
+            body: message.body,
+            createdAt: message.createdAt,
+            files: message.files.map(({ id, type, mimeType, sizeBytes }) => ({
+              id,
+              type,
+              mimeType,
+              sizeBytes,
+            })),
+          })
+        )
+        .catch(() => logger.warn('Message webhook dispatch failed', { reportId }));
     }
     return result;
   } catch (error) {

@@ -67,6 +67,7 @@ export function ProjectSettingsPanel({ projectId, section }: ProjectSettingsPane
 
         {section === 'dialog' && (
           <ProjectDialogSection
+            categories={settings.project?.settings?.categories ?? globalSettings?.categories}
             form={form}
             update={update}
             globalSettings={globalSettings}

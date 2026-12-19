@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 import { AnnotationLine } from './line-shapes';
 
 /** On-screen distance in pixels within which a click still hits a line. */

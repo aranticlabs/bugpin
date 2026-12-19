@@ -1,3 +1,4 @@
+import { reportsRepo } from '../database/repositories/reports.repo.js';
 import { reporterOwnershipRepo } from '../database/repositories/reporter-ownership.repo.js';
 import { reportHistoryRepo } from '../database/repositories/report-history.repo.js';
 import { Result } from '../utils/result.js';
@@ -22,7 +23,7 @@ export const reporterOwnershipService = {
         reportId: change.reportId,
         projectId: change.projectId,
       });
-      if (reporterOwnershipRepo.findByReportId(change.reportId)?.status === null) continue;
+      if (!reportsRepo.isActionable(change.reportId)) continue;
       void Promise.resolve()
         .then(() => getEEHooks().onReportOwnerChanged(change))
         .catch(() => logger.warn('Owner webhook dispatch failed', { reportId: change.reportId }));
@@ -144,8 +145,9 @@ export const reporterOwnershipService = {
       if (!projects.has(change.projectId)) projects.set(change.projectId, change.reportId);
     for (const [projectId, reportId] of projects)
       realtimeService.publish('report.updated', { reportId, projectId });
+    const actionable = changes.filter((change) => reportsRepo.isActionable(change.reportId));
     void (async () => {
-      for (const change of changes) {
+      for (const change of actionable) {
         try {
           await getEEHooks().onReportOwnerChanged(change);
         } catch {

@@ -4,7 +4,7 @@ import {
   buildSubmitFormData,
   createSubmissionId,
   MAX_SUBMIT_FORM_BYTES,
-  type MediaItem,
+  type SubmitFormDataInput,
 } from './submit-form.js';
 import { buildWidgetConfigUrl, WIDGET_API_PATH } from './config-url.js';
 import type { RecordingQuality } from '@shared/recording-quality.js';
@@ -16,18 +16,11 @@ startAutoSync();
 
 export type { MediaItem } from './submit-form.js';
 
-export interface SubmitReportInput {
-  submissionId?: string;
+export interface SubmitReportInput extends SubmitFormDataInput {
   apiKey: string;
   serverUrl: string;
-  title: string;
-  description?: string;
-  priority: string;
-  reporterEmail?: string;
-  reporterName?: string;
-  locale?: string;
-  media?: MediaItem[];
-  metadata: PageContext;
+  metadata?: PageContext;
+  ownerEmail?: string;
 }
 
 interface SubmitResponse {
@@ -153,19 +146,10 @@ export async function submitReport(
   input: SubmitReportInput,
   options: SendOptions = {}
 ): Promise<SubmitResponse> {
-  const { apiKey, serverUrl, media, ...data } = input;
+  const { apiKey, serverUrl } = input;
   const bufferedReport = {
-    submissionId: data.submissionId ?? createSubmissionId(),
-    apiKey,
-    serverUrl,
-    title: data.title,
-    description: data.description,
-    priority: data.priority,
-    reporterEmail: data.reporterEmail,
-    reporterName: data.reporterName,
-    locale: data.locale,
-    media,
-    metadata: data.metadata,
+    ...input,
+    submissionId: input.submissionId ?? createSubmissionId(),
   };
 
   const { formData, byteSize } = buildSubmitFormData(bufferedReport);

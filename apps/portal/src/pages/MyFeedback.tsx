@@ -36,7 +36,7 @@ export function MyFeedback() {
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{item.projectName}</span>
-                  <Badge variant="secondary">{t('received')}</Badge>
+                  {!item.promoted && <Badge variant="secondary">{t('received')}</Badge>}
                   {item.unread && <Badge>{t('newReply')}</Badge>}
                   <time className="ml-auto text-xs text-muted-foreground" dateTime={item.createdAt}>
                     {absoluteTime(item.createdAt, locale)}

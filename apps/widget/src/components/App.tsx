@@ -1,5 +1,22 @@
 import { FunctionComponent, JSX } from 'preact';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'preact/hooks';
+import { isRating } from '@shared/ratings';
+import type { CategoryItem } from '@shared/categories';
+import { categoryFormText } from '@shared/category-form-text';
+import { CategoryChooser } from './CategoryChooser';
+import {
+  categoryInput,
+  completed,
+  privateMedia,
+  publicForms,
+  type Entry,
+} from '../lib/category-form';
+import {
+  saveRecovery,
+  nextRecovery,
+  removeBufferedReport,
+  type PendingReport,
+} from '../storage/report-buffer';
 import { WidgetConfig } from '../config.js';
 import { WidgetLauncherButton } from './WidgetLauncherButton.js';
 import { WidgetDialog, FormData, LIVE_ANNOTATION_TAB } from './WidgetDialog.js';
@@ -47,7 +64,7 @@ import {
 } from '../hooks/use-screenshot-capture-bar.js';
 import { useCaptureShortcut } from '../hooks/use-capture-shortcut.js';
 import { useLocale } from '../hooks/use-locale.js';
-import { getLocale, t } from '../i18n/index.js';
+import { t } from '../i18n/index.js';
 import { cn } from '../lib/utils.js';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 
@@ -62,7 +79,7 @@ interface LivePassStart {
 }
 
 const BYTES_PER_MB = 1024 * 1024;
-/** Starts a Live annotation pass with the dialog closed (the launcher's quick action, BP-38) */
+/** Starts a Live annotation pass with the dialog closed */
 const START_LIVE_ANNOTATION_EVENT = 'bugpin:live-annotation';
 const RECORDING_ID_PREFIX = 'recording-';
 const MAX_RECOVERIES_PER_RUN = 5;
@@ -209,7 +226,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const recordingStoreFn = deps?.recordingStore ?? recordingStore;
   const navigateFn = deps?.navigate ?? followLink;
   const composeMarksFn = deps?.composeMarks ?? composeMarks;
-  useLocale();
+  const locale = useLocale();
   const effectiveTheme = useEffectiveTheme(config.theme);
   const [step, setStep, stepRef] = useImmediateState<WidgetStep>('closed');
   const [launcherKey, setLauncherKey] = useState(0);
@@ -219,6 +236,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     null
   );
   const consentMode = typeof pending === 'string' ? pending : null;
+  const [submittedFeedback, setSubmittedFeedback] = useState(false);
   const [submittedWithEmail, setSubmittedWithEmail] = useState(false);
   const [isSubmitting, setIsSubmitting, isSubmittingRef] = useImmediateState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -232,6 +250,15 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const resultTab = useRef<string | null>(null);
   const [livePass, setLivePass] = useState<LivePassStart | null>(null);
   const [formData, setFormData, formDataRef] = useImmediateState(() => getInitialFormData(config));
+  const categories = useMemo(() => publicForms(config), [config]);
+  const captureCategories = useMemo(() => publicForms(config, true), [config]);
+  const [choosing, setChoosing, choosingRef] = useImmediateState<CategoryItem[] | null>(null);
+  const [rejected, setRejected, rejectedRef] = useImmediateState<PendingReport | undefined>(
+    undefined
+  );
+  const selected = categories?.find((c) => c.id === formData.categoryId);
+  const draftKey = useRef(config.apiKey);
+  const entry = useRef<Entry>();
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [reduceImageSize, setReduceImageSize] = useState(false);
   const [oversizedCapture, setOversizedCapture] = useState<{
@@ -256,6 +283,19 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     [config.enableScreenRecording, isRecordingSupportedFn]
   );
 
+  const selectCategory = useCallback((category: CategoryItem) => {
+    const previous = formDataRef.current;
+    const same = previous.categoryId === category.id;
+    setFormData({
+      ...previous,
+      categoryId: category.id,
+      expectedDestination: category.destination,
+      invitation: same ? previous.invitation : undefined,
+    });
+    if (!category.diagnostics) setMedia(privateMedia(mediaRef.current));
+    setChoosing(null);
+  }, []);
+
   const canStartCapture = useCallback(() => {
     const current = stepRef.current;
     return (
@@ -266,13 +306,35 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     );
   }, []);
 
-  const showCapture = useCallback((tab: string) => {
-    fromLauncher.current = false;
-    resultTab.current = tab;
-    setHasPendingRecording(false);
-    setActiveTab(tab);
-    setStep('form');
-  }, []);
+  const allowCapture = useCallback(() => {
+    if (stepRef.current === 'closed') return captureCategories?.length !== 0;
+    return (
+      !choosingRef.current &&
+      (!categories || captureCategories?.some((c) => c.id === formDataRef.current.categoryId))
+    );
+  }, [categories, captureCategories]);
+
+  const showCapture = useCallback(
+    (tab: string) => {
+      if (captureCategories && (fromLauncher.current || stepRef.current === 'closed')) {
+        entry.current = {};
+        if (
+          captureCategories.length === 1 &&
+          (!formDataRef.current.categoryId ||
+            (formDataRef.current.categoryId === captureCategories[0].id &&
+              formDataRef.current.expectedDestination === captureCategories[0].destination))
+        )
+          selectCategory(captureCategories[0]);
+        else setChoosing(captureCategories);
+      }
+      fromLauncher.current = false;
+      resultTab.current = tab;
+      setHasPendingRecording(false);
+      setActiveTab(tab);
+      setStep('form');
+    },
+    [captureCategories, selectCategory]
+  );
 
   const cancelCapture = useCallback(() => {
     setStep(fromLauncher.current ? 'closed' : 'form');
@@ -366,18 +428,67 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const recovery = useRef<Promise<void> | null>(null);
   const unreadMedia = useRef(false);
 
+  const draftMedia = useCallback(
+    (items: CapturedMedia[]) => {
+      if (
+        (!categories && !config.configUnavailable) ||
+        categories?.some((c) => c.id === formDataRef.current.categoryId && c.diagnostics)
+      )
+        return items;
+      return privateMedia(items);
+    },
+    [categories, config.configUnavailable]
+  );
+
   const saveDraft = useCallback(
     async (tab: string) => {
+      const fields = {
+        ...formDataRef.current,
+        submissionId: submissionIdRef.current ?? formDataRef.current.submissionId,
+      };
+      const rejected = rejectedRef.current;
+      if (rejected) {
+        if (Date.now() >= (rejected.recoverUntil ?? 0)) throw new Error('Recovery expired');
+        const {
+          title,
+          description,
+          reporterEmail,
+          reporterName,
+          priority,
+          categoryId,
+          expectedDestination,
+          rating,
+          invitation,
+        } = fields;
+        await saveRecovery({
+          ...rejected,
+          title,
+          description,
+          reporterEmail,
+          reporterName,
+          priority,
+          categoryId,
+          expectedDestination,
+          rating,
+          promptId: invitation?.promptId,
+          promptQuestion: invitation?.promptQuestion,
+          media: privateMedia(mediaRef.current).map((item) => ({
+            ...item,
+            baked: item.baked ?? false,
+          })),
+        });
+        return;
+      }
       if (unreadMedia.current) {
         // A text-only save must not delete attachments we couldn't read.
         if (!mediaRef.current.length) {
-          draftStorage.saveForm(config.apiKey, formDataRef.current, tab, config.reporterEmail);
+          draftStorage.saveForm(draftKey.current, fields, tab, config.reporterEmail);
           return;
         }
         // Retry before writing any new media, including a recovered or completed clip.
         const load = draftLoad.current;
         const request = pendingRef.current;
-        const draft = await draftStorage.load(config.apiKey, config.reporterEmail);
+        const draft = await draftStorage.load(draftKey.current, config.reporterEmail);
         if (
           load !== draftLoad.current ||
           (request instanceof AbortController && request.signal.aborted)
@@ -389,14 +500,14 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         unreadMedia.current = false;
       }
       await draftStorage.save(
-        config.apiKey,
-        formDataRef.current,
+        draftKey.current,
+        fields,
         tab,
-        mediaRef.current,
+        draftMedia(mediaRef.current),
         config.reporterEmail
       );
     },
-    [config.apiKey, config.reporterEmail]
+    [config.apiKey, config.reporterEmail, draftMedia]
   );
 
   // Share one load between recovery, the form and captures made with the dialog closed.
@@ -406,18 +517,50 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     const load = expiry.current
       .then(async () => {
         if (load !== draftLoad.current) return;
-        const draft = await draftStorage.load(config.apiKey, config.reporterEmail);
+        let draft = await draftStorage.load(draftKey.current, config.reporterEmail);
+        if (load !== draftLoad.current) return;
+        const requested = entry.current;
+        if (
+          requested?.category &&
+          (requested.invitation || (draft && draft.formData.categoryId !== requested.category))
+        ) {
+          draftKey.current = config.apiKey + ':' + requested.category;
+          draft = await draftStorage.load(draftKey.current, config.reporterEmail);
+        }
         if (load !== draftLoad.current || !draft) return;
         unreadMedia.current = !!draft.mediaUnavailable;
         if (draft.mediaUnavailable)
           setToast({ message: t('toast.error.draftLoad'), type: 'error' });
         // The reporter can already be typing when an earlier storage read finishes.
         const fields = { ...withOfferedPriority(draft.formData, config) };
-        for (const key of Object.keys(INITIAL_FORM_DATA) as (keyof FormData)[]) {
-          if (formDataRef.current[key] !== beforeLoad[key]) fields[key] = formDataRef.current[key];
+        if (categories) {
+          const chosen = formDataRef.current;
+          if (requested?.invitation) {
+            fields.invitation = requested.invitation;
+            fields.rating = requested.rating ?? fields.rating;
+          }
+          if (chosen.categoryId && !choosingRef.current) {
+            if (
+              fields.categoryId &&
+              (fields.categoryId !== chosen.categoryId ||
+                fields.expectedDestination !== chosen.expectedDestination)
+            ) {
+              setChoosing(resultTab.current ? (captureCategories ?? categories) : categories);
+            } else {
+              fields.categoryId = chosen.categoryId;
+              fields.expectedDestination = chosen.expectedDestination;
+            }
+          }
         }
+        submissionIdRef.current = fields.submissionId ?? null;
+        for (const key of Object.keys(INITIAL_FORM_DATA) as (keyof FormData)[]) {
+          if (formDataRef.current[key] !== beforeLoad[key])
+            Object.assign(fields, { [key]: formDataRef.current[key] });
+        }
+        if (formDataRef.current.rating !== beforeLoad.rating)
+          fields.rating = formDataRef.current.rating;
         setFormData(fields);
-        setMedia(mergeDraftMedia(draft.media, mediaRef.current));
+        setMedia(draftMedia(mergeDraftMedia(draft.media, mediaRef.current)));
         setActiveTab(resultTab.current ?? draft.activeTab);
       })
       .catch((error: unknown) => {
@@ -483,7 +626,17 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     draftLoad.current = null;
     unreadMedia.current = false;
     resultTab.current = null;
-  }, []);
+    if (rejectedRef.current || (categories && entry.current?.category)) {
+      setFormData(getInitialFormData(config));
+      setActiveTab('details');
+      setMedia([]);
+      submissionIdRef.current = null;
+    }
+    entry.current = undefined;
+    draftKey.current = config.apiKey;
+    setChoosing(null);
+    setRejected(undefined);
+  }, [config, categories]);
 
   useLayoutEffect(() => {
     expiry.current = Promise.all([
@@ -516,15 +669,61 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   // An open during consent or capture preparation would compete with the active request.
   // As with an open bar, the host can close the request first and then open the form.
-  const handleOpenWidget = useCallback(() => {
-    if (stepRef.current !== 'closed' || !canStartCapture()) return;
-    setHasPendingRecording(false);
-    setStep('form');
-    void recoverPendingRecordings();
-  }, [canStartCapture, recoverPendingRecordings]);
+  const handleOpenWidget = useCallback(
+    (event?: Event) => {
+      const detail: Entry = (event as CustomEvent<Entry> | undefined)?.detail ?? {};
+      const explicit = categories?.find((c) => c.id === detail.category);
+      if (detail.category !== undefined && !explicit) {
+        detail.invalid = true;
+        return;
+      }
+      if (stepRef.current !== 'closed' || !canStartCapture()) return;
+      detail.accepted = true;
+      if (categories) {
+        entry.current = detail;
+        if (draftLoad.current && explicit) draftLoad.current = null;
+        if (explicit) {
+          setFormData({
+            ...getInitialFormData(config),
+            categoryId: explicit.id,
+            invitation: detail.invitation,
+            rating: detail.rating,
+          });
+          setMedia([]);
+          submissionIdRef.current = null;
+          selectCategory(explicit);
+        } else {
+          if (
+            categories.length === 1 &&
+            (!formDataRef.current.categoryId ||
+              (formDataRef.current.categoryId === categories[0].id &&
+                formDataRef.current.expectedDestination === categories[0].destination))
+          )
+            selectCategory(categories[0]);
+          else setChoosing(categories);
+          void nextRecovery(config.apiKey, config.serverUrl, config.reporterEmail).then((item) => {
+            if (
+              item &&
+              entry.current === detail &&
+              stepRef.current === 'form' &&
+              !isSubmittingRef.current
+            ) {
+              setRejected(item);
+              setChoosing(categories);
+            }
+          });
+        }
+      }
+      setHasPendingRecording(false);
+      setStep('form');
+      void recoverPendingRecordings();
+    },
+    [canStartCapture, recoverPendingRecordings, categories, config]
+  );
 
   // Check if there's any content in the form
   const hasContent =
+    formData.rating ||
     formData.title.trim() ||
     formData.description.trim() ||
     formData.reporterEmail.trim() !== (config.reporterEmail ?? '').trim() ||
@@ -543,6 +742,12 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   // Request to close - show confirmation if there's content
   const handleRequestClose = useCallback(() => {
     cancelStart();
+    if (choosingRef.current && rejectedRef.current) {
+      setChoosing(null);
+      setStep('closed');
+      resetDraftLoad();
+      return;
+    }
     if (hasContent) {
       setShowCloseConfirm(true);
     } else {
@@ -586,7 +791,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     setMedia([]);
     setActiveTab('details');
     setFormData(getInitialFormData(config));
-    draftStorage.clear(config.apiKey);
+    draftStorage.clear(draftKey.current);
+    if (rejectedRef.current) void removeBufferedReport(rejectedRef.current.id);
     submissionIdRef.current = null;
     setShowCloseConfirm(false);
     setStep('closed');
@@ -611,7 +817,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         setMedia([]);
         setActiveTab('details');
         setFormData(getInitialFormData(config));
-        draftStorage.clear(config.apiKey);
+        draftStorage.clear(draftKey.current);
         submissionIdRef.current = null;
       }
       setShowCloseConfirm(false);
@@ -715,7 +921,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     cancelCapture();
   }, [screenshotCaptureBar.cancel]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handleClose = () => {
       // Only Cancel in the marking bar discards a Live annotation pass.
       const current = stepRef.current;
@@ -767,7 +973,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   );
 
   const handleCaptureScreenshot = useCallback(() => {
-    if (!config.enableScreenshot || !canStartCapture()) return;
+    if (!config.enableScreenshot || !allowCapture() || !canStartCapture()) return;
     fromLauncher.current = stepRef.current === 'closed';
     if (config.useScreenCaptureAPI && !shouldSkipScreenshotConsent()) {
       setPending('screenshot');
@@ -777,7 +983,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   }, [config, canStartCapture, beginCapture]);
 
   const handleStartRecording = useCallback(() => {
-    if (!recordingEnabled || !canStartCapture()) return;
+    if (!recordingEnabled || !allowCapture() || !canStartCapture()) return;
     fromLauncher.current = stepRef.current === 'closed';
     if (!shouldSkipRecordingConsent()) {
       setPending('recording');
@@ -794,7 +1000,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   // the result, so host code or a shortcut can grab open menus and hover states. Always a
   // DOM capture, even in Screen Capture API mode (see runCapture).
   const handleExternalCapture = useCallback((): boolean => {
-    if (!config.enableScreenshot || !canStartCapture()) return false;
+    if (!config.enableScreenshot || !allowCapture() || !canStartCapture()) return false;
+    fromLauncher.current = stepRef.current === 'closed' && !!categories;
     setStep('closed');
     void runCapture(null);
     return true;
@@ -810,7 +1017,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   const startLivePass = useCallback(
     async (initial: PersistedLiveAnnotationPass | null) => {
-      if (!config.enableLiveAnnotation || !canStartCapture()) return;
+      if (!config.enableLiveAnnotation || !allowCapture() || !canStartCapture()) return;
       const request = new AbortController();
       setPending(request);
       fromLauncher.current = stepRef.current === 'closed';
@@ -855,7 +1062,12 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   useEffect(() => {
     const stored = liveAnnotationSession.load(config.apiKey);
     if (!stored) return;
-    if (!config.enableLiveAnnotation) liveAnnotationSession.clear(config.apiKey);
+    if (
+      !config.enableLiveAnnotation ||
+      config.configUnavailable ||
+      (categories && !captureCategories?.every((c) => c.diagnostics))
+    )
+      liveAnnotationSession.clear(config.apiKey);
     else if (stepRef.current === 'closed') void startLivePass(stored);
   }, [config.apiKey, config.enableLiveAnnotation]);
 
@@ -974,8 +1186,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       setMedia(nextMedia);
       setOversizedRecording((current) => (current?.id === id ? null : current));
       setOversizedPass((current) => (current?.id === id ? null : current));
-      if (unreadMedia.current) return;
-      draftStorage.replaceMedia(config.apiKey, nextMedia).catch(() => {
+      if (unreadMedia.current || rejectedRef.current) return;
+      draftStorage.replaceMedia(draftKey.current, draftMedia(nextMedia)).catch(() => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });
     },
@@ -989,8 +1201,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       );
       setMedia(nextMedia);
       setOversizedPass((current) => (current?.id === id ? null : current));
-      if (!persist || unreadMedia.current) return;
-      draftStorage.replaceMedia(config.apiKey, nextMedia).catch(() => {
+      if (!persist || unreadMedia.current || rejectedRef.current) return;
+      draftStorage.replaceMedia(draftKey.current, draftMedia(nextMedia)).catch(() => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });
     },
@@ -1034,6 +1246,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   const handleSubmit = useCallback(
     async (formData: FormData, mediaItems: CapturedMedia[]) => {
+      if (isSubmittingRef.current || (categories && !selected)) return;
       cancelStart();
       setIsSubmitting(true);
       setUploadProgress(0);
@@ -1041,17 +1254,19 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       uploadControllerRef.current = controller;
 
       try {
-        // Capture context
-        const metadata = captureContextFn({
-          consoleCapture: config.enableConsoleCapture,
-          networkCapture: config.enableNetworkCapture,
-          storageKeysCapture: config.enableStorageKeysCapture,
-          userActivityCapture: config.userActivityCapture === 'automatic',
-        });
-
-        const submitted = (
-          recordingEnabled ? mediaItems : mediaItems.filter((item) => item.source !== 'recording')
-        ).map((item) => (config.enableLiveAnnotation ? item : withoutPageMarks(item)));
+        const input = categoryInput(
+          config,
+          selected,
+          formData,
+          formData.invitation,
+          captureContextFn
+        );
+        const allowed = selected?.fields.media === 'hidden' ? [] : mediaItems;
+        const submitted = draftMedia(
+          (recordingEnabled ? allowed : allowed.filter((item) => item.source !== 'recording')).map(
+            (item) => (config.enableLiveAnnotation ? item : withoutPageMarks(item))
+          )
+        );
         // Bake the marks into copies before the submission is built or queued, so the dialog
         // keeps the clean images if a baked one is too large.
         const baked = await bakePasses(submitted, config.maxScreenshotSize, composeMarksFn);
@@ -1073,16 +1288,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         const result = await submitReportFn(
           {
             submissionId: submissionIdRef.current,
-            apiKey: config.apiKey,
-            serverUrl: config.serverUrl,
-            title: formData.title,
-            description: formData.description,
-            priority: formData.priority,
-            reporterEmail: formData.reporterEmail || undefined,
-            reporterName: formData.reporterName || undefined,
-            locale: getLocale(),
+            ...input,
             media: baked.media,
-            metadata,
           },
           {
             signal: controller.signal,
@@ -1090,18 +1297,34 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           }
         );
 
+        if (selected && !rejectedRef.current)
+          completed(
+            selected,
+            input.rating === undefined ? undefined : formData.rating,
+            formData.invitation,
+            !!result?.queued
+          );
+        if (rejectedRef.current && !result?.queued)
+          await removeBufferedReport(rejectedRef.current.id);
         forgetStoredRecordings(mediaItems);
 
         setToast(
           result?.queued
             ? { message: t('submit.queued'), type: 'info' }
-            : { message: t('toast.success.submit'), type: 'success' }
+            : {
+                message:
+                  selected && selected.preset !== 'bug-report'
+                    ? categoryFormText[locale].done
+                    : t('toast.success.submit'),
+                type: 'success',
+              }
         );
 
         // Close modal and clear draft
         handleCloseWidget(true);
         if (!result?.queued && config.portalUrl) {
-          setSubmittedWithEmail(Boolean(formData.reporterEmail.trim()));
+          setSubmittedFeedback(!!selected && selected.preset !== 'bug-report');
+          setSubmittedWithEmail(Boolean(input.reporterEmail?.trim()));
           setToast(null);
           setStep('success');
         }
@@ -1122,6 +1345,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     },
     [
       config,
+      selected,
+      locale,
+      draftMedia,
       handleCloseWidget,
       captureContextFn,
       composeMarksFn,
@@ -1185,6 +1411,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           launcherRef={launcherRef}
           enableQuickActions={
             config.enableQuickActions &&
+            captureCategories?.length !== 0 &&
             step === 'closed' &&
             !pending &&
             !isCapturing &&
@@ -1194,7 +1421,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           onScreenshot={launcherAction(config.enableScreenshot, handleCaptureScreenshot)}
           onLiveAnnotation={launcherAction(config.enableLiveAnnotation, handleStartLiveAnnotation)}
           onRecording={launcherAction(recordingEnabled, handleStartRecording)}
-          onClick={handleOpenWidget}
+          onClick={() => handleOpenWidget()}
         />
       )}
 
@@ -1250,7 +1477,14 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
       {step === 'marking' && livePass && (
         <LiveAnnotationPass
-          apiKey={config.apiKey}
+          apiKey={
+            (!categories && !config.configUnavailable) ||
+            (fromLauncher.current
+              ? captureCategories?.every((c) => c.diagnostics)
+              : selected?.diagnostics)
+              ? config.apiKey
+              : undefined
+          }
           preferredAttributes={config.liveAnnotationSelectorAttributes}
           maxMarks={livePass.maxMarks}
           initial={livePass.initial}
@@ -1271,7 +1505,11 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           >
             <AnnotationCanvasComponent
               screenshot={annotatingMedia.dataUrl}
-              marks={config.enableLiveAnnotation ? annotatingMedia.pageMarks?.marks : undefined}
+              marks={
+                config.enableLiveAnnotation && !annotatingMedia.baked
+                  ? annotatingMedia.pageMarks?.marks
+                  : undefined
+              }
               isMaximized={isAnnotationMaximized}
               onToggleMaximize={() => setIsAnnotationMaximized((value) => !value)}
               onSave={handleAnnotationSave}
@@ -1281,11 +1519,67 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         </div>
       )}
 
-      {(step === 'form' || step === 'success') && (
+      {step === 'form' && choosing && (
+        <CategoryChooser
+          categories={choosing}
+          previous={rejected?.categoryId ?? formData.categoryId}
+          onClose={handleRequestClose}
+          onDiscard={
+            rejected
+              ? () => {
+                  void removeBufferedReport(rejected.id);
+                  handleCloseWidget();
+                }
+              : undefined
+          }
+          onSelect={(category) => {
+            if (rejected && draftKey.current === config.apiKey) {
+              draftLoad.current = Promise.resolve();
+              draftKey.current = config.apiKey + ':' + rejected.submissionId;
+              submissionIdRef.current = rejected.submissionId;
+              setFormData({
+                ...getInitialFormData(config),
+                categoryId: rejected.categoryId,
+                title: rejected.title ?? '',
+                description: rejected.description ?? '',
+                priority: rejected.priority ?? config.dialogDefaultPriority,
+                reporterName: rejected.reporterName ?? '',
+                reporterEmail: rejected.reporterEmail ?? '',
+                rating: isRating(rejected.rating) ? rejected.rating : undefined,
+                invitation: rejected.promptQuestion
+                  ? { promptId: rejected.promptId, promptQuestion: rejected.promptQuestion }
+                  : undefined,
+              });
+              setMedia(
+                (rejected.media ?? []).map((item, i) => ({
+                  ...item,
+                  id: String(i),
+                  timestamp: item.timestamp ?? new Date(rejected.createdAt),
+                  annotated: false,
+                  baked: item.baked ?? !!item.pageMarks,
+                }))
+              );
+            }
+            selectCategory(category);
+            setActiveTab(resultTab.current ?? 'details');
+          }}
+        />
+      )}
+      {((step === 'form' && !choosing) || step === 'success') && (
         <WidgetDialogComponent
+          category={selected}
+          onChangeCategory={
+            categories && categories.length > 1 && !formData.invitation
+              ? () =>
+                  setChoosing(
+                    resultTab.current && !rejected ? (captureCategories ?? categories) : categories
+                  )
+              : undefined
+          }
           hidePoweredBy={config.hidePoweredBy}
           portalUrl={config.portalUrl}
           submitted={step === 'success'}
+          submittedFeedback={submittedFeedback}
           submittedWithEmail={submittedWithEmail}
           content={{
             title: config.dialogTitle,

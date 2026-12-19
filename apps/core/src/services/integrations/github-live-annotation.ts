@@ -84,8 +84,7 @@ export function buildLiveAnnotationSection(
   const filenames = new Map(files.map((file) => [file.id, file.filename]));
   const tables = groups.map((group) => ({
     header: `
-**Screenshot:** ${escapeGitHubMarkdown(filenames.get(group.fileId) ?? group.filename)}
-**Page:** ${code(group.page.url)}
+**Screenshot:** ${escapeGitHubMarkdown(filenames.get(group.fileId) ?? group.filename)}${group.page ? `\n**Page:** ${code(group.page.url)}` : ''}
 
 | # | Note | Element | Selector |
 |---|------|---------|----------|

@@ -3,10 +3,12 @@ import type { MediaMetadata } from './media-metadata';
 import type { ReportAnnotations, SubmittedReportAnnotations } from './page-marks';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { CategorySettings, CategoryItem, CategoryPreset } from './categories';
 import type { ChannelSettings } from './channels';
 import type { PrioritySettings } from './priorities';
 import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
 
+export * from './categories';
 export * from './channels';
 export * from './page-marks';
 export * from './priorities';
@@ -273,7 +275,29 @@ export interface StorageKeys {
   sessionStorage: string[];
 }
 
-export interface Report {
+export interface ReportCategories {
+  categoryId?: string;
+  originalCategoryId?: string;
+  originalCategoryLabel?: string;
+  originalCategoryPreset?: CategoryPreset;
+}
+
+export type Submission =
+  | Report
+  | (Omit<Report, 'status' | 'priority'> & {
+      originalDestination: 'feedback';
+      status: null;
+      priority: ReportPriority | null;
+    });
+
+export interface Report extends ReportCategories {
+  rating?: import('./ratings').Rating;
+  originalDestination?: 'reports' | 'feedback';
+  intakeAt?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  promotedAt?: string;
+  promotedBy?: string;
   licenseLocked?: boolean;
   id: string;
   projectId: string;
@@ -291,6 +315,7 @@ export interface Report {
   reporterId?: string;
   owner?: ReportOwner;
   claimableEmail?: string;
+  originalTitle?: string;
   originalDescription?: string;
   originalDescriptionBackfilled?: boolean;
   ownerSeenAt?: string;
@@ -482,6 +507,8 @@ export interface ProjectSettings {
   // Missing: inherit the instance-wide priorities or channels. Set and cleared through their endpoints.
   priorities?: PrioritySettings | null;
   channels?: ChannelSettings | null;
+  categories?: CategorySettings;
+  archivedCategories?: CategoryItem[];
   defaultAssigneeUserId?: string | null;
   widgetLauncherButton?: WidgetLauncherButtonSettings;
   widgetDialog?: WidgetDialogSettings;
@@ -708,7 +735,11 @@ export type WebhookResponse = Omit<Webhook, 'secret'> & { secretSet: boolean };
 
 export interface CreateReportRequest {
   apiKey: string;
-  title: string;
+  title?: string;
+  categoryId?: string;
+  submissionId?: string;
+  rating?: number;
+  expectedDestination?: 'reports' | 'feedback';
   description?: string;
   priority?: ReportPriority;
   screenshot: Blob | File;
@@ -719,6 +750,7 @@ export interface CreateReportRequest {
 }
 
 export interface ReportFilter {
+  categoryId?: string;
   channel?: string;
   reporterActivity?: 'new';
   reporterId?: string;
@@ -744,6 +776,7 @@ export interface ReportFilter {
 export type ReportBoardScope = Pick<
   ReportFilter,
   | 'projectId'
+  | 'categoryId'
   | 'reporterId'
   | 'reporterActivity'
   | 'channel'
@@ -947,6 +980,7 @@ export interface AppSettings {
   priorities: PrioritySettings;
   // Manual report source channels
   channels: ChannelSettings;
+  categories: CategorySettings;
   // White-label settings (EE feature)
   whiteLabel?: WhiteLabelSettings;
 }

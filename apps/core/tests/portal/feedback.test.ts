@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
+import { categoriesRepo } from '../../src/database/repositories/categories.repo';
+import { withReportDeletionFence } from '../../src/storage/files';
+import { prioritiesService } from '../../src/services/priorities.service';
 import { getDb } from '../../src/database/database';
-import { prepareFeedbackDatabase } from './feedback-database';
 import { reportsService } from '../../src/services/reports.service';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { sessionsRepo } from '../../src/database/repositories/sessions.repo';
@@ -23,7 +25,6 @@ const owner = { kind: 'reporter', reporterId: 'owner' } as const;
 
 beforeEach(async () => {
   close = await openPortalDatabase();
-  await prepareFeedbackDatabase();
   const db = getDb();
   db.exec(`
     INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings) VALUES
@@ -185,4 +186,198 @@ it('combines channel, status and priority without matching other sources', async
   expect((await reportsRepo.find({ ...query, priority: ['low'] })).total).toBe(0);
   db.run("UPDATE reports SET source='widget' WHERE id='regular'");
   expect((await reportsRepo.find(query)).total).toBe(0);
+});
+
+it('does not publish a promotion when feedback is deleting or disappears during validation', async () => {
+  const created = mock(async () => {});
+  registerEEHooks({ ...createDefaultHooks(), onReportCreated: created });
+  const promote = () => reportsService.promote('first', { title: 'Check checkout' }, 'editor');
+  expect(await withReportDeletionFence('first', promote)).toMatchObject({
+    success: false,
+    code: 'NOT_FOUND',
+  });
+  expect(reportsRepo.findByIdSync('first')?.status).toBeNull();
+  const resolve = prioritiesService.getForProjectSettings.bind(prioritiesService);
+  spyOn(prioritiesService, 'getForProjectSettings').mockImplementationOnce((settings) => {
+    getDb().run("DELETE FROM reports WHERE id='first'");
+    return resolve(settings);
+  });
+  expect(await promote()).toMatchObject({ success: false, code: 'NOT_FOUND' });
+  expect(created).not.toHaveBeenCalled();
+});
+
+it('promotes only once and keeps the original text, score, thread and history even when clearing the description', async () => {
+  const created = mock(async () => {});
+  registerEEHooks({ ...createDefaultHooks(), onReportCreated: created });
+  const email = spyOn(notificationsService, 'notifyNewReport').mockResolvedValue();
+  const sync = spyOn(githubSyncService, 'getAutoSyncIntegration').mockResolvedValue(null);
+  spyOn(notificationsService, 'notifyReporterSubmission').mockResolvedValue();
+  spyOn(notificationsService, 'notifyAssignment').mockResolvedValue();
+  spyOn(notificationsService, 'notifyReporterAssignment').mockResolvedValue();
+  getDb().run("UPDATE reports SET description='Original text' WHERE id='first'");
+  expect((await reportMessagesService.send('first', 'editor', 'Follow-up')).success).toBe(true);
+  const app = createPortalTestApp();
+  app.route('/api/reports', reportsRoutes);
+  const send = async (
+    userId: string,
+    action: 'category' | 'promote',
+    body: Record<string, unknown>
+  ) => {
+    const session = await sessionsRepo.create({ userId, expiresAt: '2099-01-01T00:00:00Z' });
+    return app.request(`${portalOrigin}/api/reports/first/${action}`, {
+      method: action === 'promote' ? 'POST' : 'PATCH',
+      headers: {
+        Cookie: `session=${session.id}`,
+        Origin: portalOrigin,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  };
+  const input = {
+    title: 'Investigate checkout',
+    description: '   ',
+    assignedTo: 'editor',
+    categoryId: 'rating',
+  };
+  expect((await send('viewer', 'promote', input)).status).toBe(403);
+  expect((await send('viewer', 'category', { categoryId: 'feedback' })).status).toBe(403);
+  expect((await send('editor', 'promote', { ...input, title: '   ' })).status).toBe(400);
+  expect((await send('editor', 'promote', { ...input, status: 'closed' })).status).toBe(400);
+  expect((await send('editor', 'promote', { ...input, categoryId: 'missing' })).status).toBe(400);
+  expect((await send('editor', 'category', { categoryId: 'bug-report' })).status).toBe(200);
+  expect(await reportsRepo.findById('first')).toMatchObject({
+    status: null,
+    categoryId: 'bug-report',
+    rating: 4,
+    description: 'Original text',
+  });
+  expect(created).not.toHaveBeenCalled();
+  const promoted = await Promise.all([
+    send('editor', 'promote', input),
+    send('editor', 'promote', input),
+  ]);
+  expect(promoted.map((response) => response.status).sort()).toEqual([200, 409]);
+  expect(await reportsRepo.findById('first')).toMatchObject({
+    id: 'first',
+    title: input.title,
+    description: '',
+    originalDescription: 'Original text',
+    rating: 4,
+    status: 'open',
+    assignedTo: 'editor',
+    priority: 'medium',
+    categoryId: 'rating',
+    promotedBy: 'editor',
+    promotedAt: expect.any(String),
+  });
+  expect((await send('editor', 'category', { categoryId: 'feedback' })).status).toBe(200);
+  expect((await send('editor', 'category', { categoryId: 'feedback', rating: 1 })).status).toBe(
+    400
+  );
+  expect(await reportsRepo.findById('first')).toMatchObject({
+    categoryId: 'feedback',
+    status: 'open',
+    priority: 'medium',
+    rating: 4,
+  });
+  expect((await send('editor', 'promote', input)).status).toBe(409);
+  expect(created).toHaveBeenCalledTimes(1);
+  expect(email).toHaveBeenCalledTimes(1);
+  expect(sync).toHaveBeenCalledTimes(1);
+  const detail = Result.unwrap(await portalReportsService.detail('first', owner));
+  expect(detail.description).toBe('Original text');
+  expect(detail.category).toBeUndefined();
+  expect(detail.messages[0].body).toBe('Follow-up');
+  expect(
+    Result.unwrap(portalReportsService.feedback('owner', { limit: 25 })).items.find(
+      (item) => item.id === 'first'
+    )
+  ).toMatchObject({ promoted: true, message: 'Original text' });
+  expect(
+    getDb()
+      .query(
+        "SELECT action FROM report_history WHERE report_id='first' AND action='feedback_promoted'"
+      )
+      .all()
+  ).toHaveLength(1);
+  expect(Result.unwrap(feedbackReviewService.count('project'))).toBe(1);
+});
+
+it('preserves a corrected manual submission through promotion and resolution', async () => {
+  const feedback = spyOn(notificationsService, 'notifyNewFeedback').mockResolvedValue();
+  const created = spyOn(notificationsService, 'notifyNewReport').mockResolvedValue();
+  const sync = spyOn(githubSyncService, 'getAutoSyncIntegration').mockResolvedValue(null);
+  const report = Result.unwrap(
+    await reportsService.createManual(
+      {
+        projectId: 'project',
+        channel: 'email',
+        categoryId: 'feedback',
+        description: 'Please investigate',
+        rating: 3,
+      },
+      'editor'
+    )
+  );
+  expect((await reportsService.reclassify(report.id, 'feature-request', 'editor')).success).toBe(
+    true
+  );
+  expect(categoriesRepo.lockedPreset('feature-request')).toBe('feature-request');
+  expect(await reportsRepo.findById(report.id)).toMatchObject({
+    categoryId: 'feature-request',
+    originalCategoryId: 'feedback',
+    originalDestination: 'feedback',
+    rating: 3,
+    metadata: { manualContext: { channel: 'email' } },
+    status: null,
+  });
+  expect(feedback).toHaveBeenCalledTimes(1);
+  expect(created).not.toHaveBeenCalled();
+  expect(sync).not.toHaveBeenCalled();
+  expect((await reportsService.update(report.id, { status: 'resolved' }, 'editor')).success).toBe(
+    false
+  );
+  const promoted = Result.unwrap(
+    await reportsService.promote(report.id, { title: 'Investigate checkout' }, 'editor')
+  );
+  expect(promoted).toMatchObject({ id: report.id, status: 'open', categoryId: 'feature-request' });
+  expect(created).toHaveBeenCalledTimes(1);
+  expect(sync).toHaveBeenCalledTimes(1);
+  const resolved = Result.unwrap(
+    await reportsService.update(report.id, { status: 'resolved' }, 'editor')
+  );
+  expect(resolved).toMatchObject({
+    id: report.id,
+    status: 'resolved',
+    resolvedAt: expect.any(String),
+    source: 'manual',
+    metadata: { manualContext: { channel: 'email' } },
+    originalCategoryId: 'feedback',
+    originalDestination: 'feedback',
+    originalDescription: 'Please investigate',
+    rating: 3,
+  });
+});
+
+it('retains the submitted priority, existing feedback category and default assignment on promotion', async () => {
+  const db = getDb();
+  db.run(
+    "UPDATE projects SET settings = json_set(settings, '$.defaultAssigneeUserId', 'editor') WHERE id = 'project'"
+  );
+  db.run("UPDATE reports SET priority='high',category_id='feedback' WHERE id='first'");
+  spyOn(notificationsService, 'notifyNewReport').mockResolvedValue();
+  spyOn(notificationsService, 'notifyReporterSubmission').mockResolvedValue();
+  spyOn(notificationsService, 'notifyAssignment').mockResolvedValue();
+  spyOn(notificationsService, 'notifyReporterAssignment').mockResolvedValue();
+  spyOn(githubSyncService, 'getAutoSyncIntegration').mockResolvedValue(null);
+  expect(
+    Result.unwrap(await reportsService.promote('first', { title: 'Existing feedback' }, 'editor'))
+  ).toMatchObject({
+    assignedTo: 'editor',
+    categoryId: 'feedback',
+    priority: 'high',
+    rating: 4,
+    status: 'open',
+  });
 });

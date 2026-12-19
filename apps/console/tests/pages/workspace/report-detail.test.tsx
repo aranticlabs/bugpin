@@ -813,3 +813,43 @@ it.each(['editor', 'viewer'] as const)(
     expect(reviews).toEqual([{ ids: ['report-1'], reviewed: true }]);
   }
 );
+
+it('confirms permanent promotion and allows clearing the prefilled description', async () => {
+  let body: unknown;
+  server.use(
+    http.get('/api/v2/reports/report-1', () =>
+      HttpResponse.json({
+        success: true,
+        report: {
+          ...mockReports[0],
+          originalDestination: 'feedback',
+          description: 'Original text',
+          categoryId: 'feedback',
+          status: null,
+          priority: 'high',
+        },
+        files: [],
+      })
+    ),
+    http.post('/api/v2/reports/report-1/promote', async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json({ success: true });
+    })
+  );
+  const user = userEvent.setup();
+  renderReportDetail();
+  await user.click(await screen.findByRole('button', { name: 'Promote to report' }));
+  expect(await screen.findByText(/Promotion is permanent/)).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveTextContent('High');
+  const description = screen.getByLabelText('Description');
+  expect(description).toHaveValue('Original text');
+  await user.clear(description);
+  await user.click(screen.getByRole('button', { name: 'Confirm promotion' }));
+  await waitFor(() =>
+    expect(body).toMatchObject({
+      title: mockReports[0].title,
+      description: '',
+      categoryId: 'feedback',
+    })
+  );
+});

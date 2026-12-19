@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:test';
 import { emailService } from '../src/services/email.service';
 import type { SendEmailOptions } from '../src/services/email.service';
 import { settingsRepo } from '../src/database/repositories/settings.repo';
@@ -113,6 +113,31 @@ describe('emailService.sendReporterStatusChangeEmail', () => {
 });
 
 describe('emailService.sendReporterMessageEmail', () => {
+  it('uses the localized received label when replying to feedback', async () => {
+    const send = spyOn(emailService, 'sendEmail').mockResolvedValue({ success: true });
+    const render = spyOn(emailService, 'renderTemplate');
+    try {
+      await emailService.sendReporterMessageEmail('reporter@example.com', {
+        report: {
+          ...baseReport,
+          reporterLocale: 'de',
+          status: null,
+          priority: null,
+          originalDestination: 'feedback',
+        },
+        projectName: 'Project One',
+        appName: 'BugPin',
+        appUrl: 'https://app.example.com',
+        senderName: 'Admin User',
+        message: 'Danke',
+      });
+      expect(render.mock.calls[0][1]).toMatchObject({ report: { statusFormatted: 'Eingegangen' } });
+    } finally {
+      render.mockRestore();
+      send.mockRestore();
+    }
+  });
+
   it('includes sender name and message text', async () => {
     const sendEmailSpy = createSendEmailSpy();
     const originalSendEmail = emailService.sendEmail;

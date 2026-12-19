@@ -1,19 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import type { WorkflowColor } from '@shared/workflow';
-import type { ProjectSummary, Report } from '@shared/types';
+import type { CategorySettings } from '@shared/categories';
+import type { ProjectSummary, Submission } from '@shared/types';
 import { api } from '../api/client';
 
-interface CategoryDisplay {
-  id: string;
-  label: string;
-  color: WorkflowColor;
-  icon: string;
-  archived?: boolean;
-}
-
 interface CategoryBundle {
-  categories: { categories: CategoryDisplay[] };
-  projectCategories: Record<string, { categories: CategoryDisplay[] }>;
+  categories: CategorySettings;
+  projectCategories: Record<string, CategorySettings>;
 }
 
 export function useReportCategories() {
@@ -82,6 +74,6 @@ export function displayCategory(bundle: CategoryBundle | undefined, report: Cate
   return { item, label: categoryId ? (item?.label ?? original ?? categoryId) : 'Uncategorized' };
 }
 
-export function withCategoryLabel(bundle: CategoryBundle | undefined, report: Report) {
+export function withCategoryLabel(bundle: CategoryBundle | undefined, report: Submission) {
   return { ...report, categoryLabel: displayCategory(bundle, report).label };
 }

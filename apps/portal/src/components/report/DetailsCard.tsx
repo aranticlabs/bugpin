@@ -25,6 +25,18 @@ export function DetailsCard({ report }: { report: PortalReportDetail }) {
               color={report.statusInfo.color}
             />
           </dd>
+          {report.category && (
+            <>
+              <dt className="text-muted-foreground">{t('category')}</dt>
+              <dd className="break-words">{report.category.label}</dd>
+            </>
+          )}
+          {report.rating != null && (
+            <>
+              <dt className="text-muted-foreground">{t('rating')}</dt>
+              <dd>{t('scoreLabel', { score: report.rating })}</dd>
+            </>
+          )}
           <dt className="text-muted-foreground">{t('project')}</dt>
           <dd className="break-words">{report.project.name}</dd>
           {!report.feedback && (

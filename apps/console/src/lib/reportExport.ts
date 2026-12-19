@@ -5,7 +5,7 @@ import type {
   NetworkError,
   PageMark,
   PageMarkPage,
-  Report,
+  Submission,
   StorageKeys,
   UserActivity,
 } from '@shared/types';
@@ -85,13 +85,7 @@ export function buildPermalink(reportId: string, origin?: string): string {
   return `${base}${consolePath(`/reports/${reportId}`)}`;
 }
 
-export interface ExportReport extends Report {
-  categoryId?: string;
-  categoryLabel?: string;
-  originalCategoryId?: string;
-  originalCategoryLabel?: string;
-  rating?: number;
-}
+export type ExportReport = Submission & { categoryLabel?: string };
 
 interface NormalizedReport {
   categoryId?: string;
@@ -102,8 +96,8 @@ interface NormalizedReport {
   id: string;
   title: string;
   description: string;
-  status: string;
-  priority: string;
+  status: string | null;
+  priority: string | null;
   source: string;
   createdAt: string;
   url?: string;
@@ -127,12 +121,12 @@ interface NormalizedReport {
 interface ExportPageMarkGroup {
   fileId: string;
   filename: string;
-  page: PageMarkPage;
+  page?: PageMarkPage;
   marks: PageMark[];
 }
 
 function normalizeReport(report: ExportReport, opts: ExportOptions): NormalizedReport {
-  const metadata = report.metadata ?? ({} as Report['metadata']);
+  const metadata = report.metadata ?? ({} as Submission['metadata']);
   const stripQs = opts.redactions.stripQueryStrings;
 
   const consoleErrors = (metadata.consoleErrors ?? []).slice();
@@ -160,7 +154,10 @@ function normalizeReport(report: ExportReport, opts: ExportOptions): NormalizedR
     (group) => ({
       fileId: group.fileId,
       filename: group.filename,
-      page: { ...group.page, url: stripQs ? stripQueryString(group.page.url) : group.page.url },
+      page: group.page && {
+        ...group.page,
+        url: stripQs ? stripQueryString(group.page.url) : group.page.url,
+      },
       marks: [...group.marks].sort((a, b) => a.number - b.number),
     })
   );
@@ -280,7 +277,7 @@ function liveAnnotationMarkdown(groups: ExportPageMarkGroup[]): string {
   for (const group of groups) {
     lines.push('');
     lines.push(`### Screenshot ${markdownText(group.filename)}`);
-    lines.push(`- **Page:** ${inlineCode(group.page.url)}`);
+    if (group.page) lines.push(`- **Page:** ${inlineCode(group.page.url)}`);
     lines.push('');
     for (const mark of group.marks) {
       // A literal label, not an ordered list, so gaps in the numbers stay visible.
@@ -313,7 +310,7 @@ function liveAnnotationPlain(groups: ExportPageMarkGroup[]): string {
   for (const group of groups) {
     lines.push('');
     lines.push(`Screenshot: ${singleLine(group.filename)}`);
-    lines.push(`Page: ${singleLine(group.page.url)}`);
+    if (group.page) lines.push(`Page: ${singleLine(group.page.url)}`);
     for (const mark of group.marks) {
       lines.push(`#${mark.number} ${singleLine(mark.note ?? '') || '(no note)'}`);
       const element = mark.element;
@@ -708,7 +705,7 @@ export function renderExport(
 }
 
 export function sectionCount(report: ExportReport, section: ExportSection): number | null {
-  const metadata = report.metadata ?? ({} as Report['metadata']);
+  const metadata = report.metadata ?? ({} as Submission['metadata']);
   switch (section) {
     case 'liveAnnotation':
       return storedPageMarkGroups(report.annotations).reduce(

@@ -20,7 +20,7 @@ export async function bakePasses(
 ): Promise<BakeResult> {
   const baked: MediaItem[] = [];
   for (const [index, item] of media.entries()) {
-    if (!item.pageMarks || item.pageMarks.marks.length === 0) {
+    if (item.baked || !item.pageMarks || item.pageMarks.marks.length === 0) {
       baked.push(item);
       continue;
     }

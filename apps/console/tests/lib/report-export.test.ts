@@ -251,7 +251,7 @@ describe('toJson', () => {
       categoryLabel: 'Wishlist',
       originalCategoryId: 'feedback',
       originalCategoryLabel: 'Feedback',
-      rating: 4,
+      rating: 4 as const,
     };
     expect(JSON.parse(toJson(report, makeOptions()))).toMatchObject({
       summary: {
@@ -259,7 +259,7 @@ describe('toJson', () => {
         categoryLabel: 'Wishlist',
         originalCategoryId: 'feedback',
         originalCategoryLabel: 'Feedback',
-        rating: 4,
+        rating: 4 as const,
       },
     });
     expect(toMarkdown(report, makeOptions())).toContain('Wishlist (ideas)');

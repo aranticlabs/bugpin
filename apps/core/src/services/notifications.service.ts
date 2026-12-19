@@ -22,6 +22,7 @@ import type {
   ProjectNotificationDefaults,
   Project,
   Report,
+  Submission,
   ReportStatus,
   ReportPriority,
   AppSettings,
@@ -123,7 +124,7 @@ async function getReporterContext(
 }
 
 function prepareReporterContext(
-  report: Report,
+  report: Submission,
   project: Project,
   settings: AppSettings,
   flag: keyof ReporterNotificationSettings,
@@ -270,7 +271,7 @@ export const notificationsService = {
     return Result.ok(undefined);
   },
 
-  async notifyNewFeedback(report: Report): Promise<void> {
+  async notifyNewFeedback(report: Submission): Promise<void> {
     if (!checkProjectLicense(report.projectId).success) return;
     try {
       const preferences = await notificationPreferencesRepo.findByProjectWithEmailEnabled(
@@ -298,7 +299,7 @@ export const notificationsService = {
     }
   },
 
-  async notifyReporterActivity(report: Report, reporterId = report.reporterId): Promise<void> {
+  async notifyReporterActivity(report: Submission, reporterId = report.reporterId): Promise<void> {
     try {
       const preferences = await notificationPreferencesRepo.findByProjectWithEmailEnabled(
         report.projectId,
@@ -821,7 +822,7 @@ export const notificationsService = {
    * Send a direct message email to the reporter
    */
   async notifyReporterMessage(
-    report: Report,
+    report: Submission,
     message: string,
     senderUserId: string,
     ccSender?: boolean,

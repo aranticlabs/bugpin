@@ -999,3 +999,29 @@ describe('Reports Page - Sorting', () => {
     });
   });
 });
+
+it('records a standalone manual score with its channel and no hidden fields', async () => {
+  const user = userEvent.setup();
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { report: { ...mockReports[0], status: null } } });
+  try {
+    renderWithProviders(<Reports />);
+    await user.click(await screen.findByRole('button', { name: 'Create Report' }));
+    await user.click(await screen.findByRole('combobox', { name: 'Category' }));
+    await user.click(await screen.findByRole('option', { name: /rating/i }));
+    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Priority')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: '2 out of 5 stars' }));
+    await user.click(screen.getByRole('combobox', { name: 'Channel' }));
+    await user.click(await screen.findByRole('option', { name: 'Email' }));
+    await user.click(screen.getByRole('button', { name: 'Record feedback' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    const data = JSON.parse(String((post.mock.calls[0][1] as FormData).get('data')));
+    expect(data).toMatchObject({ categoryId: 'rating', rating: 2, channel: 'email' });
+    expect(data).not.toHaveProperty('priority');
+    expect(data).not.toHaveProperty('title');
+  } finally {
+    post.mockRestore();
+  }
+});

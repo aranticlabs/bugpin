@@ -30,6 +30,7 @@ import {
   DEFAULT_WORKFLOW_SETTINGS,
   isClosedStatus,
   type Report,
+  type Submission,
   type EmailTemplate,
   type EmailTemplateType,
   type LocaleCode,
@@ -133,7 +134,7 @@ export interface ReportEmailData {
 }
 
 export interface ReporterMessageData {
-  report: Report;
+  report: Submission;
   projectName: string;
   appName: string;
   appUrl: string;
@@ -264,7 +265,7 @@ async function reporterMessageVariables(data: ReporterMessageData) {
     ...reporterTemplateData(
       data.correspondence,
       locale,
-      isClosedStatus(workflow, report.status) ? copy.view : copy.reply
+      report.status !== null && isClosedStatus(workflow, report.status) ? copy.view : copy.reply
     ),
     app: {
       name: appName,
@@ -277,8 +278,9 @@ async function reporterMessageVariables(data: ReporterMessageData) {
       portalUrl: data.correspondence?.reportPortalUrl ?? '',
       title: report.title,
       description: report.description || '',
-      status: report.status,
-      statusFormatted: getStatusLabel(report.status, locale, workflow),
+      status: report.status ?? 'received',
+      statusFormatted:
+        report.status === null ? copy.received : getStatusLabel(report.status, locale, workflow),
     },
     sender: {
       name: senderName,
@@ -298,7 +300,8 @@ async function reporterMessageVariables(data: ReporterMessageData) {
       locale,
       unsubscribeUrl: data.correspondence?.unsubscribeUrl,
       markup: {
-        'report.statusMark': statusMark(workflow, report.status, locale, baseUrl),
+        'report.statusMark':
+          report.status === null ? '' : statusMark(workflow, report.status, locale, baseUrl),
         messageFiles: fileRowsHtml(
           files.map((file) => file.filename),
           baseUrl
@@ -735,7 +738,7 @@ export const emailService = {
 
   async sendReporterActivityEmail(
     recipients: EmailRecipient[],
-    report: Report,
+    report: Submission,
     projectName: string,
     template: 'reporterActivity' | 'newFeedback' = 'reporterActivity'
   ): Promise<{ success: boolean; error?: string }> {
