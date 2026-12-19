@@ -804,7 +804,77 @@ async function driveLiveAnnotationMenus(page: Page) {
   await expectCaptured('hoverMenuOpen', 'Done by Enter on the hover menu');
 }
 
+async function driveLauncher(page: Page) {
+  const trigger = page.locator('[aria-haspopup="menu"]');
+  const menu = page.getByRole('menu');
+  const items = page.getByRole('menuitem');
+  const selected = () => page.locator('html').getAttribute('data-selected');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 180, height: 190 });
+  for (const corner of ['bottom-right', 'top-left', 'top-right', 'bottom-left']) {
+    await page.evaluate((position) => {
+      (window as unknown as { mountLauncher: (corner: string) => void }).mountLauncher(position);
+    }, corner);
+    await trigger.tap();
+    const buttonBox = await trigger.boundingBox();
+    const panel = await menu.boundingBox();
+    if (!buttonBox || !panel) throw new Error(`Missing launcher or panel at ${corner}`);
+    const gap = corner.startsWith('top')
+      ? panel.y - buttonBox.y - buttonBox.height
+      : buttonBox.y - panel.y - panel.height;
+    const edge = corner.endsWith('left')
+      ? panel.x - buttonBox.x
+      : panel.x + panel.width - buttonBox.x - buttonBox.width;
+    if (
+      gap !== 12 ||
+      edge !== 0 ||
+      panel.y < 0 ||
+      panel.x < 0 ||
+      panel.y + panel.height > 190 ||
+      panel.x + panel.width > 180
+    ) {
+      throw new Error(`Incorrect ${corner} panel geometry ${JSON.stringify({ buttonBox, panel })}`);
+    }
+    const fits = await menu.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth &&
+        el.scrollHeight > el.clientHeight &&
+        Array.from(el.children).every((item) => item.clientHeight >= 44)
+    );
+    if (!fits) throw new Error(`Clipped labels or small touch targets at ${corner}`);
+    await trigger.tap();
+    if (await menu.count()) throw new Error('Second tap did not dismiss the panel');
+  }
+  await page.setViewportSize({ width: 400, height: 500 });
+  await trigger.tap();
+  await items.nth(1).tap();
+  if ((await selected()) !== 'screenshot' || (await menu.count()))
+    throw new Error('Tap did not select Screenshot');
+  await trigger.press('Enter');
+  await page.keyboard.press('Space');
+  if ((await selected()) !== 'report') throw new Error('Space did not select Report');
+  await trigger.press('Space');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  if ((await selected()) !== 'recording') throw new Error('Enter did not select Recording');
+  await trigger.press('ArrowDown');
+  if (!(await items.first().evaluate((el) => el.matches(':focus'))))
+    throw new Error('ArrowDown did not focus Report');
+  await page.keyboard.press('Tab');
+  await menu.waitFor({ state: 'detached' });
+  if (!(await page.getByText('Next').evaluate((el) => el.matches(':focus')))) {
+    throw new Error('Tab did not exit the launcher');
+  }
+}
+
 const checks: Check[] = [
+  {
+    entry: 'launcher-quick-actions.tsx',
+    passed: 'Launcher actions fit every corner and respond to taps and keyboard activation.',
+    drive: driveLauncher,
+    hasTouch: true,
+    styled: true,
+  },
   { entry: 'annotation-touch.tsx', passed: 'Mouse drag passed after touchend and touchcancel.' },
   {
     entry: 'annotation-shapes.tsx',

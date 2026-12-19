@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const ja: WidgetCatalog = {
   'tooltip.launcher': 'バグを見つけましたか？',
 
+  'launcher.quickActions': 'クイックアクション',
+  'launcher.closeMenu': 'メニューを閉じる',
+  'launcher.report': '報告',
+  'launcher.recording': '録画',
+
   'aria.launcher': 'バグを報告',
   'aria.close': '閉じる',
 

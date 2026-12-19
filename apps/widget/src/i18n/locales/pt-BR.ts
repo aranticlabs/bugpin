@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const ptBR: WidgetCatalog = {
   'tooltip.launcher': 'Encontrou um problema?',
 
+  'launcher.quickActions': 'Ações rápidas',
+  'launcher.closeMenu': 'Fechar menu',
+  'launcher.report': 'Relatar',
+  'launcher.recording': 'Gravação',
+
   'aria.launcher': 'Relatar problema',
   'aria.close': 'Fechar',
 
