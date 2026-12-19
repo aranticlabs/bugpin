@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const ja: WidgetCatalog = {
   'tooltip.launcher': 'バグを見つけましたか？',
 
+  'launcher.quickActions': 'クイックアクション',
+  'launcher.closeMenu': 'メニューを閉じる',
+  'launcher.report': '報告',
+  'launcher.recording': '録画',
+
   'aria.launcher': 'バグを報告',
   'aria.close': '閉じる',
 
@@ -199,6 +204,7 @@ const ja: WidgetCatalog = {
   'toast.success.submit': 'バグレポートを送信しました！',
   'toast.error.submit': 'レポートの送信に失敗しました',
   'toast.error.capture': 'スクリーンショットの撮影に失敗しました',
+  'toast.error.draftLoad': '下書きの一部を読み込めませんでした。',
   'toast.error.draftSave':
     '下書きを保存できませんでした。ウィジェットを開いたまま、もう一度お試しください。',
 

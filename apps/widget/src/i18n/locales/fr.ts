@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const fr: WidgetCatalog = {
   'tooltip.launcher': 'Vous avez trouvé un bug ?',
 
+  'launcher.quickActions': 'Actions rapides',
+  'launcher.closeMenu': 'Fermer le menu',
+  'launcher.report': 'Signaler',
+  'launcher.recording': 'Enregistrement',
+
   'aria.launcher': 'Signaler un bug',
   'aria.close': 'Fermer',
 
@@ -202,6 +207,7 @@ const fr: WidgetCatalog = {
   'toast.success.submit': 'Rapport de bug envoyé avec succès !',
   'toast.error.submit': "Échec de l'envoi du rapport",
   'toast.error.capture': "Échec de la capture d'écran",
+  'toast.error.draftLoad': 'Impossible de charger le brouillon en entier.',
   'toast.error.draftSave':
     "Impossible d'enregistrer le brouillon. Gardez le widget ouvert et réessayez.",
 

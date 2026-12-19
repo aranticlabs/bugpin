@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const it: WidgetCatalog = {
   'tooltip.launcher': 'Hai trovato un bug?',
 
+  'launcher.quickActions': 'Azioni rapide',
+  'launcher.closeMenu': 'Chiudi menu',
+  'launcher.report': 'Segnala',
+  'launcher.recording': 'Registrazione',
+
   'aria.launcher': 'Segnala bug',
   'aria.close': 'Chiudi',
 
@@ -201,6 +206,7 @@ const it: WidgetCatalog = {
   'toast.success.submit': 'Segnalazione inviata con successo!',
   'toast.error.submit': 'Invio della segnalazione non riuscito',
   'toast.error.capture': 'Cattura dello screenshot non riuscita',
+  'toast.error.draftLoad': 'Impossibile caricare tutta la bozza.',
   'toast.error.draftSave': 'Impossibile salvare la bozza. Tieni aperto il widget e riprova.',
 
   'annotation.toolbar.select': 'Seleziona',

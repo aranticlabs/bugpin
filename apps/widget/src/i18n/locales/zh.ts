@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const zh: WidgetCatalog = {
   'tooltip.launcher': '发现缺陷了？',
 
+  'launcher.quickActions': '快捷操作',
+  'launcher.closeMenu': '关闭菜单',
+  'launcher.report': '报告',
+  'launcher.recording': '录屏',
+
   'aria.launcher': '报告缺陷',
   'aria.close': '关闭',
 
@@ -188,6 +193,7 @@ const zh: WidgetCatalog = {
   'toast.success.submit': '缺陷报告已成功提交！',
   'toast.error.submit': '报告提交失败',
   'toast.error.capture': '截图失败',
+  'toast.error.draftLoad': '无法加载完整的草稿。',
   'toast.error.draftSave': '无法保存草稿。请保持小部件打开并重试。',
 
   'annotation.toolbar.select': '选择',

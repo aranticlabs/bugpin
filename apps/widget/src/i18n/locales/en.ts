@@ -1,6 +1,11 @@
 const en = {
   'tooltip.launcher': 'Found a bug?',
 
+  'launcher.quickActions': 'Quick actions',
+  'launcher.closeMenu': 'Close menu',
+  'launcher.report': 'Report',
+  'launcher.recording': 'Recording',
+
   'aria.launcher': 'Report Bug',
   'aria.close': 'Close',
 
@@ -198,6 +203,7 @@ const en = {
   'toast.success.submit': 'Bug report submitted successfully!',
   'toast.error.submit': 'Failed to submit report',
   'toast.error.capture': 'Failed to capture screenshot',
+  'toast.error.draftLoad': 'Could not load the entire draft.',
   'toast.error.draftSave': 'Failed to save the draft. Keep the widget open and try again.',
 
   'annotation.toolbar.select': 'Select',

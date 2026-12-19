@@ -1,5 +1,6 @@
-import { FunctionComponent } from 'preact';
-import { useState, useEffect, useRef } from 'preact/hooks';
+import { FileText, Image, MousePointerClick, Video, X } from 'lucide-preact';
+import type { FunctionComponent, JSX, RefObject } from 'preact';
+import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon } from './Icon.js';
 import { cn } from '../lib/utils';
 import { useEffectiveTheme } from '../hooks/use-effective-theme.js';
@@ -32,7 +33,12 @@ interface WidgetLauncherButtonProps {
   tooltipEnabled: boolean;
   tooltipText: LauncherTextBundle;
   hasPendingRecording?: boolean;
+  launcherRef?: RefObject<HTMLButtonElement>;
+  enableQuickActions?: boolean;
   onClick: () => void;
+  onScreenshot?: () => void;
+  onLiveAnnotation?: () => void;
+  onRecording?: () => void;
 }
 
 // rem resolves against the host page's root font size, even inside the Shadow DOM.
@@ -73,14 +79,24 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
   tooltipEnabled,
   tooltipText,
   hasPendingRecording = false,
+  launcherRef,
+  enableQuickActions = false,
   onClick,
+  onScreenshot,
+  onLiveAnnotation,
+  onRecording,
 }) => {
   useLocale();
   const [isHovered, setIsHovered] = useState(false);
   const [tooltipVisible, setTooltipVisible] = useState(false);
   const [tooltipShift, setTooltipShift] = useState(0);
   const tooltipRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const internalRef = useRef<HTMLButtonElement>(null);
+  const buttonRef = launcherRef ?? internalRef;
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [initialFocus, setInitialFocus] = useState<'first' | 'last' | null>(null);
+  const hasMenu = enableQuickActions && !!(onScreenshot || onLiveAnnotation || onRecording);
+  const expanded = hasMenu && initialFocus !== null;
   const effectiveTheme = useEffectiveTheme(theme);
   const isDarkMode = effectiveTheme === 'dark';
   const activeLocale = getLocale();
@@ -99,14 +115,57 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
       tooltipBuiltinForActive
     ) ?? t('tooltip.launcher');
 
+  useLayoutEffect(() => {
+    if (!hasMenu) setInitialFocus(null);
+    const menu = menuRef.current;
+    const wrapper = menu?.parentElement;
+    if (!menu || !wrapper) return;
+    menu.querySelector<HTMLButtonElement>(`button:${initialFocus}-child`)?.focus();
+    const dismissOutside = (event: PointerEvent) => {
+      if (!event.composedPath().includes(wrapper)) setInitialFocus(null);
+    };
+    document.addEventListener('pointerdown', dismissOutside, true);
+    return () => document.removeEventListener('pointerdown', dismissOutside, true);
+  }, [hasMenu, initialFocus]);
+
+  function handleKeyDown(event: JSX.TargetedKeyboardEvent<HTMLDivElement>) {
+    const { key, target } = event;
+    const menu = menuRef.current;
+    const arrow = key === 'ArrowDown' || key === 'ArrowUp';
+    if (arrow && !menu) {
+      setInitialFocus(key === 'ArrowDown' ? 'first' : 'last');
+    } else if (menu && (arrow || key === 'Home' || key === 'End')) {
+      const items = Array.from(menu.querySelectorAll('button'));
+      const index = items.findIndex((item) => item === target);
+      const last = items.length - 1;
+      if (key === 'Home') items[0].focus();
+      if (key === 'End') items[last].focus();
+      if (key === 'ArrowUp') (items[index - 1] ?? items[last]).focus();
+      if (key === 'ArrowDown') (items[index + 1] ?? items[0]).focus();
+    } else if (menu && key === 'Escape') {
+      setInitialFocus(null);
+      buttonRef.current?.focus();
+    } else {
+      // Keep the focused item mounted until the browser has moved focus.
+      if (menu && key === 'Tab') {
+        setTimeout(() => {
+          if (menuRef.current === menu) setInitialFocus(null);
+        }, 0);
+      }
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   useEffect(() => {
-    if (!isHovered) {
+    if (!isHovered || expanded) {
       setTooltipVisible(false);
       return;
     }
     const timer = setTimeout(() => setTooltipVisible(true), LAUNCHER_TOOLTIP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [isHovered]);
+  }, [isHovered, expanded]);
 
   // Shift the tooltip sideways so it stays inside the window.
   useEffect(() => {
@@ -135,16 +194,17 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
     '--launcher-fg': isDarkMode ? darkTextColor : lightTextColor,
     '--launcher-fg-hover': isDarkMode ? darkTextHoverColor : lightTextHoverColor,
   };
-  const ariaLabel = resolvedButtonText || t('aria.launcher');
+  const ariaLabel = resolvedButtonText || t(expanded ? 'launcher.closeMenu' : 'aria.launcher');
   const tooltipBelow = position.startsWith('top');
+  const [vertical, horizontal] = position.split('-');
+  const offsets = getPositionStyle(position, buttonOffsetX, buttonOffsetY, buttonSizeUnit);
+  const iconSize = `${buttonIconSize}${buttonSizeUnit}`;
 
   return (
     <div
       class="fixed z-top"
-      style={{
-        ...getPositionStyle(position, buttonOffsetX, buttonOffsetY, buttonSizeUnit),
-        ...launcherVars,
-      }}
+      style={{ ...offsets, ...launcherVars }}
+      onKeyDown={hasMenu ? handleKeyDown : undefined}
     >
       <button
         ref={buttonRef}
@@ -152,24 +212,25 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
           'group/launcher relative flex items-center justify-center gap-2 border-none text-sm font-medium cursor-pointer shadow-lg transition-all duration-200',
           'bg-(--launcher-bg) text-(--launcher-fg) hover:bg-(--launcher-bg-hover) hover:text-(--launcher-fg-hover) focus-visible:bg-(--launcher-bg-hover) focus-visible:text-(--launcher-fg-hover)',
           buttonShape === 'round' ? 'rounded-full' : 'rounded-lg px-5 py-3',
-          enableHoverScaleEffect && 'hover:scale-110 hover:shadow-xl active:scale-105'
+          enableHoverScaleEffect && !expanded && 'hover:scale-110 hover:shadow-xl active:scale-105'
         )}
         style={
           buttonShape === 'round'
             ? { padding: `${buttonIconSize / 2}${buttonSizeUnit}` }
             : undefined
         }
-        onClick={onClick}
+        onClick={hasMenu ? () => setInitialFocus(expanded ? null : 'first') : onClick}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         aria-label={ariaLabel}
+        aria-haspopup={hasMenu ? 'menu' : undefined}
+        aria-expanded={hasMenu ? expanded : undefined}
+        aria-controls={expanded ? 'bugpin-quick-actions' : undefined}
       >
-        {buttonIcon && (
-          <Icon
-            name={buttonIcon}
-            size={`${buttonIconSize}${buttonSizeUnit}`}
-            strokeWidth={buttonIconStroke}
-          />
+        {expanded ? (
+          <X size={iconSize} strokeWidth={buttonIconStroke} />
+        ) : (
+          buttonIcon && <Icon name={buttonIcon} size={iconSize} strokeWidth={buttonIconStroke} />
         )}
         {resolvedButtonText && <span>{resolvedButtonText}</span>}
         {hasPendingRecording && (
@@ -181,7 +242,57 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
         )}
       </button>
 
-      {tooltipEnabled && resolvedTooltipText && tooltipVisible && (
+      {expanded && (
+        <div
+          ref={menuRef}
+          id="bugpin-quick-actions"
+          role="menu"
+          aria-label={t('launcher.quickActions')}
+          class="absolute grid gap-px overflow-y-auto rounded-[15px] p-[5px] shadow-lg bg-(--launcher-bg) text-(--launcher-fg) animate-[bugpin-actions_140ms_ease-out]"
+          style={{
+            [horizontal]: 0,
+            [vertical]: 'calc(100% + 12px)',
+            transformOrigin: `${vertical} ${horizontal}`,
+            width: `min(192px, 100vw - ${offsets[horizontal]} - 4px)`,
+            maxHeight: `calc(100dvh - ${offsets[vertical]} - 100% - 16px)`,
+          }}
+        >
+          {(
+            [
+              [FileText, t('launcher.report'), onClick],
+              // Share the existing singular feature names across the launcher and dialog.
+              [Image, t('screenshot.alt'), onScreenshot],
+              [MousePointerClick, t('dialog.tabs.liveAnnotation'), onLiveAnnotation],
+              [Video, t('launcher.recording'), onRecording],
+            ] as const
+          ).map(
+            ([ActionIcon, label, action]) =>
+              action && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  onFocus={(event) => {
+                    event.currentTarget.tabIndex = 0;
+                  }}
+                  onBlur={(event) => {
+                    event.currentTarget.tabIndex = -1;
+                  }}
+                  class="flex items-center min-h-11 gap-[11px] px-3 rounded-[10px] cursor-pointer text-left text-sm font-medium wrap-anywhere hover:bg-(--launcher-bg-hover) hover:text-(--launcher-fg-hover) focus-visible:bg-(--launcher-bg-hover) focus-visible:text-(--launcher-fg-hover) focus-visible:outline-2 focus-visible:-outline-offset-3"
+                  onClick={() => {
+                    setInitialFocus(null);
+                    action();
+                  }}
+                >
+                  <ActionIcon size={18} class="shrink-0" />
+                  <span>{label}</span>
+                </button>
+              )
+          )}
+        </div>
+      )}
+
+      {!expanded && tooltipEnabled && resolvedTooltipText && tooltipVisible && (
         <div
           ref={tooltipRef}
           class={cn(
