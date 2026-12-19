@@ -37,7 +37,7 @@ interface UseScreenRecordingOptions {
   maxVideoSize: number;
   quality: RecordingQuality;
   dependencies?: Partial<RecordingDependencies>;
-  prepare: () => Promise<boolean>;
+  prepare: (active: () => boolean) => Promise<boolean>;
   onEnter: () => void;
   onExit: (
     result: RecordingResult | null,
@@ -190,6 +190,7 @@ export function useScreenRecording(options: UseScreenRecordingOptions) {
         height: pending.stream.getVideoTracks()[0]?.getSettings().height,
       });
     } catch (error) {
+      stopCaptureTracks(pending.stream, pending.microphone);
       console.error('[BugPin] Failed to start recording:', error);
       updateStatus('idle');
       optionsRef.current.onNotice(t('recording.error.failed'), 'error');
@@ -248,54 +249,70 @@ export function useScreenRecording(options: UseScreenRecordingOptions) {
 
   // The picker needs the click's transient activation, so nothing may be awaited
   // before requestStream runs.
-  const start = useCallback(async () => {
-    if (statusRef.current !== 'idle') return;
-    const { apiKey, quality, dependencies } = optionsRef.current;
-    const requestStream = dependencies?.requestRecordingStream ?? requestRecordingStream;
-    const store = dependencies?.recordingStore ?? recordingStore;
-    const captureAllowed = dependencies?.isDisplayCaptureAllowed ?? isDisplayCaptureAllowed;
-    if (!captureAllowed()) {
-      optionsRef.current.onNotice(t('recording.error.unavailable'), 'error');
-      return;
-    }
-    if (store.isStartBlocked(apiKey)) {
-      optionsRef.current.onNotice(t('recording.error.unavailable'), 'error');
-      return;
-    }
-    updateStatus('requesting');
-
-    let stream: MediaStream;
-    try {
-      stream = await requestStream(quality);
-    } catch (error) {
-      updateStatus('idle');
-      if (!isPermissionDenial(error)) {
-        console.error('[BugPin] Failed to request a recording stream:', error);
+  const start = useCallback(
+    async (signal: AbortSignal) => {
+      if (statusRef.current !== 'idle') return;
+      const { apiKey, quality, dependencies } = optionsRef.current;
+      const requestStream = dependencies?.requestRecordingStream ?? requestRecordingStream;
+      const store = dependencies?.recordingStore ?? recordingStore;
+      const captureAllowed = dependencies?.isDisplayCaptureAllowed ?? isDisplayCaptureAllowed;
+      if (!captureAllowed()) {
         optionsRef.current.onNotice(t('recording.error.unavailable'), 'error');
+        return;
       }
-      return;
-    }
+      if (store.isStartBlocked(apiKey)) {
+        optionsRef.current.onNotice(t('recording.error.unavailable'), 'error');
+        return;
+      }
+      updateStatus('requesting');
 
-    const videoTrack = stream.getVideoTracks()[0];
-    if (videoTrack) await restrictCaptureToPage(videoTrack);
+      let stream: MediaStream | undefined;
+      const abandon = () => {
+        if (stream) stopCaptureTracks(stream, null);
+        if (mountedRef.current) updateStatus('idle');
+      };
+      signal.addEventListener('abort', abandon, { once: true });
+      try {
+        stream = await requestStream(quality);
+      } catch (error) {
+        if (signal.aborted) return;
+        signal.removeEventListener('abort', abandon);
+        updateStatus('idle');
+        if (!isPermissionDenial(error)) {
+          console.error('[BugPin] Failed to request a recording stream:', error);
+          optionsRef.current.onNotice(t('recording.error.unavailable'), 'error');
+        }
+        return;
+      }
 
-    const prepared = mountedRef.current && (await optionsRef.current.prepare());
-    if (!prepared || !mountedRef.current || videoTrack?.readyState === 'ended') {
-      stopCaptureTracks(stream, null);
-      if (mountedRef.current) updateStatus('idle');
-      return;
-    }
+      if (signal.aborted) {
+        stopCaptureTracks(stream, null);
+        return;
+      }
+      const videoTrack = stream.getVideoTracks()[0];
+      if (videoTrack) await restrictCaptureToPage(videoTrack);
+      const active = () =>
+        !signal.aborted && mountedRef.current && videoTrack?.readyState !== 'ended';
+      const prepared = active() && (await optionsRef.current.prepare(active));
+      signal.removeEventListener('abort', abandon);
+      if (signal.aborted) return;
+      if (!prepared || !active()) {
+        abandon();
+        return;
+      }
 
-    videoTrack?.addEventListener('ended', cancelCountdown);
-    pendingRef.current = { stream, microphone: null, videoTrack, handleEnded: cancelCountdown };
-    setCountdown(COUNTDOWN_SECONDS);
-    setElapsedMs(0);
-    setIsPaused(false);
-    setHasMicrophone(false);
-    setIsWholeScreen(isWholeScreenCapture(videoTrack));
-    updateStatus('ready');
-    optionsRef.current.onEnter();
-  }, [cancelCountdown, updateStatus]);
+      videoTrack?.addEventListener('ended', cancelCountdown);
+      pendingRef.current = { stream, microphone: null, videoTrack, handleEnded: cancelCountdown };
+      setCountdown(COUNTDOWN_SECONDS);
+      setElapsedMs(0);
+      setIsPaused(false);
+      setHasMicrophone(false);
+      setIsWholeScreen(isWholeScreenCapture(videoTrack));
+      updateStatus('ready');
+      optionsRef.current.onEnter();
+    },
+    [cancelCountdown, updateStatus]
+  );
 
   const toggleMicrophone = useCallback(async () => {
     if (statusRef.current !== 'ready' || microphoneRequestRef.current) return;

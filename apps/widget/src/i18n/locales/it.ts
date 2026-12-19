@@ -206,6 +206,7 @@ const it: WidgetCatalog = {
   'toast.success.submit': 'Segnalazione inviata con successo!',
   'toast.error.submit': 'Invio della segnalazione non riuscito',
   'toast.error.capture': 'Cattura dello screenshot non riuscita',
+  'toast.error.draftLoad': 'Impossibile caricare tutta la bozza.',
   'toast.error.draftSave': 'Impossibile salvare la bozza. Tieni aperto il widget e riprova.',
 
   'annotation.toolbar.select': 'Seleziona',

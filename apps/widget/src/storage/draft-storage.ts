@@ -24,6 +24,8 @@ interface DraftFormData {
   formData: FormData;
   activeTab: string;
   ownerEmail?: string;
+  /** Older drafts and text-only updates with unreadable attachments omit this flag. */
+  hasMedia?: boolean;
   savedAt: string;
 }
 
@@ -78,13 +80,15 @@ function saveFormDraft(
   apiKey: string,
   formData: FormData,
   activeTab: string,
-  ownerEmail?: string
+  ownerEmail?: string,
+  hasMedia?: boolean
 ): void {
   try {
     const draft: DraftFormData = {
       formData,
       activeTab,
       ownerEmail: normalizeOwnerEmail(ownerEmail),
+      hasMedia,
       savedAt: new Date().toISOString(),
     };
     localStorage.setItem(getFormDraftKey(apiKey), JSON.stringify(draft));
@@ -97,12 +101,13 @@ function saveFormDraft(
 /**
  * Load form data from localStorage
  */
-function loadFormDraft(apiKey: string): DraftFormData | null {
+function loadFormDraft(apiKey: string, strict = false): DraftFormData | null {
   try {
     const data = localStorage.getItem(getFormDraftKey(apiKey));
     if (!data) return null;
     return JSON.parse(data) as DraftFormData;
   } catch (error) {
+    if (strict) throw error;
     console.error('[BugPin] Failed to load form draft:', error);
     return null;
   }
@@ -141,7 +146,7 @@ async function saveMediaDraft(apiKey: string, media: CapturedMedia[]): Promise<v
 /**
  * Load media from IndexedDB
  */
-async function loadMediaDraft(apiKey: string): Promise<CapturedMedia[]> {
+async function loadMediaDraft(apiKey: string): Promise<CapturedMedia[] | null> {
   try {
     const database = await initDB();
     const data = await database.get(MEDIA_STORE, apiKey);
@@ -153,8 +158,9 @@ async function loadMediaDraft(apiKey: string): Promise<CapturedMedia[]> {
     localStorage.setItem(getMediaSavedAtKey(apiKey), data.savedAt);
     return data?.media || [];
   } catch (error) {
+    // Never let a transient read failure turn a later save into a deletion.
     console.error('[BugPin] Failed to load media draft:', error);
-    return [];
+    return null;
   }
 }
 
@@ -206,7 +212,8 @@ async function saveDraft(
   } else {
     await clearMediaDraft(apiKey);
   }
-  saveFormDraft(apiKey, formData, activeTab, ownerEmail);
+  // An unsuccessful IndexedDB delete can leave media belonging to another reporter.
+  saveFormDraft(apiKey, formData, activeTab, ownerEmail, media.length > 0);
 }
 
 /**
@@ -214,11 +221,17 @@ async function saveDraft(
  * when the draft is restored. Without a saved draft there is nothing to keep in sync.
  */
 async function replaceDraftMedia(apiKey: string, media: CapturedMedia[]): Promise<void> {
-  if (!loadFormDraft(apiKey)) return;
+  const draft = loadFormDraft(apiKey);
+  if (!draft) return;
   if (media.length > 0) {
     await saveMediaDraft(apiKey, media);
   } else if (!(await clearMediaDraft(apiKey))) {
     throw new Error('Failed to clear media draft');
+  }
+  if (draft.hasMedia === false && media.length > 0) {
+    // A discard or a newer form save can finish while the database write is pending.
+    if (loadFormDraft(apiKey)?.savedAt !== draft.savedAt) return;
+    saveFormDraft(apiKey, draft.formData, draft.activeTab, draft.ownerEmail, true);
   }
 }
 
@@ -228,8 +241,13 @@ async function replaceDraftMedia(apiKey: string, media: CapturedMedia[]): Promis
 async function loadDraft(
   apiKey: string,
   ownerEmail?: string
-): Promise<{ formData: FormData; activeTab: string; media: CapturedMedia[] } | null> {
-  const formDraft = loadFormDraft(apiKey);
+): Promise<{
+  formData: FormData;
+  activeTab: string;
+  media: CapturedMedia[];
+  mediaUnavailable?: boolean;
+} | null> {
+  const formDraft = loadFormDraft(apiKey, true);
   const normalizedOwnerEmail = normalizeOwnerEmail(ownerEmail);
 
   // Form drafts carry ownerEmail. Media in IndexedDB does not, so a missing
@@ -239,12 +257,13 @@ async function loadDraft(
     return null;
   }
 
-  const media = await loadMediaDraft(apiKey);
+  const media = formDraft.hasMedia === false ? [] : await loadMediaDraft(apiKey);
 
   return {
     formData: formDraft.formData,
     activeTab: formDraft.activeTab,
-    media,
+    media: media ?? [],
+    ...(media === null && { mediaUnavailable: true }),
   };
 }
 
@@ -258,6 +277,7 @@ async function clearDraft(apiKey: string): Promise<void> {
 
 export const draftStorage = {
   save: saveDraft,
+  saveForm: saveFormDraft,
   load: loadDraft,
   clear: clearDraft,
   replaceMedia: replaceDraftMedia,

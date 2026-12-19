@@ -1,4 +1,5 @@
 import { render } from 'preact';
+import { App } from '../../src/components/App';
 import { WidgetLauncherButton } from '../../src/components/WidgetLauncherButton';
 import { defaultConfig, type WidgetConfig } from '../../src/config';
 import { setLocale } from '../../src/i18n';
@@ -32,7 +33,23 @@ function mount(position: WidgetConfig['position']) {
   );
 }
 
+function mountCapture() {
+  setLocale('en');
+  render(
+    <App
+      config={{ ...defaultConfig, enableQuickActions: true, useScreenCaptureAPI: true }}
+      deps={{
+        openScreenCaptureSession: async () => {
+          throw new DOMException('Declined', 'NotAllowedError');
+        },
+        captureScreenshot: async () => document.createElement('canvas').toDataURL(),
+      }}
+    />,
+    root
+  );
+}
+
 setLocale('fr');
 mount('bottom-right');
-Object.assign(window, { mountLauncher: mount });
+Object.assign(window, { mountLauncher: mount, mountCapture });
 document.documentElement.dataset.ready = 'true';

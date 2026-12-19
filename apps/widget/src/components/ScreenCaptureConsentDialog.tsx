@@ -1,6 +1,7 @@
 import { FunctionComponent } from 'preact';
 import { useState } from 'preact/hooks';
 import { Button } from './ui';
+import { useDialogFocus } from '../hooks/use-dialog-focus.js';
 import { useLocale } from '../hooks/use-locale.js';
 import { t } from '../i18n/index.js';
 
@@ -333,3 +334,20 @@ export const ScreenCaptureConsentDialog: FunctionComponent<ScreenCaptureConsentD
     </div>
   );
 };
+
+export function LauncherConsent(props: ScreenCaptureConsentDialogProps) {
+  const focus = useDialogFocus(true, props.onCancel);
+  return (
+    <div class="fixed inset-0 z-top bg-black/50 flex items-center justify-center p-5">
+      <div
+        {...focus}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('screenCapture.title')}
+        class="relative w-full max-w-xl max-h-full overflow-y-auto bg-background border border-solid border-border rounded-lg shadow-lg"
+      >
+        <ScreenCaptureConsentDialog {...props} />
+      </div>
+    </div>
+  );
+}
