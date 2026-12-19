@@ -3,65 +3,12 @@ import {
   getDefaultPriorityId,
   getDefaultStatusId,
   type LocaleCode,
-  type Report,
   type ReportSource,
   type PrioritySettings,
   type WorkflowSettings,
 } from '@shared/types';
 import { Result } from '../utils/result.js';
-
-interface IntakeCategory {
-  id: string;
-  label: string;
-  preset: NonNullable<Report['originalCategoryPreset']>;
-  destination: 'reports' | 'feedback';
-  fields: { rating: 'hidden' | 'optional' | 'required' };
-}
-
-export const intakeCategories = {
-  async select(
-    _projectId: string,
-    categoryId: string | undefined,
-    source: ReportSource
-  ): Promise<Result<IntakeCategory | undefined>> {
-    const id = categoryId ?? 'bug-report';
-    if (id === 'bug-report')
-      return Result.ok({
-        id,
-        label: 'Bug Report',
-        preset: id,
-        destination: 'reports',
-        fields: { rating: 'hidden' },
-      });
-    if (source === 'manual') {
-      if (id === 'rating')
-        return Result.ok({
-          id,
-          label: 'Product Rating',
-          preset: id,
-          destination: 'feedback',
-          fields: { rating: 'required' },
-        });
-      if (id === 'feedback')
-        return Result.ok({
-          id,
-          label: 'General Feedback',
-          preset: id,
-          destination: 'feedback',
-          fields: { rating: 'optional' },
-        });
-      if (id === 'feature-request' || id === 'question')
-        return Result.ok({
-          id,
-          label: id === 'question' ? 'Question' : 'Feature Request',
-          preset: id === 'question' ? 'custom' : id,
-          destination: 'reports',
-          fields: { rating: 'hidden' },
-        });
-    }
-    return Result.fail('Category unavailable', 'INVALID_CATEGORY');
-  },
-};
+import { categoriesService, submissionCategory } from './categories.service.js';
 
 const ratingTitles: Record<LocaleCode, string> = {
   en: 'Product rating',
@@ -118,7 +65,7 @@ export async function resolveIntake(
   input: SubmissionInput,
   locale: LocaleCode = 'en'
 ) {
-  const selected = await intakeCategories.select(projectId, input.categoryId, source);
+  const selected = await categoriesService.select(projectId, input.categoryId, source);
   if (!selected.success) return selected;
   const category = selected.value;
   const originalDestination = category?.destination ?? 'reports';
@@ -153,10 +100,7 @@ export async function resolveIntake(
   return Result.ok({
     title,
     rating,
-    categoryId: category?.id,
-    originalCategoryId: category?.id,
-    originalCategoryLabel: category?.label,
-    originalCategoryPreset: preset,
+    ...submissionCategory(category),
     originalDestination,
     reviewedAt:
       originalDestination === 'feedback' && preset === 'rating' && !description

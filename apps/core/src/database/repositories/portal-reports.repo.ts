@@ -103,6 +103,7 @@ interface DetailRow extends Omit<SummaryRow, 'status'> {
 }
 
 interface ProjectRow {
+  categories: string | null;
   id: string;
   name: string;
   allowNewReports: number | null;
@@ -200,6 +201,7 @@ export const portalReportsRepo = {
       .query<ProjectRow, string[]>(
         `SELECT DISTINCT p.id, p.name,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
+      json_extract(p.settings, '$.categories') AS categories,
       json_extract(p.settings, '$.screenshot.maxImageUploadSizeMb') AS maxImageMb,
       json_extract(p.settings, '$.screenshot.maxVideoUploadSizeMb') AS maxVideoMb
       FROM ${reportTables} WHERE ${where} ORDER BY p.name, p.id`

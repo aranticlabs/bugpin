@@ -1,3 +1,4 @@
+import { categoriesRepo } from '../src/database/repositories/categories.repo';
 import { setSystemTime, afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { Hono } from 'hono';
 import { getDb } from '../src/database/database';
@@ -10,7 +11,8 @@ import { widgetRoutes } from '../src/routes/widget/submit';
 import { githubSyncService } from '../src/services/integrations/github-sync.service';
 import { notificationsService } from '../src/services/notifications.service';
 import { reportsService } from '../src/services/reports.service';
-import { intakeCategories, resolveIntake } from '../src/services/submission-intake.service';
+import { defaultCategorySettings } from '@shared/categories';
+import { resolveIntake } from '../src/services/submission-intake.service';
 import { Result } from '../src/utils/result';
 import { openPortalDatabase } from './portal/helpers';
 
@@ -91,6 +93,7 @@ it('keeps a single immutable manual score across retries and permits a new inten
     originalDestination: 'feedback',
     metadata: { manualContext: { channel: 'email' } },
   });
+  expect(categoriesRepo.lockedPreset('rating')).toBe('rating');
   expect(first.reviewedAt).toBeDefined();
   expect(first.assignedTo).toBeUndefined();
   expect(first.intakeAt).toBeUndefined();
@@ -221,15 +224,12 @@ it('starts report intake and resolution timing at permanent promotion and retain
 });
 
 it('routes public widget stars to Reports with one effect on retry and validates scores before writing', async () => {
-  spyOn(intakeCategories, 'select').mockResolvedValue(
-    Result.ok({
-      id: 'score',
-      preset: 'rating',
-      label: 'Score',
-      destination: 'reports',
-      fields: { rating: 'required' },
-    })
-  );
+  const categories = defaultCategorySettings();
+  const score = categories.categories.find((c) => c.id === 'rating')!;
+  score.public = true;
+  score.id = 'score';
+  score.destination = 'reports';
+  projectsRepo.mutateSettings(projectId, (settings) => ({ ...settings, categories }));
   const app = new Hono().route('/widget', widgetRoutes);
   const submit = (rating: unknown, expectedDestination = 'reports') =>
     app.request('/widget/submit', {
@@ -252,6 +252,7 @@ it('routes public widget stars to Reports with one effect on retry and validates
   expect((await submit(4)).status).toBe(200);
   const { data, total } = await reportsRepo.find({ projectId });
   expect(total).toBe(1);
+  expect(categoriesRepo.lockedPreset('score')).toBe('rating');
   expect(data[0]).toMatchObject({
     rating: 4,
     originalDestination: 'reports',
@@ -276,18 +277,15 @@ it('honors configured stars on ordinary reports and keeps unrated feedback disti
   );
   expect(feedback.rating).toBeUndefined();
   expect(feedback.status).toBeNull();
-  const select = spyOn(intakeCategories, 'select');
-  const category = {
-    id: 'bug-report',
-    label: 'Bug Report',
-    preset: 'bug-report',
-    destination: 'reports',
-  } as const;
-  select.mockResolvedValue(Result.ok({ ...category, fields: { rating: 'required' } }));
+  const categories = defaultCategorySettings();
+  const bug = categories.categories.find((c) => c.id === 'bug-report')!;
+  bug.fields.rating = 'required';
+  projectsRepo.mutateSettings(projectId, (settings) => ({ ...settings, categories }));
   expect(
     await reportsService.createManual({ projectId, title: 'Broken button' }, 'staff')
   ).toMatchObject({ success: false, code: 'INVALID_RATING' });
-  select.mockResolvedValue(Result.ok({ ...category, fields: { rating: 'optional' } }));
+  bug.fields.rating = 'optional';
+  projectsRepo.mutateSettings(projectId, (settings) => ({ ...settings, categories }));
   const report = Result.unwrap(
     await reportsService.createManual({ projectId, title: 'Broken button', rating: 1 }, 'staff')
   );

@@ -1,6 +1,7 @@
 import { projectPortalUrl } from '../../utils/portal-url.js';
 import { withEffectiveBranding } from '../../utils/effective-branding.js';
 import { getEEHooks } from '../../utils/ee-hooks.js';
+import { publicCategories } from '@shared/categories';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { reportsService, type MediaFile } from '../../services/reports.service.js';
@@ -789,6 +790,7 @@ widget.get('/config/:apiKey', async (c) => {
       dialogShowPriority,
       dialogPriorities,
       dialogDefaultPriority,
+      categories: publicCategories(project.settings.categories ?? appSettings.categories),
       captureMethod: 'visible', // Default capture method
       useScreenCaptureAPI,
       maxScreenshotSizeMb,

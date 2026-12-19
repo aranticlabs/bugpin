@@ -1,4 +1,5 @@
 import type {
+  CategoryItem,
   FileType,
   Report,
   MessageAuthorKind,
@@ -23,6 +24,7 @@ export type PortalEvent =
   | { type: 'workflow.updated'; data: Record<string, never> };
 
 export interface PortalProject {
+  categories?: CategoryItem[];
   id: string;
   name: string;
   allowNewReports: boolean;

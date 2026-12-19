@@ -1,8 +1,8 @@
+import { categoriesRepo } from '../../src/database/repositories/categories.repo';
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { getDb } from '../../src/database/database';
 import { projectsRepo } from '../../src/database/repositories/projects.repo';
-import { intakeCategories } from '../../src/services/submission-intake.service';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { filesRepo } from '../../src/database/repositories/files.repo';
 import { reportHistoryRepo } from '../../src/database/repositories/report-history.repo';
@@ -153,6 +153,8 @@ it('creates owner-attributed feedback with original content, safe metadata, defa
   const saved = (await reportsRepo.findById(dto.id))!;
   expect(saved).toMatchObject({
     source: 'portal',
+    categoryId: 'bug-report',
+    originalCategoryLabel: 'Bug Report',
     reporterId,
     reporterEmail: 'owner@example.com',
     reporterName: 'Owner display',
@@ -881,15 +883,9 @@ it('refuses a third concurrent upload from one reporter and frees slots when upl
 });
 
 it('accepts a localized star-only portal submission once, outside the report workflow', async () => {
-  spyOn(intakeCategories, 'select').mockResolvedValue(
-    Result.ok({
-      id: 'rating',
-      label: 'Product Rating',
-      preset: 'rating',
-      destination: 'feedback',
-      fields: { rating: 'required' },
-    })
-  );
+  const { categories } = await settingsRepo.getAll();
+  categories.categories.find((item) => item.id === 'rating')!.public = true;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
   function rate(rating: string) {
     const form = new FormData();
     form.set('projectId', projectId);
@@ -917,9 +913,23 @@ it('accepts a localized star-only portal submission once, outside the report wor
       reporterId,
     });
   }
+  expect(categoriesRepo.lockedPreset('rating')).toBe('rating');
   expect(ids.size).toBe(1);
   expect(count('reports')).toBe(2);
   expect(await reportsRepo.countByProject(projectId)).toBe(1);
   expect(githubSyncService.getAutoSyncIntegration).not.toHaveBeenCalled();
   expect(notificationsService.notifyReporterActivity).not.toHaveBeenCalled();
+});
+
+it('rejects explicit internal, archived and unknown categories in the portal', async () => {
+  const { categories } = await settingsRepo.getAll();
+  categories.categories[1]!.public = true;
+  categories.categories[1]!.archived = true;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  for (const categoryId of ['rating', 'feature-request', 'unknown']) {
+    const response = await submit({ categoryId });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'INVALID_CATEGORY' });
+  }
+  expect((await submit({ categoryId: 'bug-report' })).status).toBe(201);
 });

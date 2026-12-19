@@ -1,3 +1,4 @@
+import { categoriesRepo } from './categories.repo.js';
 import { getDb, transaction } from '../database.js';
 import { readReportAnnotations } from '../report-annotations.js';
 import { DEFAULT_WORKFLOW_SCOPE, statusInCategories, type WorkflowScope } from '../workflow-sql.js';
@@ -430,7 +431,7 @@ export const reportsRepo = {
    */
   async create(data: CreateReportData): Promise<Submission> {
     const id = generateReportId();
-    this.insert(id, data);
+    transaction(() => this.insert(id, data));
     const report = await this.findById(id);
     if (!report) throw new Error('Failed to create report');
     return report;
@@ -490,6 +491,7 @@ export const reportsRepo = {
         status,
       ]
     );
+    categoriesRepo.lockPreset(data.originalCategoryId, data.originalCategoryPreset);
   },
 
   promote(

@@ -3,10 +3,12 @@ import type { MediaMetadata } from './media-metadata';
 import type { ReportAnnotations, SubmittedReportAnnotations } from './page-marks';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { CategorySettings, CategoryItem, CategoryPreset } from './categories';
 import type { ChannelSettings } from './channels';
 import type { PrioritySettings } from './priorities';
 import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
 
+export * from './categories';
 export * from './channels';
 export * from './page-marks';
 export * from './priorities';
@@ -269,6 +271,13 @@ export interface StorageKeys {
   sessionStorage: string[];
 }
 
+export interface ReportCategories {
+  categoryId?: string;
+  originalCategoryId?: string;
+  originalCategoryLabel?: string;
+  originalCategoryPreset?: CategoryPreset;
+}
+
 export type Submission =
   | Report
   | (Omit<Report, 'status' | 'priority'> & {
@@ -277,12 +286,8 @@ export type Submission =
       priority: ReportPriority | null;
     });
 
-export interface Report {
+export interface Report extends ReportCategories {
   rating?: import('./ratings').Rating;
-  categoryId?: string;
-  originalCategoryId?: string;
-  originalCategoryLabel?: string;
-  originalCategoryPreset?: 'bug-report' | 'feature-request' | 'feedback' | 'rating' | 'custom';
   originalDestination?: 'reports' | 'feedback';
   intakeAt?: string;
   reviewedAt?: string;
@@ -498,6 +503,8 @@ export interface ProjectSettings {
   // Missing: inherit the instance-wide priorities or channels. Set and cleared through their endpoints.
   priorities?: PrioritySettings | null;
   channels?: ChannelSettings | null;
+  categories?: CategorySettings;
+  archivedCategories?: CategoryItem[];
   defaultAssigneeUserId?: string | null;
   widgetLauncherButton?: WidgetLauncherButtonSettings;
   widgetDialog?: WidgetDialogSettings;
@@ -965,6 +972,7 @@ export interface AppSettings {
   priorities: PrioritySettings;
   // Manual report source channels
   channels: ChannelSettings;
+  categories: CategorySettings;
   // White-label settings (EE feature)
   whiteLabel?: WhiteLabelSettings;
 }
