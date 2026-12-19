@@ -131,6 +131,7 @@ const notificationDefaults: ProjectNotificationDefaults = {
   defaultNotifyOnPriorityChange: false,
   defaultNotifyOnAssignment: true,
   defaultNotifyOnDeletion: true,
+  defaultNotifyOnNewFeedback: false,
   defaultNotifyOnReporterReply: true,
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
@@ -329,6 +330,7 @@ describe('ProjectSettingsPanel', () => {
         defaultNotifyOnPriorityChange: false,
         defaultNotifyOnAssignment: true,
         defaultNotifyOnDeletion: true,
+        defaultNotifyOnNewFeedback: false,
         defaultNotifyOnReporterReply: true,
       }
     );

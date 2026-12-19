@@ -119,6 +119,7 @@ const channelSettingsSchema = z
   .strict();
 
 const webhookEventSchema = z.enum([
+  'feedback.created',
   'report.created',
   'report.updated',
   'report.status_changed',
@@ -534,6 +535,7 @@ const boardMoveShape = {
           reporterId: z.string().min(1).max(64).optional(),
           categoryId: submissionFields.categoryId,
           reporterActivity: z.literal('new').optional(),
+          channel: workflowIdSchema.optional(),
           status: z.array(workflowIdSchema).max(50).optional(),
           statusCategory: z.enum(STATUS_CATEGORIES).optional(),
           priority: z.array(workflowIdSchema).max(50).optional(),
@@ -582,6 +584,7 @@ export const schemas = {
   reportFilter: z.object({
     categoryId: submissionFields.categoryId,
     reporterActivity: z.literal('new').optional(),
+    channel: workflowIdSchema.optional(),
     projectId: z.string().optional(),
     reporterId: z.string().min(1).max(64).optional(),
     source: z.enum(['widget', 'manual', 'portal']).optional(),
@@ -921,6 +924,7 @@ export const schemas = {
           notifyOnPriorityChange: z.boolean().optional(),
           notifyOnAssignment: z.boolean().optional(),
           notifyOnDeletion: z.boolean().optional(),
+          notifyOnNewFeedback: z.boolean().optional(),
           notifyOnReporterReply: z.boolean().optional(),
         })
         .optional(),
@@ -989,6 +993,7 @@ export const schemas = {
     notifyOnPriorityChange: z.boolean().optional(),
     notifyOnAssignment: z.boolean().optional(),
     notifyOnDeletion: z.boolean().optional(),
+    notifyOnNewFeedback: z.boolean().optional(),
     notifyOnReporterReply: z.boolean().optional(),
     emailEnabled: z.boolean().optional(),
   }),
@@ -1000,6 +1005,7 @@ export const schemas = {
     defaultNotifyOnPriorityChange: z.boolean().optional(),
     defaultNotifyOnAssignment: z.boolean().optional(),
     defaultNotifyOnDeletion: z.boolean().optional(),
+    defaultNotifyOnNewFeedback: z.boolean().optional(),
     defaultNotifyOnReporterReply: z.boolean().optional(),
     defaultEmailEnabled: z.boolean().optional(),
   }),

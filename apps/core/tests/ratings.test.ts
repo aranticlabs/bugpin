@@ -134,6 +134,9 @@ it('keeps a single immutable manual score across retries and permits a new inten
 });
 
 it('starts report intake and resolution timing at permanent promotion and retains the original submission', async () => {
+  const categories = defaultCategorySettings();
+  categories.categories.find((item) => item.id === 'feedback')!.fields.priority = 'optional';
+  projectsRepo.mutateSettings(projectId, (settings) => ({ ...settings, categories }));
   const item = Result.unwrap(
     await reportsService.createManual(
       {
@@ -302,4 +305,20 @@ it('honors configured stars on ordinary reports and keeps unrated feedback disti
       )
     ).toThrow();
   }
+});
+
+it('uses the project language for a generated manual rating title', async () => {
+  projectsRepo.mutateSettings(projectId, (settings) => ({
+    ...settings,
+    language: { mode: 'manual', defaultLanguage: 'de' },
+  }));
+  const result = await reportsService.createManual(
+    { projectId, categoryId: 'rating', rating: 5 },
+    'staff'
+  );
+  expect(Result.unwrap(result)).toMatchObject({
+    title: 'Produktbewertung — 5/5',
+    reporterLocale: 'de',
+    status: null,
+  });
 });

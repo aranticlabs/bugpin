@@ -3,6 +3,18 @@ import { submissionFields } from './submission-schema.js';
 import { SUPPORTED_LOCALES, WORKFLOW_ID_PATTERN } from '@shared/types';
 import { PORTAL_REPORT_SORTS } from '@shared/portal-types';
 
+export const portalFeedbackQuerySchema = z
+  .object({
+    cursor: z
+      .string()
+      .min(1)
+      .max(1024)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(25),
+  })
+  .strict();
+
 export const portalReportQuerySchema = z
   .object({
     projectId: z.string().min(1).max(200).optional(),

@@ -1017,8 +1017,8 @@ it('displays the reporter name and email in ownership history, falling back to t
 
 it('allows feedback correspondence while withholding workflow webhooks until promotion', async () => {
   getDb()
-    .run(`INSERT INTO reports (id, project_id, title, metadata, status, priority, original_destination)
-    VALUES ('feedback', 'project', 'Feedback', '{}', NULL, NULL, 'feedback')`);
+    .run(`INSERT INTO reports (id, project_id, title, metadata, status, priority, original_destination, reporter_email)
+    VALUES ('feedback', 'project', 'Feedback', '{}', NULL, NULL, 'feedback', 'reporter@example.com')`);
   const hooks = createDefaultHooks();
   const messages = spyOn(hooks, 'onReportMessageCreated');
   const owners = spyOn(hooks, 'onReportOwnerChanged');

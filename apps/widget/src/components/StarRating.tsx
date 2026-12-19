@@ -10,7 +10,8 @@ export function StarRating({
   required,
   disabled,
   clearLabel,
-}: StarRatingProps) {
+  errorId,
+}: StarRatingProps & { errorId?: string }) {
   const name = useId();
   return (
     <fieldset disabled={disabled} class="min-w-0 border-0 p-0 disabled:opacity-50">
@@ -28,6 +29,8 @@ export function StarRating({
                 name={name}
                 value={stars}
                 aria-label={starLabel(stars)}
+                aria-invalid={errorId ? 'true' : undefined}
+                aria-describedby={errorId}
                 checked={value === stars}
                 required={required}
                 onChange={() => onChange(stars)}

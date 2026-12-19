@@ -71,7 +71,7 @@ interface WidgetDialogProps {
   portalUrl?: string | null;
   submitted?: boolean;
   submittedWithEmail?: boolean;
-  submittedFeedback?: boolean;
+  submittedMessage?: string;
   content?: WidgetDialogContent;
   onClose: () => void;
   onSubmit: (data: FormData, media: CapturedMedia[]) => void;
@@ -129,7 +129,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
   portalUrl,
   submitted = false,
   submittedWithEmail = false,
-  submittedFeedback = false,
+  submittedMessage,
   content,
   onClose,
   onSubmit,
@@ -317,7 +317,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
               </div>
               <div class="flex min-w-0 flex-col gap-2 pt-2">
                 <h1 id="bugpin-title" class="text-lg leading-6">
-                  {submittedFeedback ? text.done : t('toast.success.submit')}
+                  {submittedMessage ?? t('toast.success.submit')}
                 </h1>
                 {submittedWithEmail && (
                   <p id="bugpin-success-description" class="text-sm text-muted-foreground">
@@ -373,6 +373,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                           onFormDataChange({ ...formData, rating: value });
                           setErrors((prev) => ({ ...prev, rating: undefined }));
                         }}
+                        errorId={errors.rating ? 'bugpin-rating-error' : undefined}
                         label={text.rating}
                         starLabel={(value) => text.stars.replace('{count}', String(value))}
                         required={required('rating')}
@@ -380,7 +381,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                         disabled={isSubmitting}
                       />
                       {errors.rating && (
-                        <div role="alert" class="text-destructive text-xs">
+                        <div id="bugpin-rating-error" role="alert" class="text-destructive text-xs">
                           {errors.rating}
                         </div>
                       )}
@@ -430,6 +431,10 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                       </Label>
                       <Textarea
                         id="bugpin-description"
+                        error={!!errors.description}
+                        aria-describedby={
+                          errors.description ? 'bugpin-description-error' : undefined
+                        }
                         placeholder={
                           !bug
                             ? feature
@@ -450,7 +455,11 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                         }
                       />
                       {errors.description && (
-                        <span class="text-destructive text-xs" role="alert">
+                        <span
+                          id="bugpin-description-error"
+                          class="text-destructive text-xs"
+                          role="alert"
+                        >
                           {errors.description}
                         </span>
                       )}
@@ -481,6 +490,8 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                       </Label>
                       <Input
                         id="bugpin-name"
+                        error={!!errors.reporterName}
+                        aria-describedby={errors.reporterName ? 'bugpin-name-error' : undefined}
                         type="text"
                         placeholder={t('dialog.fields.name.placeholder')}
                         value={formData.reporterName}
@@ -489,7 +500,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                         }
                       />
                       {errors.reporterName && (
-                        <span role="alert" class="text-destructive text-xs">
+                        <span id="bugpin-name-error" role="alert" class="text-destructive text-xs">
                           {errors.reporterName}
                         </span>
                       )}
@@ -532,7 +543,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                   )}
                   {required('media') && !images.length && !passes.length && !videos.length && (
                     <span
-                      role="alert"
+                      role={errors.media ? 'alert' : undefined}
                       class={errors.media ? 'text-destructive text-sm' : 'text-sm'}
                     >
                       {text.mediaRequired}

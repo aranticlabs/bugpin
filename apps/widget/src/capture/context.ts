@@ -82,7 +82,10 @@ const MAX_CONSOLE_ITEMS = 50;
 const MAX_NETWORK_ITEMS = 50;
 const MAX_MESSAGE_LENGTH = 2048;
 
-let isDiagnosticCaptureActive = false;
+let consoleInstalled = false;
+let networkInstalled = false;
+let consoleEnabled = false;
+let networkEnabled = false;
 let userActivityListener: ((event: Event) => void) | null = null;
 
 export interface ErrorCaptureOptions {
@@ -130,54 +133,57 @@ function getUnhandledReason(event: PromiseRejectionEvent | Event): unknown {
  * Start bounded console and network diagnostic capture.
  */
 export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
-  if (isDiagnosticCaptureActive) return;
-  isDiagnosticCaptureActive = true;
+  consoleEnabled = options.consoleCapture ?? true;
+  networkEnabled = options.networkCapture ?? true;
+  if (!consoleEnabled) capturedErrors.length = 0;
+  if (!networkEnabled) capturedNetworkErrors.length = 0;
 
-  const consoleCapture = options.consoleCapture ?? true;
-  const networkCapture = options.networkCapture ?? true;
-
-  if (consoleCapture) {
+  if (consoleEnabled && !consoleInstalled) {
+    consoleInstalled = true;
     const originalError = console.error;
     console.error = (...args) => {
-      pushBounded(
-        capturedErrors,
-        {
-          type: 'error',
-          message: truncateMessage(redactSensitiveText(args.map((arg) => String(arg)).join(' '))),
-          timestamp: new Date().toISOString(),
-        },
-        MAX_CONSOLE_ITEMS
-      );
+      if (consoleEnabled)
+        pushBounded(
+          capturedErrors,
+          {
+            type: 'error',
+            message: truncateMessage(redactSensitiveText(args.map((arg) => String(arg)).join(' '))),
+            timestamp: new Date().toISOString(),
+          },
+          MAX_CONSOLE_ITEMS
+        );
       originalError.apply(console, args);
     };
 
     const originalWarn = console.warn;
     console.warn = (...args) => {
-      pushBounded(
-        capturedErrors,
-        {
-          type: 'warn',
-          message: truncateMessage(redactSensitiveText(args.map((arg) => String(arg)).join(' '))),
-          timestamp: new Date().toISOString(),
-        },
-        MAX_CONSOLE_ITEMS
-      );
+      if (consoleEnabled)
+        pushBounded(
+          capturedErrors,
+          {
+            type: 'warn',
+            message: truncateMessage(redactSensitiveText(args.map((arg) => String(arg)).join(' '))),
+            timestamp: new Date().toISOString(),
+          },
+          MAX_CONSOLE_ITEMS
+        );
       originalWarn.apply(console, args);
     };
 
     const originalOnError = window.onerror;
     window.onerror = (message, source, line, column, error) => {
-      pushBounded(
-        capturedErrors,
-        {
-          type: 'error',
-          message: truncateMessage(redactSensitiveText(String(message))),
-          source: source ? redactSensitiveText(source) : undefined,
-          line: line || undefined,
-          timestamp: new Date().toISOString(),
-        },
-        MAX_CONSOLE_ITEMS
-      );
+      if (consoleEnabled)
+        pushBounded(
+          capturedErrors,
+          {
+            type: 'error',
+            message: truncateMessage(redactSensitiveText(String(message))),
+            source: source ? redactSensitiveText(source) : undefined,
+            line: line || undefined,
+            timestamp: new Date().toISOString(),
+          },
+          MAX_CONSOLE_ITEMS
+        );
       if (originalOnError) {
         return originalOnError.apply(window, [message, source, line, column, error]);
       }
@@ -185,27 +191,32 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
     };
 
     window.addEventListener('unhandledrejection', (event) => {
-      pushBounded(
-        capturedErrors,
-        {
-          type: 'error',
-          message: truncateMessage(
-            redactSensitiveText(`Unhandled Promise Rejection: ${String(getUnhandledReason(event))}`)
-          ),
-          timestamp: new Date().toISOString(),
-        },
-        MAX_CONSOLE_ITEMS
-      );
+      if (consoleEnabled)
+        pushBounded(
+          capturedErrors,
+          {
+            type: 'error',
+            message: truncateMessage(
+              redactSensitiveText(
+                `Unhandled Promise Rejection: ${String(getUnhandledReason(event))}`
+              )
+            ),
+            timestamp: new Date().toISOString(),
+          },
+          MAX_CONSOLE_ITEMS
+        );
     });
   }
 
-  if (networkCapture) {
+  if (networkEnabled && !networkInstalled) {
+    networkInstalled = true;
     const originalFetch = window.fetch.bind(window);
     (
       window as unknown as {
         fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
       }
     ).fetch = async function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+      if (!networkEnabled) return originalFetch(input, init);
       const url =
         typeof input === 'string'
           ? input
@@ -216,7 +227,7 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
 
       try {
         const response = await originalFetch(input, init);
-        if (response.status >= 300) {
+        if (networkEnabled && response.status >= 300) {
           pushBounded(
             capturedNetworkErrors,
             {
@@ -231,19 +242,20 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
         }
         return response;
       } catch (error) {
-        pushBounded(
-          capturedNetworkErrors,
-          {
-            url: truncateMessage(redactSensitiveText(url)),
-            method,
-            status: 0,
-            statusText: truncateMessage(
-              redactSensitiveText(error instanceof Error ? error.message : 'Network Error')
-            ),
-            timestamp: new Date().toISOString(),
-          },
-          MAX_NETWORK_ITEMS
-        );
+        if (networkEnabled)
+          pushBounded(
+            capturedNetworkErrors,
+            {
+              url: truncateMessage(redactSensitiveText(url)),
+              method,
+              status: 0,
+              statusText: truncateMessage(
+                redactSensitiveText(error instanceof Error ? error.message : 'Network Error')
+              ),
+              timestamp: new Date().toISOString(),
+            },
+            MAX_NETWORK_ITEMS
+          );
         throw error;
       }
     };
@@ -252,8 +264,8 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
     const originalXHRSend = XMLHttpRequest.prototype.send;
 
     XMLHttpRequest.prototype.open = function (method: string, url: string | URL) {
-      this._bugpinMethod = method;
-      this._bugpinUrl = typeof url === 'string' ? url : url.href;
+      this._bugpinMethod = networkEnabled ? method : undefined;
+      this._bugpinUrl = networkEnabled ? String(url) : undefined;
       return originalXHROpen.apply(
         this,
         arguments as unknown as Parameters<typeof originalXHROpen>
@@ -261,21 +273,22 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
     };
 
     XMLHttpRequest.prototype.send = function () {
-      this.addEventListener('load', function () {
-        if (this.status >= 300) {
-          pushBounded(
-            capturedNetworkErrors,
-            {
-              url: truncateMessage(redactSensitiveText(this._bugpinUrl || '')),
-              method: this._bugpinMethod || 'GET',
-              status: this.status,
-              statusText: truncateMessage(redactSensitiveText(this.statusText)),
-              timestamp: new Date().toISOString(),
-            },
-            MAX_NETWORK_ITEMS
-          );
-        }
-      });
+      if (networkEnabled)
+        this.addEventListener('load', function () {
+          if (networkEnabled && this.status >= 300) {
+            pushBounded(
+              capturedNetworkErrors,
+              {
+                url: truncateMessage(redactSensitiveText(this._bugpinUrl || '')),
+                method: this._bugpinMethod || 'GET',
+                status: this.status,
+                statusText: truncateMessage(redactSensitiveText(this.statusText)),
+                timestamp: new Date().toISOString(),
+              },
+              MAX_NETWORK_ITEMS
+            );
+          }
+        });
       return originalXHRSend.apply(
         this,
         arguments as unknown as Parameters<typeof originalXHRSend>

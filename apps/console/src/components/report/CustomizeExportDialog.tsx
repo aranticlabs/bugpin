@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Copy, Download } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Report } from '@shared/types';
 import { ScrollArea } from '../ui/scroll-area';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
@@ -27,6 +26,7 @@ import {
   formatMimeType,
   renderExport,
   sectionCount,
+  type ExportReport,
   type ExportFormat,
   type ExportOptions,
   type ExportRedactionToggles,
@@ -50,7 +50,7 @@ const SECTION_OPTIONS: Array<{ key: ExportSection; label: string }> = [
 const FORMAT_OPTIONS: ExportFormat[] = ['markdown', 'plain', 'aiPrompt', 'json'];
 
 interface CustomizeExportDialogProps {
-  report: Report;
+  report: ExportReport;
   permalink: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;

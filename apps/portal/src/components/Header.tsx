@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Globe, Inbox, Plus } from 'lucide-react';
+import { Globe, Inbox, MessageSquare, Plus } from 'lucide-react';
 import { useTheme } from '@shared-ui/theme/ThemeProvider';
 import { Badge } from '@shared-ui/components/ui/badge';
 import { Button } from '@shared-ui/components/ui/button';
@@ -64,7 +64,7 @@ export function Header() {
   const onReports = location.pathname.startsWith('/reports');
   return (
     <header className="border-b bg-background">
-      <div className="mx-auto flex min-h-16 w-full max-w-[1440px] items-center gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex min-h-16 w-full max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
         <Link to="/" className="min-w-0 shrink" aria-label={appName}>
           <img
             src={
@@ -81,7 +81,7 @@ export function Header() {
           {t('portalTitle')}
         </span>
         {auth.signedIn && (
-          <nav className="ml-4 hidden items-center gap-1 md:flex">
+          <nav className="order-last flex basis-full flex-wrap items-center justify-center gap-1 lg:order-none lg:ml-4 lg:basis-auto">
             <Button asChild variant={onReports ? 'secondary' : 'ghost'} size="sm">
               <Link
                 to="/reports"
@@ -97,6 +97,21 @@ export function Header() {
                 )}
               </Link>
             </Button>
+            {auth.reporter && (
+              <Button
+                asChild
+                size="sm"
+                variant={location.pathname === '/feedback' ? 'secondary' : 'ghost'}
+              >
+                <Link
+                  to="/feedback"
+                  aria-current={location.pathname === '/feedback' ? 'page' : undefined}
+                >
+                  <MessageSquare />
+                  {t('myFeedback')}
+                </Link>
+              </Button>
+            )}
           </nav>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">

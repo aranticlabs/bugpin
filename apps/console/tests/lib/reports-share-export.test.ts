@@ -71,6 +71,8 @@ describe('buildReportShareRows', () => {
       {
         Title: 'Checkout broken',
         Description: 'Button does not respond',
+        Category: 'Uncategorized',
+        'Category ID': '',
         URL: 'http://localhost:7300/console/reports/rpt_1',
       },
     ]);
@@ -83,6 +85,8 @@ describe('buildReportShareRows', () => {
       {
         Title: 'Checkout broken',
         Description: '',
+        Category: 'Uncategorized',
+        'Category ID': '',
         URL: 'http://localhost:7300/console/reports/rpt_1',
       },
     ]);
@@ -90,6 +94,11 @@ describe('buildReportShareRows', () => {
 });
 
 describe('buildReportsCsv', () => {
+  it('preserves stable IDs alongside the project label', () => {
+    const report = { ...makeReport(), categoryId: 'ideas', categoryLabel: 'Wishlist, Requests' };
+    expect(buildReportsCsv([report])).toContain(',"Wishlist, Requests",ideas,');
+  });
+
   it('builds a csv with header, escaped values, and detail permalink', () => {
     const csv = buildReportsCsv(
       [
@@ -103,8 +112,8 @@ describe('buildReportsCsv', () => {
 
     expect(csv).toBe(
       [
-        'Title,Description,URL',
-        '"Needs, quotes","Line 1\nLine 2",http://localhost:7300/console/reports/rpt_1',
+        'Title,Description,Category,Category ID,URL',
+        '"Needs, quotes","Line 1\nLine 2",Uncategorized,,http://localhost:7300/console/reports/rpt_1',
       ].join('\n')
     );
   });
@@ -133,7 +142,13 @@ describe('downloadReportsShare', () => {
     const call = jsonToSheet.mock.calls[0];
     expect(call).toBeDefined();
     const rows = call![0] as Record<string, string>[];
-    expect(Object.keys(rows[0])).toEqual(['Title', 'Description', 'URL']);
+    expect(Object.keys(rows[0])).toEqual([
+      'Title',
+      'Description',
+      'Category',
+      'Category ID',
+      'URL',
+    ]);
     expect(write).toHaveBeenCalled();
     expect(dom.createObjectURL).toHaveBeenCalled();
     expect(dom.click).toHaveBeenCalled();

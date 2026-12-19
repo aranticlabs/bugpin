@@ -32,9 +32,13 @@ export function ReportDetail() {
     queryFn: ({ signal }) => portalApi.detail(id, signal),
   });
   useEffect(() => {
-    if (query.data) void client.invalidateQueries({ queryKey: ['portal', 'reports'] });
+    if (query.data) {
+      void client.invalidateQueries({ queryKey: ['portal', 'reports'] });
+      void client.invalidateQueries({ queryKey: ['portal', 'feedback'] });
+    }
   }, [id, query.dataUpdatedAt, client]);
-  const back = t(auth.operator ? 'teamReports' : 'myReports');
+  const feedback = query.data?.feedback && !auth.operator;
+  const back = t(auth.operator ? 'teamReports' : feedback ? 'myFeedback' : 'myReports');
   if (query.isPending) return <QueryState loading />;
   if (query.isError)
     return query.error instanceof PortalApiError && query.error.status === 404 ? (
@@ -68,7 +72,7 @@ export function ReportDetail() {
   return (
     <div className="min-w-0 space-y-5">
       <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
-        <Link to="/reports">
+        <Link to={feedback ? '/feedback' : '/reports'}>
           <ArrowLeft />
           {back}
         </Link>
@@ -78,7 +82,7 @@ export function ReportDetail() {
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           <ReportStatusLabel
             status={report.status}
-            label={tStatus(report.statusInfo)}
+            label={report.feedback ? t('received') : tStatus(report.statusInfo)}
             icon={report.statusInfo.icon}
             color={report.statusInfo.color}
           />

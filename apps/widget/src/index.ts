@@ -2,7 +2,7 @@ import { promptApi } from './lib/prompt-api.js';
 import { h, render } from 'preact';
 import { DEFAULT_RECORDING_QUALITY } from '@shared/recording-quality.js';
 import type { LocaleCode } from '@shared/types';
-import { publicForms, type Entry } from './lib/category-form.js';
+import { configureDiagnostics, type Entry } from './lib/category-form.js';
 import { App } from './components/App.js';
 import { WidgetConfig, defaultConfig, liveAnnotationConfigFrom } from './config.js';
 import {
@@ -13,12 +13,6 @@ import {
   setLocale,
 } from './i18n/index.js';
 import { detectLocale } from './i18n/detect.js';
-import {
-  clearUserActivity,
-  startErrorCapture,
-  startUserActivityCapture,
-  stopUserActivityCapture,
-} from './capture/context.js';
 import { buildWidgetConfigUrl } from './api/config-url.js';
 import { adoptStylesheet } from './lib/adopt-stylesheet.js';
 
@@ -218,18 +212,7 @@ function createWidget(config: WidgetConfig, languageInputs: InitLanguageInputs =
 
   applyLanguage(config, languageInputs);
 
-  const diagnostics = publicForms(config)?.some((c) => c.diagnostics) ?? true;
-  if (diagnostics)
-    startErrorCapture({
-      consoleCapture: config.enableConsoleCapture,
-      networkCapture: config.enableNetworkCapture,
-    });
-  if (diagnostics && config.userActivityCapture === 'automatic') {
-    startUserActivityCapture();
-  } else {
-    stopUserActivityCapture();
-    clearUserActivity();
-  }
+  configureDiagnostics(config);
 
   // Render Preact app
   render(h(App, { config }), root);

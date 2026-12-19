@@ -349,6 +349,14 @@ function ActorAvatar({ item }: { item: DashboardActivityItem }) {
 
 function describeActivity(item: DashboardActivityItem): string {
   switch (item.action) {
+    case 'feedback_reviewed':
+      return 'reviewed';
+    case 'feedback_reopened':
+      return 'reopened feedback on';
+    case 'feedback_promoted':
+      return 'promoted';
+    case 'category_changed':
+      return 'changed the category of';
     case 'created':
       return 'reported';
     case 'status_changed':

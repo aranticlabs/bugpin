@@ -214,6 +214,7 @@ describe('framing with instance settings', () => {
   it('gives every type its notification link, or none', async () => {
     const team = [
       'reporterActivity',
+      'newFeedback',
       'newReport',
       'statusChange',
       'priorityChange',

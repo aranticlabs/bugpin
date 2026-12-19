@@ -16,6 +16,7 @@ const preferences = (projectId: string, overrides: Record<string, boolean>) => (
   notifyOnPriorityChange: true,
   notifyOnAssignment: true,
   notifyOnDeletion: true,
+  notifyOnNewFeedback: false,
   notifyOnReporterReply: true,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
@@ -29,6 +30,7 @@ const defaults = {
   notifyOnPriorityChange: true,
   notifyOnAssignment: true,
   notifyOnDeletion: false,
+  notifyOnNewFeedback: false,
   notifyOnReporterReply: true,
 };
 
@@ -55,6 +57,16 @@ beforeEach(() => {
 });
 
 describe('MyNotificationsCard', () => {
+  it('opts into feedback without changing other preferences', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<MyNotificationsCard />);
+    const toggle = await screen.findByRole('switch', { name: 'New feedback' });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(bulkPatches).toEqual([{ notifyOnNewFeedback: true }]));
+  });
+
   it('saves the reporter-reply preference independently', async () => {
     const user = userEvent.setup();
     renderWithProviders(<MyNotificationsCard />);

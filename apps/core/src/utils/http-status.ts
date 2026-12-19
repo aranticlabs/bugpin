@@ -6,6 +6,7 @@ export function errorStatus(
   if (
     [
       'REPORT_CLOSED',
+      'ALREADY_PROMOTED',
       'CONFIRMATION_REQUIRED',
       'PORTAL_PREREQUISITES_MISSING',
       'WORKFLOW_ITEM_IN_USE',

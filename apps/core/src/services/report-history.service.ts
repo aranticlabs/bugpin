@@ -1,3 +1,4 @@
+import { feedbackReviewService } from './feedback-review.service.js';
 import { reportHistoryRepo } from '../database/repositories/report-history.repo.js';
 import { reportersRepo } from '../database/repositories/reporters.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
@@ -56,7 +57,7 @@ export const reportHistoryService = {
 
   async listByReport(reportId: string): Promise<Result<ReportHistoryEntry[]>> {
     const report = await reportsRepo.findById(reportId);
-    if (!report) {
+    if (!report || !(await feedbackReviewService.canRead(report))) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 

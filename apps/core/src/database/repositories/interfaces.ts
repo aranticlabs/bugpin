@@ -309,6 +309,7 @@ export interface CreateNotificationPreferencesData {
   notifyOnPriorityChange?: boolean;
   notifyOnAssignment?: boolean;
   notifyOnDeletion?: boolean;
+  notifyOnNewFeedback?: boolean;
   notifyOnReporterReply?: boolean;
   emailEnabled?: boolean;
 }

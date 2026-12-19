@@ -93,6 +93,7 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
             {report.unread && <Badge size="sm">{t('newReply')}</Badge>}
           </div>
           <p className="text-xs text-muted-foreground">
+            {report.category && <>{report.category.label} · </>}
             {report.project.name} · {tStatus(report.statusInfo)} ·{' '}
             {t('openedAgo', { time: relativeTime(report.createdAt, locale) })}
           </p>
@@ -150,6 +151,7 @@ function BoardCard({ report }: { report: PortalReportSummary }) {
         <span className="min-w-0 break-words [overflow-wrap:anywhere]">{report.title}</span>
       </span>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+        {report.category && <Badge size="sm">{report.category.label}</Badge>}
         <span className="break-words">{report.project.name}</span>
         <ReportStatusLabel
           status={report.status}

@@ -48,6 +48,11 @@ const TEMPLATE_TYPES: { value: EmailTemplateType; label: string; description: st
     description: 'Sent to staff when a reporter replies or submits a report',
   },
   {
+    value: 'newFeedback',
+    label: 'New feedback',
+    description: 'Sent to staff when feedback or a rating arrives in Feedback',
+  },
+  {
     value: 'newReport',
     label: 'New Report',
     description: 'Sent when a new bug report is created',
@@ -139,6 +144,7 @@ const REPORTER_VARIABLES = [
 ];
 
 const TEMPLATE_VARIABLES: Record<EmailTemplateType, string[]> = {
+  newFeedback: ['app.name', 'project.name', 'project.contextDisplay', 'report.title', 'report.url'],
   reporterActivity: [
     'app.name',
     'project.name',

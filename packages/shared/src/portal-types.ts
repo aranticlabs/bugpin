@@ -25,6 +25,7 @@ export type PortalEvent =
 
 export interface PortalProject {
   categories?: CategoryItem[];
+  priorities?: { id: string; label: string }[];
   id: string;
   name: string;
   allowNewReports: boolean;
@@ -47,6 +48,7 @@ export interface PortalLatestReply {
 }
 
 export interface PortalReportSummary {
+  category?: Pick<CategoryItem, 'label'>;
   rating?: Report['rating'];
   id: string;
   title: string;
@@ -126,8 +128,25 @@ export interface PortalPageMarkNotes {
   marks: Array<{ number: number; note: string }>;
 }
 
+export interface PortalFeedback {
+  id: string;
+  projectName: string;
+  createdAt: string;
+  message: string | null;
+  rating: number | null;
+  promoted: boolean;
+  unread: boolean;
+}
+
+export interface PortalFeedbackPage {
+  items: PortalFeedback[];
+  nextCursor: string | null;
+}
+
 export interface PortalReportDetail {
+  category?: Pick<CategoryItem, 'label'>;
   rating?: Report['rating'];
+  feedback?: boolean;
   id: string;
   title: string;
   description: string | null;

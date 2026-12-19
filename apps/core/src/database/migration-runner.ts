@@ -38,12 +38,11 @@ function hasObjects(db: Database, names: string[]): boolean {
 }
 
 function addMissingColumns(db: Database, sql: string): void {
-  db.exec(
-    sql.replace(
-      /ALTER TABLE (\w+) ADD COLUMN (\w+) [^;]+;/g,
-      (statement, table: string, column: string) => (hasColumn(db, table, column) ? '' : statement)
-    )
+  const statements = sql.replace(
+    /ALTER TABLE (\w+) ADD COLUMN (\w+) [^;]+;/g,
+    (statement, table: string, column: string) => (hasColumn(db, table, column) ? '' : statement)
   );
+  if (statements.trim()) db.exec(statements);
 }
 
 function schemaMatches(db: Database, sql: string): boolean {
@@ -309,6 +308,21 @@ const migrations: Record<string, Migration> = {
       const end = sql.indexOf(';') + 1;
       rebuildTable(db, 'reports', sql.slice(0, end), copyColumns(db, 'reports'), 'reports_fts');
       db.exec(sql.slice(end));
+    },
+  },
+  '028_feedback_review.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'notification_preferences', 'notify_on_new_feedback') &&
+      hasColumn(db, 'project_notification_defaults', 'default_notify_on_new_feedback') &&
+      !!db
+        .query(
+          "SELECT 1 FROM sqlite_schema WHERE name = 'report_history' AND sql LIKE '%feedback_promoted%'"
+        )
+        .get(),
+    apply: (db, sql) => {
+      const split = sql.indexOf('ALTER TABLE');
+      rebuildTable(db, 'report_history', sql.slice(0, split), copyColumns(db, 'report_history'));
+      addMissingColumns(db, sql.slice(split));
     },
   },
   '029_widget_prompts.sql': {

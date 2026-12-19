@@ -7,7 +7,13 @@ import type { SubmitReportInput } from '../api/submit';
 import type { FormData } from '../components/WidgetDialog';
 import type { CapturedMedia } from '../components/ScreenshotManager';
 import type { WidgetConfig } from '../config';
-import { captureContext } from '../capture/context';
+import {
+  captureContext,
+  clearUserActivity,
+  startErrorCapture,
+  startUserActivityCapture,
+  stopUserActivityCapture,
+} from '../capture/context.js';
 import { getLocale, t } from '../i18n';
 
 export interface Invitation {
@@ -52,6 +58,20 @@ export function publicForms(config: WidgetConfig, mediaOnly = false) {
   return config.categories?.filter(
     (c) => c.public && !c.archived && (!mediaOnly || c.fields.media !== 'hidden')
   );
+}
+
+export function configureDiagnostics(config: WidgetConfig) {
+  const diagnostics = publicForms(config)?.some((c) => c.diagnostics) ?? !config.configUnavailable;
+  startErrorCapture({
+    consoleCapture: diagnostics && config.enableConsoleCapture,
+    networkCapture: diagnostics && config.enableNetworkCapture,
+  });
+  if (diagnostics && config.userActivityCapture === 'automatic') {
+    startUserActivityCapture();
+  } else {
+    stopUserActivityCapture();
+    clearUserActivity();
+  }
 }
 
 export function validateFields(
@@ -100,7 +120,7 @@ export function categoryInput(
   category: CategoryItem | undefined,
   form: Partial<FormData>,
   invitation?: Invitation,
-  capture = captureContext
+  capture: typeof captureContext | null = captureContext
 ): SubmitReportInput {
   return {
     apiKey: config.apiKey,
@@ -123,13 +143,30 @@ export function categoryInput(
         ? form.priority
         : undefined,
     rating: fieldRule(category, 'rating') !== 'hidden' ? form.rating : undefined,
-    metadata: (category ? category.diagnostics : !config.categories && !config.configUnavailable)
-      ? capture({
-          consoleCapture: config.enableConsoleCapture,
-          networkCapture: config.enableNetworkCapture,
-          storageKeysCapture: config.enableStorageKeysCapture,
-          userActivityCapture: config.userActivityCapture === 'automatic',
-        })
-      : undefined,
+    metadata:
+      capture && (category ? category.diagnostics : !config.categories && !config.configUnavailable)
+        ? capture({
+            consoleCapture: config.enableConsoleCapture,
+            networkCapture: config.enableNetworkCapture,
+            storageKeysCapture: config.enableStorageKeysCapture,
+            userActivityCapture: config.userActivityCapture === 'automatic',
+          })
+        : undefined,
   };
+}
+
+export function submissionSuccess(preset?: CategoryItem['preset']) {
+  const text = categoryFormText[getLocale()];
+  switch (preset) {
+    case 'feature-request':
+      return text.requestSent;
+    case 'custom':
+      return text.messageSent;
+    case 'rating':
+      return text.rated;
+    case 'feedback':
+      return text.done;
+    default:
+      return t('toast.success.submit');
+  }
 }

@@ -26,6 +26,7 @@ type NotificationForm = Pick<
   | 'notifyOnPriorityChange'
   | 'notifyOnAssignment'
   | 'notifyOnDeletion'
+  | 'notifyOnNewFeedback'
   | 'notifyOnReporterReply'
 >;
 
@@ -36,6 +37,7 @@ const FORM_FIELDS: (keyof NotificationForm)[] = [
   'notifyOnPriorityChange',
   'notifyOnAssignment',
   'notifyOnDeletion',
+  'notifyOnNewFeedback',
   'notifyOnReporterReply',
 ];
 

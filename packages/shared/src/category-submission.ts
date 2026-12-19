@@ -1,6 +1,6 @@
 import { isRating, ratingError } from './ratings';
-import type { CategoryField, CategoryItem } from './categories';
-import type { LocaleCode, ReportMetadata, SubmittedReportAnnotations } from './types';
+import { CATEGORY_FIELDS, type CategoryField, type CategoryItem } from './categories';
+import type { LocaleCode, ReportSource, ReportMetadata, SubmittedReportAnnotations } from './types';
 import { withoutPageContext } from './page-marks';
 import { submissionTitle } from './submission-title';
 
@@ -31,8 +31,9 @@ interface IntakeFields {
 export function validateSubmission(
   category: CategoryItem | undefined,
   input: Omit<IntakeFields, 'metadata'>,
-  legacyWidget = false
+  context: { source: ReportSource; hasFiles: boolean; hasMedia: boolean; legacyWidget?: boolean }
 ) {
+  const { legacyWidget } = context;
   const invalid = (error: string, code: string) => ({ success: false, error, code }) as const;
   const originalDestination = category?.destination ?? 'reports';
   if (input.expectedDestination !== undefined && input.expectedDestination !== originalDestination)
@@ -56,6 +57,26 @@ export function validateSubmission(
   const title = submissionTitle(preset ?? 'bug-report', input);
   if (!title || (input.title !== undefined && input.title.trim().length < 4))
     return invalid('Title must be at least 4 characters', 'INVALID_TITLE');
+  const fields: Record<CategoryField, boolean> = {
+    title: !!input.title?.trim(),
+    description: !!input.description?.trim(),
+    email: !!input.reporterEmail?.trim(),
+    name: !!input.reporterName?.trim(),
+    priority: !!input.priority,
+    media: fieldRule(category, 'media') === 'required' ? context.hasMedia : context.hasFiles,
+    rating: input.rating !== undefined,
+  };
+  for (const field of CATEGORY_FIELDS) {
+    // Portal identity always comes from the signed-in account.
+    if (context.source === 'portal' && (field === 'name' || field === 'email')) continue;
+    const rule = fieldRule(category, field);
+    if (
+      (!legacyWidget && rule === 'required' && !fields[field]) ||
+      (rule === 'hidden' && fields[field])
+    ) {
+      return invalid(field + ' is ' + rule, 'INVALID_CATEGORY_FIELD');
+    }
+  }
   return { success: true, value: { title, rating, originalDestination } } as const;
 }
 
@@ -65,30 +86,13 @@ export function normalizeCategorySubmission(
   hasMedia: boolean,
   legacyWidget = false
 ) {
-  const validated = validateSubmission(category, data, legacyWidget);
+  const validated = validateSubmission(category, data, {
+    source: 'widget',
+    hasFiles: hasMedia,
+    hasMedia,
+    legacyWidget,
+  });
   if (!validated.success) return validated;
-  const fields: Record<CategoryField, boolean> = {
-    title: !!data.title?.trim(),
-    description: !!data.description?.trim(),
-    email: !!data.reporterEmail?.trim(),
-    name: !!data.reporterName?.trim(),
-    priority: !!data.priority,
-    media: hasMedia,
-    rating: data.rating !== undefined,
-  };
-  for (const field of Object.keys(fields) as CategoryField[]) {
-    const rule = fieldRule(category, field);
-    if (
-      (!legacyWidget && rule === 'required' && !fields[field]) ||
-      (rule === 'hidden' && fields[field])
-    ) {
-      return {
-        success: false,
-        code: 'INVALID_CATEGORY_FIELD',
-        error: field + ' is ' + rule,
-      } as const;
-    }
-  }
   if (data.title && data.title.length > 200) {
     return {
       success: false,

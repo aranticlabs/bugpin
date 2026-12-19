@@ -34,6 +34,9 @@ export function intakeWorkflow(
 
 export interface SubmissionInput {
   title?: string;
+  priority?: string;
+  reporterName?: string;
+  reporterEmail?: string;
   expectedDestination?: 'reports' | 'feedback';
   categoryId?: string;
   rating?: number;
@@ -41,22 +44,29 @@ export interface SubmissionInput {
   description?: string;
 }
 
+interface SubmissionFiles {
+  hasFiles: boolean;
+  hasMedia: boolean;
+}
+
 export async function resolveIntake(
   projectId: string,
   source: ReportSource,
   input: SubmissionInput,
-  locale: LocaleCode = 'en'
+  locale: LocaleCode = 'en',
+  files: SubmissionFiles = { hasFiles: false, hasMedia: false }
 ) {
   const selected = await categoriesService.select(projectId, input.categoryId, source);
   if (!selected.success) return selected;
-  return selectedIntake(selected.value, input, locale);
+  return selectedIntake(selected.value, input, locale, { source, ...files });
 }
 
 export function selectedIntake(
   category: CategoryItem | undefined,
   input: SubmissionInput,
   locale: LocaleCode = 'en',
-  validated = validateSubmission(category, { ...input, reporterLocale: locale })
+  context: SubmissionFiles & { source: ReportSource },
+  validated = validateSubmission(category, { ...input, reporterLocale: locale }, context)
 ) {
   if (!validated.success) return validated;
   const { title, rating, originalDestination } = validated.value;

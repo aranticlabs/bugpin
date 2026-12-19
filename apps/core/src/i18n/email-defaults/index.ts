@@ -6,6 +6,7 @@ import { reporterPriorityChange } from './reporter-priority-change/index.js';
 import { reporterMessage } from './reporter-message/index.js';
 import { reporterAssignment } from './reporter-assignment/index.js';
 import { reporterActivity } from './team/reporterActivity.js';
+import { newFeedback } from './team/newFeedback.js';
 import { newReport } from './team/newReport.js';
 import { statusChange } from './team/statusChange.js';
 import { priorityChange } from './team/priorityChange.js';
@@ -23,6 +24,7 @@ export const defaultEmailTemplates: DefaultEmailTemplates = {
   reporterMessage,
   reporterAssignment,
   reporterActivity,
+  newFeedback,
   newReport,
   statusChange,
   priorityChange,
