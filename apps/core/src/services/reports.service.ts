@@ -1,6 +1,8 @@
+import { normalizeCategorySubmission } from '@shared/category-submission';
+import { categoriesService } from './categories.service.js';
 import {
   intakeWorkflow,
-  resolveIntake,
+  selectedIntake,
   type SubmissionInput,
 } from './submission-intake.service.js';
 import { realtimeService } from './realtime.service.js';
@@ -264,8 +266,10 @@ async function saveSubmittedFiles(
   reportId: string,
   files: MediaFile[] | undefined,
   strict: boolean,
-  recordingPolicy: RecordingPolicy | undefined
+  recordingPolicy: RecordingPolicy | undefined,
+  requiresMedia: boolean
 ): Promise<Result<Map<string, string | null>>> {
+  let savedMedia = false;
   const savedImageIds = new Map<string, string | null>();
   for (const file of files ?? []) {
     const fileType = determineFileType(file.mimeType);
@@ -340,6 +344,7 @@ async function saveSubmittedFiles(
         recordingQuality: file.isRecording ? file.recordingQuality : undefined,
       });
 
+      if (fileType !== 'attachment') savedMedia = true;
       if (fileType === 'screenshot' && !file.isRecording) {
         // A filename shared by multiple saved images cannot identify a single capture.
         savedImageIds.set(file.filename, savedImageIds.has(file.filename) ? null : fileRecord.id);
@@ -362,6 +367,8 @@ async function saveSubmittedFiles(
     }
   }
 
+  if (requiresMedia && !savedMedia)
+    return Result.fail('A valid image or video is required', 'INVALID_CATEGORY_FIELD');
   return Result.ok(savedImageIds);
 }
 
@@ -470,6 +477,7 @@ async function createForProject(
 
   // Queued with the settings writes, so the status, priority and channel cannot be deleted between
   // checking them and inserting the report.
+  let requiresMedia = false;
   let replay = false;
   const inserted = await runSettingsWrite(async (): Promise<Result<Submission>> => {
     const current = await projectsRepo.findById(project.id);
@@ -484,8 +492,33 @@ async function createForProject(
         return Result.ok(previous);
       }
     }
-    const intake = await resolveIntake(project.id, options.source, input, input.reporterLocale);
+    const selected = await categoriesService.select(project.id, input.categoryId, options.source);
+    if (!selected.success) return selected;
+    const category = selected.value;
+    const intake = selectedIntake(category, input, input.reporterLocale);
     if (!intake.success) return intake;
+    if (options.source === 'widget') {
+      const normalized = normalizeCategorySubmission(
+        category,
+        { ...input, annotations },
+        !!input.files?.length
+      );
+      if (!normalized.success) return Result.fail(normalized.error, normalized.code);
+      reportData.metadata = normalized.value.metadata;
+      annotations = normalized.value.annotations;
+      requiresMedia = category?.fields.media === 'required';
+      if (
+        requiresMedia &&
+        !input.files?.some((file) => {
+          const type = determineFileType(file.mimeType);
+          return (
+            type !== 'attachment' &&
+            validateFileContent({ data: file.data, mimeType: file.mimeType, type }).success
+          );
+        })
+      )
+        return Result.fail('Attach a valid image or video', 'INVALID_CATEGORY_FIELD');
+    }
     const [workflow, priorityConfig, channelConfig] = await Promise.all([
       workflowService.getForProjectSettings(current.settings),
       prioritiesService.getForProjectSettings(current.settings),
@@ -533,10 +566,11 @@ async function createForProject(
     report.id,
     input.files,
     options.strictFileValidation,
-    recordingPolicy
+    recordingPolicy,
+    requiresMedia
   );
   if (!saveFilesResult.success) {
-    if (options.strictFileValidation) {
+    if (options.strictFileValidation || requiresMedia) {
       await deleteReportFiles(report.id);
       await filesRepo.deleteByReportId(report.id);
       await reportsRepo.delete(report.id);

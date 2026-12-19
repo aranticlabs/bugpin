@@ -368,3 +368,46 @@ it('preserves the shared preset across two custom lists after global removal', a
   await projectsRepo.delete(second.id);
   expect((await write(path, feedbackQuestion())).status).toBe(409);
 });
+
+it('applies public field rules independently of destination and preserves legacy bug diagnostics', async () => {
+  const categories = defaultCategorySettings();
+  const feedback = categories.categories.find((item) => item.preset === 'feedback')!;
+  feedback.public = true;
+  feedback.fields.email = 'required';
+  feedback.destination = 'reports';
+  const rating = categories.categories.find((item) => item.preset === 'rating')!;
+  rating.public = true;
+  expect((await write('/settings', { categories })).status).toBe(200);
+  const send = (data: object) =>
+    app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+  const message = { categoryId: feedback.id, description: 'Great!', rating: 5 };
+  const complete = { ...message, reporterEmail: 'visitor@example.org' };
+  for (const invalid of [
+    message,
+    { ...complete, priority: 'medium' },
+    { ...complete, title: 'Hidden' },
+    { categoryId: rating.id, rating: 5, reporterName: 'Hidden' },
+  ]) {
+    const res = await send(invalid);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'INVALID_CATEGORY_FIELD' });
+  }
+  const stale = await send({ ...complete, expectedDestination: 'feedback' });
+  expect(await stale.json()).toMatchObject({ error: 'INVALID_DESTINATION' });
+  for (const [data, title] of [
+    [complete, 'Great!'],
+    [{ categoryId: rating.id, rating: 4, locale: 'de' }, 'Produktbewertung — 4/5'],
+  ] as const) {
+    const res = await send(data);
+    expect(res.status).toBe(201);
+    const { reportId } = (await res.json()) as { reportId: string };
+    const submission = await reportsRepo.findById(reportId);
+    expect(submission?.title).toBe(title);
+    expect(submission?.metadata).toEqual({ timestamp: expect.any(String) });
+  }
+  expect((await stored()).metadata.url).toBe('https://example.org/');
+});

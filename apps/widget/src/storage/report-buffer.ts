@@ -23,6 +23,7 @@ export interface PendingReport extends SubmitFormDataInput {
   submissionId: string;
   apiKey: string;
   serverUrl: string;
+  ownerEmail?: string;
   recoverUntil?: number;
   createdAt: string;
   retryCount: number;
@@ -146,7 +147,8 @@ export async function getPendingReports(): Promise<PendingReport[]> {
 
 export async function nextRecovery(
   apiKey: string,
-  serverUrl: string
+  serverUrl: string,
+  ownerEmail?: string
 ): Promise<PendingReport | undefined> {
   const reports = await getPendingReports();
   for (const report of reports) {
@@ -156,8 +158,11 @@ export async function nextRecovery(
       report.serverUrl !== serverUrl
     )
       continue;
-    if (Date.now() < report.recoverUntil) return report;
-    await removeBufferedReport(report.id);
+    if (Date.now() >= report.recoverUntil) {
+      await removeBufferedReport(report.id);
+      continue;
+    }
+    if (report.ownerEmail === (ownerEmail?.trim().toLowerCase() || undefined)) return report;
   }
   return undefined;
 }

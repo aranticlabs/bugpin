@@ -1,6 +1,8 @@
+import { dialogControls } from '@shared/dialog-controls';
 import type { WidgetCatalog } from '../catalog.js';
 
 const fr: WidgetCatalog = {
+  ...dialogControls['fr'],
   'tooltip.launcher': 'Vous avez trouvé un bug ?',
 
   'launcher.quickActions': 'Actions rapides',
@@ -12,16 +14,10 @@ const fr: WidgetCatalog = {
   'aria.close': 'Fermer',
 
   'dialog.title': 'Signaler un bug',
-  'dialog.tabs.details': 'Détails',
-  'dialog.tabs.media': "Captures d'écran",
   'dialog.tabs.liveAnnotation': 'Annotation en direct',
-  'dialog.tabs.recording': 'Enregistrements',
 
-  'dialog.fields.title.label': 'Titre',
   'dialog.fields.title.placeholder': 'Brève description du problème',
-  'dialog.fields.description.label': 'Description',
   'dialog.fields.description.placeholder': 'Étapes de reproduction, comportement attendu, etc.',
-  'dialog.fields.priority.label': 'Priorité',
   'dialog.fields.name.label': 'Nom (facultatif)',
   'dialog.fields.name.placeholder': 'Votre nom',
   'dialog.fields.email.label': 'E-mail (facultatif)',
@@ -29,13 +25,6 @@ const fr: WidgetCatalog = {
   'dialog.fields.email.portalHint':
     'Avec votre e-mail, vous pouvez suivre ce signalement dans le Portail des signalements.',
 
-  'dialog.priority.highest': 'Très haute',
-  'dialog.priority.high': 'Haute',
-  'dialog.priority.medium': 'Moyenne',
-  'dialog.priority.low': 'Basse',
-  'dialog.priority.lowest': 'Très basse',
-
-  'dialog.buttons.cancel': 'Annuler',
   'dialog.buttons.submit': 'Envoyer le rapport',
 
   'dialog.branding.poweredBy': 'Powered by',

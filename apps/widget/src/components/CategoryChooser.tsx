@@ -1,0 +1,98 @@
+import { X } from 'lucide-preact';
+import { localizeCategory, type CategoryItem } from '@shared/categories';
+import { categoryFormText } from '@shared/category-form-text';
+import { useDialogFocus } from '../hooks/use-dialog-focus';
+import { useLocale } from '../hooks/use-locale';
+import { t } from '../i18n';
+import { Icon } from './Icon';
+import { Button } from './ui';
+
+const colors: Record<CategoryItem['color'], string> = {
+  slate: '#64748b',
+  sky: '#0284c7',
+  blue: '#2563eb',
+  indigo: '#4f46e5',
+  violet: '#7c3aed',
+  emerald: '#059669',
+  green: '#16a34a',
+  amber: '#d97706',
+  orange: '#ea580c',
+  red: '#dc2626',
+  rose: '#e11d48',
+  pink: '#db2777',
+};
+
+interface Props {
+  categories: CategoryItem[];
+  onSelect: (category: CategoryItem) => void;
+  onClose: () => void;
+  onDiscard?: () => void;
+  previous?: string;
+}
+
+export function CategoryChooser({ categories, onSelect, onClose, onDiscard, previous }: Props) {
+  const locale = useLocale();
+  const text = categoryFormText[locale];
+  const focus = useDialogFocus(true, onClose);
+  return (
+    <div class="fixed inset-0 z-overlay flex items-center justify-center bg-black/50 p-4">
+      <div
+        {...focus}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="category-title"
+        class="relative w-full max-w-md max-h-[calc(100dvh-32px)] overflow-auto rounded-lg border border-solid border-border bg-background p-5 shadow-lg"
+      >
+        <h1 id="category-title" class="pr-10">
+          {onDiscard ? text.review : text.choose}
+        </h1>
+        {onDiscard && <p class="mt-2 text-sm text-muted-foreground">{text.recover}</p>}
+        <div class="mt-4 flex flex-col gap-2">
+          {categories.map((category) => {
+            const item = localizeCategory(category, locale);
+            return (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => onSelect(category)}
+                class="flex items-start gap-3 p-3 rounded border border-solid border-border text-left cursor-pointer hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span aria-hidden="true" style={{ color: colors[item.color] }}>
+                  <Icon name={item.icon} size={22} />
+                </span>
+                <span class="min-w-0 break-words">
+                  <span class="block text-sm font-medium">{item.label}</span>
+                  {item.description && (
+                    <span class="block text-sm text-muted-foreground">{item.description}</span>
+                  )}
+                  {onDiscard && (
+                    <span class="block text-xs">
+                      {item.destination === 'feedback'
+                        ? text.destinationFeedback
+                        : text.destinationReports}
+                    </span>
+                  )}
+                  {previous === category.id && <span class="block text-xs">{text.review}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {onDiscard && (
+          <Button class="mt-4" variant="outline" onClick={onDiscard}>
+            {t('closeConfirm.discardButton')}
+          </Button>
+        )}
+        <Button
+          class="absolute top-4 right-4"
+          variant="ghost"
+          size="icon"
+          aria-label={t('aria.close')}
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      </div>
+    </div>
+  );
+}

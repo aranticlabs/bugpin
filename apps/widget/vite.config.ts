@@ -4,6 +4,8 @@ import preact from '@preact/preset-vite';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
+const alias = { '@shared': path.resolve(import.meta.dirname, '../../packages/shared/src') };
+
 // Ship the translation keys once. Read the typed catalogs on each rebuild so watch
 // mode picks up edits, even when a translator reorders entries in one language.
 function compactCatalogs(): Plugin {
@@ -13,7 +15,9 @@ function compactCatalogs(): Plugin {
     apply: 'build',
     async load(id) {
       if (id !== entry) return;
-      const { module, dependencies } = await runnerImport<{ default: typeof catalogs }>(id);
+      const { module, dependencies } = await runnerImport<{ default: typeof catalogs }>(id, {
+        resolve: { alias },
+      });
       for (const file of dependencies) this.addWatchFile(file);
       const keys = Object.keys(module.default.en) as (keyof typeof catalogs.en)[];
       const rows = Object.entries(module.default).map(([locale, catalog]) => [
@@ -33,11 +37,7 @@ function compactCatalogs(): Plugin {
 export default defineConfig({
   plugins: [preact(), tailwindcss(), compactCatalogs()],
   root: '.',
-  resolve: {
-    alias: {
-      '@shared': path.resolve(import.meta.dirname, '../../packages/shared/src'),
-    },
-  },
+  resolve: { alias },
   build: {
     lib: {
       entry: 'src/index.ts',

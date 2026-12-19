@@ -1,3 +1,5 @@
+import type { CategoryItem } from '@shared/categories';
+import { submissionTitle } from '@shared/submission-title';
 import { isRating, ratingError } from '@shared/ratings';
 import {
   getDefaultPriorityId,
@@ -9,25 +11,6 @@ import {
 } from '@shared/types';
 import { Result } from '../utils/result.js';
 import { categoriesService, submissionCategory } from './categories.service.js';
-
-const ratingTitles: Record<LocaleCode, string> = {
-  en: 'Product rating',
-  de: 'Produktbewertung',
-  fr: 'Évaluation du produit',
-  nl: 'Productbeoordeling',
-  es: 'Valoración del producto',
-  it: 'Valutazione del prodotto',
-  ja: '製品評価',
-  'pt-BR': 'Avaliação do produto',
-  zh: '产品评分',
-};
-
-function excerpt(message: string): string {
-  const chars = Array.from(message.replace(/\s+/gu, ' '));
-  if (chars.length <= 80) return chars.join('');
-  const prefix = chars.slice(0, 79).join('');
-  return (chars[79] === ' ' ? prefix : prefix.replace(/ [^ ]*$/, '')).trimEnd() + '…';
-}
 
 export function intakeWorkflow(
   source: ReportSource,
@@ -67,7 +50,14 @@ export async function resolveIntake(
 ) {
   const selected = await categoriesService.select(projectId, input.categoryId, source);
   if (!selected.success) return selected;
-  const category = selected.value;
+  return selectedIntake(selected.value, input, locale);
+}
+
+export function selectedIntake(
+  category: CategoryItem | undefined,
+  input: SubmissionInput,
+  locale: LocaleCode = 'en'
+) {
   const originalDestination = category?.destination ?? 'reports';
   if (input.expectedDestination !== undefined && input.expectedDestination !== originalDestination)
     return Result.fail<never>('Category destination changed', 'INVALID_DESTINATION');
@@ -87,16 +77,9 @@ export async function resolveIntake(
   const description = input.description?.trim();
   if (preset === 'feedback' && !description)
     return Result.fail<never>('Message required', 'INVALID_DESCRIPTION');
-  let title = input.title?.trim();
-  if (input.title === undefined && preset === 'rating') {
-    title = description
-      ? `${rating}/5 — ${excerpt(description)}`
-      : `${ratingTitles[locale]} — ${rating}/5`;
-  } else if (input.title === undefined && preset === 'feedback' && description) {
-    title = excerpt(description);
-  } else if (!title || title.length < 4) {
+  const title = submissionTitle(preset ?? 'bug-report', { ...input, reporterLocale: locale });
+  if (!title || (input.title !== undefined && input.title.trim().length < 4))
     return Result.fail<never>('Title must be at least 4 characters', 'INVALID_TITLE');
-  }
   return Result.ok({
     title,
     rating,

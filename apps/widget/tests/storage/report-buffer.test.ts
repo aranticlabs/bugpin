@@ -606,6 +606,7 @@ it('deduplicates offline ratings and retains a private, project-scoped recovery 
   await clearBuffer();
   const report = {
     submissionId: 'rating-once',
+    ownerEmail: 'owner@example.net',
     apiKey: 'proj_key',
     serverUrl: 'https://example.com',
     categoryId: 'product',
@@ -662,7 +663,12 @@ it('deduplicates offline ratings and retains a private, project-scoped recovery 
       promptQuestion: 'How was it?',
     });
     expect(await nextRecovery('other', report.serverUrl)).toBeUndefined();
-    const draft = await nextRecovery(report.apiKey, report.serverUrl);
+    expect(JSON.stringify(sent)).not.toContain('owner@example.net');
+    expect(await nextRecovery(report.apiKey, report.serverUrl)).toBeUndefined();
+    expect(
+      await nextRecovery(report.apiKey, report.serverUrl, 'other@example.net')
+    ).toBeUndefined();
+    const draft = await nextRecovery(report.apiKey, report.serverUrl, ' Owner@example.net ');
     expect(draft?.media?.[0]?.pageMarks?.marks[0]?.note).toBe('Here');
     expect(JSON.stringify(draft)).not.toContain('private');
     expect(draft?.metadata).toBeUndefined();
@@ -671,7 +677,7 @@ it('deduplicates offline ratings and retains a private, project-scoped recovery 
     await saveRecovery({ ...draft, categoryId: 'replacement', description: 'Revised' });
     await syncPendingReports();
     expect(sent).toHaveLength(1);
-    expect(await nextRecovery(report.apiKey, report.serverUrl)).toMatchObject({
+    expect(await nextRecovery(report.apiKey, report.serverUrl, report.ownerEmail)).toMatchObject({
       submissionId: 'rating-once',
       categoryId: 'replacement',
       description: 'Revised',

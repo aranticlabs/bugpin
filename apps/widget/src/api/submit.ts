@@ -20,6 +20,7 @@ export interface SubmitReportInput extends SubmitFormDataInput {
   apiKey: string;
   serverUrl: string;
   metadata?: PageContext;
+  ownerEmail?: string;
 }
 
 interface SubmitResponse {
