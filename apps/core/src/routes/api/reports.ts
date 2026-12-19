@@ -29,6 +29,7 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
   const query = c.req.query();
 
   const filter = {
+    ...(query.dashboard === 'true' ? { dashboard: true } : {}),
     projectId: query.projectId,
     reporterId: query.reporterId,
     reporterActivity: query.reporterActivity as 'new' | undefined,

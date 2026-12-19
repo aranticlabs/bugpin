@@ -593,6 +593,7 @@ export const schemas = {
 
   // Report filter query
   reportFilter: z.object({
+    dashboard: z.literal('true').optional(),
     reporterActivity: z.literal('new').optional(),
     projectId: z.string().optional(),
     reporterId: z.string().min(1).max(64).optional(),

@@ -28,6 +28,13 @@ function totals(): Totals {
   return { ratings: 0, stars: 0, satisfied: 0, written: 0, requests: 0 };
 }
 
+function isFeedback(row: FeedbackMetricRow) {
+  return (
+    row.preset !== 'feature-request' &&
+    (row.destination === 'feedback' || row.preset === 'feedback' || row.preset === 'rating')
+  );
+}
+
 function add(row: FeedbackMetricRow, total: Totals) {
   if (row.rating !== null) {
     total.ratings++;
@@ -35,11 +42,7 @@ function add(row: FeedbackMetricRow, total: Totals) {
     if (row.rating >= 4) total.satisfied++;
   }
   if (row.preset === 'feature-request') total.requests++;
-  else if (
-    row.hasMessage &&
-    (row.destination === 'feedback' || row.preset === 'feedback' || row.preset === 'rating')
-  )
-    total.written++;
+  else if (row.hasMessage && isFeedback(row)) total.written++;
 }
 
 function metrics(total: Totals): FeedbackMetrics {
@@ -58,14 +61,23 @@ export interface FeedbackProject {
   categories: { id: string; label: string; preset: string }[];
 }
 
-function categoryOptions(projects: FeedbackProject[]) {
+function categoryOptions(
+  projects: FeedbackProject[],
+  globalCategories: FeedbackProject['categories']
+) {
+  const global = new Map(globalCategories.map((item) => [item.id, item]));
   const byId = new Map<string, FeedbackCategory>();
   const byProject = new Map(projects.map((p) => [p.id, p]));
   const { categories, prompts } = feedbackDashboardRepo.options([...byProject.keys()]);
   for (const { id, projectId, label } of categories) {
     if (byId.has(id)) continue;
-    const current = byProject.get(projectId)?.categories.find((c) => c.id === id);
-    byId.set(id, { id, projectId, label: current?.label ?? label ?? 'Uncategorized' });
+    const shared = global.get(id);
+    const current = shared ?? byProject.get(projectId)?.categories.find((c) => c.id === id);
+    byId.set(id, {
+      id,
+      projectId: shared ? undefined : projectId,
+      label: current?.label ?? label ?? 'Uncategorized',
+    });
   }
   const labels = new Set<string>();
   const duplicates = new Set<string>();
@@ -74,7 +86,9 @@ function categoryOptions(projects: FeedbackProject[]) {
     labels.add(label);
   }
   for (const option of byId.values()) {
-    if (duplicates.has(option.label)) option.label += ' · ' + byProject.get(option.projectId)?.name;
+    if (option.projectId && duplicates.has(option.label)) {
+      option.projectName = byProject.get(option.projectId)?.name;
+    }
   }
   return { byId, prompts };
 }
@@ -82,7 +96,8 @@ function categoryOptions(projects: FeedbackProject[]) {
 export function feedbackOverview(
   query: OverviewQuery & FeedbackFilters,
   projects: FeedbackProject[],
-  now: number
+  now: number,
+  globalCategories: FeedbackProject['categories'] = []
 ): FeedbackOverview {
   const key = dayKeyer(query.timeZone);
   const today = key(new Date(now));
@@ -115,10 +130,11 @@ export function feedbackOverview(
     if (row.rating !== null) distribution[row.rating - 1]++;
     const id = row.originalCategoryId ?? 'uncategorized';
     counts.set(id, (counts.get(id) ?? 0) + 1);
-    if (recent.length < 5) recent.push(row.id);
+    if (recent.length < 5 && isFeedback(row) && (row.hasMessage || row.rating !== null))
+      recent.push(row.id);
   }
-  const { byId, prompts } = categoryOptions(projects);
-  const review = feedbackDashboardRepo.needsReview(scope);
+  const { byId, prompts } = categoryOptions(projects, query.projectId ? [] : globalCategories);
+  const review = feedbackDashboardRepo.needsReview(scope.projectIds);
   const categoryOptionsList = [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
   return {
     period,

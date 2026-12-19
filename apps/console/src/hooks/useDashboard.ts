@@ -112,6 +112,7 @@ export function useDashboardReports({
             limit: '10',
           }
         : { sortBy: 'createdAt', sortOrder: 'desc', limit: '6' };
+      params.dashboard = 'true';
       if (projectId) params.projectId = projectId;
       const response = await api.get('/reports', { params });
       return {

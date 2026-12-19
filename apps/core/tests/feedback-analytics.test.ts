@@ -29,7 +29,12 @@ const projects = [
   },
 ];
 const overview = (filters: FeedbackFilters = {}) =>
-  feedbackOverview({ range: 7, timeZone: 'Europe/Berlin', ...filters }, projects, now);
+  feedbackOverview(
+    { range: 7, timeZone: 'Europe/Berlin', ...filters },
+    projects.filter((p) => !filters.projectId || p.id === filters.projectId),
+    now,
+    [{ id: 'survey', label: 'Global survey', preset: 'rating' }]
+  );
 let dir: string;
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'feedback-analytics-'));
@@ -82,7 +87,13 @@ describe('feedback analytics', () => {
       200 / 3,
     ]);
     expect(data.recent[0].message).toBe('Useful feedback');
-    expect(data.categories).toEqual([{ id: 'survey', label: 'Renamed', projectId: 'b', count: 4 }]);
+    expect(data.categories).toEqual([
+      { id: 'survey', label: 'Global survey', projectId: undefined, count: 4 },
+    ]);
+    expect(overview({ projectId: 'a' }).categories).toEqual([
+      { id: 'survey', projectId: 'a', label: 'How was it?', count: 3 },
+    ]);
+    expect(overview({ projectId: 'b' }).categories[0].label).toBe('Renamed');
     expect(data.prompts).toEqual([]);
     expect(overview({ invitation: 'prompted' }).current.ratings).toBe(0);
     expect(overview({ invitation: 'voluntary' }).current.ratings).toBe(3);
@@ -106,6 +117,13 @@ describe('feedback analytics', () => {
       ('blank','b','feedback','rating','survey','   ',5,'widget',NULL),
       ('ordinary','a','reports','bug-report','survey','Error',NULL,'manual',NULL);`);
     expect(overview().current).toMatchObject({ written: 3, requests: 1, ratings: 5 });
+    expect(overview().recent.map((item) => item.id)).toEqual([
+      'message',
+      'custom',
+      'comment',
+      'blank',
+    ]);
+    expect(overview({ source: 'manual' }).recent.map((item) => item.id)).toEqual(['custom']);
     expect(overview({ source: 'manual' }).current).toMatchObject({ ratings: 1, written: 1 });
     expect(overview({ source: 'portal' }).current.written).toBe(1);
     const list = (tab: 'ratings' | 'features' | 'feedback', include = false) =>
@@ -122,6 +140,18 @@ describe('feedback analytics', () => {
     expect(overview().outstanding).toBe(2);
   });
 
+  it('keeps title-only submissions in the queue without counting them as messages', () => {
+    getDb()
+      .exec(`INSERT INTO reports(id,project_id,original_category_preset,title,original_category_id,category_id) VALUES
+      ('1','a','custom','Dark mode please','a-only','survey'),
+      ('2','a','bug-report','Cannot save','survey','a-only');`);
+    const data = overview({ categoryId: 'a-only' });
+    expect(data.current.written).toBe(0);
+    expect(data.categories).toMatchObject([{ id: 'a-only', count: 1 }]);
+    expect(data.recent).toEqual([]);
+    expect(data.outstanding).toBe(2);
+  });
+
   it('limits filters, records, counts and review links to accessible live projects at every age', () => {
     getDb().exec(`ALTER TABLE reports ADD COLUMN prompt_id TEXT;
       ALTER TABLE reports ADD COLUMN prompt_question TEXT;
@@ -135,17 +165,36 @@ describe('feedback analytics', () => {
     expect(data.outstanding).toBe(6);
     expect(data.current.ratings).toBe(4);
     expect(data.previous?.ratings).toBe(1);
-    expect(data.categoryOptions.map((c) => c.label)).toEqual([
-      'Renamed',
-      'Suggestion · Blog',
-      'Suggestion · Shop',
+    expect(data.categoryOptions).toMatchObject([
+      { id: 'survey', label: 'Global survey' },
+      { id: 'b-only', label: 'Suggestion', projectName: 'Blog' },
+      { id: 'a-only', label: 'Suggestion', projectName: 'Shop' },
     ]);
     expect(data.prompts.map((p) => p.id)).toEqual(['shop', 'shop']);
     expect(overview({ promptId: 'shop', promptProjectId: 'a' }).current.average).toBe(4.5);
-    expect(overview({ promptId: 'shop', promptProjectId: 'c' }).outstanding).toBe(0);
+    expect(overview({ promptId: 'shop', promptProjectId: 'c' }).current.ratings).toBe(0);
     expect(overview({ categoryId: 'a-only' }).current.ratings).toBe(2);
     expect(overview({ invitation: 'prompted' }).current.ratings).toBe(4);
-    expect(overview({ invitation: 'voluntary' }).outstanding).toBe(2);
+    expect(overview({ invitation: 'voluntary' }).outstanding).toBe(6);
+    const filtered = overview({
+      projectId: 'b',
+      categoryId: 'b-only',
+      source: 'manual',
+      promptId: 'shop',
+      promptProjectId: 'b',
+    });
+    expect(filtered.current.ratings).toBe(0);
+    const newItems = feedbackDashboardRepo.list(
+      { projectIds: ['b'] },
+      'feedback',
+      1,
+      false,
+      true,
+      {}
+    );
+    expect(filtered.outstanding).toBe(newItems.total);
+    expect(filtered.needsReview).toEqual(newItems.entries);
+    expect(filtered.needsReview.map((item) => item.id)).toContain('old');
     expect(feedbackOverview({ range: 'all' }, projects, now).previous).toBeNull();
     expect(feedbackOverview({ range: 'all' }, [], now).recent).toEqual([]);
     expect(

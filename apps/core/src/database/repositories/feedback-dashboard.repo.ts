@@ -42,9 +42,7 @@ function selection(scope: FeedbackScope, prompt: ReturnType<typeof promptColumns
     params.push(scope.categoryId);
   }
   if (scope.invitation)
-    clauses.push(
-      `(${prompt.id} IS NOT NULL OR ${prompt.question} IS NOT NULL) = ${scope.invitation === 'prompted' ? 1 : 0}`
-    );
+    clauses.push(`(${prompt.question} IS NOT NULL) = ${scope.invitation === 'prompted' ? 1 : 0}`);
   if (scope.promptId) {
     clauses.push(`${prompt.id} = ?`);
     params.push(scope.promptId);
@@ -158,9 +156,9 @@ export const feedbackDashboardRepo = {
     return page(where, prompt, ids.length).entries;
   },
 
-  needsReview(scope: FeedbackScope) {
+  needsReview(projectIds: string[]) {
     const prompt = promptColumns();
-    const where = selection(scope, prompt);
+    const where = selection({ projectIds }, prompt);
     where.sql +=
       " AND r.original_destination='feedback' AND r.promoted_at IS NULL AND r.reviewed_at IS NULL";
     return page(where, prompt, 5);

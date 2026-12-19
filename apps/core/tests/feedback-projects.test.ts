@@ -1,5 +1,5 @@
 import { afterEach, expect, it, spyOn, mock } from 'bun:test';
-import { feedbackProjects } from '../src/services/feedback-projects';
+import { dashboardProjects } from '../src/services/dashboard-projects';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import * as license from '../src/utils/project-license';
 import { Result } from '../src/utils/result';
@@ -17,8 +17,8 @@ it('excludes unavailable projects and returns the same error for unknown and loc
   spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
     id === 'a' ? Result.ok(undefined) : Result.fail('Locked', 'PROJECT_NOT_LICENSED')
   );
-  expect(await feedbackProjects()).toEqual(Result.ok([visible]));
-  expect(await feedbackProjects('a')).toEqual(Result.ok([visible]));
-  expect(await feedbackProjects('b')).toEqual(Result.fail('Project not found', 'NOT_FOUND'));
-  expect(await feedbackProjects('missing')).toEqual(await feedbackProjects('b'));
+  expect(await dashboardProjects()).toEqual(Result.ok([visible]));
+  expect(await dashboardProjects('a')).toEqual(Result.ok([visible]));
+  expect(await dashboardProjects('b')).toEqual(Result.fail('Project not found', 'NOT_FOUND'));
+  expect(await dashboardProjects('missing')).toEqual(await dashboardProjects('b'));
 });

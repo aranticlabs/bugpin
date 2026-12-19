@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders } from '../../utils';
@@ -138,13 +138,56 @@ describe('Dashboard feedback', () => {
     expect(link).toHaveAttribute('data-active', 'true');
     expect(screen.getByLabelText('7 feedback submissions need review')).toHaveTextContent('7');
   });
+  it('links the project-wide review queue and individual recent records while retaining the chart during filter changes', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    let resolve: () => void = () => undefined;
+    const pending = new Promise<void>((done) => {
+      resolve = done;
+    });
+    const requests: URLSearchParams[] = [];
+    server.use(
+      http.get('/api/v2/dashboard/feedback', async ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push(params);
+        if (params.has('source')) await pending;
+        return HttpResponse.json({
+          overview: {
+            ...overview,
+            recent: [{ ...entry, id: 'direct', message: 'A recent rating' }],
+          },
+        });
+      })
+    );
+    renderWithProviders(<FeedbackCharts selection={{ range: 7, projectId: 'project-1' }} />);
+    const queue = await screen.findByRole('link', { name: 'Open review queue' });
+    expect(queue).toHaveAttribute('href', '/feedback?projectId=project-1&new=true');
+    expect(screen.getByText(/Only the project filter applies/)).toBeInTheDocument();
+    expect(screen.getByText('A recent rating').closest('a')).toHaveAttribute(
+      'href',
+      '/reports/direct'
+    );
+    expect(screen.getAllByRole('link')).toHaveLength(3);
+    const table = screen.getByRole('table', { name: 'Satisfaction' });
+    expect(within(table).getByText('66.67%')).toBeInTheDocument();
+    expect(within(table).getByText('No data')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Submission source'));
+    await user.click(await screen.findByRole('option', { name: 'Manual' }));
+    await waitFor(() => expect(requests[requests.length - 1]?.get('source')).toBe('manual'));
+    expect(screen.getByText('3.33')).toBeInTheDocument();
+    expect(screen.getByLabelText('Submission source')).toHaveTextContent('Manual');
+    expect(queue).toHaveAttribute('href', '/feedback?projectId=project-1&new=true');
+    resolve();
+    await waitFor(() => expect(document.querySelector('[aria-busy=true]')).toBeNull());
+  });
   it('shows overlapping counts, scores and accessible links', async () => {
     server.use(http.get('/api/v2/dashboard/feedback', () => HttpResponse.json({ overview })));
     renderWithProviders(<FeedbackCharts selection={{ range: 30 }} />);
     expect(await screen.findByText('3.33')).toBeInTheDocument();
     expect(screen.getByText('+0.33 stars vs previous period')).toBeInTheDocument();
     expect(screen.getByText('+50.0% vs previous period')).toBeInTheDocument();
-    expect(screen.getByText(/66.67% four or five stars/)).toHaveTextContent('+16.67 pp');
+    expect(screen.getByText(/66.67% four or five stars/)).toHaveTextContent(
+      '+16.67 percentage points'
+    );
     expect(screen.getByText('The checkout was easy').closest('a')).toHaveAttribute(
       'href',
       '/reports/r1'

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
@@ -14,6 +14,8 @@ import {
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import * as license from '../src/utils/project-license';
+import { reportsService } from '../src/services/reports.service';
 import { dashboardService, median } from '../src/services/dashboard.service';
 import type {
   ReporterMessageRow,
@@ -1004,6 +1006,37 @@ describe('overview edge cases', () => {
     expect(result.value.needsAttentionTotal).toBe(11);
     expect(result.value.needsAttention).toHaveLength(10);
     expect(result.value.needsAttention[0]?.title).toBe('Stale and urgent');
+  });
+
+  it('keeps locked reports readable outside the dashboard but excludes them from dashboard totals and lists', async () => {
+    await createReport({ createdAt: ago(DAY) });
+    const locked = await projectsRepo.create({ name: 'Locked' });
+    const item = await reportsRepo.create({
+      projectId: locked.id,
+      metadata,
+      title: 'Locked report',
+      priority: 'highest',
+    });
+    addHistory(item.id, null, 'created', null, null, ago(DAY));
+    const access = spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
+      id === locked.id ? Result.fail('Read-only', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
+    );
+    try {
+      const overview = Result.unwrap(
+        await dashboardService.getOverview({ range: 'all' }, Date.now() + DAY)
+      );
+      expect(overview.kpis.created.value).toBe(1);
+      expect(overview.kpis.backlog.value).toBe(1);
+      expect(overview.needsAttention.some((entry) => entry.id === item.id)).toBe(false);
+      expect(overview.activity.some((entry) => entry.reportId === item.id)).toBe(false);
+      expect(
+        await dashboardService.getOverview({ range: 7, projectId: locked.id }, NOW)
+      ).toMatchObject({ success: false, code: 'NOT_FOUND' });
+      expect(Result.unwrap(await reportsService.list({ dashboard: true })).total).toBe(1);
+      expect(Result.unwrap(await reportsService.list({})).total).toBe(2);
+    } finally {
+      access.mockRestore();
+    }
   });
 
   it('leaves out reports of deleted projects', async () => {

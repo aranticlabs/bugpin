@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Star } from 'lucide-react';
 import { api } from '../../api/client';
@@ -40,7 +40,7 @@ function comparison(data: Overview, field: keyof FeedbackMetrics) {
     field === 'average'
       ? change.toFixed(2) + ' stars'
       : field === 'satisfaction'
-        ? change.toFixed(2) + ' pp'
+        ? change.toFixed(2) + ' percentage points'
         : ((change * 100) / previous).toFixed(1) + '%';
   return (change > 0 ? '+' : '') + amount + ' vs previous period';
 }
@@ -81,40 +81,49 @@ function Submissions({
   title: string;
   entries: FeedbackEntry[];
   empty: string;
-  href: string;
+  href?: string;
 }) {
   return (
     <Card className="min-w-0 gap-2">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle>{title}</CardTitle>
-        <Link to={href} className="text-sm text-primary hover:underline">
-          Open Feedback
-        </Link>
-      </CardHeader>
-      <CardContent className="divide-y">
-        {!entries.length && <p className="py-3 text-sm text-muted-foreground">{empty}</p>}
-        {entries.map((item) => (
-          <Link
-            key={item.id}
-            state={reportOriginState(DASHBOARD_ORIGIN)}
-            to={`/reports/${item.id}`}
-            className="flex items-start gap-3 py-3 text-sm hover:underline"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="line-clamp-2 wrap-anywhere">{item.message || item.title}</div>
-              <div className="mt-1 truncate text-xs text-muted-foreground">
-                {item.projectName} · {new Date(item.createdAt).toLocaleDateString()} ·{' '}
-                {item.promptQuestion || item.promptId ? 'Prompted' : 'Voluntary'}
-              </div>
-            </div>
-            {item.rating !== null && (
-              <span className="flex items-center gap-1">
-                <Star className="size-4 text-amber-500" aria-hidden />
-                {item.rating}/5
-              </span>
-            )}
+        {href && (
+          <Link to={href} className="text-sm text-primary hover:underline">
+            Open review queue
           </Link>
-        ))}
+        )}
+      </CardHeader>
+      <CardContent>
+        {href && (
+          <p className="mb-1 text-xs text-muted-foreground">
+            All dates and sources. Only the project filter applies.
+          </p>
+        )}
+        <div className="divide-y">
+          {!entries.length && <p className="py-3 text-sm text-muted-foreground">{empty}</p>}
+          {entries.map((item) => (
+            <Link
+              key={item.id}
+              state={reportOriginState(DASHBOARD_ORIGIN)}
+              to={`/reports/${item.id}`}
+              className="flex items-start gap-3 py-3 text-sm hover:underline"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="line-clamp-2 wrap-anywhere">{item.message || item.title}</div>
+                <div className="mt-1 truncate text-xs text-muted-foreground">
+                  {item.projectName} · {new Date(item.createdAt).toLocaleDateString()} ·{' '}
+                  {item.promptQuestion || item.promptId ? 'Prompted' : 'Voluntary'}
+                </div>
+              </div>
+              {item.rating !== null && (
+                <span className="flex items-center gap-1">
+                  <Star className="size-4 text-amber-500" aria-hidden />
+                  {item.rating}/5
+                </span>
+              )}
+            </Link>
+          ))}
+        </div>
       </CardContent>
     </Card>
   );
@@ -148,6 +157,7 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
     queryKey: ['dashboard', 'feedback', params],
     queryFn: async () =>
       (await api.get<{ overview: Overview }>('/dashboard/feedback', { params })).data.overview,
+    placeholderData: keepPreviousData,
     refetchInterval: 30000,
   });
   const { data } = query;
@@ -156,7 +166,7 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
     ? 'projectId=' + encodeURIComponent(selection.projectId) + '&'
     : '';
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" aria-busy={query.isPlaceholderData}>
       <div className="flex flex-wrap gap-2 sm:justify-end">
         <Filter
           label="Original category"
@@ -164,7 +174,10 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
           onChange={setCategory}
           options={[
             ['*', 'All categories'],
-            ...(data?.categoryOptions ?? []).map((item): [string, string] => [item.id, item.label]),
+            ...(data?.categoryOptions ?? []).map((item): [string, string] => [
+              item.id,
+              item.projectName ? item.label + ' · ' + item.projectName : item.label,
+            ]),
           ]}
         />
         <Filter
@@ -282,7 +295,12 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
               {!total && <p className="text-sm text-muted-foreground">No matching submissions.</p>}
               {data.categories.map((item) => (
                 <div key={item.id} className="flex items-center gap-3 text-sm">
-                  <span className="w-2/5 wrap-anywhere sm:w-56">{item.label}</span>
+                  <span className="min-w-0 w-2/5 wrap-anywhere sm:w-56">
+                    {item.label}
+                    {item.projectName && (
+                      <span className="text-muted-foreground"> · {item.projectName}</span>
+                    )}
+                  </span>
                   <Bar value={(100 * item.count) / total} />
                   <span>{item.count}</span>
                   <span className="w-16 text-right text-muted-foreground">
@@ -303,11 +321,6 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
               title="Recent feedback"
               entries={data.recent}
               empty="No feedback in this period."
-              href={
-                selection.projectId
-                  ? '/feedback?projectId=' + encodeURIComponent(selection.projectId)
-                  : '/feedback'
-              }
             />
           </div>
         </>

@@ -44,7 +44,8 @@ export interface FeedbackMetrics {
 
 export interface FeedbackCategory {
   id: string;
-  projectId: string;
+  projectId?: string;
+  projectName?: string;
   label: string;
 }
 
