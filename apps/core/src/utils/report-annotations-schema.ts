@@ -59,7 +59,7 @@ const pageSchema = z.strictObject({
 const filenameSchema = z.string().min(limits.minFilenameLength).max(limits.maxFilenameLength);
 const pageMarkGroupSchema = z.strictObject({
   filename: filenameSchema,
-  page: pageSchema,
+  page: pageSchema.optional(),
   marks: z
     .array(markSchema)
     .min(limits.minMarksPerPass)

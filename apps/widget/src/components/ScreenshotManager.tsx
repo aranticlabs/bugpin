@@ -21,7 +21,7 @@ import type { PageMark, PageMarkPage } from '@shared/page-marks';
 
 /** The marks of a Live annotation pass, relative to the clean screenshot they belong to */
 export interface CapturedPageMarks {
-  page: PageMarkPage;
+  page?: PageMarkPage;
   marks: PageMark[];
 }
 

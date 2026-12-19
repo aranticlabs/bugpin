@@ -31,7 +31,7 @@ export function LiveAnnotationPanel({
           Live annotation
         </h2>
         <p className="text-xs text-muted-foreground">Page</p>
-        <p className="break-all font-mono text-xs">{group.page.url}</p>
+        {group.page && <p className="break-all font-mono text-xs">{group.page.url}</p>}
       </div>
       <ul className="space-y-2" aria-label="Marks">
         {marks.map((mark) => (

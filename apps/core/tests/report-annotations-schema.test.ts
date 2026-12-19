@@ -183,3 +183,10 @@ describe('reportAnnotationsSchema', () => {
     expect(parse(input).success).toBe(false);
   });
 });
+
+it('accepts a numbered note without automatic page context', () => {
+  const { number, rect, note } = group.marks[0]!;
+  expect(
+    parse({ pageMarks: [{ filename: group.filename, marks: [{ number, rect, note }] }] }).success
+  ).toBe(true);
+});
