@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 import { getStroke, type StrokeOptions } from 'perfect-freehand';
 
 const SMOOTH_STROKE: StrokeOptions = {

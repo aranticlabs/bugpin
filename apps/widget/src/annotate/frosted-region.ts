@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 
 /** Weakest blur, in screenshot pixels, so that even small text never stays readable. */
 const MIN_BLUR_IMAGE_PX = 8;
