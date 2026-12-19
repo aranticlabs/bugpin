@@ -62,6 +62,10 @@ function schemaMatches(db: Database, sql: string): boolean {
     });
 }
 
+function hasWorkflowSchema(db: Database): boolean {
+  return schemaMatches(db, REPORTS_SCHEMA) || hasColumn(db, 'reports', 'original_category_id');
+}
+
 function copyColumns(db: Database, table: string): Record<string, string> {
   return Object.fromEntries(
     db
@@ -159,10 +163,10 @@ const migrations: Record<string, Migration> = {
   },
   '015_rebuild_reports_for_portal.sql': {
     isSatisfied: (db) =>
-      (schemaMatches(db, REPORTS_PORTAL_SCHEMA) || schemaMatches(db, REPORTS_SCHEMA)) &&
+      (schemaMatches(db, REPORTS_PORTAL_SCHEMA) || hasWorkflowSchema(db)) &&
       schemaMatches(db, REPORT_PORTAL_INDEXES),
     apply: (db, sql) => {
-      if (!schemaMatches(db, REPORTS_PORTAL_SCHEMA) && !schemaMatches(db, REPORTS_SCHEMA)) {
+      if (!schemaMatches(db, REPORTS_PORTAL_SCHEMA) && !hasWorkflowSchema(db)) {
         rebuildTable(
           db,
           'reports',
@@ -236,11 +240,25 @@ const migrations: Record<string, Migration> = {
     apply: (db) => rewriteRelativePaths(db, false),
   },
   '022_custom_workflow_fields.sql': {
-    isSatisfied: (db) => schemaMatches(db, REPORTS_SCHEMA),
+    isSatisfied: (db) => hasWorkflowSchema(db),
     apply: (db, sql) => {
-      if (!schemaMatches(db, REPORTS_SCHEMA)) {
+      if (!hasWorkflowSchema(db)) {
         rebuildTable(db, 'reports', sql, copyColumns(db, 'reports'), 'reports_fts');
       }
+    },
+  },
+  '027_submission_lifecycle.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'reports', 'rating') &&
+      hasObjects(db, [
+        'actionable_reports',
+        'reports_preserve_submission',
+        'reports_count_promotion',
+      ]),
+    apply: (db, sql) => {
+      const end = sql.indexOf(';') + 1;
+      rebuildTable(db, 'reports', sql.slice(0, end), copyColumns(db, 'reports'), 'reports_fts');
+      db.exec(sql.slice(end));
     },
   },
 };

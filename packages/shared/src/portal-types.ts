@@ -1,5 +1,6 @@
 import type {
   FileType,
+  Report,
   MessageAuthorKind,
   ReportStatus,
   StatusCategory,
@@ -44,6 +45,7 @@ export interface PortalLatestReply {
 }
 
 export interface PortalReportSummary {
+  rating?: Report['rating'];
   id: string;
   title: string;
   status: ReportStatus;
@@ -123,6 +125,7 @@ export interface PortalPageMarkNotes {
 }
 
 export interface PortalReportDetail {
+  rating?: Report['rating'];
   id: string;
   title: string;
   description: string | null;

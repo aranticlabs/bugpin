@@ -269,7 +269,26 @@ export interface StorageKeys {
   sessionStorage: string[];
 }
 
+export type Submission =
+  | Report
+  | (Omit<Report, 'status' | 'priority'> & {
+      originalDestination: 'feedback';
+      status: null;
+      priority: ReportPriority | null;
+    });
+
 export interface Report {
+  rating?: import('./ratings').Rating;
+  categoryId?: string;
+  originalCategoryId?: string;
+  originalCategoryLabel?: string;
+  originalCategoryPreset?: 'bug-report' | 'feature-request' | 'feedback' | 'rating' | 'custom';
+  originalDestination?: 'reports' | 'feedback';
+  intakeAt?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  promotedAt?: string;
+  promotedBy?: string;
   licenseLocked?: boolean;
   id: string;
   projectId: string;
@@ -287,6 +306,7 @@ export interface Report {
   reporterId?: string;
   owner?: ReportOwner;
   claimableEmail?: string;
+  originalTitle?: string;
   originalDescription?: string;
   originalDescriptionBackfilled?: boolean;
   ownerSeenAt?: string;
@@ -703,7 +723,11 @@ export type WebhookResponse = Omit<Webhook, 'secret'> & { secretSet: boolean };
 
 export interface CreateReportRequest {
   apiKey: string;
-  title: string;
+  title?: string;
+  categoryId?: string;
+  submissionId?: string;
+  rating?: number;
+  expectedDestination?: 'reports' | 'feedback';
   description?: string;
   priority?: ReportPriority;
   screenshot: Blob | File;
@@ -714,6 +738,7 @@ export interface CreateReportRequest {
 }
 
 export interface ReportFilter {
+  categoryId?: string;
   reporterActivity?: 'new';
   reporterId?: string;
   projectId?: string;
@@ -738,6 +763,7 @@ export interface ReportFilter {
 export type ReportBoardScope = Pick<
   ReportFilter,
   | 'projectId'
+  | 'categoryId'
   | 'reporterId'
   | 'reporterActivity'
   | 'status'

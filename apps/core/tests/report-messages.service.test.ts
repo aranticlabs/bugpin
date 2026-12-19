@@ -1014,3 +1014,23 @@ it('displays the reporter name and email in ownership history, falling back to t
     'Reporter (reporter@example.com)'
   );
 });
+
+it('allows feedback correspondence while withholding workflow webhooks until promotion', async () => {
+  getDb()
+    .run(`INSERT INTO reports (id, project_id, title, metadata, status, priority, original_destination)
+    VALUES ('feedback', 'project', 'Feedback', '{}', NULL, NULL, 'feedback')`);
+  const hooks = createDefaultHooks();
+  const messages = spyOn(hooks, 'onReportMessageCreated');
+  const owners = spyOn(hooks, 'onReportOwnerChanged');
+  registerEEHooks(hooks);
+  const result = await reportMessagesService.sendInvitation(
+    'feedback',
+    'staff',
+    'reporter@example.com',
+    'Tell us more'
+  );
+  expect(result.success).toBe(true);
+  expect(counts()).toMatchObject({ messages: 1 });
+  expect(messages).not.toHaveBeenCalled();
+  expect(owners).not.toHaveBeenCalled();
+});

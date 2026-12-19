@@ -99,7 +99,7 @@ export const githubSyncService = {
   async syncReport(reportId: string, integrationId: string): Promise<Result<SyncResult>> {
     // Load report
     const report = await reportsRepo.findById(reportId);
-    if (!report) {
+    if (!report || report.status === null) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
@@ -488,7 +488,7 @@ export const githubSyncService = {
 
     // Find report by issue number
     const report = await reportsRepo.findByGitHubIssueNumber(integration.projectId, issue.number);
-    if (!report) {
+    if (!report || report.status === null) {
       // No matching report, ignore
       logger.debug('No report found for GitHub issue', {
         integrationId,
@@ -506,6 +506,7 @@ export const githubSyncService = {
           const current = reportsRepo.findByIdSync(report.id);
           if (
             !current ||
+            current.status === null ||
             current.projectId !== integration.projectId ||
             current.githubIssueNumber !== issue.number
           )

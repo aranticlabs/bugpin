@@ -4,6 +4,7 @@ import { getEEHooks } from '../../utils/ee-hooks.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { reportsService, type MediaFile } from '../../services/reports.service.js';
+import { submissionFields } from '../../utils/submission-schema.js';
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
 import { projectsService } from '../../services/projects.service.js';
 import { settingsService } from '../../services/settings.service.js';
@@ -86,80 +87,81 @@ const submitReportSchema = z.object({
       })
     )
     .optional(),
-  title: z.string().min(4, 'Title must be at least 4 characters').max(200),
+  title: z.string().min(4, 'Title must be at least 4 characters').max(200).optional(),
   description: z.string().optional(),
   priority: z.string().regex(WORKFLOW_ID_PATTERN).optional(),
   reporterName: z.string().optional(),
   reporterEmail: z.string().email().optional().or(z.literal('')),
   locale: z.string().optional(),
-  submissionId: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{8,64}$/)
+  ...submissionFields,
+  expectedDestination: z.enum(['reports', 'feedback']).optional(),
+  metadata: z
+    .object({
+      url: z.string(),
+      title: z.string().optional(),
+      referrer: z.string().optional(),
+      browser: z.object({
+        name: z.string(),
+        version: z.string(),
+        userAgent: z.string(),
+      }),
+      device: z.object({
+        type: z.enum(['desktop', 'tablet', 'mobile']),
+        os: z.string(),
+        osVersion: z.string().optional(),
+      }),
+      viewport: z.object({
+        width: z.number(),
+        height: z.number(),
+        devicePixelRatio: z.number(),
+        orientation: z.enum(['landscape', 'portrait']).optional(),
+      }),
+      timestamp: z.string(),
+      timezone: z.string().optional(),
+      pageLoadTime: z.number().optional(),
+      consoleErrors: z
+        .array(
+          z.object({
+            type: z.enum(['error', 'warn', 'log']),
+            message: z.string(),
+            source: z.string().optional(),
+            line: z.number().optional(),
+            timestamp: z.string(),
+          })
+        )
+        .optional(),
+      networkErrors: z
+        .array(
+          z.object({
+            url: z.string(),
+            method: z.string(),
+            status: z.number(),
+            statusText: z.string(),
+            timestamp: z.string(),
+          })
+        )
+        .optional(),
+      userActivity: z
+        .array(
+          z.object({
+            type: z.enum(['button', 'link', 'input', 'select', 'checkbox', 'other']),
+            text: z.string().optional(),
+            url: z.string().optional(),
+            inputType: z.string().optional(),
+            timestamp: z.string(),
+          })
+        )
+        .optional(),
+      storageKeys: z
+        .object({
+          cookies: z.array(z.string()),
+          localStorage: z.array(z.string()),
+          sessionStorage: z.array(z.string()),
+        })
+        .optional(),
+    })
+    .or(z.object({ timestamp: z.string() }).strict())
     .optional(),
-  metadata: z.object({
-    url: z.string(),
-    title: z.string().optional(),
-    referrer: z.string().optional(),
-    browser: z.object({
-      name: z.string(),
-      version: z.string(),
-      userAgent: z.string(),
-    }),
-    device: z.object({
-      type: z.enum(['desktop', 'tablet', 'mobile']),
-      os: z.string(),
-      osVersion: z.string().optional(),
-    }),
-    viewport: z.object({
-      width: z.number(),
-      height: z.number(),
-      devicePixelRatio: z.number(),
-      orientation: z.enum(['landscape', 'portrait']).optional(),
-    }),
-    timestamp: z.string(),
-    timezone: z.string().optional(),
-    pageLoadTime: z.number().optional(),
-    consoleErrors: z
-      .array(
-        z.object({
-          type: z.enum(['error', 'warn', 'log']),
-          message: z.string(),
-          source: z.string().optional(),
-          line: z.number().optional(),
-          timestamp: z.string(),
-        })
-      )
-      .optional(),
-    networkErrors: z
-      .array(
-        z.object({
-          url: z.string(),
-          method: z.string(),
-          status: z.number(),
-          statusText: z.string(),
-          timestamp: z.string(),
-        })
-      )
-      .optional(),
-    userActivity: z
-      .array(
-        z.object({
-          type: z.enum(['button', 'link', 'input', 'select', 'checkbox', 'other']),
-          text: z.string().optional(),
-          url: z.string().optional(),
-          inputType: z.string().optional(),
-          timestamp: z.string(),
-        })
-      )
-      .optional(),
-    storageKeys: z
-      .object({
-        cookies: z.array(z.string()),
-        localStorage: z.array(z.string()),
-        sessionStorage: z.array(z.string()),
-      })
-      .optional(),
-  }),
   annotations: reportAnnotationsSchema.optional(),
 });
 
@@ -471,12 +473,15 @@ widget.post(
         const result = await reportsService.create({
           apiKey,
           title: data.title,
+          categoryId: data.categoryId,
+          expectedDestination: data.expectedDestination,
+          rating: data.rating,
           description: data.description,
           priority: data.priority,
           files: media,
           annotations: data.annotations,
           metadata: privacyPolicyService.applySubmissionPolicy(
-            data.metadata as ReportMetadata,
+            (data.metadata ?? { timestamp: new Date().toISOString() }) as ReportMetadata,
             settings.privacy,
             projectResult.value.settings,
             settings.diagnostics

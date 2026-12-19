@@ -230,6 +230,9 @@ it('takes its snapshot before bootstrap writes and leaves existing rows and FTS 
   const messageTimes = spyOn(gamificationRepo, 'listReporterMessageTimes').mockReturnValue(
     legacyMessageTimes
   );
+  db.exec(
+    'CREATE TEMP VIEW actionable_reports AS SELECT *, created_at AS intake_at, NULL AS promoted_at FROM reports'
+  );
   let xp: Awaited<ReturnType<typeof gamificationService.getPersonal>>;
   try {
     xp = await gamificationService.getPersonal(
@@ -238,6 +241,7 @@ it('takes its snapshot before bootstrap writes and leaves existing rows and FTS 
       now
     );
   } finally {
+    db.exec('DROP VIEW temp.actionable_reports');
     messageTimes.mockRestore();
   }
   if (!xp.success || !xp.value) throw new Error('XP fixture must be active');
@@ -482,4 +486,43 @@ it('accepts ownership and moderation history with a nullable staff author', asyn
       "INSERT INTO report_history (id, report_id, action) VALUES ('invalid', 'report', 'invalid')"
     )
   ).toThrow();
+});
+
+it('preserves current and original categories, rowids and search when adding ratings', async () => {
+  await initDatabase();
+  await initSchema();
+  const db = getDb();
+  db.exec(`ALTER TABLE reports ADD COLUMN category_id TEXT;
+    ALTER TABLE reports ADD COLUMN original_category_id TEXT;
+    ALTER TABLE reports ADD COLUMN original_category_label TEXT;
+    ALTER TABLE reports ADD COLUMN original_category_preset TEXT;
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix) VALUES ('project', 'Project', 'hash', 'prefix');
+    INSERT INTO reports (rowid,id,project_id,title,metadata,category_id,original_category_id,original_category_label,original_category_preset)
+    VALUES (37,'existing','project','Searchable','{}','new','old','Original','custom'),
+           (38,'legacy','project','Uncategorized','{}',NULL,NULL,NULL,NULL);`);
+  const custom = path.join(directory, 'migrations');
+  fs.mkdirSync(custom);
+  const name = '027_submission_lifecycle.sql';
+  fs.copyFileSync(path.join(config.migrationsDir, name), path.join(custom, name));
+  new MigrationRunner(db, custom).run();
+  const report = await reportsRepo.findById('existing');
+  expect(report).toMatchObject({
+    categoryId: 'new',
+    originalCategoryId: 'old',
+    originalCategoryLabel: 'Original',
+    originalCategoryPreset: 'custom',
+    originalDestination: 'reports',
+    intakeAt: report?.createdAt,
+    status: 'open',
+    priority: 'medium',
+  });
+  expect(report?.rating).toBeUndefined();
+  expect(
+    db.query("SELECT rowid FROM reports_fts WHERE reports_fts MATCH 'Searchable'").all()
+  ).toEqual([{ rowid: 37 }]);
+  expect(
+    (await reportsRepo.find({ categoryId: 'uncategorized' })).data.map((row) => row.id)
+  ).toEqual(['legacy']);
+  expect((await reportsRepo.find({ categoryId: 'new', search: 'Searchable' })).total).toBe(1);
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([]);
 });
