@@ -130,7 +130,11 @@ export type ReportHistoryAction =
   | 'owner_removed'
   | 'claimable_set'
   | 'message_hidden'
-  | 'message_unhidden';
+  | 'message_unhidden'
+  | 'category_changed'
+  | 'feedback_reviewed'
+  | 'feedback_reopened'
+  | 'feedback_promoted';
 
 export type ReporterAuthTokenSource = 'request' | 'confirmation' | 'invitation';
 export type ReporterSuppressionSource = 'portal' | 'unsubscribe';
@@ -698,6 +702,7 @@ export interface ReportOwnerChangedEvent {
 }
 
 export type WebhookEvent =
+  | 'feedback.created'
   | 'report.created'
   | 'report.updated'
   | 'report.status_changed'
@@ -746,6 +751,7 @@ export interface CreateReportRequest {
 
 export interface ReportFilter {
   categoryId?: string;
+  channel?: string;
   reporterActivity?: 'new';
   reporterId?: string;
   projectId?: string;
@@ -773,6 +779,7 @@ export type ReportBoardScope = Pick<
   | 'categoryId'
   | 'reporterId'
   | 'reporterActivity'
+  | 'channel'
   | 'status'
   | 'statusCategory'
   | 'priority'
@@ -811,6 +818,7 @@ export interface NotificationDefaultSettings {
   notifyOnPriorityChange: boolean;
   notifyOnAssignment: boolean;
   notifyOnDeletion: boolean;
+  notifyOnNewFeedback: boolean;
   notifyOnReporterReply: boolean;
 }
 
@@ -1037,6 +1045,7 @@ export interface NotificationPreferences {
   notifyOnPriorityChange: boolean;
   notifyOnAssignment: boolean;
   notifyOnDeletion: boolean;
+  notifyOnNewFeedback: boolean;
   notifyOnReporterReply: boolean;
   emailEnabled: boolean;
   createdAt: string;
@@ -1051,6 +1060,7 @@ export interface ProjectNotificationDefaults {
   defaultNotifyOnPriorityChange: boolean;
   defaultNotifyOnAssignment: boolean;
   defaultNotifyOnDeletion: boolean;
+  defaultNotifyOnNewFeedback: boolean;
   defaultNotifyOnReporterReply: boolean;
   defaultEmailEnabled: boolean;
   createdAt: string;
@@ -1084,6 +1094,7 @@ export type ReporterTemplateType =
   | 'reporterAssignment';
 
 export type TeamTemplateType =
+  | 'newFeedback'
   | 'newReport'
   | 'reporterActivity'
   | 'statusChange'
@@ -1117,6 +1128,7 @@ export type CustomEmailTemplates = Partial<{
 
 export interface EmailTemplates {
   reporterLogin: EmailTemplate;
+  newFeedback: EmailTemplate;
   newReport: EmailTemplate;
   reporterActivity: EmailTemplate;
   statusChange: EmailTemplate;

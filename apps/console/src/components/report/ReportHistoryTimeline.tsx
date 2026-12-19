@@ -19,6 +19,16 @@ function formatHistoryMessage(
   switch (entry.action) {
     case 'created':
       return `${actor} created this report`;
+    case 'category_changed':
+      return `${actor} changed category from ${entry.oldValue ?? 'Uncategorized'} to ${entry.newValue}`;
+    case 'feedback_reviewed':
+      return `${actor} marked feedback as reviewed`;
+    case 'feedback_reopened':
+      return entry.userId
+        ? `${actor} returned feedback to New`
+        : 'A reporter reply returned feedback to New';
+    case 'feedback_promoted':
+      return `${actor} promoted feedback to a report`;
     case 'status_changed':
       return `${actor} changed status from ${statusLabel(entry.oldValue)} to ${statusLabel(entry.newValue)}`;
     case 'priority_changed':

@@ -348,6 +348,7 @@ it('lists only enabled owned projects with upload limits and submission availabi
     id: projectId,
     name: 'Owned project',
     categories: [expect.objectContaining({ id: 'bug-report', public: true })],
+    priorities: expect.arrayContaining([{ id: 'high', label: 'High' }]),
     allowNewReports: true,
     maxImageMb: 3,
     maxVideoMb: 7,

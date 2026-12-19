@@ -1,6 +1,7 @@
 import type { LocaleCode } from '@shared/types';
 
 export interface ReporterCopy {
+  received: string;
   login: string;
   loginIntro: string;
   loginExpiry: string;
@@ -18,6 +19,7 @@ export interface ReporterCopy {
 
 export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
   en: {
+    received: 'Received',
     invalidUnsubscribe: 'This unsubscribe link is not valid',
     fileUnavailable:
       'Contact the team to access the files. Files are private and are not attached to this email.',
@@ -36,6 +38,7 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     unsubscribed: 'You have unsubscribed from update emails.',
   },
   de: {
+    received: 'Eingegangen',
     invalidUnsubscribe: 'Dieser Abmeldelink ist ungültig',
     fileUnavailable:
       'Kontaktiere das Team, um die Dateien zu erhalten. Sie sind privat und nicht an diese E-Mail angehängt.',
@@ -54,6 +57,7 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     unsubscribed: 'Du hast Update-E-Mails abbestellt.',
   },
   es: {
+    received: 'Recibido',
     invalidUnsubscribe: 'Este enlace para cancelar la suscripción no es válido',
     fileUnavailable:
       'Contacta con el equipo para acceder a los archivos. Son privados y no se adjuntan a este correo.',
@@ -72,6 +76,7 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     unsubscribed: 'Has cancelado los correos de actualizaciones.',
   },
   fr: {
+    received: 'Reçu',
     invalidUnsubscribe: 'Ce lien de désabonnement n’est pas valide',
     fileUnavailable:
       'Contactez l’équipe pour accéder aux fichiers. Ils sont privés et ne sont pas joints à cet e-mail.',
@@ -90,6 +95,7 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     unsubscribed: 'Vous êtes désabonné des e-mails de mise à jour.',
   },
   it: {
+    received: 'Ricevuto',
     invalidUnsubscribe: 'Questo link di annullamento non è valido',
     fileUnavailable:
       'Contatta il team per accedere ai file. Sono privati e non sono allegati a questa email.',
@@ -108,6 +114,7 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     unsubscribed: 'Hai annullato le email di aggiornamento.',
   },
   ja: {
+    received: '受信済み',
     invalidUnsubscribe: 'この配信停止リンクは無効です',
     fileUnavailable:
       'ファイルを確認するにはチームにお問い合わせください。ファイルは非公開で、このメールには添付されていません。',
@@ -126,6 +133,7 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     unsubscribed: '更新メールの配信を停止しました。',
   },
   nl: {
+    received: 'Ontvangen',
     invalidUnsubscribe: 'Deze afmeldlink is niet geldig',
     fileUnavailable:
       'Neem contact op met het team om de bestanden te bekijken. Ze zijn privé en niet bij deze e-mail gevoegd.',
@@ -144,6 +152,7 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     unsubscribed: 'Je bent afgemeld voor update-e-mails.',
   },
   'pt-BR': {
+    received: 'Recebido',
     invalidUnsubscribe: 'Este link de cancelamento não é válido',
     fileUnavailable:
       'Fale com a equipe para ter acesso aos arquivos. Eles são privados e não vão anexados a este e-mail.',
@@ -162,6 +171,7 @@ export const reporterCopy: Record<LocaleCode, ReporterCopy> = {
     unsubscribed: 'Você cancelou os e-mails de atualização.',
   },
   zh: {
+    received: '已收到',
     invalidUnsubscribe: '此取消订阅链接无效',
     fileUnavailable: '请联系团队以访问文件。文件为私密内容，未附加到此邮件中。',
     login: '登录以跟踪你的报告',

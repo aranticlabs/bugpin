@@ -33,7 +33,7 @@ function scoped(scope: PortalScope): { where: string; params: string[] } {
 
 // The team view has no reader of its own, so it never reports or clears unread state.
 function summaryColumns(scope: PortalScope): string {
-  return `r.id, r.title, r.rating, r.status, p.id AS projectId, p.name AS projectName,
+  return `r.id, r.title, r.rating, r.status, r.category_id AS categoryId, p.id AS projectId, p.name AS projectName,
   r.created_at AS createdAt, r.updated_at AS updatedAt, r.reporter_id AS ownerId,
   ${scope.kind === 'reporter' ? unread : '0'} AS unread`;
 }
@@ -68,6 +68,7 @@ function containsPattern(term: string): string {
 }
 
 interface SummaryRow {
+  categoryId: string | null;
   rating: Report['rating'] | null;
   id: string;
   title: string;
@@ -92,6 +93,7 @@ export interface ListRow extends SummaryRow {
 
 interface DetailRow extends Omit<SummaryRow, 'status'> {
   status: string | null;
+  categories: string | null;
   description: string | null;
   metadata: string | null;
   annotations?: ReportAnnotations;
@@ -104,6 +106,7 @@ interface DetailRow extends Omit<SummaryRow, 'status'> {
 
 interface ProjectRow {
   categories: string | null;
+  priorities: string | null;
   id: string;
   name: string;
   allowNewReports: number | null;
@@ -202,11 +205,36 @@ export const portalReportsRepo = {
         `SELECT DISTINCT p.id, p.name,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
       json_extract(p.settings, '$.categories') AS categories,
+      json_extract(p.settings, '$.priorities') AS priorities,
       json_extract(p.settings, '$.screenshot.maxImageUploadSizeMb') AS maxImageMb,
       json_extract(p.settings, '$.screenshot.maxVideoUploadSizeMb') AS maxVideoMb
       FROM ${reportTables} WHERE ${where} ORDER BY p.name, p.id`
       )
       .all(...params);
+  },
+
+  feedback(reporterId: string, limit: number, cursor?: PortalReportCursor) {
+    return getDb()
+      .query<
+        {
+          id: string;
+          projectName: string;
+          createdAt: string;
+          message: string | null;
+          rating: number | null;
+          promoted: number;
+          unread: number;
+        },
+        (string | number)[]
+      >(
+        `SELECT r.id, p.name AS projectName, r.created_at AS createdAt,
+        r.original_description AS message, r.rating, r.promoted_at IS NOT NULL AS promoted,
+        ${unread} AS unread FROM ${reportTables}
+       WHERE ${visibleReport} AND r.original_destination = 'feedback'
+       ${cursor ? 'AND (julianday(r.created_at), r.id) < (julianday(?), ?)' : ''}
+       ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT ?`
+      )
+      .all(reporterId, ...(cursor ? [cursor.at, cursor.id] : []), limit + 1);
   },
 
   list(
@@ -267,6 +295,7 @@ export const portalReportsRepo = {
     const row = getDb()
       .query<Omit<DetailRow, 'annotations'> & { annotations: string | null }, string[]>(
         `SELECT ${summaryColumns(scope)},
+      json_extract(p.settings, '$.categories') AS categories,
       r.original_description AS description, r.metadata, r.annotations, ${handedOver} AS handedOver,
       u.name AS assigneeName,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,

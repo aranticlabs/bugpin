@@ -1,6 +1,7 @@
 import type { WebhookEvent } from '@shared/types';
 
 export const WEBHOOK_EVENTS: { value: WebhookEvent; label: string }[] = [
+  { value: 'feedback.created', label: 'New feedback' },
   { value: 'report.created', label: 'New report' },
   { value: 'report.updated', label: 'Report updated' },
   { value: 'report.status_changed', label: 'Status changed' },

@@ -455,6 +455,14 @@ export async function initSchema(): Promise<void> {
     db.exec(
       'ALTER TABLE project_notification_defaults ADD COLUMN default_notify_on_reporter_reply INTEGER NOT NULL DEFAULT 1'
     );
+  if (!hasColumn(db, 'notification_preferences', 'notify_on_new_feedback'))
+    db.exec(
+      'ALTER TABLE notification_preferences ADD COLUMN notify_on_new_feedback INTEGER NOT NULL DEFAULT 0'
+    );
+  if (!hasColumn(db, 'project_notification_defaults', 'default_notify_on_new_feedback'))
+    db.exec(
+      'ALTER TABLE project_notification_defaults ADD COLUMN default_notify_on_new_feedback INTEGER NOT NULL DEFAULT 0'
+    );
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS user_pinned_projects (

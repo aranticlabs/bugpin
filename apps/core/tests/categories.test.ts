@@ -444,7 +444,7 @@ it('restores a built-in using the shared preset and resolves a retained archive 
   expect(shared.builtinCategories.find((item) => item.id === 'question')?.preset).toBe('feedback');
   Result.unwrap(
     await reportsService.createManual(
-      { projectId: project.id, title: 'Help', description: 'Please help', categoryId: 'question' },
+      { projectId: project.id, description: 'Please help', categoryId: 'question' },
       admin
     )
   );

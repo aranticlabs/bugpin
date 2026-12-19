@@ -1,3 +1,4 @@
+import { feedbackReviewService } from './feedback-review.service.js';
 import type { ReportOwnerChangedEvent } from '@shared/types';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { transaction } from '../database/database.js';
@@ -130,7 +131,7 @@ function checkAccess(
       !context.reporterId &&
       !context.claimableEmail &&
       !context.reporterEmail &&
-      !invitationEmail
+      (!invitationEmail || context.status === null)
     )
       return Result.fail('Report does not have a reporter email address', 'NO_REPORTER_EMAIL');
   }
@@ -303,6 +304,8 @@ async function writeMessage(
         }
       }
       const savedFiles = staged.map((file) => filesRepo.insert({ ...file, messageId: message.id }));
+      if (author.kind === 'reporter' && current.value.status === null)
+        feedbackReviewService.reopenOnReply(reportId);
       reportMessagesRepo.recordActivity(reportId, author, message.createdAt);
       return Result.ok({ ...message, files: savedFiles });
     });
@@ -504,7 +507,8 @@ export const reportMessagesService = {
   },
 
   async listByReport(reportId: string): Promise<Result<ReporterMessage[]>> {
-    if (!(await reportsRepo.findById(reportId)))
+    const report = await reportsRepo.findById(reportId);
+    if (!report || !(await feedbackReviewService.canRead(report)))
       return Result.fail('Report not found', 'NOT_FOUND');
     return Result.ok((await loadMessages(reportId)).map(toLegacyMessage));
   },

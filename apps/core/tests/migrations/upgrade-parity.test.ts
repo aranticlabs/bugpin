@@ -495,6 +495,10 @@ it('accepts ownership and moderation history with a nullable staff author', asyn
     'claimable_set',
     'message_hidden',
     'message_unhidden',
+    'feedback_reviewed',
+    'feedback_reopened',
+    'feedback_promoted',
+    'category_changed',
   ];
   for (const action of actions) {
     db.run('INSERT INTO report_history (id, report_id, action, user_id) VALUES (?, ?, ?, NULL)', [

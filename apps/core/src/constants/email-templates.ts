@@ -76,6 +76,7 @@ export function getSampleDataForTemplate(
   };
 
   switch (templateType) {
+    case 'newFeedback':
     case 'reporterActivity':
     case 'newReport':
     case 'statusChange':

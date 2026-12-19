@@ -19,6 +19,7 @@ import { clearAllRateLimits } from '../../src/middleware/rate-limit';
 import { acquireUploadSlot, resetUploadSlots } from '../../src/utils/upload-concurrency';
 import { getEEHooks } from '../../src/utils/ee-hooks';
 import { config } from '../../src/config';
+import { portalReportsService } from '../../src/services/portal-reports.service';
 import { Result } from '../../src/utils/result';
 import type {
   PortalMessage,
@@ -902,6 +903,7 @@ it('accepts a localized star-only portal submission once, outside the report wor
     const { report } = (await response.json()) as { report: PortalReportDetail };
     expect(report).toMatchObject({
       title: 'Produktbewertung — 4/5',
+      statusInfo: { label: 'Eingegangen' },
       rating: 4,
       status: 'received',
     });
@@ -913,6 +915,11 @@ it('accepts a localized star-only portal submission once, outside the report wor
       reporterId,
     });
   }
+  getDb().run("UPDATE reporters SET locale = 'en' WHERE id = ?", [reporterId]);
+  const detail = Result.unwrap(
+    await portalReportsService.detail([...ids][0]!, { kind: 'reporter', reporterId })
+  );
+  expect(detail.statusInfo.label).toBe('Received');
   expect(categoriesRepo.lockedPreset('rating')).toBe('rating');
   expect(ids.size).toBe(1);
   expect(count('reports')).toBe(2);
@@ -932,4 +939,39 @@ it('rejects explicit internal, archived and unknown categories in the portal', a
     expect(await response.json()).toMatchObject({ error: 'INVALID_CATEGORY' });
   }
   expect((await submit({ categoryId: 'bug-report' })).status).toBe(201);
+});
+
+it('applies public field rules and project priority defaults without exposing internal labels', async () => {
+  const { categories } = await settingsRepo.getAll();
+  const feature = categories.categories.find((item) => item.id === 'feature-request')!;
+  feature.public = true;
+  feature.fields.media = 'required';
+  feature.fields.priority = 'hidden';
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  const data = { categoryId: feature.id };
+  expect((await submit(data)).status).toBe(400);
+  expect((await submit({ ...data, priority: 'high' }, [image()])).status).toBe(400);
+  const response = await submit(data, [image()]);
+  expect(response.status).toBe(201);
+  const { report } = (await response.json()) as { report: PortalReportDetail };
+  expect(report.category?.label).toBe('Funktionswunsch');
+  const projects = Result.unwrap(
+    await portalReportsService.projects({ kind: 'reporter', reporterId })
+  );
+  expect(projects.find((p) => p.id === projectId)?.priorities).toContainEqual({
+    id: 'high',
+    label: 'Hoch',
+  });
+  expect(await reportsRepo.findById(report.id)).toMatchObject({
+    categoryId: feature.id,
+    priority: 'medium',
+    reporterId,
+  });
+  feature.public = false;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  const detail = Result.unwrap(
+    await portalReportsService.detail(report.id, { kind: 'reporter', reporterId })
+  );
+  expect(detail.category).toBeUndefined();
+  expect(JSON.stringify(detail)).not.toContain(feature.label);
 });

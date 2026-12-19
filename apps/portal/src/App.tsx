@@ -10,6 +10,7 @@ import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { TeamStrip } from './components/TeamStrip';
 import { LoginRequest } from './pages/LoginRequest';
+import { MyFeedback } from './pages/MyFeedback';
 import { MyReports } from './pages/MyReports';
 import { ReportDetail } from './pages/ReportDetail';
 import { NewReport } from './pages/NewReport';
@@ -113,6 +114,18 @@ export function App({ initialToken = null }: { initialToken?: LoginToken | null 
             <Route
               path="/"
               element={auth.signedIn ? <Navigate to="/reports" replace /> : <LoginRequest />}
+            />
+            <Route
+              path="/feedback"
+              element={
+                auth.reporter ? (
+                  <MyFeedback />
+                ) : auth.operator ? (
+                  <Navigate to="/reports" replace />
+                ) : (
+                  <LoginRequest />
+                )
+              }
             />
             <Route path="/reports" element={auth.signedIn ? <MyReports /> : <LoginRequest />} />
             <Route

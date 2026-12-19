@@ -66,6 +66,7 @@ export function NotificationSettingsForm({
                   notifyOnPriorityChange: undefined,
                   notifyOnAssignment: undefined,
                   notifyOnDeletion: undefined,
+                  notifyOnNewFeedback: undefined,
                   notifyOnReporterReply: undefined,
                 });
               }
@@ -110,6 +111,25 @@ export function NotificationSettingsForm({
                 id="default-new-report"
                 checked={effectiveNotifyOnNewReport}
                 onCheckedChange={(checked) => onChange({ ...value, notifyOnNewReport: checked })}
+                disabled={disabled}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="default-new-feedback" className="text-sm font-normal">
+                  New feedback
+                </Label>
+                <p className="text-xs text-muted-foreground">Include ratings without comments</p>
+              </div>
+              <Switch
+                id="default-new-feedback"
+                checked={
+                  value.notifyOnNewFeedback ??
+                  globalSettings?.notifications.notifyOnNewFeedback ??
+                  false
+                }
+                onCheckedChange={(checked) => onChange({ ...value, notifyOnNewFeedback: checked })}
                 disabled={disabled}
               />
             </div>

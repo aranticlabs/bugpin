@@ -1,3 +1,4 @@
+import type { CategoryPreset } from '@shared/categories';
 import { categoriesRepo } from './categories.repo.js';
 import { getDb, transaction } from '../database.js';
 import { readReportAnnotations } from '../report-annotations.js';
@@ -192,6 +193,7 @@ type ReportConditionFilter = Pick<
   | 'categoryId'
   | 'reporterId'
   | 'reporterActivity'
+  | 'channel'
   | 'source'
   | 'status'
   | 'statusCategory'
@@ -227,6 +229,13 @@ function reportConditions(
   if (filter.reporterId) {
     conditions.push('reports.reporter_id = ?');
     params.push(filter.reporterId);
+  }
+
+  if (filter.channel) {
+    conditions.push(
+      "reports.source = 'manual' AND json_extract(reports.metadata, '$.manualContext.channel') = ?"
+    );
+    params.push(filter.channel);
   }
 
   if (filter.source) {
@@ -492,6 +501,15 @@ export const reportsRepo = {
       ]
     );
     categoriesRepo.lockPreset(data.originalCategoryId, data.originalCategoryPreset);
+  },
+
+  reclassify(id: string, categoryId: string, preset: CategoryPreset): void {
+    getDb().run('UPDATE reports SET category_id = ?, updated_at = ? WHERE id = ?', [
+      categoryId,
+      new Date().toISOString(),
+      id,
+    ]);
+    categoriesRepo.lockPreset(categoryId, preset);
   },
 
   promote(

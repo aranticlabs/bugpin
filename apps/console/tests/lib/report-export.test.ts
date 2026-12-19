@@ -244,6 +244,28 @@ describe('toAIPrompt', () => {
 });
 
 describe('toJson', () => {
+  it('keeps current and submitted categories separate and exports the score', () => {
+    const report = {
+      ...makeReport(),
+      categoryId: 'ideas',
+      categoryLabel: 'Wishlist',
+      originalCategoryId: 'feedback',
+      originalCategoryLabel: 'Feedback',
+      rating: 4 as const,
+    };
+    expect(JSON.parse(toJson(report, makeOptions()))).toMatchObject({
+      summary: {
+        categoryId: 'ideas',
+        categoryLabel: 'Wishlist',
+        originalCategoryId: 'feedback',
+        originalCategoryLabel: 'Feedback',
+        rating: 4 as const,
+      },
+    });
+    expect(toMarkdown(report, makeOptions())).toContain('Wishlist (ideas)');
+    expect(toPlain(report, makeOptions())).toContain('Rating: 4/5');
+  });
+
   it('emits a valid JSON document with structured sections', () => {
     const raw = toJson(makeReport(), makeOptions());
     const parsed = JSON.parse(raw) as Record<string, unknown>;

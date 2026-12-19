@@ -22,13 +22,21 @@ import {
 } from '../ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { ReportViewSwitcher } from '@shared-ui/components/report-board/ReportViewSwitcher';
+import { categoryOptions, useReportCategories } from '../../hooks/useReportCategories';
+import { useChannels } from '../../hooks/useChannels';
 import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
 import { OPEN_STATUSES_OPTION } from '../../lib/openStatusFilter';
 import { AssigneeDisplay } from './ReportFields';
 
 export type ReportsFilterKey =
-  'status' | 'priority' | 'projectId' | 'assignedTo' | 'reporterActivity';
+  | 'status'
+  | 'priority'
+  | 'projectId'
+  | 'assignedTo'
+  | 'reporterActivity'
+  | 'categoryId'
+  | 'channel';
 
 const BOARD_SORT_OPTIONS: { key: ReportSortKey; label: string }[] = [
   { key: 'position', label: 'Manual' },
@@ -78,16 +86,18 @@ export function ReportsToolbar({
 }: ReportsToolbarProps) {
   const { status, priority, projectId, assignedTo } = filters;
   const { visibleStatuses, openStatusIds } = useWorkflow(projectId || null);
+  const categories = categoryOptions(useReportCategories(), projectId, projects);
+  const { channels } = useChannels(projectId || null);
   const { visiblePriorities } = usePriorities(projectId || null);
   const openStatusLabel =
     openStatusIds.join(',') === ACTIVE_REPORT_STATUSES.join(',')
       ? 'Open + In Progress'
       : 'All open';
 
-  // Below xl the filters wrap onto their own row under search and the create button; from xl up
+  // Below 2xl the filters wrap onto their own row under search and the create button; from 2xl up
   // the wrapper dissolves so everything shares one row.
   return (
-    <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
+    <div className="flex flex-wrap items-center gap-2 2xl:flex-nowrap">
       <form
         onSubmit={onSearchSubmit}
         className="relative min-w-40 flex-1 xl:min-w-32 xl:max-w-72 xl:flex-[2_1_0%]"
@@ -103,7 +113,7 @@ export function ReportsToolbar({
         />
       </form>
 
-      <div className="order-last flex w-full flex-wrap items-center gap-2 xl:contents">
+      <div className="order-last flex w-full flex-wrap items-center gap-2 2xl:contents">
         <Select value={status || 'all'} onValueChange={(value) => onFilterChange('status', value)}>
           <SelectTrigger
             className="min-w-32 flex-1 xl:min-w-20 xl:max-w-42.5"
@@ -140,6 +150,48 @@ export function ReportsToolbar({
             {visiblePriorities.map((item) => (
               <SelectItem key={item.id} value={item.id}>
                 {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={filters.categoryId || 'all'}
+          onValueChange={(value) => onFilterChange('categoryId', value)}
+        >
+          <SelectTrigger
+            className="min-w-32 flex-1 xl:min-w-20 xl:max-w-45"
+            aria-label="Filter by category"
+          >
+            <SelectValue placeholder="All categories" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All categories</SelectItem>
+            <SelectItem value="uncategorized">Uncategorized</SelectItem>
+            {categories.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={filters.channel || 'all'}
+          onValueChange={(value) => onFilterChange('channel', value)}
+        >
+          <SelectTrigger
+            className="min-w-32 flex-1 xl:min-w-20 xl:max-w-40"
+            aria-label="Filter by channel"
+          >
+            <SelectValue placeholder="All channels" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All channels</SelectItem>
+            {channels.channels.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {item.label}
+                {item.archived && ' (archived)'}
               </SelectItem>
             ))}
           </SelectContent>
