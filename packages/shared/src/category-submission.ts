@@ -1,4 +1,4 @@
-import { ratingError } from './ratings';
+import { isRating, ratingError } from './ratings';
 import type { CategoryField, CategoryItem } from './categories';
 import type { LocaleCode, ReportMetadata, SubmittedReportAnnotations } from './types';
 import { withoutPageContext } from './page-marks';
@@ -28,24 +28,45 @@ interface IntakeFields {
   annotations?: SubmittedReportAnnotations;
 }
 
+export function validateSubmission(
+  category: CategoryItem | undefined,
+  input: Omit<IntakeFields, 'metadata'>,
+  legacyWidget = false
+) {
+  const invalid = (error: string, code: string) => ({ success: false, error, code }) as const;
+  const originalDestination = category?.destination ?? 'reports';
+  if (input.expectedDestination !== undefined && input.expectedDestination !== originalDestination)
+    return invalid('Category destination changed', 'INVALID_DESTINATION');
+  const preset = category?.preset;
+  const rule = fieldRule(category, 'rating');
+  const error = ratingError(input.rating, legacyWidget && rule === 'required' ? 'optional' : rule);
+  if (error)
+    return invalid(
+      error === 'required'
+        ? 'Rating required'
+        : error === 'hidden'
+          ? 'Rating disabled'
+          : 'Expected one to five stars',
+      'INVALID_RATING'
+    );
+  const rating = isRating(input.rating) ? input.rating : undefined;
+  const description = input.description?.trim();
+  if (preset === 'feedback' && !description)
+    return invalid('Message required', 'INVALID_DESCRIPTION');
+  const title = submissionTitle(preset ?? 'bug-report', input);
+  if (!title || (input.title !== undefined && input.title.trim().length < 4))
+    return invalid('Title must be at least 4 characters', 'INVALID_TITLE');
+  return { success: true, value: { title, rating, originalDestination } } as const;
+}
+
 export function normalizeCategorySubmission(
   category: CategoryItem | undefined,
   data: IntakeFields,
-  hasMedia: boolean
+  hasMedia: boolean,
+  legacyWidget = false
 ) {
-  if (
-    data.expectedDestination &&
-    data.expectedDestination !== (category?.destination ?? 'reports')
-  ) {
-    return {
-      success: false,
-      code: 'CATEGORY_CHANGED',
-      error: 'The category destination changed.',
-    } as const;
-  }
-  if (ratingError(data.rating, fieldRule(category, 'rating'))) {
-    return { success: false, code: 'INVALID_RATING', error: 'Select a valid rating' } as const;
-  }
+  const validated = validateSubmission(category, data, legacyWidget);
+  if (!validated.success) return validated;
   const fields: Record<CategoryField, boolean> = {
     title: !!data.title?.trim(),
     description: !!data.description?.trim(),
@@ -57,7 +78,10 @@ export function normalizeCategorySubmission(
   };
   for (const field of Object.keys(fields) as CategoryField[]) {
     const rule = fieldRule(category, field);
-    if ((rule === 'required' && !fields[field]) || (rule === 'hidden' && fields[field])) {
+    if (
+      (!legacyWidget && rule === 'required' && !fields[field]) ||
+      (rule === 'hidden' && fields[field])
+    ) {
       return {
         success: false,
         code: 'INVALID_CATEGORY_FIELD',
@@ -65,20 +89,19 @@ export function normalizeCategorySubmission(
       } as const;
     }
   }
-  if (data.title !== undefined && (data.title.trim().length < 4 || data.title.length > 200)) {
+  if (data.title && data.title.length > 200) {
     return {
       success: false,
       code: 'INVALID_TITLE',
       error: 'Title must be between 4 and 200 characters',
     } as const;
   }
-  const diagnostics = category?.diagnostics === true;
-  const title = submissionTitle(category?.preset ?? 'bug-report', data);
+  const diagnostics = category?.diagnostics ?? true;
   const annotations = data.annotations;
   return {
     success: true,
     value: {
-      title,
+      ...validated.value,
       metadata: diagnostics ? data.metadata : { timestamp: new Date().toISOString() },
       annotations:
         !diagnostics && annotations?.pageMarks
