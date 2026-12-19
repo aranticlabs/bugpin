@@ -1,33 +1,8 @@
 import type { LocaleCode } from '@shared/types';
-import type { WidgetCatalog, WidgetCatalogKey } from './catalog.js';
-import en from './locales/en.js';
-import de from './locales/de.js';
-import fr from './locales/fr.js';
-import nl from './locales/nl.js';
-import es from './locales/es.js';
-import it from './locales/it.js';
-import ja from './locales/ja.js';
-import ptBR from './locales/pt-BR.js';
-import zh from './locales/zh.js';
+import type { WidgetCatalogKey } from './catalog.js';
+import catalogs from './catalogs.js';
 import { normalizeLocale } from './normalize.js';
 import { resolveLiveSwitch } from './detect.js';
-
-type EnCatalog = WidgetCatalog;
-type LocaleCatalog = WidgetCatalog | Partial<WidgetCatalog>;
-
-const catalogs: Record<LocaleCode, LocaleCatalog> = {
-  en,
-  de,
-  fr,
-  nl,
-  es,
-  it,
-  ja,
-  'pt-BR': ptBR,
-  zh,
-};
-
-const enCatalog: EnCatalog = en;
 
 type LocaleListener = (locale: LocaleCode) => void;
 
@@ -46,7 +21,7 @@ function interpolate(template: string, vars?: Record<string, string | number>): 
 
 export function t(key: WidgetCatalogKey, vars?: Record<string, string | number>): string {
   const active = catalogs[activeLocale];
-  const raw = active[key] ?? enCatalog[key] ?? key;
+  const raw = active[key] ?? catalogs.en[key] ?? key;
   return interpolate(raw, vars);
 }
 

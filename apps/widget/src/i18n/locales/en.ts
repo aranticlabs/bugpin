@@ -1,6 +1,11 @@
 const en = {
   'tooltip.launcher': 'Found a bug?',
 
+  'launcher.quickActions': 'Quick actions',
+  'launcher.closeMenu': 'Close menu',
+  'launcher.report': 'Report',
+  'launcher.recording': 'Recording',
+
   'aria.launcher': 'Report Bug',
   'aria.close': 'Close',
 

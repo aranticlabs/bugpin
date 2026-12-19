@@ -1,10 +1,37 @@
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath, runnerImport, type Plugin } from 'vite';
+import type catalogs from './src/i18n/catalogs.ts';
 import preact from '@preact/preset-vite';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
+// Ship the translation keys once. Read the typed catalogs on each rebuild so watch
+// mode picks up edits, even when a translator reorders entries in one language.
+function compactCatalogs(): Plugin {
+  const entry = normalizePath(path.resolve(import.meta.dirname, 'src/i18n/catalogs.ts'));
+  return {
+    name: 'bugpin-compact-catalogs',
+    apply: 'build',
+    async load(id) {
+      if (id !== entry) return;
+      const { module, dependencies } = await runnerImport<{ default: typeof catalogs }>(id);
+      for (const file of dependencies) this.addWatchFile(file);
+      const keys = Object.keys(module.default.en) as (keyof typeof catalogs.en)[];
+      const rows = Object.entries(module.default).map(([locale, catalog]) => [
+        locale,
+        keys.map((key) => catalog[key]),
+      ]);
+      return `
+        const keys = ${JSON.stringify(keys)};
+        export default Object.fromEntries(${JSON.stringify(rows)}.map(([locale, values]) => [
+          locale, Object.fromEntries(keys.map((key, index) => [key, values[index]]))
+        ]));
+      `;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [preact(), tailwindcss()],
+  plugins: [preact(), tailwindcss(), compactCatalogs()],
   root: '.',
   resolve: {
     alias: {

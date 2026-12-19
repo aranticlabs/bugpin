@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const es: WidgetCatalog = {
   'tooltip.launcher': '¿Has encontrado un error?',
 
+  'launcher.quickActions': 'Acciones rápidas',
+  'launcher.closeMenu': 'Cerrar menú',
+  'launcher.report': 'Informar',
+  'launcher.recording': 'Grabación',
+
   'aria.launcher': 'Informar de un error',
   'aria.close': 'Cerrar',
 

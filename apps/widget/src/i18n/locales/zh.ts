@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const zh: WidgetCatalog = {
   'tooltip.launcher': '发现缺陷了？',
 
+  'launcher.quickActions': '快捷操作',
+  'launcher.closeMenu': '关闭菜单',
+  'launcher.report': '报告',
+  'launcher.recording': '录屏',
+
   'aria.launcher': '报告缺陷',
   'aria.close': '关闭',
 
