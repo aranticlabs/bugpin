@@ -2,11 +2,13 @@ import { Link, useLocation, useMatch } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { api } from '../api/client';
+import { readReportOrigin } from '../lib/reportOrigin';
 import { useAuth } from '../contexts/AuthContext';
 import type { ProjectSummary, Report } from '@shared/types';
 
 function sectionTitle(pathname: string): string {
   if (pathname === '/') return 'Dashboard';
+  if (pathname.startsWith('/feedback')) return 'Feedback';
   if (pathname.startsWith('/reports')) return 'Reports';
   if (pathname.startsWith('/projects')) return 'Projects';
   return 'BugPin';
@@ -32,7 +34,7 @@ function Crumbs({ parent, current }: { parent: { label: string; to: string }; cu
 // Reads the same query keys the detail pages use, so the names come from their cache.
 export function PageBreadcrumb() {
   const { canLoadData } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const projectMatch = useMatch('/projects/:id');
   const reportMatch = useMatch('/reports/:id');
   const projectId = projectMatch?.params.id;
@@ -59,9 +61,12 @@ export function PageBreadcrumb() {
     );
   }
   if (reportId) {
-    return (
-      <Crumbs parent={{ label: 'Reports', to: '/reports' }} current={reportData?.report?.title} />
-    );
+    const origin = readReportOrigin(state);
+    const parent =
+      origin.path.split('?')[0] === '/feedback'
+        ? { label: 'Feedback', to: origin.path }
+        : { label: 'Reports', to: '/reports' };
+    return <Crumbs parent={parent} current={reportData?.report?.title} />;
   }
   return <h1 className="text-sm font-medium">{sectionTitle(pathname)}</h1>;
 }

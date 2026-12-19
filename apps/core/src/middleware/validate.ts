@@ -1052,6 +1052,29 @@ export const schemas = {
   apiAccess: z.object({ enabled: z.boolean() }),
 
   dashboardOverview: dashboardQuery,
+  feedbackOverview: dashboardQuery.safeExtend({
+    categoryId: z.string().min(1).max(100).optional(),
+    source: z.enum(['widget', 'manual', 'portal']).optional(),
+    invitation: z.enum(['prompted', 'voluntary']).optional(),
+    promptId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
+    promptProjectId: z.string().min(1).max(100).optional(),
+  }),
+  feedbackSubmissions: z.object({
+    projectId: z.string().min(1).max(100).optional(),
+    tab: z.enum(['feedback', 'ratings', 'features']).default('feedback'),
+    page: z.coerce.number().int().min(1).max(10000000).default(1),
+    includePromoted: z
+      .enum(['true', 'false'])
+      .transform((v) => v === 'true')
+      .default(false),
+    onlyNew: z
+      .enum(['true', 'false'])
+      .transform((v) => v === 'true')
+      .default(false),
+  }),
 
   dashboardTeam: z.object({
     period: z.enum(TEAM_PERIODS).optional().default('30d'),
