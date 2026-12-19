@@ -133,3 +133,37 @@ it('re-adds a global category with its shared preset and trims translated fields
     translations: { de: { label: 'Anfrage' } },
   });
 });
+
+it('offers only compatible missing defaults and preserves their IDs and preset locks', async () => {
+  const user = userEvent.setup();
+  const api = mockSettingsServer();
+  const categories = defaultCategorySettings();
+  const question = categories.categories.pop()!;
+  categories.categories.pop();
+  const builtinCategories = [...categories.categories, question];
+  server.use(
+    http.get('/api/v2/settings/categories', () =>
+      HttpResponse.json({ categories, builtinCategories, lockedIds: ['question'] })
+    )
+  );
+  renderWithProviders(<CategoriesTab />);
+  await user.click(await screen.findByRole('button', { name: 'Add from defaults' }));
+  expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+  await user.click(screen.getByRole('menuitem', { name: 'Question' }));
+  expect(screen.queryByRole('button', { name: 'Add from defaults' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Edit Question' }));
+  expect(screen.getByRole('combobox', { name: 'Form preset' })).toBeDisabled();
+  expect(screen.getByRole('switch', { name: 'Public' })).not.toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: /save changes/i }));
+  await waitFor(() =>
+    expect(api.puts).toEqual([
+      {
+        categories: {
+          categories: [...categories.categories, question],
+          defaultCategoryId: 'bug-report',
+        },
+      },
+    ])
+  );
+});

@@ -3,6 +3,8 @@ import { Hono } from 'hono';
 import {
   categoryForm,
   defaultCategorySettings,
+  localizeCategory,
+  SUPPORTED_LOCALES,
   type CategoryItem,
   type Project,
 } from '@shared/types';
@@ -121,7 +123,6 @@ it('rejects invalid defaults, duplicate and reserved IDs, malformed translations
     { color: 'invalid' },
     { icon: 'invalid' },
     { translations: { xx: { label: 'Example' } } },
-    { translations: { de: { label: ' ' } } },
     { fields: { ...bug.fields, title: 'optional' } },
     { fields: { ...bug.fields, email: undefined } },
     { destination: 'archive' },
@@ -131,6 +132,13 @@ it('rejects invalid defaults, duplicate and reserved IDs, malformed translations
       categories: [{ ...bug, ...change }, ...categories.categories.slice(1)],
     };
     expect((await write('/settings', { categories: changed })).status).toBe(400);
+  }
+  for (const field of ['label', 'description']) {
+    const changed = structuredClone(categories);
+    changed.categories[0]!.translations = { de: { [field]: '   ' } };
+    const response = await write('/settings', { categories: changed });
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain(`Enter a translated ${field} or omit it`);
   }
   expect(
     (await write('/settings', { categories: { ...categories, defaultCategoryId: 'missing' } }))
@@ -355,7 +363,7 @@ it('keeps legacy intake uncategorized when the bug preset conflicts with the sto
   expect(categoriesRepo.lockedPreset('bug-report')).toBe('custom');
 });
 
-it('preserves the shared preset across two custom lists after global removal', async () => {
+it('releases a shared preset after the other custom project is deleted', async () => {
   const second = await projectsRepo.create({ name: 'Second' });
   const local = defaultCategorySettings();
   Result.unwrap(await categoriesService.saveProject(project.id, local));
@@ -365,5 +373,104 @@ it('preserves the shared preset across two custom lists after global removal', a
   const path = `/projects/${project.id}/categories`;
   expect((await write(path, feedbackQuestion())).status).toBe(409);
   await projectsRepo.delete(second.id);
-  expect((await write(path, feedbackQuestion())).status).toBe(409);
+  expect((await write(path, feedbackQuestion())).status).toBe(200);
+});
+
+it('ignores deleted copies for editing and intake but reserves their IDs and submission locks', async () => {
+  const other = await projectsRepo.create({ name: 'Other' });
+  const local = defaultCategorySettings();
+  const extra = { ...local.categories[4]!, id: 'private-question' };
+  local.categories.push(extra);
+  Result.unwrap(await categoriesService.saveProject(project.id, local));
+  const first = await stored();
+  await reportsRepo.delete(first.id);
+  const conflict = await write('/settings', { categories: feedbackQuestion() });
+  expect(conflict.status).toBe(409);
+  expect(await conflict.text()).toContain(project.name);
+  expect((await write(`/projects/${project.id}`, undefined, 'DELETE')).status).toBe(200);
+  const bundle = await categoriesService.getAllForClient();
+  expect(bundle.customProjectIds).toEqual([]);
+  expect(bundle.lockedIds).toEqual(['bug-report']);
+  const changed = feedbackQuestion();
+  expect((await write('/settings', { categories: changed })).status).toBe(200);
+  expect(
+    Result.unwrap(await categoriesService.select(other.id, 'question', 'manual'))?.preset
+  ).toBe('feedback');
+  changed.categories[0]!.preset = 'custom';
+  expect((await write('/settings', { categories: changed })).status).toBe(409);
+  const reused = feedbackQuestion();
+  reused.categories.push(extra);
+  expect((await write('/settings', { categories: reused })).status).toBe(400);
+  expect((await write(`/projects/${other.id}/categories`, reused)).status).toBe(400);
+});
+
+it('restores built-ins globally with translations while keeping the chosen public default', async () => {
+  const settings = defaultCategorySettings();
+  const bug = settings.categories.shift()!;
+  const question = settings.categories.pop()!;
+  settings.categories[0]!.public = true;
+  settings.defaultCategoryId = 'feature-request';
+  Result.unwrap(await settingsService.update({ categories: settings }));
+  const withRemoved = structuredClone(settings);
+  withRemoved.categories.push(question);
+  expect((await write(`/projects/${project.id}/categories`, withRemoved)).status).toBe(400);
+  const bundle = await categoriesService.getAllForClient();
+  for (const original of [bug, question]) {
+    const restored = bundle.builtinCategories.find((item) => item.id === original.id)!;
+    expect(restored).toEqual({ ...original, public: false });
+    settings.categories.push(restored);
+  }
+  expect((await write('/settings', { categories: settings })).status).toBe(200);
+  const saved = await categoriesService.getGlobal();
+  expect(saved.defaultCategoryId).toBe('feature-request');
+  expect((await config()).map((item) => item.id)).toEqual(['feature-request']);
+  for (const locale of SUPPORTED_LOCALES) {
+    expect(localizeCategory(saved.categories.at(-1)!, locale)).toEqual(
+      localizeCategory(question, locale)
+    );
+  }
+  expect(localizeCategory(saved.categories.at(-1)!, 'de').label).toBe('Frage');
+});
+
+it('restores a built-in using the shared preset and resolves a retained archive only once', async () => {
+  const changed = feedbackQuestion();
+  Result.unwrap(await settingsService.update({ categories: changed }));
+  Result.unwrap(await categoriesService.saveProject(project.id, changed));
+  const without = defaultCategorySettings();
+  without.categories.pop();
+  Result.unwrap(await settingsService.update({ categories: without }));
+  const shared = await categoriesService.getAllForClient();
+  expect(shared.builtinCategories.find((item) => item.id === 'question')?.preset).toBe('feedback');
+  Result.unwrap(
+    await reportsService.createManual(
+      { projectId: project.id, title: 'Help', description: 'Please help', categoryId: 'question' },
+      admin
+    )
+  );
+  Result.unwrap(await categoriesService.resetProject(project.id));
+  const bundle = await categoriesService.getAllForClient();
+  expect(bundle.lockedIds).toContain('question');
+  expect(bundle.projectCategories[project.id]?.categories.at(-1)?.archived).toBe(true);
+  expect((await write('/settings', { categories: defaultCategorySettings() })).status).toBe(409);
+  const restored = bundle.builtinCategories.find((item) => item.id === 'question')!;
+  expect(restored).toMatchObject({
+    preset: 'feedback',
+    ...categoryForm('feedback'),
+    public: false,
+  });
+  without.categories.push(restored);
+  Result.unwrap(await settingsService.update({ categories: without }));
+  const effective = await categoriesService.resolve(project.id);
+  expect(effective.categories.filter((item) => item.id === 'question')).toEqual([restored]);
+  Result.unwrap(await categoriesService.saveProject(project.id, effective));
+});
+
+it('does not offer a built-in when the stored lock and project disagree', async () => {
+  const settings = defaultCategorySettings();
+  Result.unwrap(await categoriesService.saveProject(project.id, settings));
+  settings.categories.pop();
+  Result.unwrap(await settingsService.update({ categories: settings }));
+  categoriesRepo.lockPreset('question', 'feedback');
+  const bundle = await categoriesService.getAllForClient();
+  expect(bundle.builtinCategories.some((item) => item.id === 'question')).toBe(false);
 });

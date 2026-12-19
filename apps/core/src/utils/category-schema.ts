@@ -11,17 +11,19 @@ const id = z
   .string()
   .regex(WORKFLOW_ID_PATTERN)
   .refine((value) => value !== 'uncategorized', 'Reserved category ID');
-const label = z.string().trim().min(1).max(60);
+const label = z.string().trim().max(60);
 const description = z.string().trim().max(200);
 const translation = z.strictObject({
-  label: label.optional(),
-  description: description.min(1).optional(),
+  label: label.min(1, 'Enter a translated label or omit it to use the fallback.').optional(),
+  description: description
+    .min(1, 'Enter a translated description or omit it to use the fallback.')
+    .optional(),
 });
 const locales = SUPPORTED_LOCALES.filter((locale) => locale !== 'en');
 const category = z
   .strictObject({
     id,
-    label,
+    label: label.min(1, 'Enter an English category label.'),
     description,
     public: z.boolean(),
     archived: z.boolean().optional(),
