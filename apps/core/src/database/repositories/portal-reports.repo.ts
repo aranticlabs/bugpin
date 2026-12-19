@@ -1,7 +1,9 @@
+import { categoriesRepo } from './categories.repo.js';
 import { getDb, transaction } from '../database.js';
 import type {
   FileType,
   MessageAuthorKind,
+  ReportCategories,
   ReportAnnotations,
   ReportPriority,
   ReportStatus,
@@ -101,6 +103,7 @@ interface DetailRow extends SummaryRow {
 }
 
 interface ProjectRow {
+  categories: string | null;
   id: string;
   name: string;
   allowNewReports: number | null;
@@ -192,27 +195,33 @@ export const portalReportsRepo = {
     return row ? { ...row, settings: JSON.parse(row.settings) as ProjectSettings } : null;
   },
 
-  insertSubmission(input: {
-    id: string;
-    projectId: string;
-    reporterId: string;
-    title: string;
-    description?: string;
-    email: string;
-    displayName: string;
-    locale: string;
-    assignedTo: string | null;
-    status: ReportStatus;
-    priority: ReportPriority;
-    now: string;
-  }): void {
+  insertSubmission(
+    input: ReportCategories & {
+      id: string;
+      projectId: string;
+      reporterId: string;
+      title: string;
+      description?: string;
+      email: string;
+      displayName: string;
+      locale: string;
+      assignedTo: string | null;
+      status: ReportStatus;
+      priority: ReportPriority;
+      now: string;
+    }
+  ): void {
     getDb().run(
-      `INSERT INTO reports (id, project_id, source, status, priority, title, description,
+      `INSERT INTO reports (category_id, original_category_id, original_category_label, original_category_preset, id, project_id, source, status, priority, title, description,
       original_description, reporter_id, reporter_email, reporter_name, reporter_locale, assigned_to,
       metadata, created_at, updated_at, last_reporter_activity_at, owner_seen_at, board_position)
-      VALUES (?, ?, 'portal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      VALUES (?, ?, ?, ?, ?, ?, 'portal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         (SELECT COALESCE(MIN(board_position), 0) - 1 FROM reports WHERE status = ?))`,
       [
+        input.categoryId ?? null,
+        input.originalCategoryId ?? null,
+        input.originalCategoryLabel ?? null,
+        input.originalCategoryPreset ?? null,
         input.id,
         input.projectId,
         input.status,
@@ -233,6 +242,7 @@ export const portalReportsRepo = {
         input.status,
       ]
     );
+    categoriesRepo.lockPreset(input.originalCategoryId, input.originalCategoryPreset);
   },
 
   projects(scope: PortalScope): ProjectRow[] {
@@ -241,6 +251,7 @@ export const portalReportsRepo = {
       .query<ProjectRow, string[]>(
         `SELECT DISTINCT p.id, p.name,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
+      json_extract(p.settings, '$.categories') AS categories,
       json_extract(p.settings, '$.screenshot.maxImageUploadSizeMb') AS maxImageMb,
       json_extract(p.settings, '$.screenshot.maxVideoUploadSizeMb') AS maxVideoMb
       FROM ${reportTables} WHERE ${where} ORDER BY p.name, p.id`

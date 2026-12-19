@@ -78,7 +78,7 @@ describe('ProjectDetail', () => {
       'Notifications',
       'Reporter Portal',
       'Workflow',
-      'Priorities & Channels',
+      'Report Settings',
       'Integrations',
     ]);
   });

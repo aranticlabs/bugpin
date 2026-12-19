@@ -21,7 +21,7 @@ function prioritiesWithUsage(priorities: Record<string, number>) {
   );
 }
 
-describe('Priorities & Channels settings page', () => {
+describe('Report Settings settings page', () => {
   it('shows priorities and channels on their own page and saves a new channel independently', async () => {
     const user = userEvent.setup();
     const api = mockSettingsServer();
@@ -30,7 +30,7 @@ describe('Priorities & Channels settings page', () => {
     renderWithProviders(<PrioritiesChannels />);
 
     const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Priorities', 'Channels']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Priorities', 'Channels', 'Categories']);
     expect(screen.queryByTestId('workflow-diagram-canvas')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Channels' }));

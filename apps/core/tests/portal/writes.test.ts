@@ -152,6 +152,8 @@ it('creates owner-attributed feedback with original content, safe metadata, defa
   const saved = (await reportsRepo.findById(dto.id))!;
   expect(saved).toMatchObject({
     source: 'portal',
+    categoryId: 'bug-report',
+    originalCategoryLabel: 'Bug Report',
     reporterId,
     reporterEmail: 'owner@example.com',
     reporterName: 'Owner display',
@@ -877,4 +879,17 @@ it('refuses a third concurrent upload from one reporter and frees slots when upl
   }
   for (const upload of held) expect((await upload.response).status).toBe(400);
   expect((await submit()).status).toBe(201);
+});
+
+it('rejects explicit internal, archived and unknown categories in the portal', async () => {
+  const { categories } = await settingsRepo.getAll();
+  categories.categories[1]!.public = true;
+  categories.categories[1]!.archived = true;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  for (const categoryId of ['rating', 'feature-request', 'unknown']) {
+    const response = await submit({ categoryId });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'INVALID_CATEGORY' });
+  }
+  expect((await submit({ categoryId: 'bug-report' })).status).toBe(201);
 });

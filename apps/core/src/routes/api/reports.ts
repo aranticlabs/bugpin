@@ -174,6 +174,7 @@ reports.post('/', authorize(['admin', 'editor']), async (c) => {
       reporterEmail: validation.data.reporterEmail || undefined,
       url: validation.data.url || undefined,
       channel: validation.data.channel,
+      categoryId: validation.data.categoryId,
       files: parsedFiles,
     },
     user.id

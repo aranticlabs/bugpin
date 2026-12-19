@@ -1,3 +1,4 @@
+import { publicCategories, type CategorySettings } from '@shared/categories';
 import {
   portalReportsRepo,
   type ListRow,
@@ -277,6 +278,14 @@ export const portalReportsService = {
       portalReportsRepo.projects(scope).map((project) => ({
         id: project.id,
         name: project.name,
+        categories:
+          scope.kind === 'reporter' && project.allowNewReports === 1
+            ? publicCategories(
+                project.categories
+                  ? (JSON.parse(project.categories) as CategorySettings)
+                  : settings.categories
+              )
+            : undefined,
         allowNewReports: scope.kind === 'reporter' && project.allowNewReports === 1,
         maxImageMb: project.maxImageMb ?? settings.screenshot.maxImageUploadSizeMb,
         maxVideoMb: project.maxVideoMb ?? settings.screenshot.maxVideoUploadSizeMb,

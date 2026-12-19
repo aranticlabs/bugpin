@@ -1,6 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { z, ZodSchema } from 'zod';
 import { isValidHexColor, isValidUrl, normalizeUrl } from '../utils/validators.js';
+import { categorySettingsSchema } from '../utils/category-schema.js';
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
 import { EMAIL_LEGAL_FOOTER_MAX_LENGTH } from '@shared/email-content';
 import { reporterPortalLimitsSchema } from '../utils/reporter-portal-limits.js';
@@ -555,6 +556,7 @@ export const schemas = {
   updateProjectWorkflow: workflowSettingsSchema,
   updateProjectPriorities: prioritySettingsSchema,
   updateProjectChannels: channelSettingsSchema,
+  updateProjectCategories: categorySettingsSchema,
   reporterActivitySeen: z
     .object({ lastReporterActivityAt: z.string().datetime({ offset: true }) })
     .strict(),
@@ -630,7 +632,7 @@ export const schemas = {
   // Create project request
   createProject: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-    // Custom workflow, priorities, and channels go through their dedicated endpoints.
+    // Workflow and report settings have dedicated endpoints.
     settings: z
       .looseObject({
         screenshot: z.looseObject(liveAnnotationScreenshotFields).nullish(),
@@ -643,9 +645,12 @@ export const schemas = {
           !('workflow' in settings) &&
           !('workflowLayout' in settings) &&
           !('priorities' in settings) &&
-          !('channels' in settings),
+          !('channels' in settings) &&
+          !('categories' in settings) &&
+          !('archivedCategories' in settings),
         {
-          message: 'Set custom workflow, priorities, or channels after creating the project',
+          message:
+            'Set custom workflow, priorities, channels or categories after creating the project',
         }
       )
       .optional(),
@@ -706,6 +711,7 @@ export const schemas = {
       .transform((value) => (typeof value === 'string' ? normalizeUrl(value) : value))
       .refine((value) => !value || isValidUrl(value), 'Invalid URL'),
     channel: workflowIdSchema.optional(),
+    categoryId: workflowIdSchema.optional(),
   }),
 
   // Create webhook request
@@ -888,6 +894,7 @@ export const schemas = {
       workflow: workflowSettingsSchema.optional(),
       priorities: prioritySettingsSchema.optional(),
       channels: channelSettingsSchema.optional(),
+      categories: categorySettingsSchema.optional(),
       widgetLauncherButton: widgetLauncherButtonGlobalSchema.optional(),
       smtpEnabled: z.boolean().optional(),
       smtpConfig: z

@@ -290,6 +290,31 @@ it('takes its snapshot before bootstrap writes and leaves existing rows and FTS 
   ]) {
     expect(db.query(`SELECT * FROM ${table}`).all()).toEqual([]);
   }
+  expect(
+    db
+      .query(
+        'SELECT category_id, original_category_id, original_category_label, original_category_preset FROM reports'
+      )
+      .all()
+  ).toEqual([
+    {
+      category_id: null,
+      original_category_id: null,
+      original_category_label: null,
+      original_category_preset: null,
+    },
+    {
+      category_id: null,
+      original_category_id: null,
+      original_category_label: null,
+      original_category_preset: null,
+    },
+  ]);
+  expect(
+    (await settingsRepo.getAll()).categories.categories
+      .filter((item) => item.public)
+      .map((item) => item.id)
+  ).toEqual(['bug-report']);
   expect((await reportsRepo.findById('first'))?.originalDescriptionBackfilled).toBe(true);
   const upgraded = schema(db);
   await initSchema();
@@ -482,4 +507,32 @@ it('accepts ownership and moderation history with a nullable staff author', asyn
       "INSERT INTO report_history (id, report_id, action) VALUES ('invalid', 'report', 'invalid')"
     )
   ).toThrow();
+});
+
+it('does not accept category columns as proof of the workflow schema', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  const name = '022_custom_workflow_fields.sql';
+  db.run('DELETE FROM migrations WHERE name = ?', [name]);
+  db.exec('ALTER TABLE reports RENAME COLUMN priority TO unexpected_priority');
+  const before = schema(db);
+  expect(() => new MigrationRunner(db, config.migrationsDir).run()).toThrow();
+  expect(db.query('SELECT name FROM migrations WHERE name = ?').get(name)).toBeNull();
+  expect(schema(db)).toEqual(before);
+});
+
+it('rejects an incomplete preset lock table when recording category support', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  const name = '026_report_categories.sql';
+  db.run('DELETE FROM migrations WHERE name = ?', [name]);
+  db.exec(
+    'DROP TABLE category_preset_locks; CREATE TABLE category_preset_locks (id TEXT, preset TEXT)'
+  );
+  expect(() => new MigrationRunner(db, config.migrationsDir).run()).toThrow('expected schema');
+  expect(db.query('SELECT name FROM migrations WHERE name = ?').get(name)).toBeNull();
 });

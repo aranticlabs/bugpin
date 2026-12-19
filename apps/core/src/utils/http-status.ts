@@ -12,6 +12,7 @@ export function errorStatus(
       'WORKFLOW_NOT_CUSTOM',
       'PRIORITY_ITEM_IN_USE',
       'CHANNEL_ITEM_IN_USE',
+      'CATEGORY_ITEM_IN_USE',
     ].includes(code)
   )
     return 409;

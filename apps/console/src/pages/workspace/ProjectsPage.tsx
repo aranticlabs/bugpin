@@ -390,6 +390,8 @@ export function ProjectsPage() {
     onSuccess: (results) => {
       refreshProjects();
       refreshLicense();
+      void queryClient.invalidateQueries({ queryKey: ['settings', 'categories'] });
+      void queryClient.invalidateQueries({ queryKey: ['project-categories'] });
       setDeleteTargets(null);
       setDeleteConfirmation('');
       setSelectedIds(new Set());

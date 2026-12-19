@@ -62,6 +62,44 @@ function schemaMatches(db: Database, sql: string): boolean {
     });
 }
 
+const CATEGORY_COLUMNS = [
+  'category_id',
+  'original_category_id',
+  'original_category_label',
+  'original_category_preset',
+];
+
+// SQLite appends ALTER TABLE additions immediately before the closing parenthesis.
+const REPORTS_CATEGORY_SCHEMA = REPORTS_SCHEMA.trim().replace(
+  /\);$/,
+  `, ${CATEGORY_COLUMNS.map((column) => column + ' TEXT').join(', ')});`
+);
+
+function hasCategorySchema(db: Database): boolean {
+  const locks = db
+    .query<{ matched: number }, []>(
+      `SELECT count(*) AS matched FROM pragma_table_info('category_preset_locks')
+     WHERE type = 'TEXT' AND "notnull" = 1
+       AND ((name = 'id' AND pk = 1) OR (name = 'preset' AND pk = 0))`
+    )
+    .get();
+  return (
+    locks?.matched === 2 &&
+    CATEGORY_COLUMNS.every((column) =>
+      db
+        .query(
+          `SELECT 1 FROM pragma_table_info('reports')
+        WHERE name = ? AND type = 'TEXT' AND "notnull" = 0 AND dflt_value IS NULL`
+        )
+        .get(column)
+    )
+  );
+}
+
+function hasWorkflowSchema(db: Database): boolean {
+  return schemaMatches(db, REPORTS_SCHEMA) || schemaMatches(db, REPORTS_CATEGORY_SCHEMA);
+}
+
 function copyColumns(db: Database, table: string): Record<string, string> {
   return Object.fromEntries(
     db
@@ -159,10 +197,10 @@ const migrations: Record<string, Migration> = {
   },
   '015_rebuild_reports_for_portal.sql': {
     isSatisfied: (db) =>
-      (schemaMatches(db, REPORTS_PORTAL_SCHEMA) || schemaMatches(db, REPORTS_SCHEMA)) &&
+      (schemaMatches(db, REPORTS_PORTAL_SCHEMA) || hasWorkflowSchema(db)) &&
       schemaMatches(db, REPORT_PORTAL_INDEXES),
     apply: (db, sql) => {
-      if (!schemaMatches(db, REPORTS_PORTAL_SCHEMA) && !schemaMatches(db, REPORTS_SCHEMA)) {
+      if (!schemaMatches(db, REPORTS_PORTAL_SCHEMA) && !hasWorkflowSchema(db)) {
         rebuildTable(
           db,
           'reports',
@@ -236,12 +274,16 @@ const migrations: Record<string, Migration> = {
     apply: (db) => rewriteRelativePaths(db, false),
   },
   '022_custom_workflow_fields.sql': {
-    isSatisfied: (db) => schemaMatches(db, REPORTS_SCHEMA),
+    isSatisfied: hasWorkflowSchema,
     apply: (db, sql) => {
-      if (!schemaMatches(db, REPORTS_SCHEMA)) {
+      if (!hasWorkflowSchema(db)) {
         rebuildTable(db, 'reports', sql, copyColumns(db, 'reports'), 'reports_fts');
       }
     },
+  },
+  '026_report_categories.sql': {
+    isSatisfied: hasCategorySchema,
+    apply: addMissingColumns,
   },
 };
 

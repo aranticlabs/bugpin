@@ -4,6 +4,7 @@ import { reportsRepo } from '../database/repositories/reports.repo.js';
 import { reportHistoryRepo } from '../database/repositories/report-history.repo.js';
 import { reportersRepo } from '../database/repositories/reporters.repo.js';
 import type { CreateFileData } from '../database/repositories/interfaces.js';
+import { categoriesService, submissionCategory } from './categories.service.js';
 import { portalReportsService } from './portal-reports.service.js';
 import { settingsCacheService } from './settings-cache.service.js';
 import { uploadQuotaService } from './upload-quota.service.js';
@@ -149,6 +150,12 @@ export const portalSubmissionsService = {
       // between reading them and inserting the report.
       const result = await runSettingsWrite(async () => {
         settings = await settingsCacheService.getAll();
+        const selection = await categoriesService.select(
+          projectId,
+          parsed.data.categoryId,
+          'portal'
+        );
+        if (!selection.success) return selection;
         return portalReportsRepo.transaction((): Result<void> => {
           const currentAuthor = reportersRepo.findById(reporterId);
           if (!currentAuthor || currentAuthor.suspendedAt)
@@ -192,6 +199,7 @@ export const portalSubmissionsService = {
             ? normalizePrioritySettings(current.settings.priorities)
             : settings.priorities;
           portalReportsRepo.insertSubmission({
+            ...submissionCategory(selection.value),
             id,
             projectId,
             reporterId,

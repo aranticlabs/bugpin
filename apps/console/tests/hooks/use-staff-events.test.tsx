@@ -116,6 +116,10 @@ describe('useStaffEvents', () => {
 
   it.each([
     ['priorities.updated', [['settings', 'priorities'], ['project-priorities'], ['reports']]],
+    [
+      'categories.updated',
+      [['settings', 'categories'], ['project-categories'], ['reports'], ['dashboard']],
+    ],
     ['channels.updated', [['settings', 'channels'], ['project-channels'], ['reports']]],
   ])('refreshes the data behind a %s hint', (type, queryKeys) => {
     vi.stubGlobal('EventSource', TestEventSource);
