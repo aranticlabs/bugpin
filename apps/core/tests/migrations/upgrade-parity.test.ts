@@ -230,6 +230,9 @@ it('takes its snapshot before bootstrap writes and leaves existing rows and FTS 
   const messageTimes = spyOn(gamificationRepo, 'listReporterMessageTimes').mockReturnValue(
     legacyMessageTimes
   );
+  db.exec(
+    'CREATE TEMP VIEW actionable_reports AS SELECT *, created_at AS intake_at, NULL AS promoted_at FROM reports'
+  );
   let xp: Awaited<ReturnType<typeof gamificationService.getPersonal>>;
   try {
     xp = await gamificationService.getPersonal(
@@ -238,6 +241,7 @@ it('takes its snapshot before bootstrap writes and leaves existing rows and FTS 
       now
     );
   } finally {
+    db.exec('DROP VIEW temp.actionable_reports');
     messageTimes.mockRestore();
   }
   if (!xp.success || !xp.value) throw new Error('XP fixture must be active');
@@ -290,6 +294,31 @@ it('takes its snapshot before bootstrap writes and leaves existing rows and FTS 
   ]) {
     expect(db.query(`SELECT * FROM ${table}`).all()).toEqual([]);
   }
+  expect(
+    db
+      .query(
+        'SELECT category_id, original_category_id, original_category_label, original_category_preset FROM reports'
+      )
+      .all()
+  ).toEqual([
+    {
+      category_id: null,
+      original_category_id: null,
+      original_category_label: null,
+      original_category_preset: null,
+    },
+    {
+      category_id: null,
+      original_category_id: null,
+      original_category_label: null,
+      original_category_preset: null,
+    },
+  ]);
+  expect(
+    (await settingsRepo.getAll()).categories.categories
+      .filter((item) => item.public)
+      .map((item) => item.id)
+  ).toEqual(['bug-report']);
   expect((await reportsRepo.findById('first'))?.originalDescriptionBackfilled).toBe(true);
   const upgraded = schema(db);
   await initSchema();
@@ -482,4 +511,145 @@ it('accepts ownership and moderation history with a nullable staff author', asyn
       "INSERT INTO report_history (id, report_id, action) VALUES ('invalid', 'report', 'invalid')"
     )
   ).toThrow();
+});
+
+it('does not accept category columns as proof of the workflow schema', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  const name = '022_custom_workflow_fields.sql';
+  db.run('DELETE FROM migrations WHERE name = ?', [name]);
+  db.exec('ALTER TABLE reports RENAME COLUMN priority TO unexpected_priority');
+  const before = schema(db);
+  expect(() => new MigrationRunner(db, config.migrationsDir).run()).toThrow();
+  expect(db.query('SELECT name FROM migrations WHERE name = ?').get(name)).toBeNull();
+  expect(schema(db)).toEqual(before);
+});
+
+it('rejects an incomplete preset lock table when recording category support', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  const name = '026_report_categories.sql';
+  db.run('DELETE FROM migrations WHERE name = ?', [name]);
+  db.exec(
+    'DROP TABLE category_preset_locks; CREATE TABLE category_preset_locks (id TEXT, preset TEXT)'
+  );
+  expect(() => new MigrationRunner(db, config.migrationsDir).run()).toThrow('expected schema');
+  expect(db.query('SELECT name FROM migrations WHERE name = ?').get(name)).toBeNull();
+});
+
+it('preserves current and original categories, rowids and search when adding ratings', async () => {
+  await initDatabase();
+  await initSchema();
+  const db = getDb();
+  db.exec(`ALTER TABLE reports ADD COLUMN category_id TEXT;
+    ALTER TABLE reports ADD COLUMN original_category_id TEXT;
+    ALTER TABLE reports ADD COLUMN original_category_label TEXT;
+    ALTER TABLE reports ADD COLUMN original_category_preset TEXT;
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix) VALUES ('project', 'Project', 'hash', 'prefix');
+    INSERT INTO reports (rowid,id,project_id,title,metadata,category_id,original_category_id,original_category_label,original_category_preset)
+    VALUES (37,'existing','project','Searchable','{}','new','old','Original','custom'),
+           (38,'legacy','project','Uncategorized','{}',NULL,NULL,NULL,NULL);`);
+  const custom = path.join(directory, 'migrations');
+  fs.mkdirSync(custom);
+  const name = '027_submission_lifecycle.sql';
+  fs.copyFileSync(path.join(config.migrationsDir, name), path.join(custom, name));
+  new MigrationRunner(db, custom).run();
+  const report = await reportsRepo.findById('existing');
+  expect(report).toMatchObject({
+    categoryId: 'new',
+    originalCategoryId: 'old',
+    originalCategoryLabel: 'Original',
+    originalCategoryPreset: 'custom',
+    originalDestination: 'reports',
+    intakeAt: report?.createdAt,
+    status: 'open',
+    priority: 'medium',
+  });
+  expect(report?.rating).toBeUndefined();
+  expect(
+    db.query("SELECT rowid FROM reports_fts WHERE reports_fts MATCH 'Searchable'").all()
+  ).toEqual([{ rowid: 37 }]);
+  expect(
+    (await reportsRepo.find({ categoryId: 'uncategorized' })).data.map((row) => row.id)
+  ).toEqual(['legacy']);
+  expect((await reportsRepo.find({ categoryId: 'new', search: 'Searchable' })).total).toBe(1);
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([]);
+});
+
+it('upgrades existing reports through the category and rating migrations in sequence', async () => {
+  const all = config.migrationsDir;
+  const previous = path.join(directory, 'previous');
+  fs.mkdirSync(previous);
+  for (const name of fs.readdirSync(all).filter((file) => file.endsWith('.sql') && file < '026')) {
+    fs.copyFileSync(path.join(all, name), path.join(previous, name));
+  }
+  config.migrationsDir = previous;
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const old = getDb();
+  old.exec(`INSERT INTO projects (id, name, api_key_hash, api_key_prefix)
+    VALUES ('shop', 'Shop', 'hash', 'prefix');
+    INSERT INTO reports (rowid,id,project_id,title,metadata,created_at,status,priority)
+    VALUES (37,'before','shop','Searchable legacy report','{}','2026-01-03T02:00:00.000Z','open','medium');`);
+  expect(
+    old
+      .query("SELECT name FROM pragma_table_info('reports') WHERE name IN ('category_id','rating')")
+      .all()
+  ).toEqual([]);
+  closeDatabase();
+  config.migrationsDir = all;
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  expect(
+    db
+      .query("SELECT name FROM migrations WHERE name LIKE '026_%' OR name LIKE '027_%' ORDER BY id")
+      .all()
+  ).toEqual([{ name: '026_report_categories.sql' }, { name: '027_submission_lifecycle.sql' }]);
+  expect(
+    db
+      .query(
+        "SELECT rowid,category_id,original_category_id,original_destination,rating,intake_at FROM actionable_reports WHERE id='before'"
+      )
+      .get()
+  ).toEqual({
+    rowid: 37,
+    category_id: null,
+    original_category_id: null,
+    original_destination: 'reports',
+    rating: null,
+    intake_at: '2026-01-03T02:00:00.000Z',
+  });
+  expect(
+    db.query("SELECT rowid FROM reports_fts WHERE reports_fts MATCH 'Searchable'").all()
+  ).toEqual([{ rowid: 37 }]);
+  expect((await reportsRepo.find({ categoryId: 'uncategorized' })).total).toBe(1);
+  expect(db.query("SELECT reports_count FROM projects WHERE id='shop'").get()).toEqual({
+    reports_count: 1,
+  });
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([]);
+  expect(db.query('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+  const snapshots = fs.readdirSync(directory).filter((name) => name.endsWith('.bak'));
+  expect(snapshots).toHaveLength(1);
+  const backup = new Database(path.join(directory, snapshots[0]!), { readonly: true });
+  try {
+    expect(backup.query("SELECT rowid FROM reports WHERE id='before'").get()).toEqual({
+      rowid: 37,
+    });
+    expect(
+      backup
+        .query(
+          "SELECT name FROM pragma_table_info('reports') WHERE name IN ('category_id','rating')"
+        )
+        .all()
+    ).toEqual([]);
+  } finally {
+    backup.close();
+  }
 });

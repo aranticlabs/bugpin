@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { formRating } from '../../utils/submission-schema.js';
 import { reportsService } from '../../services/reports.service.js';
 import { workspaceViewsService } from '../../services/workspace-views.service.js';
 import { syncQueueService } from '../../services/integrations/sync-queue.service.js';
@@ -30,6 +31,7 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
 
   const filter = {
     projectId: query.projectId,
+    categoryId: query.categoryId,
     reporterId: query.reporterId,
     reporterActivity: query.reporterActivity as 'new' | undefined,
     source: query.source as ReportSource | undefined,
@@ -110,7 +112,7 @@ reports.post('/', authorize(['admin', 'editor']), async (c) => {
       }
     } else {
       body = Object.fromEntries(
-        Object.entries(formData).filter(
+        Object.entries({ ...formData, rating: formRating(formData.rating) }).filter(
           ([key, value]) => key !== 'files' && !(value instanceof File)
         )
       );
@@ -166,6 +168,9 @@ reports.post('/', authorize(['admin', 'editor']), async (c) => {
     {
       projectId: validation.data.projectId,
       title: validation.data.title,
+      rating: validation.data.rating,
+      categoryId: validation.data.categoryId,
+      submissionId: validation.data.submissionId,
       description: validation.data.description,
       priority: validation.data.priority,
       assignedTo:

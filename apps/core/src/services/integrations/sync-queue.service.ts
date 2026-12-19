@@ -50,7 +50,7 @@ export const syncQueueService = {
     if (!integration) return Result.fail('Integration not found', 'NOT_FOUND');
     for (const id of ids) {
       const report = await reportsRepo.findById(id);
-      if (!report) return Result.fail('Report not found', 'NOT_FOUND');
+      if (!report || report.status === null) return Result.fail('Report not found', 'NOT_FOUND');
       if (report.projectId !== integration.projectId)
         return Result.fail('Integration does not belong to this project', 'PROJECT_MISMATCH');
     }
@@ -247,7 +247,7 @@ export const syncQueueService = {
   async retrySyncForReport(reportId: string): Promise<Result<void>> {
     // Get report
     const report = await reportsRepo.findById(reportId);
-    if (!report) {
+    if (!report || report.status === null) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 

@@ -84,12 +84,12 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         keywords: ['statuses', 'transitions', 'diagram', 'board'],
       },
       {
-        title: 'Priorities & Channels',
+        title: 'Report Settings',
         description:
-          'Report priorities and the sources of manual reports. Projects can use their own.',
+          'Configure categories, priorities and manual intake channels. Projects can use their own.',
         path: '/settings/priorities-channels',
         icon: Tags,
-        keywords: ['priority', 'channel', 'source'],
+        keywords: ['priority', 'channel', 'source', 'category'],
       },
       {
         title: 'Reporter Portal',

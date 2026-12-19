@@ -15,7 +15,7 @@ import { createDefaultHooks } from '../src/types/ee-plugin';
 import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
 import { logger } from '../src/utils/logger';
 import { Result } from '../src/utils/result';
-import type { Report, ReportAnnotations, ScreenshotSettings } from '@shared/types';
+import type { Report, Submission, ReportAnnotations, ScreenshotSettings } from '@shared/types';
 import { pageMarkGroup } from './fixtures/page-marks';
 import { openPortalDatabase } from './portal/helpers';
 
@@ -107,12 +107,12 @@ it('persists resolved annotations before returning the report or triggering inte
   const notifyReporter = spyOn(notificationsService, 'notifyReporterSubmission');
   const webhook = mock(async (_report: Report) => {});
   registerEEHooks({ ...createDefaultHooks(), onReportCreated: webhook });
-  let autoSyncReport: Report | null = null;
+  let autoSyncReport: Submission | null = null;
   const queue = spyOn(syncQueueService, 'enqueue').mockImplementation(async (id) => {
     autoSyncReport = await reportsRepo.findById(id);
     return Result.ok(undefined);
   });
-  const submissions: Result<Report>[] = [];
+  const submissions: Result<Submission>[] = [];
   const create = reportsService.create.bind(reportsService);
   spyOn(reportsService, 'create').mockImplementation(async (input) => {
     const result = await create(input);
@@ -272,12 +272,12 @@ it('keeps and dispatches a submission when the annotation write fails', async ()
   const notifyNewReport = spyOn(notificationsService, 'notifyNewReport');
   const notifyReporter = spyOn(notificationsService, 'notifyReporterSubmission');
   const errorLog = spyOn(logger, 'error');
-  let autoSyncReport: Report | null = null;
+  let autoSyncReport: Submission | null = null;
   const queue = spyOn(syncQueueService, 'enqueue').mockImplementation(async (id) => {
     autoSyncReport = await reportsRepo.findById(id);
     return Result.ok(undefined);
   });
-  const submissions: Result<Report>[] = [];
+  const submissions: Result<Submission>[] = [];
   const create = reportsService.create.bind(reportsService);
   spyOn(reportsService, 'create').mockImplementation(async (input) => {
     const result = await create(input);

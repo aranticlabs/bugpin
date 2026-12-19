@@ -6,7 +6,7 @@ import { isValidEmail } from '../utils/validators.js';
 import { Result } from '../utils/result.js';
 import { normalizeLocale } from '../utils/locale.js';
 import { securePortalBaseUrl, projectPortalUrl } from '../utils/portal-url.js';
-import type { AppSettings, Project, Report } from '@shared/types';
+import type { AppSettings, Project, Report, Submission } from '@shared/types';
 import type { ReporterEmailOptions } from './email.service.js';
 
 export const reporterCorrespondenceService = {
@@ -19,7 +19,11 @@ export const reporterCorrespondenceService = {
     return normalized && isValidEmail(normalized) ? normalized : null;
   },
 
-  staffCopyOptions(report: Report, project: Project, settings: AppSettings): ReporterEmailOptions {
+  staffCopyOptions(
+    report: Submission,
+    project: Project,
+    settings: AppSettings
+  ): ReporterEmailOptions {
     const owner = report.reporterId ? reportersRepo.findById(report.reporterId) : null;
     const options: ReporterEmailOptions = {
       locale: normalizeLocale(owner?.locale ?? report.reporterLocale) ?? 'en',
@@ -38,7 +42,7 @@ export const reporterCorrespondenceService = {
   },
 
   prepare(
-    report: Report,
+    report: Submission,
     project: Project,
     settings: AppSettings,
     source?: 'confirmation' | 'invitation'

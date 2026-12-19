@@ -1,6 +1,8 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { z, ZodSchema } from 'zod';
+import { submissionFields } from '../utils/submission-schema.js';
 import { isValidHexColor, isValidUrl, normalizeUrl } from '../utils/validators.js';
+import { categorySettingsSchema } from '../utils/category-schema.js';
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
 import { EMAIL_LEGAL_FOOTER_MAX_LENGTH } from '@shared/email-content';
 import { reporterPortalLimitsSchema } from '../utils/reporter-portal-limits.js';
@@ -530,6 +532,7 @@ const boardMoveShape = {
         .object({
           projectId: z.string().min(1).max(64).optional(),
           reporterId: z.string().min(1).max(64).optional(),
+          categoryId: submissionFields.categoryId,
           reporterActivity: z.literal('new').optional(),
           status: z.array(workflowIdSchema).max(50).optional(),
           statusCategory: z.enum(STATUS_CATEGORIES).optional(),
@@ -555,6 +558,7 @@ export const schemas = {
   updateProjectWorkflow: workflowSettingsSchema,
   updateProjectPriorities: prioritySettingsSchema,
   updateProjectChannels: channelSettingsSchema,
+  updateProjectCategories: categorySettingsSchema,
   reporterActivitySeen: z
     .object({ lastReporterActivityAt: z.string().datetime({ offset: true }) })
     .strict(),
@@ -576,6 +580,7 @@ export const schemas = {
 
   // Report filter query
   reportFilter: z.object({
+    categoryId: submissionFields.categoryId,
     reporterActivity: z.literal('new').optional(),
     projectId: z.string().optional(),
     reporterId: z.string().min(1).max(64).optional(),
@@ -630,7 +635,7 @@ export const schemas = {
   // Create project request
   createProject: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-    // Custom workflow, priorities, and channels go through their dedicated endpoints.
+    // Workflow and report settings have dedicated endpoints.
     settings: z
       .looseObject({
         screenshot: z.looseObject(liveAnnotationScreenshotFields).nullish(),
@@ -643,9 +648,12 @@ export const schemas = {
           !('workflow' in settings) &&
           !('workflowLayout' in settings) &&
           !('priorities' in settings) &&
-          !('channels' in settings),
+          !('channels' in settings) &&
+          !('categories' in settings) &&
+          !('archivedCategories' in settings),
         {
-          message: 'Set custom workflow, priorities, or channels after creating the project',
+          message:
+            'Set custom workflow, priorities, channels or categories after creating the project',
         }
       )
       .optional(),
@@ -660,6 +668,7 @@ export const schemas = {
 
   // Update report request
   updateReport: z.object({
+    rating: z.never().optional(),
     title: z.string().min(4).max(500).optional(),
     description: z.string().optional(),
     status: workflowIdSchema.optional(),
@@ -680,6 +689,7 @@ export const schemas = {
   bulkUpdateReports: z.object({
     ids: z.array(z.string()).min(1).max(100),
     updates: z.object({
+      rating: z.never().optional(),
       status: workflowIdSchema.optional(),
       priority: workflowIdSchema.optional(),
       assignedTo: z.string().nullable().optional(),
@@ -687,8 +697,9 @@ export const schemas = {
   }),
 
   createManualReport: z.object({
+    ...submissionFields,
     projectId: z.string().min(1, 'Project ID is required'),
-    title: z.string().min(4, 'Title must be at least 4 characters').max(200),
+    title: z.string().min(4, 'Title must be at least 4 characters').max(200).optional(),
     description: z.string().optional(),
     priority: workflowIdSchema.optional(),
     assignedTo: z.string().nullable().optional(),
@@ -888,6 +899,7 @@ export const schemas = {
       workflow: workflowSettingsSchema.optional(),
       priorities: prioritySettingsSchema.optional(),
       channels: channelSettingsSchema.optional(),
+      categories: categorySettingsSchema.optional(),
       widgetLauncherButton: widgetLauncherButtonGlobalSchema.optional(),
       smtpEnabled: z.boolean().optional(),
       smtpConfig: z

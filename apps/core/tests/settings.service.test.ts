@@ -9,6 +9,7 @@ import { DEFAULT_PASSWORD_POLICY } from '../../../packages/shared/src/password-p
 import type { AppSettings } from '../../../packages/shared/src/types';
 import {
   DEFAULT_CHANNEL_SETTINGS,
+  defaultCategorySettings,
   DEFAULT_PRIORITY_SETTINGS,
   DEFAULT_REPORTER_PORTAL_LIMITS,
   DEFAULT_WORKFLOW_SETTINGS,
@@ -37,6 +38,7 @@ function createBaseSettings(): AppSettings {
     workflow: DEFAULT_WORKFLOW_SETTINGS,
     priorities: DEFAULT_PRIORITY_SETTINGS,
     channels: DEFAULT_CHANNEL_SETTINGS,
+    categories: defaultCategorySettings(),
     retentionDays: 90,
     rateLimitPerMinute: 10,
     sessionMaxAgeDays: 7,
