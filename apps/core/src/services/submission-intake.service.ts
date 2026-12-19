@@ -1,7 +1,5 @@
-import { CATEGORY_FIELDS, type CategoryItem, type CategoryField } from '@shared/categories';
-import { fieldRule } from '@shared/category-submission';
-import { submissionTitle } from '@shared/submission-title';
-import { isRating, ratingError } from '@shared/ratings';
+import type { CategoryItem } from '@shared/categories';
+import { validateSubmission } from '@shared/category-submission';
 import {
   getDefaultPriorityId,
   getDefaultStatusId,
@@ -60,63 +58,27 @@ export async function resolveIntake(
 ) {
   const selected = await categoriesService.select(projectId, input.categoryId, source);
   if (!selected.success) return selected;
-  return selectedIntake(selected.value, input, locale, source, files);
+  return selectedIntake(selected.value, input, locale, { source, ...files });
 }
 
 export function selectedIntake(
   category: CategoryItem | undefined,
   input: SubmissionInput,
   locale: LocaleCode = 'en',
-  source: ReportSource,
-  files: SubmissionFiles
+  context: SubmissionFiles & { source: ReportSource },
+  validated = validateSubmission(category, { ...input, reporterLocale: locale }, context)
 ) {
-  const originalDestination = category?.destination ?? 'reports';
-  if (input.expectedDestination !== undefined && input.expectedDestination !== originalDestination)
-    return Result.fail<never>('Category destination changed', 'INVALID_DESTINATION');
-  const preset = category?.preset;
-  const rule = fieldRule(category, 'rating');
-  const error = ratingError(input.rating, rule);
-  if (error)
-    return Result.fail<never>(
-      error === 'required'
-        ? 'Rating required'
-        : error === 'hidden'
-          ? 'Rating disabled'
-          : 'Expected one to five stars',
-      'INVALID_RATING'
-    );
-  const rating = isRating(input.rating) ? input.rating : undefined;
-  const description = input.description?.trim();
-  if (preset === 'feedback' && !description)
-    return Result.fail<never>('Message required', 'INVALID_DESCRIPTION');
-  const title = submissionTitle(preset ?? 'bug-report', { ...input, reporterLocale: locale });
-  if (!title || (input.title !== undefined && input.title.trim().length < 4))
-    return Result.fail<never>('Title must be at least 4 characters', 'INVALID_TITLE');
-  if (category && source !== 'widget') {
-    const present: Record<CategoryField, boolean> = {
-      title: !!input.title?.trim(),
-      description: !!description,
-      priority: !!input.priority,
-      name: !!input.reporterName?.trim(),
-      email: !!input.reporterEmail?.trim(),
-      media: fieldRule(category, 'media') === 'required' ? files.hasMedia : files.hasFiles,
-      rating: rating !== undefined,
-    };
-    for (const field of CATEGORY_FIELDS) {
-      // Portal identity always comes from the signed-in account.
-      if (source === 'portal' && (field === 'name' || field === 'email')) continue;
-      const rule = fieldRule(category, field);
-      if ((rule === 'hidden' && present[field]) || (rule === 'required' && !present[field]))
-        return Result.fail<never>(field + ' is ' + rule, 'INVALID_CATEGORY_FIELD');
-    }
-  }
+  if (!validated.success) return validated;
+  const { title, rating, originalDestination } = validated.value;
   return Result.ok({
     title,
     rating,
     ...submissionCategory(category),
     originalDestination,
     reviewedAt:
-      originalDestination === 'feedback' && preset === 'rating' && !description
+      originalDestination === 'feedback' &&
+      category?.preset === 'rating' &&
+      !input.description?.trim()
         ? new Date().toISOString()
         : undefined,
     submissionId: input.submissionId,

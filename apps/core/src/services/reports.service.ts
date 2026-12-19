@@ -424,7 +424,7 @@ async function createForProject(
     return Result.fail('Title must be at most 200 characters', 'INVALID_TITLE');
   }
 
-  const reporterEmail = normalizeOptionalText(input.reporterEmail);
+  let reporterEmail = normalizeOptionalText(input.reporterEmail);
   if (reporterEmail && !isValidEmail(reporterEmail)) {
     return Result.fail('Invalid email address', 'INVALID_EMAIL');
   }
@@ -465,20 +465,6 @@ async function createForProject(
     annotations = privacyPolicyService.sanitizeAnnotations(enabledAnnotations, appSettings.privacy);
   }
 
-  const reportData: Omit<CreateReportData, 'status' | 'priority' | 'title'> = {
-    projectId: project.id,
-    source: options.source,
-    description: normalizeOptionalText(input.description),
-    metadata: input.metadata,
-    reporterEmail,
-    reporterName: normalizeOptionalText(input.reporterName),
-    reporterLocale: input.reporterLocale ?? 'en',
-    claimableEmail:
-      options.source === 'widget' && portalEnabled && reporterEmail
-        ? normalizeEmail(reporterEmail)
-        : undefined,
-  };
-
   // Queued with the settings writes, so the status, priority and channel cannot be deleted between
   // checking them and inserting the report.
   let requiresMedia = false;
@@ -499,6 +485,45 @@ async function createForProject(
     const selected = await categoriesService.select(project.id, input.categoryId, options.source);
     if (!selected.success) return selected;
     const category = selected.value;
+    const widget = options.source === 'widget';
+    const legacyWidget = widget && input.categoryId === undefined;
+    if (legacyWidget && category) {
+      // Older clients always supply the old form fields and cannot know which ones are hidden.
+      const fields = category.fields;
+      if (fields.email === 'hidden') reporterEmail = undefined;
+      if (fields.media === 'hidden') annotations = undefined;
+      input = {
+        ...input,
+        reporterEmail,
+        reporterName: fields.name === 'hidden' ? undefined : input.reporterName,
+        priority: fields.priority === 'hidden' ? undefined : input.priority,
+        description: fields.description === 'hidden' ? undefined : input.description,
+        files: fields.media === 'hidden' ? undefined : input.files,
+      };
+    }
+    const reportData: Omit<CreateReportData, 'status' | 'priority' | 'title'> = {
+      projectId: project.id,
+      source: options.source,
+      description: normalizeOptionalText(input.description),
+      metadata: input.metadata,
+      reporterEmail,
+      reporterName: normalizeOptionalText(input.reporterName),
+      reporterLocale: input.reporterLocale ?? 'en',
+      claimableEmail:
+        options.source === 'widget' && portalEnabled && reporterEmail
+          ? normalizeEmail(reporterEmail)
+          : undefined,
+    };
+
+    const normalized = widget
+      ? normalizeCategorySubmission(
+          category,
+          { ...input, annotations },
+          !!input.files?.length,
+          legacyWidget
+        )
+      : undefined;
+    if (normalized && !normalized.success) return normalized;
     if (options.source === 'manual') {
       const language = current.settings.language ?? appSettings.language;
       reportData.reporterLocale = resolveSubmitLocale({
@@ -507,21 +532,22 @@ async function createForProject(
         projectDefault: language?.defaultLanguage,
       });
     }
-    const intake = selectedIntake(category, input, reportData.reporterLocale, options.source, {
-      hasFiles: !!input.files?.length,
-      hasMedia: !!input.files?.some((file) => determineFileType(file.mimeType) !== 'attachment'),
-    });
+    const intake = selectedIntake(
+      category,
+      input,
+      reportData.reporterLocale,
+      {
+        source: options.source,
+        hasFiles: !!input.files?.length,
+        hasMedia: !!input.files?.some((file) => determineFileType(file.mimeType) !== 'attachment'),
+      },
+      normalized
+    );
     if (!intake.success) return intake;
-    if (options.source === 'widget') {
-      const normalized = normalizeCategorySubmission(
-        category,
-        { ...input, annotations },
-        !!input.files?.length
-      );
-      if (!normalized.success) return Result.fail(normalized.error, normalized.code);
+    if (normalized) {
       reportData.metadata = normalized.value.metadata;
       annotations = normalized.value.annotations;
-      requiresMedia = category?.fields.media === 'required';
+      requiresMedia = !legacyWidget && category?.fields.media === 'required';
       if (
         requiresMedia &&
         !input.files?.some((file) => {
