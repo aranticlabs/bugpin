@@ -12,7 +12,6 @@ import type { LauncherFieldsProps } from './fields';
 interface LauncherBehaviorFieldsProps extends LauncherFieldsProps {
   isProjectLayer: boolean;
   globalTooltipText: LocalizedString | null;
-  globalHoverScale: boolean | undefined;
   onPreviewLocaleChange?: (locale: LocaleCode) => void;
   tooltipTextError?: string;
 }
@@ -39,15 +38,18 @@ export function LauncherBehaviorFields({
   disabled,
   isProjectLayer,
   globalTooltipText,
-  globalHoverScale,
   onPreviewLocaleChange,
   tooltipTextError,
 }: LauncherBehaviorFieldsProps) {
-  const hoverDescription = !isProjectLayer
-    ? 'Grow the button slightly when hovering over it.'
-    : value.enableHoverScaleEffect === undefined
-      ? `Uses the project default (${globalHoverScale ? 'on' : 'off'}).`
-      : `${effective.enableHoverScaleEffect ? 'On' : 'Off'} for this project.`;
+  function behaviorDescription(
+    key: 'enableHoverScaleEffect' | 'enableQuickActions',
+    description: string
+  ) {
+    if (!isProjectLayer) return description;
+    if (value[key] === undefined)
+      return `Uses the project default (${effective[key] ? 'on' : 'off'}).`;
+    return `${effective[key] ? 'On' : 'Off'} for this project.`;
+  }
 
   return (
     <>
@@ -73,11 +75,38 @@ export function LauncherBehaviorFields({
         </Select>
       </SettingRow>
 
+      <SettingRow
+        label="Quick Actions"
+        htmlFor="enable-quick-actions"
+        description={behaviorDescription(
+          'enableQuickActions',
+          'Show a menu so reporters can open the report form or start a capture directly.'
+        )}
+      >
+        <div className="flex items-center gap-2">
+          {isProjectLayer && !disabled && value.enableQuickActions !== undefined && (
+            <ResetButton
+              label="Reset Quick Actions to the project default"
+              onClick={() => onChange({ ...value, enableQuickActions: undefined })}
+            />
+          )}
+          <Switch
+            id="enable-quick-actions"
+            checked={effective.enableQuickActions}
+            onCheckedChange={(checked) => onChange({ ...value, enableQuickActions: checked })}
+            disabled={disabled}
+          />
+        </div>
+      </SettingRow>
+
       <SettingRowPair>
         <SettingRow
           label="Hover Scale Effect"
           htmlFor="enable-hover-scale-effect"
-          description={hoverDescription}
+          description={behaviorDescription(
+            'enableHoverScaleEffect',
+            'Grow the button slightly when hovering over it.'
+          )}
         >
           <div className="flex items-center gap-2">
             {isProjectLayer && !disabled && value.enableHoverScaleEffect !== undefined && (

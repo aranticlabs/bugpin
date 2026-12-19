@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { AppSettings, LocaleCode } from '@shared/types';
 import type { ColorMode } from '../../ThemeColorPicker';
 import { SectionCard } from '../../settings/SectionCard';
@@ -24,10 +25,23 @@ export function ProjectLauncherSection({
   colorMode: ColorMode;
   onColorModeChange: (mode: ColorMode) => void;
 }) {
+  const [tab, setTab] = useState('general');
   const { useCustomButton, buttonSettings } = form;
+  const capture = {
+    enableScreenRecording:
+      (form.useCustomRecording ? form.recordingSettings.enableScreenRecording : undefined) ??
+      globalSettings?.screenshot.enableScreenRecording ??
+      false,
+    enableLiveAnnotation:
+      (form.useCustomLiveAnnotation
+        ? form.liveAnnotationSettings.enableLiveAnnotation
+        : undefined) ??
+      globalSettings?.screenshot.enableLiveAnnotation ??
+      true,
+  };
 
   return (
-    <Tabs defaultValue="general" className="space-y-6">
+    <Tabs value={tab} onValueChange={setTab} className="space-y-6">
       <TabsList>
         <TabsTrigger value="general">General</TabsTrigger>
         <TabsTrigger value="colors">Colors</TabsTrigger>
@@ -39,6 +53,8 @@ export function ProjectLauncherSection({
             launcherGlobals={globalSettings}
             locale={previewLocale}
             mode={colorMode}
+            editingColors={tab === 'colors'}
+            capture={capture}
           />
         }
       >

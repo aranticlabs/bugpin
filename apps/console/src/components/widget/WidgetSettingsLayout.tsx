@@ -9,6 +9,7 @@ import type {
 import { useTheme } from '../../contexts/ThemeContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { WidgetDialogPreview } from '../WidgetDialogSettingsForm';
+import type { PreviewCapture } from './launcher/QuickActionsPreview';
 import { WidgetLauncherPreview } from '../WidgetLauncherButtonSettingsForm';
 import type { ColorMode } from '../ThemeColorPicker';
 import type { DialogContentPreview } from '../WidgetDialogContentForm';
@@ -48,20 +49,31 @@ const HOST_PAGE_BACKGROUND = { dark: 'bg-[#1f1f1f]', light: 'bg-neutral-100' } a
 export function LauncherPreviewCard({
   launcher,
   launcherGlobals,
+  capture,
+  editingColors,
   locale,
   mode,
 }: {
   mode: ColorMode;
   launcher: WidgetLauncherButtonSettings;
+  editingColors: boolean;
+  capture: PreviewCapture;
   launcherGlobals?: { widgetLauncherButton: GlobalWidgetLauncherButtonSettings };
   locale?: LocaleCode;
 }) {
+  const defaults = launcherGlobals?.widgetLauncherButton;
+  const theme = launcher.theme ?? defaults?.theme ?? 'auto';
+  const quickActions = launcher.enableQuickActions ?? defaults?.enableQuickActions;
+  const description = quickActions
+    ? 'Activate the button to preview Quick Actions. No report or capture will start.'
+    : 'Hover over the button to see its effects.';
   return (
-    <PreviewCard description="Hover over the button to see its effects." mode={mode}>
+    <PreviewCard description={description} mode={editingColors || theme === 'auto' ? mode : theme}>
       {(mode) => (
         <div className={cn('relative min-h-50 rounded-lg border', HOST_PAGE_BACKGROUND[mode])}>
           <WidgetLauncherPreview
             value={launcher}
+            capture={capture}
             globalSettings={launcherGlobals}
             mode={mode}
             locale={locale}

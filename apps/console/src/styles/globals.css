@@ -17,6 +17,13 @@
   }
 }
 
+@keyframes bugpin-actions {
+  from {
+    opacity: 0;
+    scale: 0.965;
+  }
+}
+
 @keyframes launcher-margin-highlight {
   0%,
   30% {

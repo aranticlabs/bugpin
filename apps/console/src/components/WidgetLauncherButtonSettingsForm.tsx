@@ -73,7 +73,6 @@ export function WidgetLauncherButtonSettingsForm({
           {...fields}
           isProjectLayer={isProjectLayer}
           globalTooltipText={globalSettings?.widgetLauncherButton.tooltipText ?? null}
-          globalHoverScale={globalSettings?.widgetLauncherButton.enableHoverScaleEffect}
           onPreviewLocaleChange={onPreviewLocaleChange}
           tooltipTextError={tooltipTextError}
         />

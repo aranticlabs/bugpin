@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useId,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveForPreview } from '../../../lib/localizedPreview';
 import { computeTooltipShift, LAUNCHER_TOOLTIP_DELAY_MS } from '@shared/tooltip-position';
@@ -7,7 +16,8 @@ import type {
   LocaleCode,
   WidgetLauncherButtonSettings,
 } from '@shared/types';
-import { AVAILABLE_ICONS, TOOLTIP_BUILTIN_PREVIEW } from './constants';
+import { QuickActionsPreview, type PreviewCapture } from './QuickActionsPreview';
+import { AVAILABLE_ICONS, QUICK_ACTION_LABELS, TOOLTIP_BUILTIN_PREVIEW } from './constants';
 import { splitPosition, toPx } from './sizing';
 import { resolveLauncherSettings, type LauncherGlobals } from './resolveLauncherSettings';
 
@@ -18,6 +28,8 @@ interface LauncherPreviewProps extends Omit<
   GlobalWidgetLauncherButtonSettings,
   'buttonText' | 'tooltipText'
 > {
+  locale: LocaleCode;
+  capture: PreviewCapture;
   buttonText: string | null;
   tooltipText: string | null;
 }
@@ -42,9 +54,17 @@ function LauncherPreview({
   darkButtonHoverColor,
   darkTextHoverColor,
   enableHoverScaleEffect,
+  enableQuickActions,
+  locale,
+  capture,
   tooltipEnabled,
   tooltipText,
 }: LauncherPreviewProps) {
+  const menuId = useId();
+  const [menuFocus, setMenuFocus] = useState<'first' | 'last' | null>(null);
+  const dismiss = useCallback(() => setMenuFocus(null), []);
+  const open = enableQuickActions && menuFocus !== null;
+  const labels = QUICK_ACTION_LABELS[locale];
   const [isHovered, setIsHovered] = useState(false);
   const [tooltipVisible, setTooltipVisible] = useState(false);
   const [tooltipShift, setTooltipShift] = useState(0);
@@ -69,13 +89,13 @@ function LauncherPreview({
   }, [offsetX, offsetY]);
 
   useEffect(() => {
-    if (!isHovered) {
+    if (!isHovered || open) {
       setTooltipVisible(false);
       return;
     }
     const timer = setTimeout(() => setTooltipVisible(true), LAUNCHER_TOOLTIP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [isHovered]);
+  }, [isHovered, open]);
 
   // Same clamping as the real widget, with the preview box standing in for the browser window.
   useLayoutEffect(() => {
@@ -106,21 +126,48 @@ function LauncherPreview({
   const iconSizePx = toPx(buttonIconSize, buttonSizeUnit);
 
   // Get the icon component
-  const IconComponent = AVAILABLE_ICONS.find((i) => i.value === buttonIcon)?.icon;
+  const IconComponent = open ? X : AVAILABLE_ICONS.find((i) => i.value === buttonIcon)?.icon;
 
   const tooltipBelow = position.startsWith('top');
   const { vertical, horizontal } = splitPosition(position);
   const previewOffsetX = Math.min(offsetX, MAX_PREVIEW_OFFSET_PX);
   const previewOffsetY = Math.min(offsetY, MAX_PREVIEW_OFFSET_PX);
   const positionStyle = {
-    ...colorVars,
     top: vertical === 'top' ? `${previewOffsetY}px` : `calc(100% - ${previewOffsetY}px)`,
     left: horizontal === 'left' ? `${previewOffsetX}px` : `calc(100% - ${previewOffsetX}px)`,
     maxWidth: `calc(100% - ${previewOffsetX}px)`,
   };
 
   return (
-    <>
+    <div
+      lang={locale}
+      onKeyDown={(event) => {
+        if (!open) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          dismiss();
+          buttonRef.current?.focus({ preventScroll: true });
+        } else if (event.key === 'Tab') {
+          dismiss();
+        }
+      }}
+      className={cn(
+        'relative min-h-[inherit]',
+        enableQuickActions && 'flex gap-[12px]',
+        enableQuickActions && (vertical === 'top' ? 'flex-col' : 'flex-col-reverse'),
+        enableQuickActions && (horizontal === 'left' ? 'items-start' : 'items-end')
+      )}
+      style={{
+        ...colorVars,
+        ...(enableQuickActions && {
+          paddingTop: vertical === 'top' ? previewOffsetY : 12,
+          paddingBottom: vertical === 'bottom' ? previewOffsetY : 12,
+          paddingLeft: horizontal === 'left' ? previewOffsetX : 0,
+          paddingRight: horizontal === 'right' ? previewOffsetX : 0,
+        }),
+      }}
+    >
       <div
         className={cn(
           'absolute inset-0 overflow-hidden rounded-[inherit] pointer-events-none text-xs font-medium leading-none',
@@ -165,16 +212,24 @@ function LauncherPreview({
       <div
         ref={wrapperRef}
         data-testid="launcher-preview-wrapper"
-        className={cn(
-          'absolute inline-block w-max transition-[top,left,translate] duration-300 ease-in-out motion-reduce:transition-none',
-          horizontal !== 'left' && '-translate-x-full',
-          vertical !== 'top' && '-translate-y-full'
-        )}
-        style={positionStyle}
+        className={
+          enableQuickActions
+            ? 'relative flex max-w-full'
+            : cn(
+                'absolute inline-block w-max transition-[top,left,translate] duration-300 ease-in-out motion-reduce:transition-none',
+                horizontal !== 'left' && '-translate-x-full',
+                vertical !== 'top' && '-translate-y-full'
+              )
+        }
+        style={enableQuickActions ? undefined : positionStyle}
       >
         {/* Radii mirror the widget's own launcher, which does not use the Admin Console radius scale */}
         <button
           ref={buttonRef}
+          aria-label={open ? labels.close : buttonText || labels.launcher}
+          aria-haspopup={enableQuickActions ? 'menu' : undefined}
+          aria-controls={enableQuickActions ? menuId : undefined}
+          aria-expanded={enableQuickActions ? open : undefined}
           type="button"
           className={cn(
             'inline-flex cursor-pointer items-center justify-center gap-2 border-none text-sm font-medium',
@@ -185,20 +240,31 @@ function LauncherPreview({
             buttonShape === 'round'
               ? 'rounded-full p-(--launcher-padding)'
               : 'rounded-[8px] px-5 py-3',
+            enableQuickActions && 'min-h-[44px] min-w-[44px] max-w-full wrap-anywhere',
             enableHoverScaleEffect &&
+              !open &&
               'duration-300 hover:scale-110 hover:shadow-[0_8px_20px_rgb(0_0_0/0.25)]'
           )}
           style={{ '--launcher-padding': `${iconSizePx / 2}px` } as CSSProperties}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
-          onClick={(e) => e.preventDefault()}
+          onClick={() => {
+            if (enableQuickActions) setMenuFocus(open ? null : 'first');
+          }}
+          onKeyDown={(event) => {
+            if (!enableQuickActions) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              setMenuFocus(event.key === 'ArrowUp' ? 'last' : 'first');
+            }
+          }}
         >
           {IconComponent && <IconComponent size={iconSizePx} strokeWidth={buttonIconStroke} />}
           {buttonText && <span>{buttonText}</span>}
         </button>
 
         {/* Tooltip */}
-        {tooltipEnabled && tooltipText && tooltipVisible && (
+        {!open && tooltipEnabled && tooltipText && tooltipVisible && (
           <div
             ref={tooltipRef}
             data-testid="launcher-preview-tooltip"
@@ -214,7 +280,18 @@ function LauncherPreview({
           </div>
         )}
       </div>
-    </>
+      {enableQuickActions && (
+        <QuickActionsPreview
+          id={menuId}
+          locale={locale}
+          capture={capture}
+          origin={`${vertical} ${horizontal}`}
+          initialFocus={menuFocus}
+          trigger={buttonRef}
+          onDismiss={dismiss}
+        />
+      )}
+    </div>
   );
 }
 
@@ -223,18 +300,23 @@ export function WidgetLauncherPreview({
   globalSettings,
   mode,
   locale = 'en',
+  capture = { enableLiveAnnotation: true, enableScreenRecording: false },
 }: {
   value: WidgetLauncherButtonSettings;
   globalSettings: LauncherGlobals;
   mode?: 'light' | 'dark';
   locale?: LocaleCode;
+  capture?: PreviewCapture;
 }) {
   const effective = resolveLauncherSettings(value, globalSettings);
   const globalButtonText = globalSettings?.widgetLauncherButton.buttonText ?? null;
   const globalTooltipText = globalSettings?.widgetLauncherButton.tooltipText ?? null;
   return (
     <LauncherPreview
+      key={String(effective.enableQuickActions)}
       {...effective}
+      locale={locale}
+      capture={capture}
       theme={mode ?? effective.theme}
       buttonText={resolveForPreview(value.buttonText, globalButtonText, null, locale)}
       tooltipText={

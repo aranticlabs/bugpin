@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
+import { mockSettingsServer } from '../../pages/settings/settingsServer';
 import { server } from '../../mocks/server';
 import { renderWithQueryAndRouter, screen, userEvent, waitFor, within } from '../../utils';
 import {
@@ -98,6 +99,117 @@ function renderPanel(section: ProjectSettingsSection) {
 describe('ProjectSettingsPanel overrides', () => {
   beforeEach(() => {
     patchBodies = [];
+  });
+
+  it.each([true, false])(
+    'saves the opposite of the Quick Actions default (%s) and restores inheritance on reset',
+    async (enabled) => {
+      mockServer({}, null);
+      mockSettingsServer({ widgetLauncherButton: { enableQuickActions: enabled } });
+      server.use(
+        http.patch('/api/v2/projects/:id', async ({ request }) => {
+          const body = (await request.json()) as {
+            settings: { widgetLauncherButton: ProjectSettings['widgetLauncherButton'] | null };
+          };
+          patchBodies.push(body);
+          const launcher = body.settings.widgetLauncherButton;
+          storedProject = makeProject(launcher ? { widgetLauncherButton: launcher } : {});
+          return HttpResponse.json({ success: true, project: storedProject });
+        })
+      );
+      const user = userEvent.setup();
+      const custom = () =>
+        screen.findByRole('switch', { name: /use custom launcher button settings/i });
+      const quickActions = () => screen.getByRole('switch', { name: 'Quick Actions' });
+      const save = async () => {
+        await user.click(screen.getByRole('button', { name: 'Save changes' }));
+        await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
+      };
+      const first = renderPanel('launcher');
+      await user.click(await custom());
+      expect(quickActions()).toHaveAttribute('aria-checked', String(enabled));
+      await user.click(quickActions());
+      expect(quickActions()).toHaveAttribute('aria-checked', String(!enabled));
+      await save();
+      expect(lastPatchBody()).toHaveProperty('settings.widgetLauncherButton', {
+        enableQuickActions: !enabled,
+      });
+      first.unmount();
+
+      const second = renderPanel('launcher');
+      expect(await custom()).toBeChecked();
+      expect(quickActions()).toHaveAttribute('aria-checked', String(!enabled));
+      await user.click(
+        screen.getByRole('button', { name: 'Reset Quick Actions to the project default' })
+      );
+      expect(quickActions()).toHaveAttribute('aria-checked', String(enabled));
+      await save();
+      expect(lastPatchBody()).toHaveProperty('settings.widgetLauncherButton', null);
+      expect(await custom()).not.toBeChecked();
+      second.unmount();
+
+      renderPanel('launcher');
+      expect(await custom()).not.toBeChecked();
+      expect(quickActions()).toBeDisabled();
+      expect(quickActions()).toHaveAttribute('aria-checked', String(enabled));
+    }
+  );
+
+  it('keeps unsaved Quick Actions editable if a refetch clears the saved launcher', async () => {
+    mockServer({ widgetLauncherButton: { enableQuickActions: false } }, null);
+    const user = userEvent.setup();
+    const { queryClient } = renderPanel('launcher');
+    const toggle = await screen.findByRole('switch', { name: 'Quick Actions' });
+    await user.click(toggle);
+    storedProject = makeProject({});
+    await queryClient.refetchQueries({ queryKey: ['project', 'project-1'] });
+    await user.click(screen.getByRole('button', { name: 'Report Bug' }));
+    expect(toggle).toBeEnabled();
+    expect(toggle).toBeChecked();
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Report',
+      'Screenshot',
+      'Live annotation',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(toggle).toBeDisabled();
+    expect(toggle).not.toBeChecked();
+    expect(patchBodies).toHaveLength(0);
+  });
+
+  it('previews unsaved capture settings on both launcher tabs and preserves unrelated launcher edits', async () => {
+    mockServer({ widgetLauncherButton: { enableQuickActions: true, buttonIcon: 'bug' } }, null);
+    const user = userEvent.setup();
+    const { rerender } = renderPanel('capture');
+    await user.click(await screen.findByRole('switch', { name: /use custom recording settings/i }));
+    await user.click(screen.getByRole('switch', { name: 'Enable Screen Recording' }));
+    await user.click(screen.getByRole('switch', { name: /use custom live annotation settings/i }));
+    await user.click(screen.getByRole('switch', { name: 'Live annotation' }));
+    rerender(<ProjectSettingsPanel projectId="project-1" section="launcher" />);
+    await user.click(screen.getByRole('switch', { name: 'Show Tooltip' }));
+    for (const tab of ['General', 'Colors']) {
+      await user.click(screen.getByRole('tab', { name: tab }));
+      await user.click(screen.getByRole('button', { name: 'Report Bug' }));
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+        'Report',
+        'Screenshot',
+        'Recording',
+      ]);
+    }
+    await user.click(screen.getByRole('tab', { name: 'General' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Reset Quick Actions to the project default' })
+    );
+    expect(screen.getByRole('button', { name: 'Report Bug' })).not.toHaveAttribute('aria-haspopup');
+    expect(patchBodies).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(patchBodies).toHaveLength(1));
+    expect(lastPatchBody()).toHaveProperty('settings.widgetLauncherButton', {
+      buttonIcon: 'bug',
+      tooltipEnabled: true,
+    });
+    expect(lastPatchBody()).toHaveProperty('settings.screenshot.enableScreenRecording', true);
+    expect(lastPatchBody()).toHaveProperty('settings.screenshot.enableLiveAnnotation', false);
   });
 
   it('saves the project reporter-reply default using its project field name', async () => {
