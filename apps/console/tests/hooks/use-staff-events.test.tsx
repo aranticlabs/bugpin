@@ -97,6 +97,7 @@ describe('useStaffEvents', () => {
       ['reporterMessages', 'r1'],
       ['report-history', 'r1'],
       ['reports'],
+      ['feedback'],
       ['reporter-activity-count'],
       ['dashboard'],
     ]) {

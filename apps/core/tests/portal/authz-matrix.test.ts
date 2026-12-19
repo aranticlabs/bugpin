@@ -8,6 +8,7 @@ import { reportsRoutes } from '../../src/routes/api/reports';
 import { projectsRoutes } from '../../src/routes/api/projects';
 import { settingsRoutes } from '../../src/routes/api/settings';
 import { usersRoutes } from '../../src/routes/api/users';
+import { prepareFeedbackDatabase } from './feedback-database';
 import { getDb } from '../../src/database/database';
 import { reporterAuthService } from '../../src/services/reporter-auth.service';
 import { settingsRepo } from '../../src/database/repositories/settings.repo';
@@ -82,6 +83,7 @@ const matrix: MatrixRow[] = [
   { method: 'PATCH', path: '/me', write: true },
   { method: 'GET', path: '/projects' },
   { method: 'GET', path: '/events', write: true },
+  { method: 'GET', path: '/feedback', write: true },
   { method: 'POST', path: '/reports', submission: true, write: true },
   { method: 'POST', path: '/reports/:id/messages', resource: true, write: true },
   { method: 'GET', path: '/reports' },
@@ -92,6 +94,7 @@ const matrix: MatrixRow[] = [
 
 beforeEach(async () => {
   close = await openPortalDatabase();
+  await prepareFeedbackDatabase();
   // Matrix requests test authorization independently of the abuse limit.
   await settingsRepo.updateAll({
     smtpEnabled: false,

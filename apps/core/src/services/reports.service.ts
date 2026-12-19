@@ -1,3 +1,5 @@
+import { feedbackReviewService } from './feedback-review.service.js';
+import { publishSubmission } from './submission-events.service.js';
 import { realtimeService } from './realtime.service.js';
 import {
   InvalidReportCursorError,
@@ -404,7 +406,6 @@ async function createForProject(
   options: {
     source: ReportSource;
     requestedAssignee?: string | null;
-    sendReporterSubmission: boolean;
     strictFileValidation: boolean;
     createdByUserId?: string | null;
   }
@@ -566,64 +567,17 @@ async function createForProject(
 
   await reportHistoryService.record(report.id, options.createdByUserId ?? null, 'created');
 
-  if (assignedTo) {
+  if (report.assignedTo) {
     await reportHistoryService.record(
       report.id,
       options.createdByUserId ?? null,
       'assignee_changed',
       null,
-      assignedTo
+      report.assignedTo
     );
   }
 
-  getEEHooks()
-    .onReportCreated(report)
-    .catch((error) => {
-      logger.error('Failed to trigger webhooks for report creation', error, {
-        reportId: report.id,
-      });
-    });
-
-  notificationsService.notifyNewReport(report).catch((error) => {
-    logger.error('Failed to send email notification for new report', error, {
-      reportId: report.id,
-    });
-  });
-
-  if (options.sendReporterSubmission) {
-    notificationsService.notifyReporterSubmission(report).catch((error) => {
-      logger.error('Failed to send reporter submission confirmation', error, {
-        reportId: report.id,
-      });
-    });
-  }
-
-  if (assignedTo) {
-    notificationsService.notifyAssignment(report, assignedTo).catch((error) => {
-      logger.error('Failed to send assignment notification', error, { reportId: report.id });
-    });
-
-    notificationsService.notifyReporterAssignment(report, undefined, assignedTo).catch((error) => {
-      logger.error('Failed to send reporter assignment notification', error, {
-        reportId: report.id,
-      });
-    });
-  }
-
-  githubSyncService
-    .getAutoSyncIntegration(project.id)
-    .then((integration) => {
-      if (integration) {
-        syncQueueService.enqueue(report.id, integration.id).catch((error) => {
-          logger.error('Failed to queue report for auto-sync', error, { reportId: report.id });
-        });
-      }
-    })
-    .catch((error) => {
-      logger.error('Failed to check for auto-sync integration', error, { projectId: project.id });
-    });
-
-  realtimeService.publish('report.updated', { reportId: report.id, projectId: report.projectId });
+  publishSubmission(report, options.source);
   return Result.ok(report);
 }
 
@@ -923,7 +877,6 @@ export const reportsService = {
       },
       {
         source: 'widget',
-        sendReporterSubmission: true,
         strictFileValidation: false,
       }
     );
@@ -963,7 +916,6 @@ export const reportsService = {
       {
         source: 'manual',
         requestedAssignee: input.assignedTo,
-        sendReporterSubmission: false,
         strictFileValidation: true,
         createdByUserId: userId,
       }
@@ -976,7 +928,7 @@ export const reportsService = {
   async getById(id: string): Promise<Result<Report>> {
     const report = await reportsRepo.findById(id);
 
-    if (!report) {
+    if (!report || !(await feedbackReviewService.canRead(report))) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
@@ -993,7 +945,7 @@ export const reportsService = {
   > {
     const report = await reportsRepo.findById(id);
 
-    if (!report) {
+    if (!report || !(await feedbackReviewService.canRead(report))) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
@@ -1304,18 +1256,18 @@ export const reportsService = {
       );
     }
 
-    // Trigger webhooks via EE hooks after deletion (async, don't block)
-    getEEHooks()
-      .onReportDeleted(existing)
-      .catch((error) => {
-        logger.error('Failed to trigger webhooks for report deletion', error, { reportId: id });
+    if (existing.status != null) {
+      getEEHooks()
+        .onReportDeleted(existing)
+        .catch((error) => {
+          logger.error('Failed to trigger webhooks for report deletion', error, { reportId: id });
+        });
+
+      // Send deletion notification after deleting (async, don't block)
+      notificationsService.notifyReportDeleted(existing).catch((error) => {
+        logger.error('Failed to send report deleted notification', error, { reportId: id });
       });
-
-    // Send deletion notification after deleting (async, don't block)
-    notificationsService.notifyReportDeleted(existing).catch((error) => {
-      logger.error('Failed to send report deleted notification', error, { reportId: id });
-    });
-
+    }
     logger.info('Report deleted', { reportId: id });
     realtimeService.publish('report.updated', { reportId: id, projectId: existing.projectId });
     return Result.ok(undefined);
@@ -1476,6 +1428,8 @@ export const reportsService = {
    * Get original files for a report
    */
   async getReportFiles(reportId: string): Promise<Result<FileRecord[]>> {
+    const report = await this.getById(reportId);
+    if (!report.success) return report;
     const files = await filesRepo.findOriginalByReportId(reportId);
     return Result.ok(files);
   },
@@ -1486,7 +1440,7 @@ export const reportsService = {
   ): Promise<Result<{ file: FileRecord; handle: StoredFileHandle }>> {
     const file = await filesRepo.findById(fileId);
 
-    if (!file || file.reportId !== reportId) {
+    if (!file || file.reportId !== reportId || !(await this.getById(reportId)).success) {
       return Result.fail('File not found', 'NOT_FOUND');
     }
 

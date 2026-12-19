@@ -1,3 +1,4 @@
+import { publishSubmission } from './submission-events.service.js';
 import { portalReportsRepo } from '../database/repositories/portal-reports.repo.js';
 import { filesRepo } from '../database/repositories/files.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
@@ -8,17 +9,12 @@ import { portalReportsService } from './portal-reports.service.js';
 import { settingsCacheService } from './settings-cache.service.js';
 import { uploadQuotaService } from './upload-quota.service.js';
 import { videoQuotaService } from './video-quota.service.js';
-import { notificationsService } from './notifications.service.js';
-import { realtimeService } from './realtime.service.js';
-import { githubSyncService } from './integrations/github-sync.service.js';
-import { syncQueueService } from './integrations/sync-queue.service.js';
 import type { MessageUpload } from './report-messages.service.js';
 import { saveFile, deleteFile, validateFile, ALLOWED_MEDIA_MIME_TYPES } from '../storage/files.js';
 import { portalSubmissionSchema } from '../utils/portal-schemas.js';
 import { MAX_MESSAGE_FILES, MESSAGE_BODY_OVERHEAD_BYTES } from '../utils/request-limits.js';
 import { generateReportId } from '../utils/id.js';
 import { checkProjectLicense } from '../utils/project-license.js';
-import { getEEHooks } from '../utils/ee-hooks.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
@@ -221,31 +217,7 @@ export const portalSubmissionsService = {
       committed = true;
       const report = await reportsRepo.findById(id);
       if (!report) return Result.fail('Report not found', 'NOT_FOUND');
-      void Promise.resolve()
-        .then(() => {
-          realtimeService.publish('report.updated', { reportId: id, projectId });
-          realtimeService.publish('reporter_activity.changed', { reportId: id, projectId });
-          return notificationsService.notifyReporterActivity(report, reporterId);
-        })
-        .catch(() => logger.warn('Reporter activity notification failed', { reportId: id }));
-      void Promise.resolve()
-        .then(() => getEEHooks().onReportCreated(report))
-        .catch(() => logger.warn('Report webhook dispatch failed', { reportId: id }));
-      if (report.assignedTo) {
-        const assigneeId = report.assignedTo;
-        void Promise.resolve()
-          .then(() => notificationsService.notifyAssignment(report, assigneeId))
-          .catch(() => logger.warn('Assignment notification failed', { reportId: id }));
-        void Promise.resolve()
-          .then(() => notificationsService.notifyReporterAssignment(report, undefined, assigneeId))
-          .catch(() => logger.warn('Reporter assignment notification failed', { reportId: id }));
-      }
-      void githubSyncService
-        .getAutoSyncIntegration(projectId)
-        .then((integration) =>
-          integration ? syncQueueService.enqueue(id, integration.id) : undefined
-        )
-        .catch(() => logger.warn('Failed to queue report sync', { reportId: id }));
+      publishSubmission(report, 'portal');
       return await portalReportsService.detail(id, { kind: 'reporter', reporterId }, false);
     } catch (error) {
       logger.error('Failed to save portal report', error, { reportId: id });

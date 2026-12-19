@@ -758,6 +758,10 @@ export const handlers = [
     });
   }),
 
+  http.get('/api/v2/settings/categories', () =>
+    HttpResponse.json({ success: true, categories: { categories: [] }, projectCategories: {} })
+  ),
+
   http.get('/api/v2/settings/channels', () => {
     return HttpResponse.json({
       success: true,
@@ -877,6 +881,7 @@ export const handlers = [
           notifyOnPriorityChange: false,
           notifyOnAssignment: true,
           notifyOnDeletion: true,
+          notifyOnNewFeedback: false,
           notifyOnReporterReply: true,
         },
         branding: {

@@ -158,6 +158,7 @@ export interface ProjectLicenseService {
 
 export interface EEHooks {
   // Webhook hooks
+  onFeedbackCreated?(report: Report): Promise<void>;
   onReportCreated(report: Report): Promise<void>;
   onReportUpdated(
     report: Report,

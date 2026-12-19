@@ -296,6 +296,7 @@ export interface CreateNotificationPreferencesData {
   notifyOnPriorityChange?: boolean;
   notifyOnAssignment?: boolean;
   notifyOnDeletion?: boolean;
+  notifyOnNewFeedback?: boolean;
   notifyOnReporterReply?: boolean;
   emailEnabled?: boolean;
 }
@@ -347,7 +348,7 @@ export type MessageAuthor =
 export interface MessageWriteContext {
   claimableEmail: string | null;
   projectId: string;
-  status: ReportStatus;
+  status: ReportStatus | null;
   reporterId: string | null;
   reporterEmail: string | null;
   settings: ProjectSettings;

@@ -83,6 +83,7 @@ beforeEach(() => {
       totalPages: 1,
     });
   };
+  reportsService.getById = async () => Result.ok(baseReport);
   reportsService.getByIdWithFiles = async () => {
     if (!reportResult) {
       return Result.fail('Not found', 'NOT_FOUND');

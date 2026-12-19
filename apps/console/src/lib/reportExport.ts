@@ -85,7 +85,20 @@ export function buildPermalink(reportId: string, origin?: string): string {
   return `${base}${consolePath(`/reports/${reportId}`)}`;
 }
 
+export interface ExportReport extends Report {
+  categoryId?: string;
+  categoryLabel?: string;
+  originalCategoryId?: string;
+  originalCategoryLabel?: string;
+  rating?: number;
+}
+
 interface NormalizedReport {
+  categoryId?: string;
+  categoryLabel: string;
+  originalCategoryId?: string;
+  originalCategoryLabel?: string;
+  rating?: number;
   id: string;
   title: string;
   description: string;
@@ -118,7 +131,7 @@ interface ExportPageMarkGroup {
   marks: PageMark[];
 }
 
-function normalizeReport(report: Report, opts: ExportOptions): NormalizedReport {
+function normalizeReport(report: ExportReport, opts: ExportOptions): NormalizedReport {
   const metadata = report.metadata ?? ({} as Report['metadata']);
   const stripQs = opts.redactions.stripQueryStrings;
 
@@ -162,6 +175,11 @@ function normalizeReport(report: Report, opts: ExportOptions): NormalizedReport 
     id: report.id,
     title: report.title,
     description: report.description ?? '',
+    categoryId: report.categoryId,
+    categoryLabel: report.categoryLabel ?? report.categoryId ?? 'Uncategorized',
+    originalCategoryId: report.originalCategoryId,
+    originalCategoryLabel: report.originalCategoryLabel,
+    rating: report.rating,
     status: report.status,
     priority: report.priority,
     source: report.source ?? 'widget',
@@ -324,7 +342,7 @@ function joinSections(parts: string[]): string {
   return parts.filter((part) => part.length > 0).join('\n\n');
 }
 
-export function toMarkdown(report: Report, opts: ExportOptions): string {
+export function toMarkdown(report: ExportReport, opts: ExportOptions): string {
   const n = normalizeReport(report, opts);
   const parts: string[] = [];
 
@@ -335,8 +353,12 @@ export function toMarkdown(report: Report, opts: ExportOptions): string {
     const summaryLines: string[] = ['## Summary'];
     if (n.description) summaryLines.push(n.description);
     summaryLines.push('');
-    summaryLines.push(`- **Status:** ${n.status}`);
-    summaryLines.push(`- **Priority:** ${n.priority}`);
+    summaryLines.push(
+      `- **Category:** ${n.categoryLabel}${n.categoryId ? ` (${n.categoryId})` : ''}`
+    );
+    if (n.rating != null) summaryLines.push(`- **Rating:** ${n.rating}/5`);
+    if (n.status) summaryLines.push(`- **Status:** ${n.status}`);
+    if (n.priority) summaryLines.push(`- **Priority:** ${n.priority}`);
     summaryLines.push(`- **Source:** ${n.source}`);
     summaryLines.push(`- **Created:** ${n.createdAt}`);
     parts.push(summaryLines.join('\n'));
@@ -421,7 +443,7 @@ export function toMarkdown(report: Report, opts: ExportOptions): string {
   return joinSections(parts) + '\n';
 }
 
-export function toPlain(report: Report, opts: ExportOptions): string {
+export function toPlain(report: ExportReport, opts: ExportOptions): string {
   const n = normalizeReport(report, opts);
   const parts: string[] = [];
 
@@ -433,8 +455,10 @@ export function toPlain(report: Report, opts: ExportOptions): string {
       lines.push(n.description);
       lines.push('');
     }
-    lines.push(`Status: ${n.status}`);
-    lines.push(`Priority: ${n.priority}`);
+    lines.push(`Category: ${n.categoryLabel}${n.categoryId ? ` (${n.categoryId})` : ''}`);
+    if (n.rating != null) lines.push(`Rating: ${n.rating}/5`);
+    if (n.status) lines.push(`Status: ${n.status}`);
+    if (n.priority) lines.push(`Priority: ${n.priority}`);
     lines.push(`Source: ${n.source}`);
     lines.push(`Created: ${n.createdAt}`);
     parts.push(lines.join('\n'));
@@ -526,12 +550,12 @@ const AI_PROMPT_PREAMBLE = [
   'If the evidence is insufficient, list the specific information you would need to investigate further.',
 ].join(' ');
 
-export function toAIPrompt(report: Report, opts: ExportOptions): string {
+export function toAIPrompt(report: ExportReport, opts: ExportOptions): string {
   const body = toPlain(report, opts);
   return `${AI_PROMPT_PREAMBLE}\n\n--- BUG REPORT ---\n\n${body}--- END BUG REPORT ---\n`;
 }
 
-export function toJson(report: Report, opts: ExportOptions): string {
+export function toJson(report: ExportReport, opts: ExportOptions): string {
   const n = normalizeReport(report, opts);
   const payload: Record<string, unknown> = {
     permalink: opts.permalink,
@@ -542,6 +566,11 @@ export function toJson(report: Report, opts: ExportOptions): string {
   if (opts.sections.summary && hasSummaryContent(n)) {
     payload.summary = {
       description: n.description || undefined,
+      categoryId: n.categoryId,
+      categoryLabel: n.categoryLabel,
+      originalCategoryId: n.originalCategoryId,
+      originalCategoryLabel: n.originalCategoryLabel,
+      rating: n.rating,
       status: n.status,
       priority: n.priority,
       source: n.source,
@@ -661,7 +690,11 @@ export function exportFilename(reportId: string, format: ExportFormat): string {
   return `bugpin-report-${reportId}.${formatExtension(format)}`;
 }
 
-export function renderExport(report: Report, format: ExportFormat, opts: ExportOptions): string {
+export function renderExport(
+  report: ExportReport,
+  format: ExportFormat,
+  opts: ExportOptions
+): string {
   switch (format) {
     case 'markdown':
       return toMarkdown(report, opts);
@@ -674,7 +707,7 @@ export function renderExport(report: Report, format: ExportFormat, opts: ExportO
   }
 }
 
-export function sectionCount(report: Report, section: ExportSection): number | null {
+export function sectionCount(report: ExportReport, section: ExportSection): number | null {
   const metadata = report.metadata ?? ({} as Report['metadata']);
   switch (section) {
     case 'liveAnnotation':

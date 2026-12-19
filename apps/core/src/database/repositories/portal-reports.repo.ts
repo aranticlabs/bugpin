@@ -89,7 +89,8 @@ export interface ListRow extends SummaryRow {
   latestFileCount: number;
 }
 
-interface DetailRow extends SummaryRow {
+interface DetailRow extends Omit<SummaryRow, 'status'> {
+  status: ReportStatus | null;
   description: string | null;
   metadata: string | null;
   annotations?: ReportAnnotations;
@@ -135,7 +136,7 @@ function listFilter(
   input: { projectId?: string; q?: string }
 ): { where: string[]; params: (string | number)[] } {
   const visible = scoped(scope);
-  const where = [visible.where];
+  const where = [visible.where, 'r.status IS NOT NULL'];
   const params: (string | number)[] = [...visible.params];
   if (input.projectId) {
     where.push('p.id = ?');
@@ -246,6 +247,30 @@ export const portalReportsRepo = {
       FROM ${reportTables} WHERE ${where} ORDER BY p.name, p.id`
       )
       .all(...params);
+  },
+
+  feedback(reporterId: string, limit: number, cursor?: PortalReportCursor) {
+    return getDb()
+      .query<
+        {
+          id: string;
+          projectName: string;
+          createdAt: string;
+          message: string | null;
+          rating: number | null;
+          promoted: number;
+          unread: number;
+        },
+        (string | number)[]
+      >(
+        `SELECT r.id, p.name AS projectName, r.created_at AS createdAt,
+        r.original_description AS message, r.rating, r.promoted_at IS NOT NULL AS promoted,
+        ${unread} AS unread FROM ${reportTables}
+       WHERE ${visibleReport} AND r.original_destination = 'feedback'
+       ${cursor ? 'AND (julianday(r.created_at), r.id) < (julianday(?), ?)' : ''}
+       ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT ?`
+      )
+      .all(reporterId, ...(cursor ? [cursor.at, cursor.id] : []), limit + 1);
   },
 
   list(

@@ -67,6 +67,7 @@ const baseSettings: Settings = {
     notifyOnPriorityChange: true,
     notifyOnAssignment: true,
     notifyOnDeletion: true,
+    notifyOnNewFeedback: false,
     notifyOnReporterReply: true,
   },
   reporterNotifications: {

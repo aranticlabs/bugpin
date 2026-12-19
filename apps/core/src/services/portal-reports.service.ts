@@ -26,6 +26,7 @@ import {
 import { stripUrlQueryAndFragment } from '@shared/privacy';
 import type {
   PortalFile,
+  PortalFeedbackPage,
   PortalLatestReply,
   PortalProject,
   PortalReportBoard,
@@ -284,6 +285,43 @@ export const portalReportsService = {
     );
   },
 
+  feedback(
+    reporterId: string,
+    input: { limit: number; cursor?: string }
+  ): Result<PortalFeedbackPage> {
+    let cursor: PortalReportCursor | undefined;
+    if (input.cursor) {
+      try {
+        cursor = portalCursorSchema.parse(
+          JSON.parse(Buffer.from(input.cursor, 'base64url').toString())
+        );
+        if (cursor.sort !== 'newest') return Result.fail('Invalid cursor', 'VALIDATION_ERROR');
+      } catch {
+        return Result.fail('Invalid cursor', 'VALIDATION_ERROR');
+      }
+    }
+    const rows = portalReportsRepo.feedback(reporterId, input.limit, cursor);
+    const items = rows
+      .slice(0, input.limit)
+      .map(({ id, projectName, createdAt, message, rating, promoted, unread }) => ({
+        id,
+        projectName,
+        createdAt,
+        message,
+        rating,
+        promoted: Boolean(promoted),
+        unread: Boolean(unread),
+      }));
+    const last = items.at(-1);
+    return Result.ok({
+      items,
+      nextCursor:
+        rows.length > input.limit && last
+          ? encodeCursor({ sort: 'newest', at: last.createdAt, id: last.id })
+          : null,
+    });
+  },
+
   async list(
     scope: PortalScope,
     input: PortalReportQuery
@@ -373,7 +411,16 @@ export const portalReportsService = {
       const row = portalReportsRepo.detail(reportId, scope);
       if (!row) return Result.fail('Report not found', 'NOT_FOUND');
       const workflow = workflowOf(row.projectId);
-      const status = statusInfo(workflow, row.status);
+      const status: PortalStatusInfo =
+        row.status === null
+          ? {
+              id: 'received',
+              label: 'Received',
+              category: 'open',
+              color: 'slate',
+              icon: 'circle-dot',
+            }
+          : statusInfo(workflow, row.status);
       const readOnly = scope.kind === 'operator';
       // The team view shows the thread as the current owner sees it.
       const perspective = scope.kind === 'reporter' ? scope.reporterId : (row.ownerId ?? '');
@@ -389,7 +436,8 @@ export const portalReportsService = {
         id: row.id,
         title: row.title,
         description: row.description,
-        status: row.status,
+        status: status.id,
+        ...(row.status === null && { feedback: true }),
         statusInfo: status,
         project: { id: row.projectId, name: row.projectName },
         assigneeName: row.assigneeName,

@@ -101,6 +101,7 @@ function createBaseSettings(): AppSettings {
       notifyOnPriorityChange: true,
       notifyOnAssignment: true,
       notifyOnDeletion: true,
+      notifyOnNewFeedback: false,
       notifyOnReporterReply: true,
     },
     branding: {
@@ -430,6 +431,7 @@ describe('settingsService nested merge', () => {
     expect(lastUpdates?.notifications).toEqual({
       ...baseSettings.notifications,
       notifyOnDeletion: false,
+      notifyOnNewFeedback: false,
       notifyOnReporterReply: true,
     });
     expect(lastUpdates?.widgetDialog).toEqual({

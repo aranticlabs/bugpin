@@ -122,7 +122,23 @@ export interface PortalPageMarkNotes {
   marks: Array<{ number: number; note: string }>;
 }
 
+export interface PortalFeedback {
+  id: string;
+  projectName: string;
+  createdAt: string;
+  message: string | null;
+  rating: number | null;
+  promoted: boolean;
+  unread: boolean;
+}
+
+export interface PortalFeedbackPage {
+  items: PortalFeedback[];
+  nextCursor: string | null;
+}
+
 export interface PortalReportDetail {
+  feedback?: boolean;
   id: string;
   title: string;
   description: string | null;

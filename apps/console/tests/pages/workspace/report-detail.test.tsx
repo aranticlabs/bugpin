@@ -772,3 +772,44 @@ it('suppresses the expected resolution confirmation error and resets it on cance
     'Resolution draft'
   );
 });
+
+it.each(['editor', 'viewer'] as const)(
+  'shows shared review to %s without reviewing on open',
+  async (role) => {
+    const reviews: unknown[] = [];
+    server.use(
+      http.get('/api/v2/auth/me', () =>
+        HttpResponse.json({ success: true, authenticated: true, user: mockUsers[role] })
+      ),
+      http.get('/api/v2/reports/report-1', () =>
+        HttpResponse.json({
+          success: true,
+          report: {
+            ...mockReports[0],
+            status: null,
+            priority: null,
+            rating: 3,
+            reviewedAt: reviews.length ? '2026-02-01T10:00:00Z' : undefined,
+          },
+          files: [],
+        })
+      ),
+      http.post('/api/v2/reports/feedback/review', async ({ request }) => {
+        reviews.push(await request.json());
+        return HttpResponse.json({ success: true, changed: 1 });
+      })
+    );
+    renderReportDetail();
+    expect(await screen.findByText('3 / 5')).toBeVisible();
+    expect(screen.getByText('New')).toBeVisible();
+    expect(reviews).toEqual([]);
+    expect(screen.queryByText('Assignee')).not.toBeInTheDocument();
+    if (role === 'viewer') {
+      expect(screen.queryByRole('button', { name: 'Mark reviewed' })).not.toBeInTheDocument();
+      return;
+    }
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Mark reviewed' }));
+    expect(await screen.findByRole('button', { name: 'Return to New' })).toBeVisible();
+    expect(reviews).toEqual([{ ids: ['report-1'], reviewed: true }]);
+  }
+);

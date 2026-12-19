@@ -133,6 +133,7 @@ const DEFAULT_NOTIFICATIONS: NotificationDefaultSettings = {
   notifyOnPriorityChange: true,
   notifyOnAssignment: true,
   notifyOnDeletion: true,
+  notifyOnNewFeedback: false,
   notifyOnReporterReply: true,
 };
 

@@ -177,6 +177,7 @@ export interface EmailFrameOptions {
 }
 
 const TEAM_NOTIFICATION_TYPES: ReadonlySet<EmailTemplateType> = new Set<EmailTemplateType>([
+  'newFeedback',
   'reporterActivity',
   'newReport',
   'statusChange',
@@ -735,7 +736,8 @@ export const emailService = {
   async sendReporterActivityEmail(
     recipients: EmailRecipient[],
     report: Report,
-    projectName: string
+    projectName: string,
+    template: 'reporterActivity' | 'newFeedback' = 'reporterActivity'
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const variables = {
@@ -749,7 +751,7 @@ export const emailService = {
         ).href,
       },
     };
-    const { subject, html } = await this.renderTemplate('reporterActivity', variables);
+    const { subject, html } = await this.renderTemplate(template, variables);
     return this.sendEmail({ to: recipients, subject, html });
   },
 

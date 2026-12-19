@@ -1,11 +1,31 @@
 import { Hono } from 'hono';
-import { portalReaderAuthMiddleware } from '../../middleware/reporter-auth.js';
+import {
+  portalReaderAuthMiddleware,
+  reporterAuthMiddleware,
+} from '../../middleware/reporter-auth.js';
 import { validate, validatedQuery } from '../../middleware/validate.js';
 import { portalReportsService } from '../../services/portal-reports.service.js';
-import { portalReportQuerySchema } from '../../utils/portal-schemas.js';
+import { portalReportQuerySchema, portalFeedbackQuerySchema } from '../../utils/portal-schemas.js';
 import { errorStatus } from '../../utils/http-status.js';
 
 export const portalReportsRoutes = new Hono();
+portalReportsRoutes.get(
+  '/feedback',
+  reporterAuthMiddleware,
+  validate({ query: portalFeedbackQuerySchema }),
+  (c) => {
+    const result = portalReportsService.feedback(
+      c.get('reporter').id,
+      validatedQuery(c, portalFeedbackQuerySchema)
+    );
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
+  }
+);
 portalReportsRoutes.get(
   '/reports',
   portalReaderAuthMiddleware,

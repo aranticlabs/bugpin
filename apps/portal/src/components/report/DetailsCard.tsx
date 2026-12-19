@@ -20,28 +20,32 @@ export function DetailsCard({ report }: { report: PortalReportDetail }) {
           <dd>
             <ReportStatusLabel
               status={report.status}
-              label={tStatus(report.statusInfo)}
+              label={report.feedback ? t('received') : tStatus(report.statusInfo)}
               icon={report.statusInfo.icon}
               color={report.statusInfo.color}
             />
           </dd>
           <dt className="text-muted-foreground">{t('project')}</dt>
           <dd className="break-words">{report.project.name}</dd>
-          <dt className="text-muted-foreground">{t('assignee')}</dt>
-          <dd className="min-w-0">
-            {report.assigneeName ? (
-              <span className="inline-flex max-w-full items-center gap-2">
-                <PersonAvatar
-                  name={report.assigneeName}
-                  team
-                  className="h-5 w-5 [&>span]:text-[9px]"
-                />
-                <span className="break-words">{report.assigneeName}</span>
-              </span>
-            ) : (
-              <span className="text-muted-foreground">{t('unassigned')}</span>
-            )}
-          </dd>
+          {!report.feedback && (
+            <>
+              <dt className="text-muted-foreground">{t('assignee')}</dt>
+              <dd className="min-w-0">
+                {report.assigneeName ? (
+                  <span className="inline-flex max-w-full items-center gap-2">
+                    <PersonAvatar
+                      name={report.assigneeName}
+                      team
+                      className="h-5 w-5 [&>span]:text-[9px]"
+                    />
+                    <span className="break-words">{report.assigneeName}</span>
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">{t('unassigned')}</span>
+                )}
+              </dd>
+            </>
+          )}
           <dt className="text-muted-foreground">{t('created')}</dt>
           <dd>
             <time dateTime={report.createdAt}>{absoluteTime(report.createdAt, locale)}</time>

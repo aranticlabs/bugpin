@@ -189,6 +189,7 @@ type ReportConditionFilter = Pick<
   | 'projectId'
   | 'reporterId'
   | 'reporterActivity'
+  | 'channel'
   | 'source'
   | 'status'
   | 'statusCategory'
@@ -219,6 +220,13 @@ function reportConditions(
   if (filter.reporterId) {
     conditions.push('reports.reporter_id = ?');
     params.push(filter.reporterId);
+  }
+
+  if (filter.channel) {
+    conditions.push(
+      "reports.source = 'manual' AND json_extract(reports.metadata, '$.manualContext.channel') = ?"
+    );
+    params.push(filter.channel);
   }
 
   if (filter.source) {

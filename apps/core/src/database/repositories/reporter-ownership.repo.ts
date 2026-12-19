@@ -5,6 +5,7 @@ const enabledProject = `SELECT id FROM projects WHERE deleted_at IS NULL
   AND ${portalSetting('projects', 'enabled')} = 1`;
 
 interface OwnershipRecord {
+  status: string | null;
   id: string;
   projectId: string;
   reporterId: string | null;
@@ -13,7 +14,7 @@ interface OwnershipRecord {
 }
 
 const ownershipColumns =
-  'id, project_id AS projectId, reporter_id AS reporterId, claimable_email AS claimableEmail, reporter_email AS reporterEmail';
+  'id, status, project_id AS projectId, reporter_id AS reporterId, claimable_email AS claimableEmail, reporter_email AS reporterEmail';
 
 export const reporterOwnershipRepo = {
   findByReportId(id: string): OwnershipRecord | null {

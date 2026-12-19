@@ -22,6 +22,7 @@ export const reporterOwnershipService = {
         reportId: change.reportId,
         projectId: change.projectId,
       });
+      if (reporterOwnershipRepo.findByReportId(change.reportId)?.status === null) continue;
       void Promise.resolve()
         .then(() => getEEHooks().onReportOwnerChanged(change))
         .catch(() => logger.warn('Owner webhook dispatch failed', { reportId: change.reportId }));
@@ -70,6 +71,13 @@ export const reporterOwnershipService = {
     if (!report) return Result.fail('Report not found', 'NOT_FOUND');
     const access = checkProjectLicense(report.projectId);
     if (!access.success) return access;
+    if (
+      report.status === null &&
+      !report.reporterId &&
+      !report.claimableEmail &&
+      !report.reporterEmail
+    )
+      return Result.fail('Anonymous feedback has no verified contact', 'FORBIDDEN');
     const reporterId = 'reporterId' in input ? input.reporterId : null;
     const claimableEmail = 'claimableEmail' in input ? normalizeEmail(input.claimableEmail) : null;
     if (reporterId !== null && !reportersRepo.findById(reporterId))

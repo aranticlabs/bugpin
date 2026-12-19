@@ -1680,3 +1680,44 @@ it('lists the reporter’s numbered notes below each marked screenshot', async (
   expect(screen.queryByRole('list', { name: 'Notes on Screenshot 3' })).not.toBeInTheDocument();
   expect(screen.getAllByRole('list', { name: /^Notes on / })).toHaveLength(1);
 });
+
+it('shows received feedback and links a promoted item to the same conversation', async () => {
+  server.use(
+    http.get('/api/v2/portal/reports', () => unreadResponse(0)),
+    http.get('/api/v2/portal/feedback', () =>
+      HttpResponse.json({
+        success: true,
+        items: [
+          {
+            id: 'rating',
+            projectName: 'Shop',
+            createdAt: summary.createdAt,
+            rating: 1,
+            message: null,
+            promoted: false,
+            unread: false,
+          },
+          {
+            id: 'report',
+            projectName: 'Shop',
+            createdAt: summary.createdAt,
+            rating: null,
+            message: 'Original comment',
+            promoted: true,
+            unread: true,
+          },
+        ],
+        nextCursor: null,
+      })
+    )
+  );
+  mount('/feedback');
+  expect(await screen.findByRole('img', { name: 'Rating 1 out of 5' })).toBeVisible();
+  expect(screen.getAllByText('Received')).toHaveLength(2);
+  expect(screen.getByText('Original comment')).toBeVisible();
+  expect(screen.queryByText('Reviewed')).not.toBeInTheDocument();
+  const promoted = screen.getByRole('link', { name: /View in My reports/ });
+  expect(promoted).toHaveAttribute('href', '/reports/report');
+  await userEvent.setup().click(promoted);
+  expect(await screen.findByRole('heading', { name: summary.title })).toBeVisible();
+});

@@ -1,11 +1,13 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { reportsService } from '../../services/reports.service.js';
 import { workspaceViewsService } from '../../services/workspace-views.service.js';
 import { syncQueueService } from '../../services/integrations/sync-queue.service.js';
 import { authMiddleware, authorize } from '../../middleware/auth.js';
-import { validate, schemas } from '../../middleware/validate.js';
+import { validate, validatedBody, schemas } from '../../middleware/validate.js';
 import { rateLimiter, userKeyGenerator } from '../../middleware/rate-limit.js';
-import type { z } from 'zod';
+import { feedbackReviewService } from '../../services/feedback-review.service.js';
+import { errorStatus } from '../../utils/http-status.js';
 import {
   ASSIGNED_TO_ME_FILTER,
   type ReportBoardMove,
@@ -31,6 +33,7 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
   const filter = {
     projectId: query.projectId,
     reporterId: query.reporterId,
+    channel: query.channel,
     reporterActivity: query.reporterActivity as 'new' | undefined,
     source: query.source as ReportSource | undefined,
     status: query.status?.split(',') as ReportStatus[],
@@ -56,6 +59,39 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
     ...result.value,
   });
 });
+
+const feedbackReview = z
+  .object({
+    ids: z.array(z.string().min(1).max(64)).min(1).max(100),
+    reviewed: z.boolean(),
+  })
+  .strict();
+
+reports.get('/feedback/count', validate({ query: schemas.projectId.partial().strict() }), (c) => {
+  const result = feedbackReviewService.count(c.req.query('projectId'));
+  if (!result.success)
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
+  return c.json({ success: true, count: result.value });
+});
+
+reports.post(
+  '/feedback/review',
+  authorize(['admin', 'editor']),
+  validate({ body: feedbackReview }),
+  (c) => {
+    const { ids, reviewed } = validatedBody(c, feedbackReview);
+    const result = feedbackReviewService.review(ids, reviewed, c.get('user').id);
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, changed: result.value });
+  }
+);
 
 reports.get('/reporter-activity/count', (c) => {
   const result = reportsService.reporterActivityCount();
@@ -461,7 +497,10 @@ reports.get('/:id/files', validate({ params: schemas.id }), async (c) => {
   const result = await reportsService.getReportFiles(id);
 
   if (!result.success) {
-    return c.json({ success: false, error: result.code, message: result.error }, 500);
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
   }
 
   return c.json({

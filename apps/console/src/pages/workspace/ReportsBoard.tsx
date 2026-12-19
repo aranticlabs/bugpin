@@ -1,3 +1,4 @@
+import { ReportCategoryBadge } from '../../components/report/ReportCategoryBadge';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -68,6 +69,8 @@ const BOARD_PAGE_SIZE = 20;
 const NO_COLLAPSED_COLUMNS: ReportStatus[] = [];
 
 export interface ReportsBoardFilters {
+  categoryId?: string;
+  channel?: string;
   reporterActivity?: 'new' | '';
   reporterId?: string;
   statusCategory?: 'open';
@@ -103,6 +106,8 @@ function boardScope(
   return {
     projectId: filters.projectId || undefined,
     reporterId: filters.reporterId || undefined,
+    ...(filters.categoryId && { categoryId: filters.categoryId }),
+    channel: filters.channel || undefined,
     reporterActivity: filters.reporterActivity || undefined,
     status: [...statuses],
     statusCategory: filters.statusCategory,
@@ -145,6 +150,8 @@ function BoardColumnSource({ status, filters, onColumn }: BoardColumnSourceProps
       if (filters.projectId) params.projectId = filters.projectId;
       if (filters.assignedTo) params.assignedTo = filters.assignedTo;
       if (filters.reporterId) params.reporterId = filters.reporterId;
+      if (filters.categoryId) params.categoryId = filters.categoryId;
+      if (filters.channel) params.channel = filters.channel;
       if (filters.reporterActivity) params.reporterActivity = filters.reporterActivity;
       if (filters.search) params.search = filters.search;
       const response = await api.get<ReportPage>('/reports', { params });
@@ -279,6 +286,7 @@ function BoardCardContent({ report, showProject }: { report: Report; showProject
         <ReporterActivityIndicator active={report.hasNewReporterActivity} />
         {report.title}
       </p>
+      <ReportCategoryBadge {...report} />
       {report.licenseLocked && (
         <p className="text-xs text-muted-foreground">Read-only · License limit</p>
       )}

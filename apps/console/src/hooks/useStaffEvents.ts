@@ -70,6 +70,7 @@ export function useStaffEvents(enabled: boolean) {
         ['reporterMessages', hint.reportId],
         ['report-history', hint.reportId],
         ['reports'],
+        ['feedback'],
         ['reporter-activity-count'],
         ['dashboard'],
         ['dashboard-stats'],

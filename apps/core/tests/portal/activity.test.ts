@@ -586,3 +586,40 @@ it('enforces secure URLs for an enabled portal on another inactive project, excl
     true
   );
 });
+
+it('keeps new feedback independent of report and reply subscriptions across all preference levels', async () => {
+  const item = await report();
+  expect((await defaults()).notifyOnNewFeedback).toBe(false);
+  await notificationsService.notifyNewFeedback(item);
+  expect(sent).toEqual([]);
+
+  await settingsRepo.updateAll({
+    notifications: { ...(await defaults()), notifyOnNewFeedback: true, notifyOnNewReport: false },
+  });
+  settingsCacheService.invalidate();
+  await notificationsService.notifyNewFeedback(item);
+  expect(recipients()).toEqual(['admin@example.com', 'editor@example.com', 'viewer@example.com']);
+  expect(sent[0]?.subject).toContain('New feedback');
+  expect(sent[0]?.html).toContain('/console/reports/report');
+  sent = [];
+  await projectNotificationDefaultsRepo.upsert('project', { defaultNotifyOnNewFeedback: false });
+  await notificationsService.notifyNewFeedback(item);
+  expect(sent).toEqual([]);
+  await notificationPreferencesRepo.upsert(
+    'editor',
+    'project',
+    { notifyOnNewFeedback: true },
+    await defaults()
+  );
+  await notificationsService.notifyNewFeedback(item);
+  expect(recipients()).toEqual(['editor@example.com']);
+  sent = [];
+  await notificationPreferencesRepo.upsert(
+    'editor',
+    'project',
+    { emailEnabled: false },
+    await defaults()
+  );
+  await notificationsService.notifyNewFeedback(item);
+  expect(sent).toEqual([]);
+});

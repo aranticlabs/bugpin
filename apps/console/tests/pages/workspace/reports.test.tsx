@@ -12,6 +12,75 @@ import { api } from '../../../src/api/client';
 
 describe('Reports Page', () => {
   it.each(['list', 'board'])(
+    'resolves a renamed category per project and filters historical records on the %s',
+    async (view) => {
+      const requests: URLSearchParams[] = [];
+      const category = {
+        id: 'feature-request',
+        label: 'Feature Request',
+        icon: 'lightbulb',
+        color: 'blue',
+      };
+      server.use(
+        http.get('/api/v2/settings/categories', () =>
+          HttpResponse.json({
+            success: true,
+            categories: { categories: [category] },
+            projectCategories: {
+              'project-1': {
+                categories: [{ ...category, label: 'Project wishlist', archived: true }],
+              },
+            },
+          })
+        ),
+        http.get('/api/v2/reports', ({ request }) => {
+          const params = new URL(request.url).searchParams;
+          requests.push(params);
+          const data =
+            !params.has('status') || params.get('status') === 'open'
+              ? [
+                  { ...mockReports[0], categoryId: category.id, originalCategoryLabel: 'Old name' },
+                  { ...mockReports[1], projectId: 'project-2', categoryId: category.id },
+                ]
+              : [];
+          return HttpResponse.json({
+            success: true,
+            data,
+            total: data.length,
+            page: 1,
+            limit: 20,
+            totalPages: 1,
+          });
+        })
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<Reports />, {
+        initialEntries: [
+          `/reports?categoryId=feature-request&priority=high&channel=email&view=${view}`,
+        ],
+      });
+      expect((await screen.findAllByText('Project wishlist')).length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Feature Request').length).toBeGreaterThan(0);
+      expect(requests.every((params) => params.get('categoryId') === category.id)).toBe(true);
+      await user.click(screen.getByRole('combobox', { name: 'Filter by category' }));
+      expect(
+        await screen.findByRole('option', { name: /Project wishlist .*archived.*Feature Request/ })
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('option', { name: 'Uncategorized' }));
+      await waitFor(() =>
+        expect(
+          requests.some(
+            (params) =>
+              params.get('categoryId') === 'uncategorized' &&
+              params.get('priority') === 'high' &&
+              params.get('channel') === 'email'
+          )
+        ).toBe(true)
+      );
+    }
+  );
+
+  it.each(['list', 'board'])(
     'keeps the new-activity filter in the %s view and renders its indicator',
     async (view) => {
       const requests: URLSearchParams[] = [];
@@ -35,13 +104,18 @@ describe('Reports Page', () => {
       );
       const user = userEvent.setup();
       renderWithProviders(<Reports />, {
-        initialEntries: [`/reports?reporterActivity=new&view=${view}`],
+        initialEntries: [`/reports?reporterActivity=new&channel=email&priority=high&view=${view}`],
       });
       await waitFor(() =>
         expect(
           screen.getAllByRole('img', { name: 'New reporter activity' }).length
         ).toBeGreaterThan(0)
       );
+      expect(
+        requests.every(
+          (params) => params.get('channel') === 'email' && params.get('priority') === 'high'
+        )
+      ).toBe(true);
       expect(requests.every((params) => params.get('reporterActivity') === 'new')).toBe(true);
       await user.click(screen.getByRole('combobox', { name: 'Filter by reporter activity' }));
       await user.click(await screen.findByRole('option', { name: 'All activity' }));
@@ -445,8 +519,7 @@ describe('Reports Page - Bulk Actions', () => {
       expect(screen.getAllByText('Button not working')[0]).toBeInTheDocument();
     });
 
-    const assigneeComboboxes = screen.getAllByRole('combobox');
-    await user.click(assigneeComboboxes[3]);
+    await user.click(screen.getByRole('combobox', { name: 'Filter by assignee' }));
     const assigneeOptions = await screen.findAllByText('Editor User');
     await user.click(assigneeOptions[assigneeOptions.length - 1]);
 

@@ -1,3 +1,4 @@
+import { ReportCategoryBadge } from '../../components/report/ReportCategoryBadge';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { cn } from '../../lib/utils';
@@ -69,6 +70,7 @@ import {
   ReportPriorityLabel,
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
+import { useReportCategories, withCategoryLabel } from '../../hooks/useReportCategories';
 import { useChannels } from '../../hooks/useChannels';
 import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
@@ -264,8 +266,11 @@ export function Reports({
       ? { status }
       : {};
   const { priorities: prioritySettings, prioritiesForProject } = usePriorities(projectId || null);
+  const categoryBundle = useReportCategories();
   const { channelsForProject } = useChannels(projectId || null);
   const assignedTo = searchParams.get('assignedTo') || '';
+  const categoryId = searchParams.get('categoryId') || '';
+  const channel = searchParams.get('channel') || '';
   const reporterId = searchParams.get('reporterId') || '';
   const reporterActivity = searchParams.get('reporterActivity') === 'new' ? 'new' : '';
   const requestedSort = parseReportSort(searchParams);
@@ -313,6 +318,8 @@ export function Reports({
         assignedTo,
         reporterId,
         reporterActivity,
+        categoryId,
+        channel,
         sort,
         search: searchParams.get('search'),
       },
@@ -324,6 +331,8 @@ export function Reports({
       if (projectId) params.projectId = projectId;
       if (assignedTo) params.assignedTo = assignedTo;
       if (reporterId) params.reporterId = reporterId;
+      if (categoryId) params.categoryId = categoryId;
+      if (channel) params.channel = channel;
       if (reporterActivity) params.reporterActivity = reporterActivity;
       params.sortBy = sort.key;
       params.sortOrder = sort.direction;
@@ -562,7 +571,10 @@ export function Reports({
     }
 
     try {
-      downloadReportsShare(selectedReports, format);
+      downloadReportsShare(
+        selectedReports.map((report) => withCategoryLabel(categoryBundle, report)),
+        format
+      );
       const label = format === 'excel' ? 'Excel' : 'CSV';
       toast.success(`Shared ${selectedReports.length} reports as ${label}`);
     } catch {
@@ -710,6 +722,8 @@ export function Reports({
           projectId,
           assignedTo,
           reporterActivity,
+          categoryId,
+          channel,
         }}
         onFilterChange={handleFilterChange}
         projects={projectsData}
@@ -1034,6 +1048,8 @@ export function Reports({
             assignedTo,
             reporterId,
             reporterActivity,
+            categoryId,
+            channel,
             statusCategory: statusParams.statusCategory,
             search: searchParams.get('search') || '',
             sortBy: boardSort.key,
@@ -1094,6 +1110,7 @@ export function Reports({
                           active={report.hasNewReporterActivity}
                           state={reportOrigin}
                         />
+                        <ReportCategoryBadge {...report} />
                         {report.licenseLocked && (
                           <p className="text-xs text-muted-foreground">Read-only · License limit</p>
                         )}
@@ -1241,6 +1258,7 @@ export function Reports({
                           active={report.hasNewReporterActivity}
                           state={reportOrigin}
                         />
+                        <ReportCategoryBadge {...report} />
                         {report.licenseLocked && (
                           <p className="text-xs text-muted-foreground">Read-only · License limit</p>
                         )}
