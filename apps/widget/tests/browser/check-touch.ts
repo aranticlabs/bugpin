@@ -517,7 +517,30 @@ async function panToTarget(page: Page) {
 }
 
 async function zoomToTarget(page: Page) {
-  await pinch(page, await screenPoint(page, 0.5, 0.5), 38);
+  // Spread the fingers in screen pixels. CDP takes visual viewport CSS pixels, so
+  // account for the changing scale at each move. At 1.7x the 412px screen leaves
+  // about 40px on either side of the centered 160px target for the final pan.
+  const startRadius = 50;
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    for (let radius = startRadius; radius <= 150; radius += 4) {
+      const { width, height, scale } = await viewportCheck<ViewportState>(page, 'viewport');
+      if (scale >= 1.7) break;
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: radius === startRadius ? 'touchStart' : 'touchMove',
+        touchPoints: [-radius, radius].map((distance, id) => ({
+          x: width / 2 + distance / scale,
+          y: height / 2 + distance / scale,
+          id,
+        })),
+      });
+      await page.waitForTimeout(50);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+  await settle(page);
   const { scale } = await viewportCheck<ViewportState>(page, 'viewport');
   if (scale < 1.5) throw new Error(`The pinch zoomed to ${scale} only`);
   await panToTarget(page);
@@ -592,6 +615,15 @@ async function markOnMovedViewport(
   if (!(await call<boolean>('barOnScreen'))) fail('the bar is off the screen');
   if (!(await call<boolean>('targetOnScreen')))
     fail('the middle of the element to mark is off the screen');
+  const target = await call<Box>('targetRect');
+  if (
+    target.left < moved.offsetLeft ||
+    target.top < moved.offsetTop ||
+    target.left + target.width > moved.offsetLeft + moved.width ||
+    target.top + target.height > moved.offsetTop + moved.height
+  ) {
+    fail(`the visual viewport clips the element to mark: ${JSON.stringify(target)}`);
+  }
 
   await tap(await call<Point>('center', 'Element'));
   await tap(await call<Point>('target'));
