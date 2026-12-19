@@ -115,7 +115,6 @@ const zh: WidgetCatalog = {
     '此报告已有 {max} 个标记，已达上限。请删除一些标记后再添加新的标注。',
   'liveAnnotation.pass.label': '实时标注 {number}',
   'liveAnnotation.pass.alt': '带编号标记的 {path} 截图',
-  'liveAnnotation.pass.box': '方框',
   'liveAnnotation.pass.delete': '删除此标注',
   'liveAnnotation.pass.deleteConfirm': '删除此标注及其所有标记？',
   'liveAnnotation.pass.deleteButton': '删除',

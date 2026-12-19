@@ -124,7 +124,6 @@ const ptBR: WidgetCatalog = {
     'Este relato já tem {max} marcações, o máximo permitido. Exclua marcações para adicionar outra sessão.',
   'liveAnnotation.pass.label': 'Sessão de anotação ao vivo {number}',
   'liveAnnotation.pass.alt': 'Captura de tela de {path} com marcações numeradas',
-  'liveAnnotation.pass.box': 'Caixa',
   'liveAnnotation.pass.delete': 'Excluir sessão',
   'liveAnnotation.pass.deleteConfirm': 'Excluir esta sessão e todas as suas marcações?',
   'liveAnnotation.pass.deleteButton': 'Excluir',

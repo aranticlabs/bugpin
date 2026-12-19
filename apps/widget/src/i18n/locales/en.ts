@@ -121,7 +121,6 @@ const en = {
     'This report already has {max} marks, the most it can hold. Delete marks to add another pass.',
   'liveAnnotation.pass.label': 'Live annotation pass {number}',
   'liveAnnotation.pass.alt': 'Screenshot of {path} with numbered marks',
-  'liveAnnotation.pass.box': 'Box',
   'liveAnnotation.pass.delete': 'Delete pass',
   'liveAnnotation.pass.deleteConfirm': 'Delete this pass and all its marks?',
   'liveAnnotation.pass.deleteButton': 'Delete',

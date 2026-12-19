@@ -122,7 +122,6 @@ const ja: WidgetCatalog = {
     'このレポートにはすでに上限の{max}個のマークがあります。別の注釈を追加するにはマークを削除してください。',
   'liveAnnotation.pass.label': 'ライブ注釈 {number}',
   'liveAnnotation.pass.alt': '番号付きマークのある{path}のスクリーンショット',
-  'liveAnnotation.pass.box': '枠',
   'liveAnnotation.pass.delete': 'この注釈を削除',
   'liveAnnotation.pass.deleteConfirm': 'この注釈とすべてのマークを削除しますか？',
   'liveAnnotation.pass.deleteButton': '削除',

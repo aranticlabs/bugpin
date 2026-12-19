@@ -125,7 +125,6 @@ const nl: WidgetCatalog = {
     'Dit rapport bevat al {max} markeringen, het maximum. Verwijder markeringen om nog een sessie toe te voegen.',
   'liveAnnotation.pass.label': 'Live-annotatiesessie {number}',
   'liveAnnotation.pass.alt': 'Schermafbeelding van {path} met genummerde markeringen',
-  'liveAnnotation.pass.box': 'Kader',
   'liveAnnotation.pass.delete': 'Sessie verwijderen',
   'liveAnnotation.pass.deleteConfirm': 'Deze sessie en al haar markeringen verwijderen?',
   'liveAnnotation.pass.deleteButton': 'Verwijderen',

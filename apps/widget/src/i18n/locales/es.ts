@@ -124,7 +124,6 @@ const es: WidgetCatalog = {
     'Este informe ya tiene {max} marcas, el máximo permitido. Elimina marcas para añadir otra sesión.',
   'liveAnnotation.pass.label': 'Sesión de anotación en vivo {number}',
   'liveAnnotation.pass.alt': 'Captura de {path} con marcas numeradas',
-  'liveAnnotation.pass.box': 'Recuadro',
   'liveAnnotation.pass.delete': 'Eliminar sesión',
   'liveAnnotation.pass.deleteConfirm': '¿Eliminar esta sesión y todas sus marcas?',
   'liveAnnotation.pass.deleteButton': 'Eliminar',

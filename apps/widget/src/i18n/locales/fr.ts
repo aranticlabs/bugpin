@@ -124,7 +124,6 @@ const fr: WidgetCatalog = {
     'Ce rapport contient déjà {max} marques, le maximum. Supprimez des marques pour ajouter une autre session.',
   'liveAnnotation.pass.label': 'Session d’annotation en direct {number}',
   'liveAnnotation.pass.alt': 'Capture de {path} avec des marques numérotées',
-  'liveAnnotation.pass.box': 'Cadre',
   'liveAnnotation.pass.delete': 'Supprimer la session',
   'liveAnnotation.pass.deleteConfirm': 'Supprimer cette session et toutes ses marques ?',
   'liveAnnotation.pass.deleteButton': 'Supprimer',

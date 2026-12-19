@@ -204,12 +204,36 @@ describe('pass cards', () => {
       '1',
       '2',
     ]);
-    expect(items[0].textContent).toContain('data-testid="pay"');
-    expect(items[1].textContent).toContain(t('liveAnnotation.pass.box'));
+    expect(items[0].innerHTML).not.toContain('data-testid');
+    expect(items[1].textContent).toBe('2');
     const notes = Array.from(first.querySelectorAll('textarea')) as HTMLTextAreaElement[];
     expect(notes.map((input) => input.value)).toEqual(['Pay button', '']);
     expect(notes[0].maxLength).toBe(500);
     expect(notes[1].getAttribute('aria-label')).toBe(t('liveAnnotation.note.label', { number: 2 }));
+  });
+
+  it('keeps CSS selectors in the report data without displaying them under notes', async () => {
+    const selector = ':nth-child(2)>:only-child';
+    const mark = { number: 1, rect, note: 'Wrong total', element: { selector, tag: 'div' } };
+    const onChangePassMarks = mock(
+      (_id: string, _pageMarks: CapturedPageMarks, _persist: boolean) => undefined
+    );
+    await show({
+      media: [item('pass', { pageMarks: { page, marks: [mark] } })],
+      onChangePassMarks,
+    });
+    const card = cards()[0];
+    expect(card.textContent).not.toContain(selector);
+    expect(
+      card.querySelector('[data-live-annotation-mark] [title]')?.getAttribute('title')
+    ).not.toBe(selector);
+    const input = card.querySelector('textarea') as HTMLTextAreaElement;
+    input.value = 'Tax is missing';
+    input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    expect(onChangePassMarks.mock.calls[0][1].marks[0]).toEqual({
+      ...mark,
+      note: 'Tax is missing',
+    });
   });
 
   it('edits a note, saving the draft once the field is left', async () => {

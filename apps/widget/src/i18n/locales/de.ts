@@ -124,7 +124,6 @@ const de: WidgetCatalog = {
     'Dieser Bericht enthält bereits {max} Markierungen, das Maximum. Lösche Markierungen, um einen weiteren Durchgang hinzuzufügen.',
   'liveAnnotation.pass.label': 'Live-Markierung, Durchgang {number}',
   'liveAnnotation.pass.alt': 'Screenshot von {path} mit nummerierten Markierungen',
-  'liveAnnotation.pass.box': 'Rahmen',
   'liveAnnotation.pass.delete': 'Durchgang löschen',
   'liveAnnotation.pass.deleteConfirm': 'Diesen Durchgang mit allen Markierungen löschen?',
   'liveAnnotation.pass.deleteButton': 'Löschen',
