@@ -902,6 +902,35 @@ describe('Screenshot bar and capture API', () => {
     });
   }
 
+  it('leaves corrupt JSON untouched on open and lets the reporter explicitly save a new draft', async () => {
+    const key = `bugpin-draft-${baseConfig.apiKey}`;
+    localStorage.setItem(key, '{');
+    const container = await renderApp({ enableQuickActions: true });
+    try {
+      document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+      await settle();
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        t('toast.error.draftLoad')
+      );
+      expect(localStorage.getItem(key)).toBe('{');
+      (lastDialogProps?.onFormDataChange as (data: WidgetFormData) => void)({
+        ...(lastDialogProps?.formData as WidgetFormData),
+        title: 'Replacement draft',
+      });
+      await settle();
+      document.dispatchEvent(new window.CustomEvent('bugpin:close'));
+      await settle();
+      container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')[1].click();
+      await settle();
+      expect(container.querySelector('[data-testid="widget-dialog"]')).toBeNull();
+      expect((await draftStorage.load(baseConfig.apiKey))?.formData.title).toBe(
+        'Replacement draft'
+      );
+    } finally {
+      cleanup(container);
+    }
+  });
+
   it('ignores a stale Screenshot item once Report opens in the same event turn', async () => {
     const container = await renderApp({ enableQuickActions: true });
     clickLauncher(container);

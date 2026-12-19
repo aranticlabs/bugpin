@@ -364,16 +364,38 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const expiry = useRef<Promise<unknown>>(Promise.resolve());
   const draftLoad = useRef<Promise<void> | null>(null);
   const recovery = useRef<Promise<void> | null>(null);
+  const unreadMedia = useRef(false);
 
   const saveDraft = useCallback(
-    (tab: string) =>
-      draftStorage.save(
+    async (tab: string) => {
+      if (unreadMedia.current) {
+        // A text-only save must not delete attachments we couldn't read.
+        if (!mediaRef.current.length) {
+          draftStorage.saveForm(config.apiKey, formDataRef.current, tab, config.reporterEmail);
+          return;
+        }
+        // Retry before writing any new media, including a recovered or completed clip.
+        const load = draftLoad.current;
+        const request = pendingRef.current;
+        const draft = await draftStorage.load(config.apiKey, config.reporterEmail);
+        if (
+          load !== draftLoad.current ||
+          (request instanceof AbortController && request.signal.aborted)
+        ) {
+          throw new DOMException('Draft save canceled', 'AbortError');
+        }
+        if (draft?.mediaUnavailable) throw new Error('Draft attachments unavailable');
+        setMedia(mergeDraftMedia(draft?.media ?? [], mediaRef.current));
+        unreadMedia.current = false;
+      }
+      await draftStorage.save(
         config.apiKey,
         formDataRef.current,
         tab,
         mediaRef.current,
         config.reporterEmail
-      ),
+      );
+    },
     [config.apiKey, config.reporterEmail]
   );
 
@@ -386,6 +408,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         if (load !== draftLoad.current) return;
         const draft = await draftStorage.load(config.apiKey, config.reporterEmail);
         if (load !== draftLoad.current || !draft) return;
+        unreadMedia.current = !!draft.mediaUnavailable;
+        if (draft.mediaUnavailable)
+          setToast({ message: t('toast.error.draftLoad'), type: 'error' });
         // The reporter can already be typing when an earlier storage read finishes.
         const fields = { ...withOfferedPriority(draft.formData, config) };
         for (const key of Object.keys(INITIAL_FORM_DATA) as (keyof FormData)[]) {
@@ -456,6 +481,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const resetDraftLoad = useCallback(() => {
     recovery.current = null;
     draftLoad.current = null;
+    unreadMedia.current = false;
     resultTab.current = null;
   }, []);
 
@@ -484,10 +510,12 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   useEffect(() => {
     if (step === 'form')
       void restoreDraft().catch(() => {
-        setToast({ message: t('toast.error.draftSave'), type: 'error' });
+        setToast({ message: t('toast.error.draftLoad'), type: 'error' });
       });
   }, [step, restoreDraft]);
 
+  // An open during consent or capture preparation would compete with the active request.
+  // As with an open bar, the host can close the request first and then open the form.
   const handleOpenWidget = useCallback(() => {
     if (stepRef.current !== 'closed' || !canStartCapture()) return;
     setHasPendingRecording(false);
@@ -529,7 +557,10 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   // Close and keep draft
   const handleCloseKeepDraft = useCallback(async () => {
     try {
-      await restoreDraft();
+      await restoreDraft().catch((error: unknown) => {
+        // Only an explicit Save Draft can replace corrupt JSON. Automatic saves must fail closed.
+        if (!(error instanceof SyntaxError)) throw error;
+      });
       await saveDraft(activeTabRef.current);
       resetUserActivity();
       setShowCloseConfirm(false);
@@ -943,6 +974,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       setMedia(nextMedia);
       setOversizedRecording((current) => (current?.id === id ? null : current));
       setOversizedPass((current) => (current?.id === id ? null : current));
+      if (unreadMedia.current) return;
       draftStorage.replaceMedia(config.apiKey, nextMedia).catch(() => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });
@@ -957,7 +989,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       );
       setMedia(nextMedia);
       setOversizedPass((current) => (current?.id === id ? null : current));
-      if (!persist) return;
+      if (!persist || unreadMedia.current) return;
       draftStorage.replaceMedia(config.apiKey, nextMedia).catch(() => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });

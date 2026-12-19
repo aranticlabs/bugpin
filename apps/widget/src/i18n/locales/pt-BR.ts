@@ -206,6 +206,7 @@ const ptBR: WidgetCatalog = {
   'toast.success.submit': 'Relato enviado com sucesso!',
   'toast.error.submit': 'Não foi possível enviar o relato',
   'toast.error.capture': 'Não foi possível capturar a tela',
+  'toast.error.draftLoad': 'Não foi possível carregar o rascunho completo.',
   'toast.error.draftSave':
     'Não foi possível salvar o rascunho. Mantenha o widget aberto e tente de novo.',
 

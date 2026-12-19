@@ -206,6 +206,7 @@ const es: WidgetCatalog = {
   'toast.success.submit': '¡Informe enviado correctamente!',
   'toast.error.submit': 'No se ha podido enviar el informe',
   'toast.error.capture': 'No se ha podido capturar la pantalla',
+  'toast.error.draftLoad': 'No se pudo cargar el borrador completo.',
   'toast.error.draftSave':
     'No se ha podido guardar el borrador. Mantén el widget abierto e inténtalo de nuevo.',
 

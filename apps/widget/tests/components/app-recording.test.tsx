@@ -1323,6 +1323,50 @@ describe('Recording from Quick Actions', () => {
     expect(clips().map((item) => item.id)).toEqual(['recording-old']);
   });
 
+  it('does not open a competing report until the host closes the pending request', async () => {
+    const late = Promise.withResolvers<MediaStream>();
+    requestRecordingStream.mockImplementationOnce(() => late.promise);
+    await renderClosedApp(quick);
+    (await recordingAction()).click();
+    await flush();
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    button('Report issue')?.click();
+    await flush();
+    expect(dialogProps).toBeNull();
+    document.dispatchEvent(new window.CustomEvent('bugpin:close'));
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    late.resolve(makeStream(track));
+    await flush();
+    expect(track.stopCount).toBe(1);
+    expect(dialog()).not.toBeNull();
+    expect(clips()).toEqual([]);
+  });
+
+  it('preserves unread attachments on preparation and retries the read before saving the clip', async () => {
+    await draftStorage.save(
+      config.apiKey,
+      draftFields,
+      'details',
+      [attachment],
+      quick.reporterEmail
+    );
+    spyOn(draftStorage, 'load').mockResolvedValueOnce({
+      formData: draftFields,
+      activeTab: 'details',
+      media: [],
+      mediaUnavailable: true,
+    });
+    const save = spyOn(draftStorage, 'save');
+    await renderClosedApp(quick);
+    (await recordingAction()).click();
+    await beginFromBar();
+    expect(save).not.toHaveBeenCalled();
+    current.resolveFinished(makeResult(100));
+    await flush();
+    expect(clips().map((item) => item.id)).toEqual(['existing', 'recording-recording-session']);
+    expect((await draftStorage.load(config.apiKey, quick.reporterEmail))?.media).toHaveLength(2);
+  });
+
   it('releases an abandoned picker without interfering with a newer request', async () => {
     const late = Promise.withResolvers<MediaStream>();
     requestRecordingStream.mockImplementationOnce(() => late.promise);

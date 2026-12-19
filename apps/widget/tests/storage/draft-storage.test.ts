@@ -80,7 +80,7 @@ describe('draft storage', () => {
     expect(localStorage.getItem(key)).toBe('{');
   });
 
-  it('rejects a failed media read instead of returning an empty attachment list', async () => {
+  it('restores text and distinguishes an unavailable media store from an empty list', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
     const { draftStorage } = await import('../../src/storage/draft-storage?unavailable');
     const key = `bugpin-draft-${TEST_API_KEY}`;
@@ -92,10 +92,62 @@ describe('draft storage', () => {
       throw new Error('Unavailable');
     });
     try {
-      await expect(draftStorage.load(TEST_API_KEY)).rejects.toThrow('Unavailable');
+      expect(await draftStorage.load(TEST_API_KEY)).toMatchObject({
+        formData: { title: 'Keep me' },
+        activeTab: 'media',
+        mediaUnavailable: true,
+      });
       expect(localStorage.getItem(key)).toContain('Keep me');
     } finally {
       open.mockRestore();
+    }
+  });
+
+  it('never restores orphaned media into a fresh text-only draft after failed deletes', async () => {
+    // @ts-expect-error - Query params isolate the module-level database handles.
+    const { draftStorage: online } = await import('../../src/storage/draft-storage?online');
+    // @ts-expect-error - Query params isolate the module-level database handles.
+    const { draftStorage: offline } = await import('../../src/storage/draft-storage?offline');
+    const fields = {
+      title: 'New text',
+      description: '',
+      priority: 'medium',
+      reporterName: '',
+      reporterEmail: '',
+    };
+    const image = {
+      id: 'private',
+      dataUrl: 'data:image/png;base64,abc',
+      timestamp: new Date(),
+      mimeType: 'image/png',
+      annotated: false,
+    };
+    for (const missing of [true, false]) {
+      const key = `${TEST_API_KEY}-orphan-${missing}`;
+      await online.save(key, fields, 'media', [image], 'old@example.com');
+      if (missing) localStorage.removeItem(`bugpin-draft-${key}`);
+      const open = spyOn(globalThis.indexedDB, 'open').mockImplementation(() => {
+        throw new Error('Unavailable');
+      });
+      try {
+        expect(await offline.load(key, 'new@example.com')).toBeNull();
+        await offline.save(key, fields, 'details', [], 'new@example.com');
+        expect(open).toHaveBeenCalledTimes(2);
+      } finally {
+        open.mockRestore();
+      }
+      expect(await online.load(key, 'new@example.com')).toMatchObject({
+        formData: fields,
+        media: [],
+      });
+      await online.replaceMedia(key, [{ ...image, id: 'new' }]);
+      expect((await online.load(key, 'new@example.com'))?.media).toMatchObject([{ id: 'new' }]);
+
+      await online.save(key, fields, 'details', [], 'new@example.com');
+      const pending = online.replaceMedia(key, [image]);
+      await online.clear(key);
+      await pending;
+      expect(await online.has(key)).toBe(false);
     }
   });
 

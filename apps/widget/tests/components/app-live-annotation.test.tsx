@@ -737,6 +737,55 @@ describe('Live annotation from Quick Actions', () => {
     expect(dialogProps()?.media).toHaveLength(1);
   });
 
+  it('keeps form text and starts Live annotation with IndexedDB unavailable', async () => {
+    // Use a fresh database handle so indexedDB.open fails.
+    const modulePath = '../../src/storage/draft-storage?app-offline';
+    const unavailable: typeof import('../../src/storage/draft-storage') = await import(modulePath);
+    const key = 'bugpin-draft-proj_key';
+    const fields = {
+      title: 'Previous draft',
+      description: '',
+      priority: 'medium',
+      reporterName: '',
+      reporterEmail: '',
+    };
+    localStorage.setItem(key, JSON.stringify({ formData: fields, activeTab: 'details' }));
+    const open = spyOn(globalThis.indexedDB, 'open').mockImplementation(() => {
+      throw new Error('Unavailable');
+    });
+    const load = spyOn(draftStorage, 'load').mockImplementation(unavailable.draftStorage.load);
+    const save = spyOn(draftStorage, 'save');
+    try {
+      await renderApp({ enableQuickActions: true });
+      document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+      await settle();
+      expect(dialogProps()?.formData).toEqual(fields);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        t('toast.error.draftLoad')
+      );
+      dialogProps()?.onFormDataChange({ ...fields, title: 'Keep my changes' });
+      await settle();
+      dialogProps()?.onStartLiveAnnotation?.();
+      await settle();
+      expect(bar()).not.toBeNull();
+      press(t('liveAnnotation.bar.cancel'));
+      await settle();
+      dialogProps()?.onClose();
+      await settle();
+      press(t('closeConfirm.saveDraftButton'));
+      await settle();
+      expect(container.querySelector('[data-testid="widget-dialog"]')).toBeNull();
+      expect(localStorage.getItem(key)).toContain('Keep my changes');
+      expect(save).not.toHaveBeenCalled();
+      await selectPass();
+      expect(bar()).not.toBeNull();
+    } finally {
+      open.mockRestore();
+      load.mockRestore();
+      save.mockRestore();
+    }
+  });
+
   it('blocks competing actions during startup and ignores an interrupted result', async () => {
     const pending = Promise.withResolvers<null>();
     const read = spyOn(draftStorage, 'load').mockImplementationOnce(() => pending.promise);

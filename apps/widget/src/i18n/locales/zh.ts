@@ -193,6 +193,7 @@ const zh: WidgetCatalog = {
   'toast.success.submit': '缺陷报告已成功提交！',
   'toast.error.submit': '报告提交失败',
   'toast.error.capture': '截图失败',
+  'toast.error.draftLoad': '无法加载完整的草稿。',
   'toast.error.draftSave': '无法保存草稿。请保持小部件打开并重试。',
 
   'annotation.toolbar.select': '选择',

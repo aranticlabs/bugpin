@@ -208,6 +208,7 @@ const nl: WidgetCatalog = {
   'toast.success.submit': 'Bugrapport succesvol verzonden!',
   'toast.error.submit': 'Verzenden van rapport mislukt',
   'toast.error.capture': 'Maken van schermafbeelding mislukt',
+  'toast.error.draftLoad': 'Het concept kon niet volledig worden geladen.',
   'toast.error.draftSave':
     'Het concept kon niet worden opgeslagen. Houd de widget open en probeer het opnieuw.',
 
