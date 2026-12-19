@@ -84,6 +84,7 @@ describe('launcher quick actions', () => {
         expect(trigger.getAttribute('aria-expanded')).toBe('false');
         act(() => trigger.click());
         expect(trigger.getAttribute('aria-expanded')).toBe('true');
+        expect(trigger.getAttribute('aria-label')).toBe('Close menu');
         expect(trigger.getAttribute('aria-controls')).toBe(menu()!.id);
         expect(items().map((item) => item.textContent)).toEqual(expected);
         act(() => items()[index].click());
@@ -175,7 +176,7 @@ describe('launcher quick actions', () => {
     const original = trigger.querySelector('svg')!.outerHTML;
     act(() => trigger.click());
     expect(trigger.querySelector('svg')!.outerHTML).not.toBe(original);
-    expect(trigger.getAttribute('aria-label')).toBe('Close menu');
+    expect(trigger.getAttribute('aria-label')).toBe('Feedback');
     expect(trigger.textContent).toBe('Feedback');
     expect(trigger.querySelector('[data-testid="bugpin-pending-recording"]')).not.toBeNull();
     expect(trigger.classList.contains('hover:scale-110')).toBe(false);

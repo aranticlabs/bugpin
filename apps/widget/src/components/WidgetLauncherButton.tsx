@@ -194,7 +194,7 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
     '--launcher-fg': isDarkMode ? darkTextColor : lightTextColor,
     '--launcher-fg-hover': isDarkMode ? darkTextHoverColor : lightTextHoverColor,
   };
-  const ariaLabel = resolvedButtonText || t('aria.launcher');
+  const ariaLabel = resolvedButtonText || t(expanded ? 'launcher.closeMenu' : 'aria.launcher');
   const tooltipBelow = position.startsWith('top');
   const [vertical, horizontal] = position.split('-');
   const offsets = getPositionStyle(position, buttonOffsetX, buttonOffsetY, buttonSizeUnit);
@@ -222,7 +222,7 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
         onClick={hasMenu ? () => setInitialFocus(expanded ? null : 'first') : onClick}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
-        aria-label={expanded ? t('launcher.closeMenu') : ariaLabel}
+        aria-label={ariaLabel}
         aria-haspopup={hasMenu ? 'menu' : undefined}
         aria-expanded={hasMenu ? expanded : undefined}
         aria-controls={expanded ? 'bugpin-quick-actions' : undefined}
@@ -260,6 +260,7 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
           {(
             [
               [FileText, t('launcher.report'), onClick],
+              // Share the existing singular feature names across the launcher and dialog.
               [Image, t('screenshot.alt'), onScreenshot],
               [MousePointerClick, t('dialog.tabs.liveAnnotation'), onLiveAnnotation],
               [Video, t('launcher.recording'), onRecording],
