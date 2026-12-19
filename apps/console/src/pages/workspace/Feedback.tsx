@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Inbox, Star } from 'lucide-react';
 import { toast } from 'sonner';
-import { api } from '../../api/client';
+import { api, isApiError } from '../../api/client';
+import { useFeedbackReview } from '../../hooks/useFeedbackReview';
+import { ReportCategoryBadge } from '../../components/report/ReportCategoryBadge';
 import { useAuth } from '../../contexts/AuthContext';
 import { reportOriginState } from '../../lib/reportOrigin';
 import { Badge } from '../../components/ui/badge';
@@ -20,7 +22,7 @@ import {
 import { Spinner } from '../../components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { LoadError } from '../../components/dashboard/LoadError';
-import type { FeedbackEntry, FeedbackPage, FeedbackTab } from '@shared/feedback';
+import type { FeedbackEntry, FeedbackPage as Page, FeedbackTab } from '@shared/feedback';
 import type { ProjectSummary } from '@shared/types';
 
 const TABS = {
@@ -71,12 +73,14 @@ export function Feedback({ category, review, pending }: Props) {
   const query = useQuery({
     queryKey: ['feedback', 'submissions', user?.id, filters],
     queryFn: async () =>
-      (await api.get<{ submissions: FeedbackPage }>('/dashboard/submissions', { params: filters }))
-        .data.submissions,
+      (await api.get<{ submissions: Page }>('/dashboard/submissions', { params: filters })).data
+        .submissions,
     enabled: !!user,
     refetchInterval: 30000,
   });
-  const { data } = query;
+  const unavailable =
+    !!projectId && isApiError(query.error) && query.error.response?.status === 404;
+  const data = unavailable ? undefined : query.data;
   const chosen =
     data?.entries.filter(
       (entry) =>
@@ -108,7 +112,7 @@ export function Feedback({ category, review, pending }: Props) {
           onValueChange={(value) => change({ projectId: value === 'all' ? undefined : value })}
         >
           <SelectTrigger aria-label="Filter by project" className="w-48">
-            <SelectValue />
+            <SelectValue>{unavailable ? 'Project unavailable' : undefined}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All projects</SelectItem>
@@ -178,7 +182,14 @@ export function Feedback({ category, review, pending }: Props) {
             })}
           </div>
         )}
-        {!data ? (
+        {unavailable ? (
+          <div role="alert" className="flex flex-col items-center gap-3 py-10 text-sm">
+            <p>This project is unavailable.</p>
+            <Button variant="outline" size="sm" onClick={() => change({ projectId: undefined })}>
+              Show all projects
+            </Button>
+          </div>
+        ) : !data ? (
           query.isError ? (
             <LoadError what="feedback" onRetry={() => query.refetch()} />
           ) : (
@@ -316,5 +327,23 @@ export function Feedback({ category, review, pending }: Props) {
         )}
       </TabsContent>
     </Tabs>
+  );
+}
+
+export function FeedbackPage() {
+  const review = useFeedbackReview();
+  return (
+    <Feedback
+      review={review.mutateAsync}
+      pending={review.isPending}
+      category={(item) => (
+        <ReportCategoryBadge
+          projectId={item.projectId}
+          categoryId={item.categoryId ?? undefined}
+          originalCategoryId={item.originalCategoryId ?? undefined}
+          originalCategoryLabel={item.originalCategoryLabel ?? undefined}
+        />
+      )}
+    />
   );
 }

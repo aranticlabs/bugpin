@@ -71,6 +71,10 @@ function categoryOptions(
   const { categories, prompts } = feedbackDashboardRepo.options([...byProject.keys()]);
   for (const { id, projectId, label } of categories) {
     if (byId.has(id)) continue;
+    if (id === 'uncategorized') {
+      byId.set(id, { id, label: 'Uncategorized' });
+      continue;
+    }
     const shared = global.get(id);
     const current = shared ?? byProject.get(projectId)?.categories.find((c) => c.id === id);
     byId.set(id, {

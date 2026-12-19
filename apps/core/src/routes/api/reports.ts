@@ -54,7 +54,10 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
   const result = await reportsService.list(filter);
 
   if (!result.success) {
-    return c.json({ success: false, error: result.code, message: result.error }, 400);
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
   }
 
   return c.json({

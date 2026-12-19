@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { Hono } from '../../node_modules/hono';
 import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { feedbackDashboardService } from '../../src/services/feedback-dashboard.service';
 import { dashboardRoutes } from '../../src/routes/api/dashboard';
 import { gamificationRoutes } from '../../src/routes/api/gamification';
 import { authService } from '../../src/services/auth.service';
@@ -77,6 +78,7 @@ const personal: DashboardPersonal = {
 };
 
 const originalAuthService = { ...authService };
+const originalFeedbackDashboardService = { ...feedbackDashboardService };
 const originalDashboardService = { ...dashboardService };
 const originalGamificationService = { ...gamificationService };
 let signedIn: User = userWithRole('admin');
@@ -127,10 +129,42 @@ afterEach(() => {
   settingsCacheService.getAll = originalSettingsCacheGetAll;
   Object.assign(authService, originalAuthService);
   Object.assign(dashboardService, originalDashboardService);
+  Object.assign(feedbackDashboardService, originalFeedbackDashboardService);
   Object.assign(gamificationService, originalGamificationService);
 });
 
 describe('dashboard routes', () => {
+  it('accepts viewer filters and rejects invalid workspace options', async () => {
+    signedIn = userWithRole('viewer');
+    feedbackDashboardService.submissions = async (query) => {
+      expect(query).toEqual({ tab: 'ratings', includePromoted: false, onlyNew: false, page: 1 });
+      return Result.ok({ entries: [], pageSize: 25, total: 0 });
+    };
+    feedbackDashboardService.overview = async (query) => {
+      expect(query).toEqual({
+        range: 'all',
+        projectId: 'unknown',
+        categoryId: 'survey',
+        promptId: 'checkout',
+        source: 'manual',
+      });
+      return Result.fail('Project not found', 'NOT_FOUND');
+    };
+    expect((await request('/dashboard/submissions?tab=ratings&includePromoted=false')).status).toBe(
+      200
+    );
+    expect((await request('/dashboard/submissions?tab=invalid')).status).toBe(400);
+    expect((await request('/dashboard/feedback?range=custom')).status).toBe(400);
+    expect((await request('/dashboard/feedback?promptId=too%20long')).status).toBe(400);
+    expect(
+      (
+        await request(
+          '/dashboard/feedback?range=all&projectId=unknown&categoryId=survey&source=manual&promptId=checkout'
+        )
+      ).status
+    ).toBe(404);
+  });
+
   it('accepts long ranges and validates both custom boundaries', async () => {
     for (const range of ['all', '12m', 'custom&start=2024-02-29&end=2024-02-29']) {
       expect((await request('/dashboard/overview?range=' + range)).status).toBe(200);

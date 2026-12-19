@@ -324,6 +324,7 @@ export const handlers = [
   http.get('/api/v2/templates/:type/defaults', () =>
     HttpResponse.json({ success: true, templates: {} })
   ),
+  http.get('/api/v2/reports/feedback/count', () => HttpResponse.json({ success: true, count: 0 })),
   http.get('/api/v2/reports/reporter-activity/count', () =>
     HttpResponse.json({ success: true, count: 0 })
   ),

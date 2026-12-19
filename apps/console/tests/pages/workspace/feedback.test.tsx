@@ -1,14 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { renderWithProviders } from '../../utils';
 import { server } from '../../mocks/server';
 import { mockUsers } from '../../mocks/handlers';
 import { FeedbackOverview as FeedbackCharts } from '../../../src/components/dashboard/FeedbackOverview';
 import { FeedbackLink } from '../../../src/components/sidebar/FeedbackLink';
 import { SidebarProvider, SidebarMenu } from '../../../src/components/ui/sidebar';
-import { Feedback } from '../../../src/pages/workspace/Feedback';
+import { WORKFLOW_COLOR_TEXT } from '@shared-ui/lib/status';
+import { Dashboard } from '../../../src/pages/workspace/Dashboard';
+import { Feedback, FeedbackPage } from '../../../src/pages/workspace/Feedback';
 import type { FeedbackEntry, FeedbackOverview } from '@shared/feedback';
 
 const entry: FeedbackEntry = {
@@ -116,6 +118,30 @@ describe('Feedback workspace', () => {
     expect(screen.getByText('Promoted')).toBeInTheDocument();
     expect(screen.queryByText('Mark reviewed')).not.toBeInTheDocument();
   });
+  it('recovers from a project that is no longer available without dropping the review filter', async () => {
+    const user = userEvent.setup();
+    const requests: URLSearchParams[] = [];
+    server.use(
+      http.get('/api/v2/dashboard/submissions', ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push(params);
+        if (params.has('projectId')) {
+          return HttpResponse.json({ error: 'NOT_FOUND' }, { status: 404 });
+        }
+        return HttpResponse.json({ submissions: { entries: [entry], total: 1, pageSize: 25 } });
+      })
+    );
+    renderWithProviders(<FeedbackPage />, {
+      initialEntries: ['/feedback?projectId=locked&new=true'],
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('This project is unavailable.');
+    expect(screen.getByLabelText('Filter by project')).toHaveTextContent('Project unavailable');
+    await user.click(screen.getByRole('button', { name: 'Show all projects' }));
+    expect(await screen.findByRole('link', { name: 'Checkout' })).toBeVisible();
+    expect(screen.getByLabelText('Filter by project')).toHaveTextContent('All projects');
+    expect(requests[requests.length - 1]?.has('projectId')).toBe(false);
+    expect(requests[requests.length - 1]?.get('onlyNew')).toBe('true');
+  });
   it.each([true, false])('offers configuration only to admins (viewer %s)', async (viewer) => {
     workspace([], viewer);
     expect(await screen.findByText('No matching feedback')).toBeInTheDocument();
@@ -179,6 +205,42 @@ describe('Dashboard feedback', () => {
     resolve();
     await waitFor(() => expect(document.querySelector('[aria-busy=true]')).toBeNull());
   });
+  it('uses global category styling for shared IDs and project styling for local IDs', async () => {
+    const shared = { id: 'survey', label: 'Product', icon: 'star', color: 'blue', archived: true };
+    const local = { id: 'local', label: 'Support', icon: 'heart', color: 'red' };
+    server.use(
+      http.get('/api/v2/settings/categories', () =>
+        HttpResponse.json({
+          categories: { categories: [shared] },
+          projectCategories: {
+            'project-1': { categories: [{ ...shared, label: 'Override' }, local] },
+          },
+        })
+      ),
+      http.get('/api/v2/dashboard/feedback', () =>
+        HttpResponse.json({
+          overview: {
+            ...overview,
+            categories: [
+              { id: 'survey', label: 'Product', count: 3 },
+              { id: 'local', label: 'Support', count: 1, projectId: 'project-1' },
+            ],
+          },
+        })
+      )
+    );
+    renderWithProviders(<FeedbackCharts selection={{ range: 30 }} />);
+    await waitFor(() => {
+      expect(screen.getByText('Product').parentElement?.querySelector('svg')).toHaveClass(
+        'lucide-star',
+        WORKFLOW_COLOR_TEXT.blue
+      );
+      expect(screen.getByText('Support').parentElement?.querySelector('svg')).toHaveClass(
+        'lucide-heart',
+        WORKFLOW_COLOR_TEXT.red
+      );
+    });
+  });
   it('shows overlapping counts, scores and accessible links', async () => {
     server.use(http.get('/api/v2/dashboard/feedback', () => HttpResponse.json({ overview })));
     renderWithProviders(<FeedbackCharts selection={{ range: 30 }} />);
@@ -211,6 +273,98 @@ describe('Dashboard feedback', () => {
     );
     renderWithProviders(<FeedbackCharts selection={{ range: 'all' }} />);
     expect(await screen.findByText('No ratings in this period.')).toBeInTheDocument();
+    expect(screen.getByText('No feedback needs review.')).toBeInTheDocument();
+    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();
+  });
+  it('keeps project and dates across views and saves the selected view', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const saved: unknown[] = [];
+    const requests: URLSearchParams[] = [];
+    server.use(
+      http.get('/api/v2/dashboard/feedback', ({ request }) => {
+        requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ overview });
+      }),
+      http.patch('/api/v2/user-preferences/me', async ({ request }) => {
+        saved.push(await request.json());
+        return HttpResponse.json({ preferences: saved[saved.length - 1] });
+      })
+    );
+    renderWithProviders(<Dashboard />);
+    expect(await screen.findByText('Active reports')).toBeInTheDocument();
+    const choose = async (label: string, name: string) => {
+      await user.click(screen.getByLabelText(label));
+      await user.click(await screen.findByRole('option', { name }));
+    };
+    await choose('Filter by project', 'Test Project');
+    await choose('Time range', 'Custom dates');
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-03-01' } });
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-03-02' } });
+    await user.click(screen.getByRole('tab', { name: 'Feedback' }));
+    expect(await screen.findByText('3.33')).toBeInTheDocument();
+    expect(screen.getByText('+0.33 stars vs previous period')).toBeInTheDocument();
+    expect(screen.getByText('+50.0% vs previous period')).toBeInTheDocument();
+    expect(screen.getByText(/66.67% four or five stars/)).toHaveTextContent(
+      '+16.67 percentage points'
+    );
+    expect(screen.getByText('The checkout was easy').closest('a')).toHaveAttribute(
+      'href',
+      '/reports/r1'
+    );
+    expect(Object.fromEntries(requests[0])).toMatchObject({
+      projectId: 'project-1',
+      range: 'custom',
+      start: '2026-03-01',
+      end: '2026-03-02',
+    });
+    await choose('Invitation', 'Test Project · checkout');
+    await waitFor(() => expect(requests[requests.length - 1]?.get('promptId')).toBe('checkout'));
+    await choose('Submission source', 'Manual');
+    await screen.findByText('3.33');
+    await choose('Original category', 'Product');
+    await waitFor(() =>
+      expect(Object.fromEntries(requests[requests.length - 1]!)).toMatchObject({
+        categoryId: 'survey',
+        source: 'manual',
+        promptProjectId: 'project-1',
+        promptId: 'checkout',
+      })
+    );
+    await user.click(screen.getByRole('tab', { name: 'Reports' }));
+    expect(await screen.findByText('Active reports')).toBeInTheDocument();
+    expect(screen.getByLabelText('Start date')).toHaveValue('2026-03-01');
+    expect(screen.getByLabelText('Filter by project')).toHaveTextContent('Test Project');
+    expect(saved).toContainEqual({ dashboardView: 'feedback' });
+  });
+  it('restores Feedback from user preferences and displays empty periods', async () => {
+    const reports = vi.fn();
+    server.use(
+      http.get('/api/v2/dashboard/overview', () => {
+        reports();
+        return HttpResponse.json({});
+      }),
+      http.get('/api/v2/user-preferences/me', async () => {
+        await delay(50);
+        return HttpResponse.json({ preferences: { dashboardView: 'feedback' } });
+      }),
+      http.get('/api/v2/dashboard/feedback', () =>
+        HttpResponse.json({
+          overview: {
+            ...overview,
+            previous: null,
+            needsReview: [],
+            outstanding: 0,
+            current: { average: null, ratings: 0, requests: 0, written: 0, satisfaction: null },
+            distribution: [0, 0, 0, 0, 0],
+            categories: [],
+          },
+        })
+      )
+    );
+    renderWithProviders(<Dashboard />);
+    expect(await screen.findByText('No ratings in this period.')).toBeInTheDocument();
+    expect(reports).not.toHaveBeenCalled();
     expect(screen.getByText('No feedback needs review.')).toBeInTheDocument();
     expect(screen.getByText('—')).toBeInTheDocument();
     expect(screen.queryByText(/NaN|Infinity/)).not.toBeInTheDocument();

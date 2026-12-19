@@ -7,6 +7,7 @@ import { browserTimeZone, DASHBOARD_ORIGIN, intervalLabel } from '../../lib/dash
 import { reportOriginState } from '../../lib/reportOrigin';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Select, SelectTrigger, SelectValue, SelectItem, SelectContent } from '../ui/select';
+import { ReportCategoryBadge } from '../report/ReportCategoryBadge';
 import { Spinner } from '../ui/spinner';
 import { LoadError } from './LoadError';
 import { TrendChart } from './DashboardCharts';
@@ -296,7 +297,11 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
               {data.categories.map((item) => (
                 <div key={item.id} className="flex items-center gap-3 text-sm">
                   <span className="min-w-0 w-2/5 wrap-anywhere sm:w-56">
-                    {item.label}
+                    <ReportCategoryBadge
+                      projectId={item.projectId ?? ''}
+                      categoryId={item.id === 'uncategorized' ? undefined : item.id}
+                      originalCategoryLabel={item.label}
+                    />
                     {item.projectName && (
                       <span className="text-muted-foreground"> · {item.projectName}</span>
                     )}
