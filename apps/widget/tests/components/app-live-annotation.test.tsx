@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { render, type ComponentProps } from 'preact';
 import type { FormData, WidgetDialog } from '../../src/components/WidgetDialog';
 import type { CapturedMedia } from '../../src/components/ScreenshotManager';
@@ -705,5 +705,61 @@ describe('WidgetDialog Live annotation tab', () => {
     await renderDialog(false);
 
     expect(tabLabels()).not.toContain(t('dialog.tabs.liveAnnotation'));
+  });
+});
+
+describe('Live annotation from Quick Actions', () => {
+  async function selectPass() {
+    container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.click();
+    await settle();
+    press(t('dialog.tabs.liveAnnotation'));
+    await settle();
+  }
+
+  it('keeps discard confirmation and restores focus, then opens the completed pass on its own tab', async () => {
+    await renderApp({ enableQuickActions: true });
+    const target = pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy');
+    await selectPass();
+    expect(bar()).not.toBeNull();
+    await placeMark(target);
+    press(t('liveAnnotation.bar.cancel'));
+    await settle();
+    expect(bar()).not.toBeNull();
+    press(t('liveAnnotation.bar.discard'));
+    await settle();
+    expect(document.activeElement).toBe(container.querySelector('[aria-haspopup="menu"]'));
+    expect(lastDialogProps).toBeNull();
+    await selectPass();
+    await placeMark(target);
+    press(t('liveAnnotation.bar.done'));
+    await settle();
+    expect(dialogProps()?.activeTab).toBe('live-annotation');
+    expect(dialogProps()?.media).toHaveLength(1);
+  });
+
+  it('blocks competing actions during startup and ignores an interrupted result', async () => {
+    const pending = Promise.withResolvers<null>();
+    const read = spyOn(draftStorage, 'load').mockImplementationOnce(() => pending.promise);
+    try {
+      await renderApp({ enableQuickActions: true });
+      await selectPass();
+      for (const event of [
+        'bugpin:live-annotation',
+        'bugpin:open',
+        'bugpin:capture',
+        'bugpin:close',
+      ]) {
+        document.dispatchEvent(new window.CustomEvent(event));
+      }
+      pending.resolve(null);
+      await settle();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(bar()).toBeNull();
+      expect(dialogProps()).toBeNull();
+      expect(captureScreenshot).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(container.querySelector('[aria-haspopup="menu"]'));
+    } finally {
+      read.mockRestore();
+    }
   });
 });

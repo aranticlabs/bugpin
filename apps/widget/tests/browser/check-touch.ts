@@ -897,12 +897,39 @@ async function driveLauncher(page: Page) {
   if (!(await page.getByText('Next').evaluate((el) => el.matches(':focus')))) {
     throw new Error('Tab did not exit the launcher');
   }
+
+  await page.evaluate(() => (window as unknown as { mountCapture: () => void }).mountCapture());
+  const consent = page.getByRole('dialog', { name: 'Browser permission required' });
+  const startScreenshot = async () => {
+    await trigger.tap();
+    await page.getByRole('menuitem', { name: 'Screenshot' }).tap();
+    await consent.waitFor();
+    if (await page.getByRole('tablist').count()) throw new Error('Consent mounted the report');
+  };
+  const expectLauncher = async () => {
+    await trigger.waitFor();
+    if (!(await trigger.evaluate((el) => el.matches(':focus'))) || (await menu.count())) {
+      throw new Error('Cancellation did not return focus to the closed launcher');
+    }
+  };
+  await startScreenshot();
+  await consent.getByRole('button', { name: 'Back' }).tap();
+  await expectLauncher();
+  await startScreenshot();
+  await consent.getByRole('button', { name: 'Take Screenshot' }).tap();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).tap();
+  await expectLauncher();
+  await startScreenshot();
+  await consent.getByRole('button', { name: 'Take Screenshot' }).tap();
+  await page.getByRole('button', { name: 'Capture', exact: true }).tap();
+  await page.getByRole('tab', { name: /Screenshots.*1/, selected: true }).waitFor();
 }
 
 const checks: Check[] = [
   {
     entry: 'launcher-quick-actions.tsx',
-    passed: 'Launcher actions fit every corner and respond to taps and keyboard activation.',
+    passed:
+      'Launcher actions fit every corner, support keyboard and touch, and open Screenshots after capture.',
     drive: driveLauncher,
     hasTouch: true,
     styled: true,

@@ -332,8 +332,7 @@ describe('App state transitions', () => {
         (button) => button.textContent === 'Save Draft'
       );
       saveButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-      await flush();
-      await flush();
+      await settle();
 
       expect(container.querySelector('[role="dialog"]')).not.toBeNull();
       expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -781,6 +780,209 @@ describe('Screenshot bar and capture API', () => {
     render(null, container);
     container.remove();
   }
+
+  async function selectScreenshot(container: HTMLElement) {
+    clickLauncher(container);
+    await settle();
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    ).find((el) => el.textContent === t('screenshot.alt'));
+    if (!item) throw new Error('Missing Screenshot');
+    item.click();
+    await settle();
+  }
+
+  it('contains standalone consent focus and returns it on Escape, Back and bar Cancel', async () => {
+    const openScreenCaptureSession = mock(async () => {
+      throw new Error('Declined');
+    });
+    const container = await renderApp(
+      { enableQuickActions: true, useScreenCaptureAPI: true },
+      { openScreenCaptureSession }
+    );
+    const launcher = () => container.querySelector('[aria-haspopup="menu"]');
+    await selectScreenshot(container);
+    const consent = container.querySelector('[role="dialog"]');
+    expect(consent?.getAttribute('aria-label')).toBe(t('screenCapture.title'));
+    expect(consent?.getAttribute('aria-modal')).toBe('true');
+    const checkbox = consent?.querySelector('input');
+    const buttons = consent?.querySelectorAll('button');
+    if (!buttons || !checkbox) throw new Error('Missing consent controls');
+    expect(document.activeElement).toBe(buttons[0]);
+    checkbox.focus();
+    checkbox.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
+    );
+    expect(document.activeElement).toBe(buttons[1]);
+    buttons[1].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(document.activeElement).toBe(checkbox);
+    checkbox.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(document.activeElement).toBe(launcher());
+    await selectScreenshot(container);
+    container.querySelector<HTMLButtonElement>('[role="dialog"] button')?.click();
+    await settle();
+    expect(document.activeElement).toBe(launcher());
+    expect(openScreenCaptureSession).not.toHaveBeenCalled();
+    await selectScreenshot(container);
+    container.querySelector<HTMLInputElement>('[role="dialog"] input')?.click();
+    await settle();
+    container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')[1].click();
+    expect(openScreenCaptureSession).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('bugpin-skip-recording-consent')).toBeNull();
+    await settle();
+    expect(barHandle(container)).not.toBeNull();
+    clickButton(container, t('screenshot.bar.cancel'));
+    await settle();
+    expect(document.activeElement).toBe(launcher());
+    expect(lastDialogProps).toBeNull();
+    await selectScreenshot(container);
+    expect(openScreenCaptureSession).toHaveBeenCalledTimes(2);
+    clickCapture(container);
+    await settle();
+    expect(captureScreenshot).toHaveBeenCalledWith(
+      expect.objectContaining({ useScreenCaptureAPI: false })
+    );
+    expect(lastDialogProps?.activeTab).toBe('media');
+    expect(lastDialogProps?.media).toHaveLength(1);
+    cleanup(container);
+  });
+
+  it('closes a launcher share request and stops a late stream without opening a report', async () => {
+    localStorage.setItem('bugpin-skip-screen-capture-consent', 'true');
+    const session = { grabFrame: mock(async () => ''), stop: mock() };
+    const pending = Promise.withResolvers<typeof session>();
+    const openScreenCaptureSession = mock(() => pending.promise);
+    const container = await renderApp(
+      { enableQuickActions: true, useScreenCaptureAPI: true },
+      { openScreenCaptureSession }
+    );
+    clickLauncher(container);
+    await settle();
+    container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1].click();
+    expect(openScreenCaptureSession).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(new window.CustomEvent('bugpin:close'));
+    pending.resolve(session);
+    await settle();
+    expect(session.stop).toHaveBeenCalledTimes(1);
+    expect(lastDialogProps).toBeNull();
+    expect(barHandle(container)).toBeNull();
+    cleanup(container);
+  });
+
+  for (const action of ['open', 'close', 'capture', 'shortcut']) {
+    it(`dismisses the menu on external ${action} and keeps instant capture separate`, async () => {
+      const container = await renderApp({
+        enableQuickActions: true,
+        captureShortcut: 'Alt+Shift+S',
+      });
+      clickLauncher(container);
+      await settle();
+      expect(container.querySelector('[role="menu"]')).not.toBeNull();
+      if (action === 'shortcut') {
+        document.body.dispatchEvent(
+          new window.KeyboardEvent('keydown', {
+            code: 'KeyS',
+            altKey: true,
+            shiftKey: true,
+            bubbles: true,
+          })
+        );
+      } else {
+        document.dispatchEvent(new window.CustomEvent(`bugpin:${action}`));
+      }
+      await settle();
+      expect(container.querySelector('[role="menu"]')).toBeNull();
+      expect(barHandle(container)).toBeNull();
+      expect(!!lastDialogProps).toBe(action !== 'close');
+      expect(captureScreenshot).toHaveBeenCalledTimes(
+        action === 'capture' || action === 'shortcut' ? 1 : 0
+      );
+      cleanup(container);
+    });
+  }
+
+  it('ignores a stale Screenshot item once Report opens in the same event turn', async () => {
+    const container = await renderApp({ enableQuickActions: true });
+    clickLauncher(container);
+    await settle();
+    const [report, screenshot] = container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+    report.click();
+    screenshot.click();
+    await settle();
+    expect(barHandle(container)).toBeNull();
+    expect(lastDialogProps?.activeTab).toBe('details');
+    cleanup(container);
+  });
+
+  it('preserves new edits and saved fields when draft loading finishes after capture', async () => {
+    const read = Promise.withResolvers<Awaited<ReturnType<typeof draftStorage.load>>>();
+    const load = spyOn(draftStorage, 'load').mockImplementationOnce(() => read.promise);
+    const container = await renderApp({ enableQuickActions: true });
+    try {
+      await selectScreenshot(container);
+      clickCapture(container);
+      await settle();
+      const fields = lastDialogProps?.formData as WidgetFormData;
+      (lastDialogProps?.onFormDataChange as (data: WidgetFormData) => void)({
+        ...fields,
+        title: 'Edited while loading',
+      });
+      read.resolve({
+        activeTab: 'details',
+        formData: { ...fields, title: 'Older title', description: 'Saved description' },
+        media: [],
+      });
+      await settle();
+      expect(lastDialogProps?.formData).toMatchObject({
+        title: 'Edited while loading',
+        description: 'Saved description',
+      });
+      expect(lastDialogProps?.activeTab).toBe('media');
+      expect(lastDialogProps?.media).toHaveLength(1);
+    } finally {
+      load.mockRestore();
+      cleanup(container);
+    }
+  });
+
+  it('keeps Screenshots selected and merges a late recovery once', async () => {
+    const recovery = Promise.withResolvers<Awaited<ReturnType<typeof recordingStore.recover>>>();
+    const recover = mock(
+      async (): ReturnType<typeof recordingStore.recover> => null
+    ).mockImplementationOnce(() => recovery.promise);
+    const container = await renderApp(
+      { enableQuickActions: true, enableScreenRecording: true },
+      {
+        isRecordingSupported: () => true,
+        recordingStore: {
+          ...recordingStore,
+          recover,
+          expire: async () => false,
+          remove: async () => {},
+        },
+      }
+    );
+    await selectScreenshot(container);
+    expect(lastDialogProps).toBeNull();
+    clickCapture(container);
+    await settle();
+    expect(lastDialogProps?.activeTab).toBe('media');
+    recovery.resolve({
+      sessionId: 'old',
+      blob: new Blob(['clip']),
+      mimeType: 'video/webm',
+      durationMs: 2000,
+      startedAt: new Date().toISOString(),
+      hasAudio: false,
+    });
+    await settle();
+    expect(lastDialogProps?.activeTab).toBe('media');
+    expect(lastDialogProps?.media).toHaveLength(2);
+    expect(container.querySelector('[data-testid="bugpin-pending-recording"]')).toBeNull();
+    expect((await draftStorage.load(baseConfig.apiKey))?.activeTab).toBe('media');
+    cleanup(container);
+  });
 
   it('counts down with the bar visible and captures only after the bar is gone', async () => {
     const countdownTimers: Array<() => void> = [];

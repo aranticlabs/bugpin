@@ -97,12 +97,13 @@ function saveFormDraft(
 /**
  * Load form data from localStorage
  */
-function loadFormDraft(apiKey: string): DraftFormData | null {
+function loadFormDraft(apiKey: string, strict = false): DraftFormData | null {
   try {
     const data = localStorage.getItem(getFormDraftKey(apiKey));
     if (!data) return null;
     return JSON.parse(data) as DraftFormData;
   } catch (error) {
+    if (strict) throw error;
     console.error('[BugPin] Failed to load form draft:', error);
     return null;
   }
@@ -153,8 +154,9 @@ async function loadMediaDraft(apiKey: string): Promise<CapturedMedia[]> {
     localStorage.setItem(getMediaSavedAtKey(apiKey), data.savedAt);
     return data?.media || [];
   } catch (error) {
+    // Never let a transient read failure turn a later save into a deletion.
     console.error('[BugPin] Failed to load media draft:', error);
-    return [];
+    throw error;
   }
 }
 
@@ -229,7 +231,7 @@ async function loadDraft(
   apiKey: string,
   ownerEmail?: string
 ): Promise<{ formData: FormData; activeTab: string; media: CapturedMedia[] } | null> {
-  const formDraft = loadFormDraft(apiKey);
+  const formDraft = loadFormDraft(apiKey, true);
   const normalizedOwnerEmail = normalizeOwnerEmail(ownerEmail);
 
   // Form drafts carry ownerEmail. Media in IndexedDB does not, so a missing

@@ -72,6 +72,33 @@ describe('draft storage', () => {
     expect(loaded?.activeTab).toBe('media');
   });
 
+  it('rejects an unreadable draft instead of treating it as missing and clearing it', async () => {
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
+    const key = `bugpin-draft-${TEST_API_KEY}`;
+    localStorage.setItem(key, '{');
+    await expect(draftStorage.load(TEST_API_KEY)).rejects.toThrow();
+    expect(localStorage.getItem(key)).toBe('{');
+  });
+
+  it('rejects a failed media read instead of returning an empty attachment list', async () => {
+    // @ts-expect-error - Query params isolate the module-level database handle.
+    const { draftStorage } = await import('../../src/storage/draft-storage?unavailable');
+    const key = `bugpin-draft-${TEST_API_KEY}`;
+    localStorage.setItem(
+      key,
+      JSON.stringify({ formData: { title: 'Keep me' }, activeTab: 'media' })
+    );
+    const open = spyOn(globalThis.indexedDB, 'open').mockImplementationOnce(() => {
+      throw new Error('Unavailable');
+    });
+    try {
+      await expect(draftStorage.load(TEST_API_KEY)).rejects.toThrow('Unavailable');
+      expect(localStorage.getItem(key)).toContain('Keep me');
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it('clears form data from localStorage', async () => {
     const { draftStorage } = await import('../../src/storage/draft-storage.js');
 

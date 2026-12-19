@@ -1,5 +1,5 @@
 import { FunctionComponent } from 'preact';
-import { useState, useCallback, useLayoutEffect, useRef } from 'preact/hooks';
+import { useState, useCallback } from 'preact/hooks';
 import { Check, FileText, Image, MousePointerClick, Video, X } from 'lucide-preact';
 import { ScreenshotManager, CapturedMedia, type CapturedPageMarks } from './ScreenshotManager.js';
 import { Button, buttonVariants, Input, Textarea, Select, Label, Tabs } from './ui';
@@ -9,6 +9,7 @@ import { LiveAnnotationPanel, type OversizedPass } from './LiveAnnotationPanel.j
 import type { LauncherTextBundle } from '@shared/types';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import type { WidgetPriorityOption } from '../config.js';
+import { useDialogFocus } from '../hooks/use-dialog-focus.js';
 import { useLocale } from '../hooks/use-locale.js';
 import { isCapturedPass } from '../lib/live-annotation-passes.js';
 import { t } from '../i18n/index.js';
@@ -150,10 +151,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
   onDismissOversizedPass,
 }) => {
   const locale = useLocale();
-  const dialog = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (submitted) dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();
-  }, [submitted]);
+  const dialogFocus = useDialogFocus(submitted, onClose);
   const contentText = (bundle: LauncherTextBundle | undefined, fallback: string) =>
     (bundle ? resolveLauncherText(bundle.project, bundle.global, locale, null) : null) ?? fallback;
   const showPriority = content?.showPriority ?? true;
@@ -255,27 +253,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
             ? 'relative w-full max-w-md max-h-[calc(100vh-40px)] overflow-y-auto bg-background border border-solid border-border rounded-lg shadow-lg p-6 flex flex-col gap-6 animate-[slideUp_0.2s_ease-out]'
             : 'relative w-full max-w-3xl h-[810px] max-h-[calc(100vh-40px)] min-h-0 bg-background border border-solid border-border rounded shadow-lg overflow-hidden flex flex-col animate-[slideUp_0.2s_ease-out]'
         }
-        ref={dialog}
-        onKeyDown={(event) => {
-          if (!submitted) return;
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            onClose();
-          }
-          if (event.key === 'Tab') {
-            const controls = dialog.current?.querySelectorAll<HTMLElement>('button, a[href]');
-            if (!controls?.length) return;
-            const first = controls[0];
-            const last = controls[controls.length - 1];
-            if (event.shiftKey && event.target === first) {
-              event.preventDefault();
-              last.focus();
-            } else if (!event.shiftKey && event.target === last) {
-              event.preventDefault();
-              first.focus();
-            }
-          }
-        }}
+        {...dialogFocus}
         role="dialog"
         aria-modal="true"
         aria-labelledby="bugpin-title"
