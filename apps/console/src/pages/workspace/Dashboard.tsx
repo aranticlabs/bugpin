@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../components/ui/select';
+import { Input } from '../../components/ui/input';
 import { Spinner } from '../../components/ui/spinner';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert';
 import { Button } from '../../components/ui/button';
@@ -29,7 +30,7 @@ import {
 import { ReportListsCard } from '../../components/dashboard/ReportListsCard';
 import { ImpactStrip, ResolveTimeCard } from '../../components/dashboard/PersonalCards';
 import { UnlockDialog } from '../../components/dashboard/HuntersLog';
-import { GREETINGS, dayPartFor } from '../../lib/dashboard';
+import { GREETINGS, dayPartFor, rangeLabel } from '../../lib/dashboard';
 import { formatClockTime } from '../../lib/clock';
 import { useCurrentMinute } from '../../hooks/useCurrentMinute';
 import {
@@ -92,6 +93,11 @@ export function Dashboard() {
   const now = useCurrentMinute();
   const [projectId, setProjectId] = useState<string>(ALL_PROJECTS);
   const [range, setRange] = useState<DashboardRange>(30);
+  const [start, setStart] = useState(() =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29).toLocaleDateString('en-CA')
+  );
+  const [end, setEnd] = useState(() => now.toLocaleDateString('en-CA'));
+  const valid = range !== 'custom' || (!!start && !!end && start <= end);
   const canEdit = user?.role === 'admin' || user?.role === 'editor';
   const selectedProject = projectId === ALL_PROJECTS ? undefined : projectId;
 
@@ -102,7 +108,12 @@ export function Dashboard() {
       return response.data.projects as ProjectSummary[];
     },
   });
-  const overview = useDashboardOverview(selectedProject, range);
+  const selection = {
+    projectId: selectedProject,
+    range,
+    ...(range === 'custom' ? { start, end } : {}),
+  };
+  const overview = useDashboardOverview(selection, valid);
   const personal = useDashboardPersonal(user?.id, canEdit);
   const assigned = useDashboardReports({
     projectId: selectedProject,
@@ -150,23 +161,47 @@ export function Dashboard() {
             </Select>
             <Select
               value={String(range)}
-              onValueChange={(value) => setRange(Number(value) as DashboardRange)}
+              onValueChange={(value) =>
+                setRange(DASHBOARD_RANGES.find((item) => String(item) === value) ?? 30)
+              }
             >
-              <SelectTrigger className="w-36" aria-label="Time range">
+              <SelectTrigger className="w-40" aria-label="Time range">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {DASHBOARD_RANGES.map((days) => (
                   <SelectItem key={days} value={String(days)}>
-                    Last {days} days
+                    {rangeLabel(days)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {range === 'custom' && (
+              <>
+                <Input
+                  aria-label="Start date"
+                  type="date"
+                  className="w-40"
+                  value={start}
+                  max={end}
+                  onChange={(event) => setStart(event.target.value)}
+                />
+                <Input
+                  aria-label="End date"
+                  type="date"
+                  className="w-40"
+                  value={end}
+                  min={start}
+                  onChange={(event) => setEnd(event.target.value)}
+                />
+              </>
+            )}
           </div>
         </div>
 
-        {!overview.data && overview.isError ? (
+        {!valid ? (
+          <p role="alert">Choose a start date on or before the end date.</p>
+        ) : !overview.data && overview.isError ? (
           <Alert variant="destructive">
             <AlertCircle className="size-4" aria-hidden />
             <AlertTitle>The dashboard could not be loaded</AlertTitle>
@@ -184,11 +219,11 @@ export function Dashboard() {
         ) : (
           <div className="space-y-4">
             {canEdit && personal.data && <ImpactStrip personal={personal.data} />}
-            <KpiRow kpis={overview.data.kpis} />
+            <KpiRow overview={overview.data} />
             <div className="grid gap-4 xl:grid-cols-3">
               <IntakeChartCard
                 intake={overview.data.intake}
-                range={range}
+                period={overview.data.period}
                 className="xl:col-span-2"
               />
               <BacklogPriorityCard

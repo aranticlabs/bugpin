@@ -352,6 +352,36 @@ describe('buildProgress', () => {
 });
 
 describe('dashboardService.getOverview', () => {
+  it('uses local calendar boundaries for historical intake, backlog and resolution', async () => {
+    await createReport({
+      createdAt: '2026-03-28T22:59:59Z',
+      resolvedAt: '2026-03-29T21:59:59Z',
+      status: 'resolved',
+    });
+    await createReport({ createdAt: '2026-03-28T23:00:00Z' });
+    await createReport({ createdAt: '2026-03-29T22:00:00Z' });
+    const overview = Result.unwrap(
+      await dashboardService.getOverview(
+        {
+          projectId,
+          range: 'custom',
+          start: '2026-03-29',
+          end: '2026-03-29',
+          timeZone: 'Europe/Berlin',
+        },
+        NOW
+      )
+    );
+    expect(overview.intake).toEqual([{ date: '2026-03-29', created: 1, resolved: 1 }]);
+    expect(overview.kpis.created.previous).toBe(1);
+    expect(overview.kpis.resolveHours).toEqual({ value: 23, previous: null, series: [23] });
+    expect(overview.kpis.backlog).toEqual({ value: 1, previous: 1, series: [1] });
+    const all = Result.unwrap(await dashboardService.getOverview({ projectId, range: 'all' }, NOW));
+    expect(all.kpis.created.value).toBe(3);
+    expect(all.kpis.created.previous).toBeNull();
+    expect(all.period.interval).toBe('month');
+  });
+
   it('counts KPIs, intake, backlog and reports that need attention', async () => {
     const editor = await createUser('Priya', 'editor');
     await createReport({ title: 'Checkout fails', priority: 'highest', createdAt: ago(2 * DAY) });
@@ -380,12 +410,11 @@ describe('dashboardService.getOverview', () => {
     const overview = result.value;
 
     expect(overview.kpis.backlog.value).toBe(3);
-    // A week ago the new report did not exist yet and the resolved one was still open
-    expect(overview.kpis.backlog.previous).toBe(3);
-    expect(overview.kpis.created.value).toBe(1);
+    expect(overview.kpis.backlog.previous).toBe(1);
+    expect(overview.kpis.created.value).toBe(3);
     expect(overview.kpis.resolved.value).toBe(1);
     expect(overview.kpis.resolveHours.value).toBe(19 * 24);
-    expect(overview.kpis.backlog.series).toHaveLength(14);
+    expect(overview.kpis.backlog.series).toHaveLength(30);
     expect(overview.intake).toHaveLength(30);
     expect(overview.intake.at(-1)?.date).toBe('2026-11-06');
     expect(overview.intake.find((day) => day.date === '2026-11-05')?.resolved).toBe(1);

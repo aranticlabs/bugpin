@@ -544,6 +544,23 @@ const boardMoveShape = {
     .optional(),
 };
 
+const dashboardQuery = z
+  .object({
+    projectId: z.string().min(1).max(100).optional(),
+    range: z
+      .union([z.enum(['12m', 'all', 'custom']), z.coerce.number()])
+      .pipe(z.literal(DASHBOARD_RANGES))
+      .default(30),
+    timeZone: z.string().max(100).optional(),
+    start: z.iso.date().optional(),
+    end: z.iso.date().optional(),
+  })
+  .refine(
+    ({ range, start, end }) =>
+      range !== 'custom' || (!!start && !!end && start <= end && start >= '0001-01-01'),
+    'Select a valid date range'
+  );
+
 export const schemas = {
   updateWorkflowLayout: z
     .object({
@@ -778,6 +795,7 @@ export const schemas = {
       editorLocale: z.enum(localeEnumValues).optional(),
       dismissedUpdateVersion: z.string().max(100).nullable().optional(),
       dismissedWidgetWarningId: z.string().max(200).nullable().optional(),
+      dashboardView: z.enum(['reports', 'feedback']).optional(),
       seenAchievements: z.array(z.enum(ACHIEVEMENT_IDS)).max(ACHIEVEMENT_IDS.length).optional(),
     })
     .strict(),
@@ -1033,11 +1051,7 @@ export const schemas = {
 
   apiAccess: z.object({ enabled: z.boolean() }),
 
-  dashboardOverview: z.object({
-    projectId: z.string().min(1).max(100).optional(),
-    range: z.coerce.number().pipe(z.literal(DASHBOARD_RANGES)).optional().default(30),
-    timeZone: z.string().max(100).optional(),
-  }),
+  dashboardOverview: dashboardQuery,
 
   dashboardTeam: z.object({
     period: z.enum(TEAM_PERIODS).optional().default('30d'),

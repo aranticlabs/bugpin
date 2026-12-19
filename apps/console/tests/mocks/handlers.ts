@@ -199,10 +199,11 @@ export const mockBrandingConfig = {
 const mockKpi = (value: number, previous: number) => ({
   value,
   previous,
-  series: Array.from({ length: 14 }, (_, index) => value - 13 + index),
+  series: Array.from({ length: 30 }, (_, index) => Math.max(0, value - 29 + index)),
 });
 
 export const mockDashboardOverview: DashboardOverview = {
+  period: { start: '2026-10-01', end: '2026-10-30', previousStart: '2026-09-01', interval: 'day' },
   kpis: {
     backlog: mockKpi(12, 15),
     created: mockKpi(9, 6),

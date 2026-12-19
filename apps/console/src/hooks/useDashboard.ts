@@ -29,12 +29,26 @@ export const dashboardKeys = {
     [...dashboardKeys.all, 'reports', projectId ?? null, kind] as const,
 };
 
-export function useDashboardOverview(projectId: string | undefined, range: DashboardRange) {
+export interface DashboardSelection {
+  projectId?: string;
+  range: DashboardRange;
+  start?: string;
+  end?: string;
+}
+export function useDashboardOverview(selection: DashboardSelection, enabled: boolean) {
+  const { projectId, range } = selection;
+  const timeZone = browserTimeZone();
   return useQuery({
-    queryKey: dashboardKeys.overview(projectId, range),
+    queryKey: [
+      ...dashboardKeys.overview(projectId, range),
+      selection.start,
+      selection.end,
+      timeZone,
+    ],
+    enabled,
     queryFn: async () => {
       const response = await api.get('/dashboard/overview', {
-        params: { projectId, range, timeZone: browserTimeZone() },
+        params: { ...selection, timeZone },
       });
       return response.data.overview as DashboardOverview;
     },

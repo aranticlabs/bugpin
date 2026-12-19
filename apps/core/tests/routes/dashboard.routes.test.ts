@@ -49,6 +49,7 @@ const settings: GamificationSettings = {
 };
 const emptyKpi = { value: 0, previous: 0, series: [] };
 const overview: DashboardOverview = {
+  period: { start: '2026-10-01', end: '2026-10-30', previousStart: '2026-09-01', interval: 'day' },
   kpis: { backlog: emptyKpi, created: emptyKpi, resolved: emptyKpi, resolveHours: emptyKpi },
   intake: [],
   backlogByPriority: { highest: 0, high: 0, medium: 0, low: 0, lowest: 0 },
@@ -130,6 +131,20 @@ afterEach(() => {
 });
 
 describe('dashboard routes', () => {
+  it('accepts long ranges and validates both custom boundaries', async () => {
+    for (const range of ['all', '12m', 'custom&start=2024-02-29&end=2024-02-29']) {
+      expect((await request('/dashboard/overview?range=' + range)).status).toBe(200);
+    }
+    for (const dates of [
+      '',
+      'start=2025-01-01',
+      'start=2025-02-29&end=2025-03-01',
+      'start=2025-02-01&end=2025-01-01',
+    ]) {
+      expect((await request('/dashboard/overview?range=custom&' + dates)).status).toBe(400);
+    }
+  });
+
   it('passes the project, range and time zone to the service', async () => {
     signedIn = userWithRole('viewer');
     const res = await request(
