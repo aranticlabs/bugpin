@@ -97,7 +97,19 @@ function hasCategorySchema(db: Database): boolean {
 }
 
 function hasWorkflowSchema(db: Database): boolean {
-  return schemaMatches(db, REPORTS_SCHEMA) || schemaMatches(db, REPORTS_CATEGORY_SCHEMA);
+  return (
+    schemaMatches(db, REPORTS_SCHEMA) ||
+    schemaMatches(db, REPORTS_CATEGORY_SCHEMA) ||
+    (hasCategorySchema(db) &&
+      hasColumn(db, 'reports', 'original_destination') &&
+      db
+        .query<{ matched: number }, []>(
+          `SELECT count(*) AS matched FROM pragma_table_xinfo('reports')
+        WHERE (name = 'intake_at' AND hidden = 2)
+          OR (name IN ('priority', 'status') AND type = 'TEXT' AND "notnull" = 0)`
+        )
+        .get()?.matched === 3)
+  );
 }
 
 function copyColumns(db: Database, table: string): Record<string, string> {
@@ -284,6 +296,20 @@ const migrations: Record<string, Migration> = {
   '026_report_categories.sql': {
     isSatisfied: hasCategorySchema,
     apply: addMissingColumns,
+  },
+  '027_submission_lifecycle.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'reports', 'rating') &&
+      hasObjects(db, [
+        'actionable_reports',
+        'reports_preserve_submission',
+        'reports_count_promotion',
+      ]),
+    apply: (db, sql) => {
+      const end = sql.indexOf(';') + 1;
+      rebuildTable(db, 'reports', sql.slice(0, end), copyColumns(db, 'reports'), 'reports_fts');
+      db.exec(sql.slice(end));
+    },
   },
 };
 

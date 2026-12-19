@@ -432,7 +432,7 @@ class Point {
 }
 
 export function installFabricMock(): void {
-  mock.module('fabric', () => ({
+  mock.module('fabric/es', () => ({
     Canvas,
     FabricImage,
     FabricObject,

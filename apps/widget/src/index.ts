@@ -1,6 +1,7 @@
 import { h, render } from 'preact';
 import { DEFAULT_RECORDING_QUALITY } from '@shared/recording-quality.js';
 import type { LocaleCode } from '@shared/types';
+import { configureDiagnostics, type Entry } from './lib/category-form.js';
 import { App } from './components/App.js';
 import { WidgetConfig, defaultConfig, liveAnnotationConfigFrom } from './config.js';
 import {
@@ -11,12 +12,6 @@ import {
   setLocale,
 } from './i18n/index.js';
 import { detectLocale } from './i18n/detect.js';
-import {
-  clearUserActivity,
-  startErrorCapture,
-  startUserActivityCapture,
-  stopUserActivityCapture,
-} from './capture/context.js';
 import { buildWidgetConfigUrl } from './api/config-url.js';
 import { adoptStylesheet } from './lib/adopt-stylesheet.js';
 
@@ -41,6 +36,7 @@ async function fetchConfig(
       if (data.success && data.config) {
         const cfg = data.config;
         return {
+          categories: cfg.categories,
           hidePoweredBy: cfg.hidePoweredBy === true,
           portalUrl: typeof cfg.portalUrl === 'string' ? cfg.portalUrl : null,
           buttonText: cfg.buttonText,
@@ -152,6 +148,7 @@ async function fetchConfig(
     console.warn('[BugPin] Failed to fetch widget config, using defaults', error);
   }
   return {
+    configUnavailable: true,
     enableConsoleCapture: false,
     enableNetworkCapture: false,
     enableStorageKeysCapture: false,
@@ -212,16 +209,7 @@ function createWidget(config: WidgetConfig, languageInputs: InitLanguageInputs =
 
   applyLanguage(config, languageInputs);
 
-  startErrorCapture({
-    consoleCapture: config.enableConsoleCapture,
-    networkCapture: config.enableNetworkCapture,
-  });
-  if (config.userActivityCapture === 'automatic') {
-    startUserActivityCapture();
-  } else {
-    stopUserActivityCapture();
-    clearUserActivity();
-  }
+  configureDiagnostics(config);
 
   // Render Preact app
   render(h(App, { config }), root);
@@ -293,7 +281,7 @@ declare global {
           language?: string;
         }
       ) => Promise<void>;
-      open: () => void;
+      open: (options?: { category?: string }) => void;
       close: () => void;
       capture: () => void;
       setLanguage: (code: string) => LocaleCode | null;
@@ -330,6 +318,8 @@ const BugPin = {
       ...fetchedConfig,
       ...rest,
       serverUrl,
+      categories: fetchedConfig.categories,
+      configUnavailable: fetchedConfig.configUnavailable,
       enableConsoleCapture: fetchedConfig.enableConsoleCapture ?? false,
       enableNetworkCapture: fetchedConfig.enableNetworkCapture ?? false,
       enableStorageKeysCapture: fetchedConfig.enableStorageKeysCapture ?? false,
@@ -350,8 +340,12 @@ const BugPin = {
   /**
    * Open the bug report dialog
    */
-  open: () => {
-    document.dispatchEvent(new CustomEvent('bugpin:open'));
+  open: (options?: { category?: string }) => {
+    const detail: Entry = { category: options?.category };
+    document.dispatchEvent(new CustomEvent('bugpin:open', { detail }));
+    if (detail.invalid || (detail.category !== undefined && !detail.accepted)) {
+      throw new Error(detail.invalid ? 'Category is unavailable' : 'Widget is busy or not ready');
+    }
   },
 
   /**

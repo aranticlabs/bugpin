@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 import { frostRegion } from '../../src/annotate/frosted-region';
 
 /** A region in the screenshot's corner must stay opaque up to its edges. */

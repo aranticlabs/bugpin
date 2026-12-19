@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 import { renderHandle } from './selection-style';
 
 interface Vec {

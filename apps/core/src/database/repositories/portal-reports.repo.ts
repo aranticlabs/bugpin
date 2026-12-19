@@ -1,11 +1,9 @@
-import { categoriesRepo } from './categories.repo.js';
 import { getDb, transaction } from '../database.js';
 import type {
   FileType,
   MessageAuthorKind,
-  ReportCategories,
   ReportAnnotations,
-  ReportPriority,
+  Report,
   ReportStatus,
   ProjectSettings,
 } from '@shared/types';
@@ -35,7 +33,7 @@ function scoped(scope: PortalScope): { where: string; params: string[] } {
 
 // The team view has no reader of its own, so it never reports or clears unread state.
 function summaryColumns(scope: PortalScope): string {
-  return `r.id, r.title, r.status, p.id AS projectId, p.name AS projectName,
+  return `r.id, r.title, r.rating, r.status, p.id AS projectId, p.name AS projectName,
   r.created_at AS createdAt, r.updated_at AS updatedAt, r.reporter_id AS ownerId,
   ${scope.kind === 'reporter' ? unread : '0'} AS unread`;
 }
@@ -70,6 +68,7 @@ function containsPattern(term: string): string {
 }
 
 interface SummaryRow {
+  rating: Report['rating'] | null;
   id: string;
   title: string;
   status: ReportStatus;
@@ -91,7 +90,8 @@ export interface ListRow extends SummaryRow {
   latestFileCount: number;
 }
 
-interface DetailRow extends SummaryRow {
+interface DetailRow extends Omit<SummaryRow, 'status'> {
+  status: string | null;
   description: string | null;
   metadata: string | null;
   annotations?: ReportAnnotations;
@@ -138,7 +138,7 @@ function listFilter(
   input: { projectId?: string; q?: string }
 ): { where: string[]; params: (string | number)[] } {
   const visible = scoped(scope);
-  const where = [visible.where];
+  const where = [visible.where, 'r.intake_at IS NOT NULL'];
   const params: (string | number)[] = [...visible.params];
   if (input.projectId) {
     where.push('p.id = ?');
@@ -193,56 +193,6 @@ export const portalReportsRepo = {
       )
       .get(reporterId, projectId);
     return row ? { ...row, settings: JSON.parse(row.settings) as ProjectSettings } : null;
-  },
-
-  insertSubmission(
-    input: ReportCategories & {
-      id: string;
-      projectId: string;
-      reporterId: string;
-      title: string;
-      description?: string;
-      email: string;
-      displayName: string;
-      locale: string;
-      assignedTo: string | null;
-      status: ReportStatus;
-      priority: ReportPriority;
-      now: string;
-    }
-  ): void {
-    getDb().run(
-      `INSERT INTO reports (category_id, original_category_id, original_category_label, original_category_preset, id, project_id, source, status, priority, title, description,
-      original_description, reporter_id, reporter_email, reporter_name, reporter_locale, assigned_to,
-      metadata, created_at, updated_at, last_reporter_activity_at, owner_seen_at, board_position)
-      VALUES (?, ?, ?, ?, ?, ?, 'portal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        (SELECT COALESCE(MIN(board_position), 0) - 1 FROM reports WHERE status = ?))`,
-      [
-        input.categoryId ?? null,
-        input.originalCategoryId ?? null,
-        input.originalCategoryLabel ?? null,
-        input.originalCategoryPreset ?? null,
-        input.id,
-        input.projectId,
-        input.status,
-        input.priority,
-        input.title,
-        input.description ?? null,
-        input.description ?? null,
-        input.reporterId,
-        input.email,
-        input.displayName,
-        input.locale,
-        input.assignedTo,
-        JSON.stringify({ timestamp: input.now, portal: true }),
-        input.now,
-        input.now,
-        input.now,
-        input.now,
-        input.status,
-      ]
-    );
-    categoriesRepo.lockPreset(input.originalCategoryId, input.originalCategoryPreset);
   },
 
   projects(scope: PortalScope): ProjectRow[] {

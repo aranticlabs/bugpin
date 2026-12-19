@@ -4,7 +4,7 @@ import {
   buildSubmitFormData,
   createSubmissionId,
   MAX_SUBMIT_FORM_BYTES,
-  type MediaItem,
+  type SubmitFormDataInput,
 } from './submit-form.js';
 import { buildWidgetConfigUrl, WIDGET_API_PATH } from './config-url.js';
 import type { RecordingQuality } from '@shared/recording-quality.js';
@@ -16,18 +16,11 @@ startAutoSync();
 
 export type { MediaItem } from './submit-form.js';
 
-export interface SubmitReportInput {
-  submissionId?: string;
+export interface SubmitReportInput extends SubmitFormDataInput {
   apiKey: string;
   serverUrl: string;
-  title: string;
-  description?: string;
-  priority: string;
-  reporterEmail?: string;
-  reporterName?: string;
-  locale?: string;
-  media?: MediaItem[];
-  metadata: PageContext;
+  metadata?: PageContext;
+  ownerEmail?: string;
 }
 
 interface SubmitResponse {
@@ -43,6 +36,8 @@ export interface SendOptions {
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
 }
+
+export class CategoryChangedError extends Error {}
 
 class SubmissionNetworkError extends Error {
   constructor() {
@@ -110,6 +105,20 @@ function sendSubmitRequest(
       }
 
       if (xhr.status < 200 || xhr.status >= 300 || !result?.success) {
+        if (
+          result?.error &&
+          [
+            'INVALID_CATEGORY',
+            'INVALID_DESTINATION',
+            'INVALID_CATEGORY_FIELD',
+            'INVALID_RATING',
+            'INVALID_DESCRIPTION',
+            'INVALID_TITLE',
+          ].includes(result.error)
+        ) {
+          reject(new CategoryChangedError(result.message));
+          return;
+        }
         const fallback =
           xhr.status === 413
             ? t('submit.error.tooLarge')
@@ -153,19 +162,10 @@ export async function submitReport(
   input: SubmitReportInput,
   options: SendOptions = {}
 ): Promise<SubmitResponse> {
-  const { apiKey, serverUrl, media, ...data } = input;
+  const { apiKey, serverUrl } = input;
   const bufferedReport = {
-    submissionId: data.submissionId ?? createSubmissionId(),
-    apiKey,
-    serverUrl,
-    title: data.title,
-    description: data.description,
-    priority: data.priority,
-    reporterEmail: data.reporterEmail,
-    reporterName: data.reporterName,
-    locale: data.locale,
-    media,
-    metadata: data.metadata,
+    ...input,
+    submissionId: input.submissionId ?? createSubmissionId(),
   };
 
   const { formData, byteSize } = buildSubmitFormData(bufferedReport);
@@ -209,9 +209,14 @@ export async function submitReport(
  */
 export async function fetchWidgetConfig(
   apiKey: string,
-  serverUrl: string
+  serverUrl: string,
+  signal?: AbortSignal
 ): Promise<{
   portalUrl?: string | null;
+  categories?: import('@shared/categories').CategoryItem[];
+  dialogPriorities?: import('../config').WidgetConfig['dialogPriorities'];
+  dialogDefaultPriority?: string;
+  dialogShowPriority?: boolean;
   projectName: string;
   branding: object;
   features: {
@@ -232,7 +237,10 @@ export async function fetchWidgetConfig(
   theme: string;
   position: string;
 }> {
-  const response = await fetch(buildWidgetConfigUrl(apiKey, serverUrl));
+  const response = await fetch(buildWidgetConfigUrl(apiKey, serverUrl), {
+    cache: 'no-store',
+    signal,
+  });
   const result = await response.json();
 
   if (!response.ok || !result.success) {

@@ -89,7 +89,7 @@ const sharedPerformance = {
 
 let captureContext:
   (() => ReturnType<typeof import('../../src/capture/context').captureContext>) | null = null;
-let startErrorCapture: (() => void) | null = null;
+let startErrorCapture: typeof import('../../src/capture/context').startErrorCapture | null = null;
 
 function configureDom(options?: {
   userAgent?: string;
@@ -130,8 +130,7 @@ beforeAll(async () => {
 
   configureDom();
 
-  // A module instance of its own: error capture starts only once per instance, and another test
-  // file may already have started it through BugPin.init with console capture off.
+  // Isolate the installed browser listeners from other widget initializations.
   const mod = (await import(
     // @ts-expect-error - Query params in import for test isolation
     '../../src/capture/context?context-test'
@@ -247,4 +246,15 @@ describe('capture context', () => {
     }
     expect(context.pageLoadTime).toBeUndefined();
   });
+});
+
+it('clears existing diagnostics and stops buffering when the last eligible form disappears', () => {
+  sharedWindow.onerror?.('before');
+  expect(captureContext?.().consoleErrors?.length).toBeGreaterThan(0);
+  startErrorCapture?.({ consoleCapture: false, networkCapture: false });
+  sharedWindow.onerror?.('hidden');
+  expect(captureContext?.().consoleErrors).toBeUndefined();
+  startErrorCapture?.();
+  sharedWindow.onerror?.('after');
+  expect(captureContext?.().consoleErrors?.map((entry) => entry.message)).toEqual(['after']);
 });

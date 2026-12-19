@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 
 export interface SelectionTheme {
   /** Frame, handle outline and multi-select rectangle color. */

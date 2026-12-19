@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { z, ZodSchema } from 'zod';
+import { submissionFields } from '../utils/submission-schema.js';
 import { isValidHexColor, isValidUrl, normalizeUrl } from '../utils/validators.js';
 import { categorySettingsSchema } from '../utils/category-schema.js';
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
@@ -531,6 +532,7 @@ const boardMoveShape = {
         .object({
           projectId: z.string().min(1).max(64).optional(),
           reporterId: z.string().min(1).max(64).optional(),
+          categoryId: submissionFields.categoryId,
           reporterActivity: z.literal('new').optional(),
           status: z.array(workflowIdSchema).max(50).optional(),
           statusCategory: z.enum(STATUS_CATEGORIES).optional(),
@@ -578,6 +580,7 @@ export const schemas = {
 
   // Report filter query
   reportFilter: z.object({
+    categoryId: submissionFields.categoryId,
     reporterActivity: z.literal('new').optional(),
     projectId: z.string().optional(),
     reporterId: z.string().min(1).max(64).optional(),
@@ -665,6 +668,7 @@ export const schemas = {
 
   // Update report request
   updateReport: z.object({
+    rating: z.never().optional(),
     title: z.string().min(4).max(500).optional(),
     description: z.string().optional(),
     status: workflowIdSchema.optional(),
@@ -685,6 +689,7 @@ export const schemas = {
   bulkUpdateReports: z.object({
     ids: z.array(z.string()).min(1).max(100),
     updates: z.object({
+      rating: z.never().optional(),
       status: workflowIdSchema.optional(),
       priority: workflowIdSchema.optional(),
       assignedTo: z.string().nullable().optional(),
@@ -692,8 +697,9 @@ export const schemas = {
   }),
 
   createManualReport: z.object({
+    ...submissionFields,
     projectId: z.string().min(1, 'Project ID is required'),
-    title: z.string().min(4, 'Title must be at least 4 characters').max(200),
+    title: z.string().min(4, 'Title must be at least 4 characters').max(200).optional(),
     description: z.string().optional(),
     priority: workflowIdSchema.optional(),
     assignedTo: z.string().nullable().optional(),
@@ -711,7 +717,6 @@ export const schemas = {
       .transform((value) => (typeof value === 'string' ? normalizeUrl(value) : value))
       .refine((value) => !value || isValidUrl(value), 'Invalid URL'),
     channel: workflowIdSchema.optional(),
-    categoryId: workflowIdSchema.optional(),
   }),
 
   // Create webhook request

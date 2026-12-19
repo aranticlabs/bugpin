@@ -1,3 +1,4 @@
+import { defaultCategorySettings } from '@shared/categories';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { render, type ComponentProps } from 'preact';
 import type { PageMark } from '@shared/page-marks';
@@ -630,4 +631,42 @@ describe('submitting passes', () => {
     expect(input.media?.[0]).not.toHaveProperty('pageMarks');
     expect(input.media?.[0].dataUrl).toBe(CLEAN);
   });
+});
+
+it('keeps unsent page marks through the chooser only for a diagnostic form', async () => {
+  const categories = defaultCategorySettings()
+    .categories.slice(0, 2)
+    .map((item) => ({ ...item, public: true }));
+  await renderApp({ categories });
+  document.dispatchEvent(new window.CustomEvent('bugpin:live-annotation'));
+  await settle();
+  await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+  press(t('liveAnnotation.bar.done'));
+  await settle();
+  press(t('aria.close'));
+  await settle();
+  press(t('closeConfirm.saveDraftButton'));
+  await settle();
+  const saved = await draftStorage.load('proj_key');
+  const persisted = saved?.media[0]?.pageMarks;
+  expect(persisted?.page).toBeUndefined();
+  expect(persisted?.marks[0]?.element).toBeUndefined();
+  expect(persisted?.marks[0]?.note).toBe('Check this element');
+  await openDialog();
+  const choice = Array.from(container.querySelectorAll('button')).find((el) =>
+    el.textContent?.includes('Bug Report')
+  );
+  if (!choice) throw new Error('Missing Bug Report choice');
+  choice.click();
+  await settle();
+  expect(dialog().media[0]?.pageMarks?.page?.url).toBe(PAGE_URL);
+  dialog().onChangeCategory?.();
+  await settle();
+  const feature = Array.from(container.querySelectorAll('button')).find((el) =>
+    el.textContent?.includes('Feature Request')
+  );
+  if (!feature) throw new Error('Missing Feature Request choice');
+  feature.click();
+  await settle();
+  expect(dialog().media[0]?.pageMarks).toEqual(persisted);
 });

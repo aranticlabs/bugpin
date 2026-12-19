@@ -1,6 +1,8 @@
+import { dialogControls } from '@shared/dialog-controls';
 import type { WidgetCatalog } from '../catalog.js';
 
 const de: WidgetCatalog = {
+  ...dialogControls['de'],
   'tooltip.launcher': 'Bug gefunden?',
 
   'launcher.quickActions': 'Schnellaktionen',
@@ -12,16 +14,10 @@ const de: WidgetCatalog = {
   'aria.close': 'Schließen',
 
   'dialog.title': 'Bug melden',
-  'dialog.tabs.details': 'Details',
-  'dialog.tabs.media': 'Screenshots',
   'dialog.tabs.liveAnnotation': 'Live-Markierung',
-  'dialog.tabs.recording': 'Aufnahmen',
 
-  'dialog.fields.title.label': 'Titel',
   'dialog.fields.title.placeholder': 'Kurze Beschreibung des Problems',
-  'dialog.fields.description.label': 'Beschreibung',
   'dialog.fields.description.placeholder': 'Schritte zur Reproduktion, erwartetes Verhalten usw.',
-  'dialog.fields.priority.label': 'Priorität',
   'dialog.fields.name.label': 'Name (optional)',
   'dialog.fields.name.placeholder': 'Dein Name',
   'dialog.fields.email.label': 'E-Mail (optional)',
@@ -29,13 +25,6 @@ const de: WidgetCatalog = {
   'dialog.fields.email.portalHint':
     'Mit deiner E-Mail kannst du diese Meldung im Reporter-Portal verfolgen.',
 
-  'dialog.priority.highest': 'Sehr hoch',
-  'dialog.priority.high': 'Hoch',
-  'dialog.priority.medium': 'Mittel',
-  'dialog.priority.low': 'Niedrig',
-  'dialog.priority.lowest': 'Sehr niedrig',
-
-  'dialog.buttons.cancel': 'Abbrechen',
   'dialog.buttons.submit': 'Bericht senden',
 
   'dialog.branding.poweredBy': 'Powered by',

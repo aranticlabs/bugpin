@@ -65,12 +65,12 @@ async function config(target = project) {
   expect(res.status).toBe(200);
   return ((await res.json()) as { config: { categories: CategoryItem[] } }).config.categories;
 }
-function submit(categoryId?: string) {
+function submit(categoryId?: string, description?: string) {
   const form = new FormData();
   form.set(
     'data',
     JSON.stringify({
-      title: 'Example report',
+      ...(description ? { description } : { title: 'Example report' }),
       categoryId,
       metadata: {
         url: 'https://example.org/',
@@ -87,8 +87,8 @@ function submit(categoryId?: string) {
     body: form,
   });
 }
-async function stored(categoryId?: string) {
-  const response = await submit(categoryId);
+async function stored(categoryId?: string, description?: string) {
+  const response = await submit(categoryId, description);
   expect(response.status).toBe(201);
   const { reportId } = (await response.json()) as { reportId: string };
   return (await reportsRepo.findById(reportId))!;
@@ -164,7 +164,7 @@ it('orders the public default first, uses it for manual creation and keeps missi
     await reportsService.createManual({ projectId: project.id, title: 'Manual report' }, admin)
   );
   expect(manual.categoryId).toBe('feature-request');
-  expect((await submit('question')).status).toBe(400);
+  expect((await submit('question', 'Great work')).status).toBe(400);
   expect((await submit('unknown')).status).toBe(400);
   expect((await submit('')).status).toBe(400);
   bug.public = false;
@@ -310,6 +310,7 @@ it('re-adds a removed inherited ID only with the shared preset, including after 
     )
   );
   expect(next.originalCategoryPreset).toBe('custom');
+  if (next.status === null) throw new Error('Expected an actionable question');
   await expect(reportsRepo.create({ ...next, originalCategoryPreset: 'feedback' })).rejects.toThrow(
     'preset'
   );
@@ -321,7 +322,7 @@ it('rejects divergent stored settings on first intake and prevents reset to a co
   const categories = feedbackQuestion();
   categories.categories[4]!.public = true;
   projectsRepo.mutateSettings(project.id, (settings) => ({ ...settings, categories }));
-  expect((await submit('question')).status).toBe(400);
+  expect((await submit('question', 'Great work')).status).toBe(400);
   expect((await categoriesService.select(project.id, 'question', 'portal')).success).toBe(false);
   expect((await categoriesService.select(second.id, 'question', 'manual')).success).toBe(false);
   expect(categoriesRepo.lockedPreset('question')).toBeUndefined();
@@ -331,7 +332,7 @@ it('rejects divergent stored settings on first intake and prevents reset to a co
   expect(Result.unwrap(await categoriesService.getProjectBundle(project.id)).isCustom).toBe(true);
   expect((await write('/settings', { categories })).status).toBe(200);
   expect((await write(`/projects/${project.id}/categories`, undefined, 'DELETE')).status).toBe(200);
-  expect((await stored('question')).originalCategoryPreset).toBe('feedback');
+  expect((await stored('question', 'Great work')).originalCategoryPreset).toBe('feedback');
 });
 
 it('allows project-only preset edits until use and checks the lock on archive and restore', async () => {
@@ -342,7 +343,7 @@ it('allows project-only preset edits until use and checks the lock on archive an
   expect((await write(path, local)).status).toBe(200);
   Object.assign(item, { preset: 'feedback', ...categoryForm('feedback') });
   expect((await write(path, local)).status).toBe(200);
-  expect((await stored(item.id)).originalCategoryPreset).toBe('feedback');
+  expect((await stored(item.id, 'Great work')).originalCategoryPreset).toBe('feedback');
   item.archived = true;
   expect((await write(path, local)).status).toBe(200);
   Object.assign(item, { preset: 'custom', ...categoryForm('custom') });
@@ -473,4 +474,168 @@ it('does not offer a built-in when the stored lock and project disagree', async 
   categoriesRepo.lockPreset('question', 'feedback');
   const bundle = await categoriesService.getAllForClient();
   expect(bundle.builtinCategories.some((item) => item.id === 'question')).toBe(false);
+});
+
+it('applies public field rules independently of destination and preserves legacy bug diagnostics', async () => {
+  const categories = defaultCategorySettings();
+  const feedback = categories.categories.find((item) => item.preset === 'feedback')!;
+  feedback.public = true;
+  feedback.fields.email = 'required';
+  feedback.destination = 'reports';
+  const rating = categories.categories.find((item) => item.preset === 'rating')!;
+  rating.public = true;
+  expect((await write('/settings', { categories })).status).toBe(200);
+  const send = (data: object) =>
+    app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+  const message = { categoryId: feedback.id, description: 'Great!', rating: 5 };
+  const complete = { ...message, reporterEmail: 'visitor@example.org' };
+  for (const invalid of [
+    message,
+    { ...complete, priority: 'medium' },
+    { ...complete, title: 'Hidden' },
+    { categoryId: rating.id, rating: 5, reporterName: 'Hidden' },
+  ]) {
+    const res = await send(invalid);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'INVALID_CATEGORY_FIELD' });
+  }
+  const stale = await send({ ...complete, expectedDestination: 'feedback' });
+  expect(await stale.json()).toMatchObject({ error: 'INVALID_DESTINATION' });
+  for (const [data, title] of [
+    [complete, 'Great!'],
+    [{ categoryId: rating.id, rating: 4, locale: 'de' }, 'Produktbewertung — 4/5'],
+  ] as const) {
+    const res = await send(data);
+    expect(res.status).toBe(201);
+    const { reportId } = (await res.json()) as { reportId: string };
+    const submission = await reportsRepo.findById(reportId);
+    expect(submission?.title).toBe(title);
+    expect(submission?.metadata).toEqual({ timestamp: expect.any(String) });
+  }
+  expect((await stored()).metadata.url).toBe('https://example.org/');
+});
+
+it('drops hidden legacy fields and media before storage but rejects explicit hidden values', async () => {
+  const categories = defaultCategorySettings();
+  const bug = categories.categories[0]!;
+  bug.diagnostics = false;
+  Object.assign(bug.fields, {
+    priority: 'hidden',
+    name: 'hidden',
+    email: 'hidden',
+    media: 'hidden',
+    description: 'hidden',
+  });
+  Result.unwrap(await settingsService.update({ categories }));
+  const payload = {
+    submissionId: 'legacy_retry',
+    title: 'Broken button',
+    priority: 'high',
+    reporterName: 'Private',
+    reporterEmail: 'private@example.org',
+    description: 'Private',
+    annotations: { version: 1, canvasAnnotations: [{ objects: [{ type: 'rect' }] }] },
+    metadata: { timestamp: 'client' },
+  };
+  const submitLegacy = () => {
+    const form = new FormData();
+    form.set('data', JSON.stringify(payload));
+    form.append('recording', new File(['hidden'], 'video.webm', { type: 'video/webm' }));
+    return app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey },
+      body: form,
+    });
+  };
+  const first = await submitLegacy();
+  expect(first.status).toBe(201);
+  const { reportId } = (await first.json()) as { reportId: string };
+  const item = await reportsRepo.findById(reportId);
+  expect(item?.priority).toBe('medium');
+  expect(item?.reporterEmail).toBeUndefined();
+  expect(item?.reporterName).toBeUndefined();
+  expect(item?.description).toBeUndefined();
+  expect(item?.annotations).toBeUndefined();
+  expect(item?.metadata.timestamp).not.toBe('client');
+  expect(
+    getDb().query('SELECT COUNT(*) AS count FROM files WHERE report_id = ?').get(reportId)
+  ).toEqual({ count: 0 });
+  expect(await (await submitLegacy()).json()).toMatchObject({ duplicate: true, reportId });
+  const explicit = await app.request('/widget/submit', {
+    method: 'POST',
+    headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ title: payload.title, categoryId: bug.id, priority: 'high' }),
+  });
+  expect(await explicit.json()).toMatchObject({ error: 'INVALID_CATEGORY_FIELD' });
+});
+
+it('preserves allowed context on uncategorized legacy reports under the effective privacy policy', async () => {
+  const categories = defaultCategorySettings();
+  categories.categories[0]!.public = false;
+  categories.categories[1]!.public = true;
+  categories.defaultCategoryId = 'feature-request';
+  Result.unwrap(await settingsService.update({ categories, privacy: { euPrivacyMode: true } }));
+  const result = await app.request('/widget/submit', {
+    method: 'POST',
+    headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Broken button',
+      metadata: {
+        url: 'https://example.org/path?private=1#fragment',
+        browser: { name: 'Example', version: '1', userAgent: 'test' },
+        device: { type: 'desktop', os: 'Linux' },
+        viewport: { width: 100, height: 100, devicePixelRatio: 1 },
+        timestamp: new Date().toISOString(),
+        storageKeys: { cookies: ['private'], localStorage: [], sessionStorage: [] },
+      },
+    }),
+  });
+  expect(result.status).toBe(201);
+  const { reportId } = (await result.json()) as { reportId: string };
+  const item = await reportsRepo.findById(reportId);
+  expect(item?.categoryId).toBeUndefined();
+  expect(item?.metadata.url).toBe('https://example.org/path');
+  expect(item?.metadata.storageKeys).toBeUndefined();
+});
+
+it('accepts title-only legacy clients without inventing fields required by a newer form', async () => {
+  const categories = defaultCategorySettings();
+  const bug = categories.categories[0]!;
+  for (const field of Object.keys(bug.fields) as (keyof CategoryItem['fields'])[]) {
+    bug.fields[field] = 'required';
+  }
+  Result.unwrap(await settingsService.update({ categories }));
+  const send = (values: object) =>
+    app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Legacy report', ...values }),
+    });
+  for (const rating of [undefined, 4] as const) {
+    const response = await send({ rating });
+    expect(response.status).toBe(201);
+    const { reportId } = (await response.json()) as { reportId: string };
+    const item = await reportsRepo.findById(reportId);
+    expect(item?.rating).toBe(rating);
+    expect(item?.categoryId).toBe(bug.id);
+    expect(item?.reporterEmail).toBeUndefined();
+  }
+  for (const invalid of [
+    { title: 'abc' },
+    { title: '    ' },
+    { rating: 0 },
+    { rating: 1.5 },
+    { rating: 6 },
+  ])
+    expect((await send(invalid)).status).toBe(400);
+  expect(await (await send({ categoryId: bug.id })).json()).toMatchObject({
+    error: 'INVALID_RATING',
+  });
+  expect(await (await send({ categoryId: bug.id, rating: 4 })).json()).toMatchObject({
+    error: 'INVALID_CATEGORY_FIELD',
+  });
 });

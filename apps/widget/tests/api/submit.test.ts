@@ -103,3 +103,30 @@ describe('submit API', () => {
     expect(result.projectName).toBe('Project');
   });
 });
+
+it('distinguishes stale category failures from network failures', async () => {
+  const { submitReport, CategoryChangedError } = await import('../../src/api/submit');
+  globalThis.navigator = { onLine: true } as Navigator;
+  for (const error of [
+    'INVALID_CATEGORY',
+    'INVALID_DESTINATION',
+    'INVALID_CATEGORY_FIELD',
+    'INVALID_RATING',
+  ]) {
+    const restore = installMockXMLHttpRequest((request) =>
+      request.respond(400, JSON.stringify({ success: false, error }))
+    );
+    try {
+      await expect(
+        submitReport({
+          apiKey: 'project',
+          serverUrl: 'https://example.com',
+          categoryId: 'feature',
+          title: 'Example',
+        })
+      ).rejects.toBeInstanceOf(CategoryChangedError);
+    } finally {
+      restore();
+    }
+  }
+});

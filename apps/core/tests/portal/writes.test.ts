@@ -1,3 +1,4 @@
+import { categoriesRepo } from '../../src/database/repositories/categories.repo';
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { getDb } from '../../src/database/database';
@@ -879,6 +880,45 @@ it('refuses a third concurrent upload from one reporter and frees slots when upl
   }
   for (const upload of held) expect((await upload.response).status).toBe(400);
   expect((await submit()).status).toBe(201);
+});
+
+it('accepts a localized star-only portal submission once, outside the report workflow', async () => {
+  const { categories } = await settingsRepo.getAll();
+  categories.categories.find((item) => item.id === 'rating')!.public = true;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  function rate(rating: string) {
+    const form = new FormData();
+    form.set('projectId', projectId);
+    form.set('categoryId', 'rating');
+    form.set('rating', rating);
+    form.set('submissionId', 'portal_01');
+    return multipart('/reports', form);
+  }
+  expect((await rate('3.5')).status).toBe(400);
+  const responses = await Promise.all([rate('4'), rate('4')]);
+  const ids = new Set<string>();
+  for (const response of responses) {
+    expect(response.status).toBe(201);
+    const { report } = (await response.json()) as { report: PortalReportDetail };
+    expect(report).toMatchObject({
+      title: 'Produktbewertung — 4/5',
+      rating: 4,
+      status: 'received',
+    });
+    ids.add(report.id);
+    expect(await reportsRepo.findById(report.id)).toMatchObject({
+      status: null,
+      priority: null,
+      rating: 4,
+      reporterId,
+    });
+  }
+  expect(categoriesRepo.lockedPreset('rating')).toBe('rating');
+  expect(ids.size).toBe(1);
+  expect(count('reports')).toBe(2);
+  expect(await reportsRepo.countByProject(projectId)).toBe(1);
+  expect(githubSyncService.getAutoSyncIntegration).not.toHaveBeenCalled();
+  expect(notificationsService.notifyReporterActivity).not.toHaveBeenCalled();
 });
 
 it('rejects explicit internal, archived and unknown categories in the portal', async () => {

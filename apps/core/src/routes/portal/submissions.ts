@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { formRating } from '../../utils/submission-schema.js';
 import { reporterAuthMiddleware } from '../../middleware/reporter-auth.js';
 import { limitPortalUploads, portalRateLimit } from '../../middleware/portal-rate-limit.js';
 import { portalSubmissionsService } from '../../services/portal-submissions.service.js';
@@ -51,14 +52,18 @@ portalSubmissionsRoutes.post(
           },
           400
         );
+      const fields = [
+        'projectId',
+        'title',
+        'description',
+        'priority',
+        'categoryId',
+        'rating',
+        'submissionId',
+      ];
       if (
-        ['projectId', 'categoryId', 'title', 'description'].some(
-          (key) => form.getAll(key).length > 1
-        ) ||
-        [...form.keys()].some(
-          (key) =>
-            !['projectId', 'categoryId', 'title', 'description', 'files[]', 'files'].includes(key)
-        )
+        fields.some((key) => form.getAll(key).length > 1) ||
+        [...form.keys()].some((key) => ![...fields, 'files[]', 'files'].includes(key))
       )
         return c.json(
           { success: false, error: 'VALIDATION_ERROR', message: 'Invalid report form' },
@@ -68,8 +73,11 @@ portalSubmissionsRoutes.post(
         c.get('reporter').id,
         {
           projectId: form.get('projectId'),
-          title: form.get('title'),
+          title: form.get('title') ?? undefined,
+          priority: form.get('priority') ?? undefined,
           categoryId: form.get('categoryId') ?? undefined,
+          submissionId: form.get('submissionId') ?? undefined,
+          rating: formRating(form.get('rating') ?? undefined),
           description: form.get('description') ?? undefined,
         },
         values.filter((value) => typeof value !== 'string')

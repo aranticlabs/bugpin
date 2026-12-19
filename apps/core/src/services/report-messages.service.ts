@@ -119,7 +119,11 @@ function checkAccess(
     const workflow = context.settings.workflow
       ? normalizeWorkflowSettings(context.settings.workflow)
       : settings.workflow;
-    if (author.kind === 'reporter' && isClosedStatus(workflow, context.status))
+    if (
+      author.kind === 'reporter' &&
+      context.status !== null &&
+      isClosedStatus(workflow, context.status)
+    )
       return Result.fail('This report is closed', 'REPORT_CLOSED');
     if (
       author.kind === 'staff' &&
@@ -305,6 +309,7 @@ async function writeMessage(
     committed = result.success;
     if (result.success) {
       reporterOwnershipService.announce(ownershipChanges);
+      if (!reportsRepo.isActionable(reportId)) return result;
       const message = result.value;
       void Promise.resolve()
         .then(() =>

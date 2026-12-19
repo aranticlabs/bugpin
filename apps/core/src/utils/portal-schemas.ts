@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { submissionFields } from './submission-schema.js';
 import { SUPPORTED_LOCALES, WORKFLOW_ID_PATTERN } from '@shared/types';
 import { PORTAL_REPORT_SORTS } from '@shared/portal-types';
 
@@ -51,9 +52,10 @@ export const portalMessageSchema = z
   .strict();
 export const portalSubmissionSchema = z
   .object({
-    categoryId: z.string().regex(WORKFLOW_ID_PATTERN).optional(),
     projectId: z.string().min(1).max(200),
-    title: z.string().trim().min(4).max(500),
+    ...submissionFields,
+    priority: z.string().regex(WORKFLOW_ID_PATTERN).optional(),
+    title: z.string().trim().min(4).max(500).optional(),
     description: z
       .string()
       .trim()

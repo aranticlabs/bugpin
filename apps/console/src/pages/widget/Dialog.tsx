@@ -141,6 +141,8 @@ export function Dialog() {
           <DialogPreviewCard
             colors={resolveDialogColors(displayColors)}
             mode={colorMode}
+            categories={settings?.categories}
+            locale={previewLocale}
             content={resolveDialogContentPreview(displayContent, undefined, previewLocale)}
           />
         }
