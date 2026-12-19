@@ -6,6 +6,8 @@ import { getDb } from '../../src/database/database';
 import { reportsService } from '../../src/services/reports.service';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { sessionsRepo } from '../../src/database/repositories/sessions.repo';
+import { dashboardRoutes } from '../../src/routes/api/dashboard';
+import { feedbackDashboardService } from '../../src/services/feedback-dashboard.service';
 import { reportsRoutes } from '../../src/routes/api/reports';
 import { feedbackReviewService } from '../../src/services/feedback-review.service';
 import { reportMessagesService } from '../../src/services/report-messages.service';
@@ -51,6 +53,25 @@ afterEach(() => {
   close();
 });
 
+async function expectReviewQueue(expected: string[], projectId?: string) {
+  const overview = Result.unwrap(
+    await feedbackDashboardService.overview({ projectId, range: 7, source: 'manual' })
+  );
+  const queue = Result.unwrap(
+    await feedbackDashboardService.submissions({
+      projectId,
+      tab: 'feedback',
+      page: 1,
+      onlyNew: true,
+      includePromoted: false,
+    })
+  );
+  expect(overview.outstanding).toBe(Result.unwrap(feedbackReviewService.count(projectId)));
+  expect(overview.outstanding).toBe(queue.total);
+  expect(overview.needsReview).toEqual(queue.entries);
+  expect(queue.entries.map((entry) => entry.id).sort()).toEqual(expected);
+}
+
 it('limits counts to accessible projects and validates the whole batch before review', async () => {
   spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
     id === 'other' ? Result.fail('Locked', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
@@ -60,6 +81,7 @@ it('limits counts to accessible projects and validates the whole batch before re
   expect((await reportsService.getReportFiles('private')).success).toBe(false);
   const app = createPortalTestApp();
   app.route('/api/reports', reportsRoutes);
+  app.route('/api/dashboard', dashboardRoutes);
   const api = async (userId: string) => {
     const session = await sessionsRepo.create({ userId, expiresAt: '2099-01-01T00:00:00.000Z' });
     const headers = {
@@ -68,6 +90,7 @@ it('limits counts to accessible projects and validates the whole batch before re
       'content-type': 'application/json',
     };
     return {
+      get: (path: string) => app.request(`${portalOrigin}/api/${path}`, { headers }),
       count: (query = '') =>
         app.request(`${portalOrigin}/api/reports/feedback/count${query}`, { headers }),
       review: (ids: string[], reviewed = true) =>
@@ -82,6 +105,24 @@ it('limits counts to accessible projects and validates the whole batch before re
   const viewer = await api('viewer');
   expect(await (await viewer.count()).json()).toEqual({ success: true, count: 2 });
   expect((await viewer.count('?projectId=other')).status).toBe(403);
+  await expectReviewQueue(['anonymous', 'first']);
+  for (const endpoint of ['feedback', 'submissions']) {
+    expect((await viewer.get(`dashboard/${endpoint}?projectId=other`)).status).toBe(404);
+    expect((await viewer.get(`dashboard/${endpoint}?projectId=missing`)).status).toBe(404);
+  }
+  expect((await viewer.get('reports?dashboard=true&projectId=other')).status).toBe(404);
+  expect((await viewer.get('reports?dashboard=true&projectId=missing')).status).toBe(404);
+  expect(await (await viewer.get('dashboard/feedback?source=manual')).json()).toMatchObject({
+    overview: {
+      outstanding: 2,
+      current: { ratings: 0 },
+      categoryOptions: [{ id: 'uncategorized', label: 'Uncategorized' }],
+    },
+  });
+  expect(await (await viewer.get('dashboard/submissions?onlyNew=true')).json()).toMatchObject({
+    submissions: { total: 2 },
+  });
+  expect((await viewer.get('reports/first')).status).toBe(200);
   expect((await viewer.review(['first'])).status).toBe(403);
   expect((await editor.review([])).status).toBe(400);
   expect((await editor.review(['first', 'private'])).status).toBe(404);
@@ -92,11 +133,13 @@ it('limits counts to accessible projects and validates the whole batch before re
   });
   expect(await (await editor.review(['first'])).json()).toEqual({ success: true, changed: 0 });
   expect(await (await viewer.count()).json()).toEqual({ success: true, count: 0 });
+  await expectReviewQueue([]);
   expect(
     getDb().query("SELECT reviewed_by, reviewed_at FROM reports WHERE id='first'").get()
   ).toEqual({ reviewed_by: 'editor', reviewed_at: expect.any(String) });
   expect((await editor.review(['first'], false)).status).toBe(200);
   expect(await (await viewer.count()).json()).toEqual({ success: true, count: 1 });
+  await expectReviewQueue(['first'], 'project');
   expect(
     getDb()
       .query("SELECT user_id, action FROM report_history WHERE report_id='first' ORDER BY rowid")
@@ -144,7 +187,8 @@ it('allows ownership-scoped feedback and conversations without exposing review d
   expect((await reportMessagesService.sendReporter('stars', 'owner', 'More context')).success).toBe(
     true
   );
-  expect(Result.unwrap(feedbackReviewService.count('project'))).toBe(3);
+  await expectReviewQueue(['anonymous', 'first', 'stars'], 'project');
+  await expectReviewQueue(['anonymous', 'first', 'private', 'stars']);
   expect(
     Result.unwrap(await portalReportsService.detail('stars', owner))
       .messages.map((m) => m.body)
@@ -184,6 +228,25 @@ it('combines channel, status and priority without matching other sources', async
   const query = { channel: 'email', status: ['open'], priority: ['medium'] };
   expect((await reportsRepo.find(query)).data.map((item) => item.id)).toEqual(['regular']);
   expect((await reportsRepo.find({ ...query, priority: ['low'] })).total).toBe(0);
+  db.run("UPDATE reports SET category_id='feedback' WHERE id='regular'");
+  const app = createPortalTestApp();
+  app.route('/api/reports', reportsRoutes);
+  const session = await sessionsRepo.create({
+    userId: 'viewer',
+    expiresAt: '2099-01-01T00:00:00Z',
+  });
+  const list = (categoryId: string) =>
+    app.request(
+      `${portalOrigin}/api/reports?dashboard=true&channel=email&categoryId=${categoryId}&status=open&priority=medium`,
+      {
+        headers: { Cookie: `session=${session.id}`, Origin: portalOrigin },
+      }
+    );
+  expect(await (await list('feedback')).json()).toMatchObject({
+    total: 1,
+    data: [{ id: 'regular' }],
+  });
+  expect(await (await list('rating')).json()).toMatchObject({ total: 0, data: [] });
   db.run("UPDATE reports SET source='widget' WHERE id='regular'");
   expect((await reportsRepo.find(query)).total).toBe(0);
 });
@@ -285,6 +348,7 @@ it('promotes only once and keeps the original text, score, thread and history ev
   expect(created).toHaveBeenCalledTimes(1);
   expect(email).toHaveBeenCalledTimes(1);
   expect(sync).toHaveBeenCalledTimes(1);
+  await expectReviewQueue(['anonymous'], 'project');
   const detail = Result.unwrap(await portalReportsService.detail('first', owner));
   expect(detail.description).toBe('Original text');
   expect(detail.category).toBeUndefined();

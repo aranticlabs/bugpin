@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
@@ -14,6 +14,10 @@ import {
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { feedbackDashboardService } from '../src/services/feedback-dashboard.service';
+import { defaultCategorySettings } from '@shared/categories';
+import * as license from '../src/utils/project-license';
+import { reportsService } from '../src/services/reports.service';
 import { dashboardService, median } from '../src/services/dashboard.service';
 import type {
   ReporterMessageRow,
@@ -352,6 +356,118 @@ describe('buildProgress', () => {
 });
 
 describe('dashboardService.getOverview', () => {
+  it('keeps feedback in January and measures intake and resolution from February promotion', async () => {
+    const settings = defaultCategorySettings();
+    const survey = settings.categories.find((item) => item.preset === 'rating');
+    if (!survey) throw new Error('Missing rating preset');
+    settings.categories.push({
+      ...survey,
+      id: 'survey',
+      label: 'Latest survey name',
+      archived: true,
+    });
+    projectsRepo.mutateSettings(projectId, (current) => ({ ...current, categories: settings }));
+    const january = { projectId, range: 'custom', start: '2026-01-01', end: '2026-01-31' } as const;
+    const february = {
+      projectId,
+      range: 'custom',
+      start: '2026-02-01',
+      end: '2026-02-28',
+    } as const;
+    const item = await reportsRepo.create({
+      projectId,
+      title: 'Original title',
+      description: 'Original text',
+      source: 'manual',
+      rating: 5,
+      categoryId: 'survey',
+      originalCategoryId: 'survey',
+      originalCategoryPreset: 'rating',
+      originalCategoryLabel: 'Original label',
+      originalDestination: 'feedback',
+      metadata,
+      submissionId: 'intentional1',
+    });
+    getDb().run("UPDATE reports SET created_at='2026-01-01T10:00:00.000Z' WHERE id=?", [item.id]);
+    expect(Result.unwrap(await dashboardService.getOverview(january, NOW)).kpis.created.value).toBe(
+      0
+    );
+    expect(Result.unwrap(await feedbackDashboardService.overview(january, NOW)).outstanding).toBe(
+      1
+    );
+    getDb().run(
+      "UPDATE reports SET promoted_at='2026-02-01T10:00:00.000Z',promoted_by='editor',title='Edited title',description='Edited',category_id='bug-report',status='resolved',priority='medium',resolved_at='2026-02-03T10:00:00.000Z' WHERE id=?",
+      [item.id]
+    );
+    const history = Result.unwrap(await feedbackDashboardService.overview(january, NOW));
+    expect(history.outstanding).toBe(0);
+    expect(history.current).toMatchObject({ ratings: 1, average: 5, written: 1 });
+    expect(history.categories).toEqual([
+      { id: 'survey', projectId, label: 'Latest survey name', count: 1 },
+    ]);
+    expect(history.recent[0]).toMatchObject({
+      id: item.id,
+      message: 'Original text',
+      review: 'promoted',
+      categoryId: 'bug-report',
+    });
+    expect(
+      Result.unwrap(await feedbackDashboardService.overview(february, NOW)).current.ratings
+    ).toBe(0);
+    expect(Result.unwrap(await dashboardService.getOverview(january, NOW)).kpis.created.value).toBe(
+      0
+    );
+    const reports = Result.unwrap(await dashboardService.getOverview(february, NOW));
+    expect(reports.kpis.created.value).toBe(1);
+    expect(reports.kpis.resolved.value).toBe(1);
+    expect(reports.kpis.resolveHours.value).toBe(48);
+    const list = { projectId, page: 1, onlyNew: false, includePromoted: false };
+    expect(
+      Result.unwrap(await feedbackDashboardService.submissions({ ...list, tab: 'feedback' })).total
+    ).toBe(0);
+    expect(
+      Result.unwrap(await feedbackDashboardService.submissions({ ...list, tab: 'ratings' })).total
+    ).toBe(1);
+    getDb().run("UPDATE reports SET category_id='feature-request' WHERE id=?", [item.id]);
+    expect(
+      Result.unwrap(await feedbackDashboardService.submissions({ ...list, tab: 'features' }))
+        .entries[0].id
+    ).toBe(item.id);
+    expect(
+      Result.unwrap(await feedbackDashboardService.overview(january, NOW)).current.requests
+    ).toBe(0);
+  });
+
+  it('uses local calendar boundaries for historical intake, backlog and resolution', async () => {
+    await createReport({
+      createdAt: '2026-03-28T22:59:59Z',
+      resolvedAt: '2026-03-29T21:59:59Z',
+      status: 'resolved',
+    });
+    await createReport({ createdAt: '2026-03-28T23:00:00Z' });
+    await createReport({ createdAt: '2026-03-29T22:00:00Z' });
+    const overview = Result.unwrap(
+      await dashboardService.getOverview(
+        {
+          projectId,
+          range: 'custom',
+          start: '2026-03-29',
+          end: '2026-03-29',
+          timeZone: 'Europe/Berlin',
+        },
+        NOW
+      )
+    );
+    expect(overview.intake).toEqual([{ date: '2026-03-29', created: 1, resolved: 1 }]);
+    expect(overview.kpis.created.previous).toBe(1);
+    expect(overview.kpis.resolveHours).toEqual({ value: 23, previous: null, series: [23] });
+    expect(overview.kpis.backlog).toEqual({ value: 1, previous: 1, series: [1] });
+    const all = Result.unwrap(await dashboardService.getOverview({ projectId, range: 'all' }, NOW));
+    expect(all.kpis.created.value).toBe(3);
+    expect(all.kpis.created.previous).toBeNull();
+    expect(all.period.interval).toBe('month');
+  });
+
   it('counts KPIs, intake, backlog and reports that need attention', async () => {
     const editor = await createUser('Priya', 'editor');
     await createReport({ title: 'Checkout fails', priority: 'highest', createdAt: ago(2 * DAY) });
@@ -380,12 +496,11 @@ describe('dashboardService.getOverview', () => {
     const overview = result.value;
 
     expect(overview.kpis.backlog.value).toBe(3);
-    // A week ago the new report did not exist yet and the resolved one was still open
-    expect(overview.kpis.backlog.previous).toBe(3);
-    expect(overview.kpis.created.value).toBe(1);
+    expect(overview.kpis.backlog.previous).toBe(1);
+    expect(overview.kpis.created.value).toBe(3);
     expect(overview.kpis.resolved.value).toBe(1);
     expect(overview.kpis.resolveHours.value).toBe(19 * 24);
-    expect(overview.kpis.backlog.series).toHaveLength(14);
+    expect(overview.kpis.backlog.series).toHaveLength(30);
     expect(overview.intake).toHaveLength(30);
     expect(overview.intake.at(-1)?.date).toBe('2026-11-06');
     expect(overview.intake.find((day) => day.date === '2026-11-05')?.resolved).toBe(1);
@@ -975,6 +1090,37 @@ describe('overview edge cases', () => {
     expect(result.value.needsAttentionTotal).toBe(11);
     expect(result.value.needsAttention).toHaveLength(10);
     expect(result.value.needsAttention[0]?.title).toBe('Stale and urgent');
+  });
+
+  it('keeps locked reports readable outside the dashboard but excludes them from dashboard totals and lists', async () => {
+    await createReport({ createdAt: ago(DAY) });
+    const locked = await projectsRepo.create({ name: 'Locked' });
+    const item = await reportsRepo.create({
+      projectId: locked.id,
+      metadata,
+      title: 'Locked report',
+      priority: 'highest',
+    });
+    addHistory(item.id, null, 'created', null, null, ago(DAY));
+    const access = spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
+      id === locked.id ? Result.fail('Read-only', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
+    );
+    try {
+      const overview = Result.unwrap(
+        await dashboardService.getOverview({ range: 'all' }, Date.now() + DAY)
+      );
+      expect(overview.kpis.created.value).toBe(1);
+      expect(overview.kpis.backlog.value).toBe(1);
+      expect(overview.needsAttention.some((entry) => entry.id === item.id)).toBe(false);
+      expect(overview.activity.some((entry) => entry.reportId === item.id)).toBe(false);
+      expect(
+        await dashboardService.getOverview({ range: 7, projectId: locked.id }, NOW)
+      ).toMatchObject({ success: false, code: 'NOT_FOUND' });
+      expect(Result.unwrap(await reportsService.list({ dashboard: true })).total).toBe(1);
+      expect(Result.unwrap(await reportsService.list({})).total).toBe(2);
+    } finally {
+      access.mockRestore();
+    }
   });
 
   it('leaves out reports of deleted projects', async () => {

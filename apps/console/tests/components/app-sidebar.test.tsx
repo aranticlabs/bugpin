@@ -37,6 +37,21 @@ function signInAs(user: Partial<User> & Pick<User, 'id' | 'email' | 'name' | 'ro
 }
 
 describe('AppSidebar', () => {
+  it('puts Feedback directly after Reports and shows the shared count for viewers', async () => {
+    signInAs(mockUsers.viewer);
+    server.use(
+      http.get('/api/v2/reports/feedback/count', () =>
+        HttpResponse.json({ success: true, count: 3 })
+      )
+    );
+    renderSidebar('/feedback');
+    expect(await screen.findByLabelText('3 feedback submissions need review')).toBeInTheDocument();
+    const reports = screen.getByRole('link', { name: 'Reports' });
+    expect(reports.closest('li')?.nextElementSibling).toContainElement(
+      screen.getByRole('link', { name: 'Feedback' })
+    );
+  });
+
   it('refreshes the new-reporter-activity count and removes its badge at zero', async () => {
     let count = 3;
     server.use(

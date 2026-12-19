@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { renderWithProviders } from '../../utils';
@@ -51,6 +51,25 @@ describe('Dashboard Page', () => {
       'href',
       '/reports/report-1'
     );
+  });
+
+  it('warns about reversed or missing custom dates and resumes on a valid date', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderWithProviders(<Dashboard />);
+    await screen.findByText('Active reports');
+    await user.click(screen.getByLabelText('Time range'));
+    await user.click(await screen.findByRole('option', { name: 'Custom dates' }));
+    const end = screen.getByLabelText('End date');
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-03-05' } });
+    fireEvent.change(end, { target: { value: '2026-03-04' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Choose a start date on or before the end date.'
+    );
+    fireEvent.change(end, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.change(end, { target: { value: '2026-03-05' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await screen.findByText('Active reports')).toBeInTheDocument();
   });
 
   it('lists the configured priorities present in the backlog, including custom ones', async () => {

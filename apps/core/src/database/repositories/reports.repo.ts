@@ -598,12 +598,16 @@ export const reportsRepo = {
    * of an earlier page, so pages stay consistent while reports move between requests.
    */
   async find(
-    filter: ReportFilter,
+    filter: ReportFilter & { projectIds?: string[] },
     workflowOrder?: WorkflowSortOrder,
     workflows?: WorkflowScope
   ): Promise<{ data: Report[]; total: number; nextCursor: string | null }> {
     const db = getDb();
     const { join, conditions, params } = reportConditions(filter, workflows);
+    if (filter.projectIds) {
+      conditions.push('reports.project_id IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(filter.projectIds));
+    }
 
     const countQuery = `SELECT COUNT(*) as count FROM actionable_reports reports ${join} ${whereClause(conditions)}`;
     const countResult = db.query(countQuery).get(...params) as { count: number };

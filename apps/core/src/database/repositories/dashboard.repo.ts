@@ -117,10 +117,16 @@ const LIVE_PROJECT = `EXISTS (
   SELECT 1 FROM projects lp WHERE lp.id = r.project_id AND lp.deleted_at IS NULL
 )`;
 
-function scope(projectId: string | undefined): { sql: string; params: string[] } {
-  return projectId
-    ? { sql: `AND r.project_id = ? AND ${LIVE_PROJECT}`, params: [projectId] }
-    : { sql: `AND ${LIVE_PROJECT}`, params: [] };
+type ProjectScope = string | string[];
+
+function scope(projectIds: ProjectScope): SqlFragment {
+  if (typeof projectIds === 'string') {
+    return { sql: `AND r.project_id = ? AND ${LIVE_PROJECT}`, params: [projectIds] };
+  }
+  return {
+    sql: `AND r.project_id IN (SELECT value FROM json_each(?)) AND ${LIVE_PROJECT}`,
+    params: [JSON.stringify(projectIds)],
+  };
 }
 
 function mapAttention(row: AttentionDbRow): AttentionRow {
@@ -148,11 +154,11 @@ export const dashboardRepo = {
    * each can use its own index instead of scanning every report.
    */
   listTimeline(
-    projectId: string | undefined,
+    projectIds: ProjectScope,
     since: string,
     workflows: WorkflowScope
   ): ReportTimelineRow[] {
-    const project = scope(projectId);
+    const project = scope(projectIds);
     const isDone = done(workflows);
     const select = `SELECT r.id, r.intake_at AS createdAt,
       CASE WHEN ${isDone.sql} THEN COALESCE(r.resolved_at, r.closed_at) END AS doneAt
@@ -181,8 +187,8 @@ export const dashboardRepo = {
     return rows.map(({ createdAt, doneAt }) => ({ createdAt, doneAt }));
   },
 
-  countOpen(projectId: string | undefined, workflows: WorkflowScope): number {
-    const project = scope(projectId);
+  countOpen(projectIds: ProjectScope, workflows: WorkflowScope): number {
+    const project = scope(projectIds);
     const isOpen = openStatus(workflows);
     const row = getDb()
       .query(
@@ -193,10 +199,10 @@ export const dashboardRepo = {
   },
 
   countOpenByPriority(
-    projectId: string | undefined,
+    projectIds: ProjectScope,
     workflows: WorkflowScope
   ): { priority: ReportPriority; count: number }[] {
-    const project = scope(projectId);
+    const project = scope(projectIds);
     const isOpen = openStatus(workflows);
     return getDb()
       .query(
@@ -208,13 +214,13 @@ export const dashboardRepo = {
 
   /** Most urgent first, so a limit never drops a higher priority report for an older one */
   listReopened(
-    projectId: string | undefined,
+    projectIds: ProjectScope,
     since: string,
     limit: number,
     workflows: WorkflowScope,
     priorities: PriorityScope
   ): AttentionRow[] {
-    const project = scope(projectId);
+    const project = scope(projectIds);
     const columns = attentionColumns(priorities);
     const wasReopened = reopened(workflows);
     const isOpen = openStatus(workflows);
@@ -242,12 +248,12 @@ export const dashboardRepo = {
   },
 
   listUnassignedUrgent(
-    projectId: string | undefined,
+    projectIds: ProjectScope,
     limit: number,
     workflows: WorkflowScope,
     priorities: PriorityScope
   ): AttentionRow[] {
-    const project = scope(projectId);
+    const project = scope(projectIds);
     const columns = attentionColumns(priorities);
     const isOpen = openStatus(workflows);
     const isUrgent = urgent(priorities);
@@ -272,13 +278,13 @@ export const dashboardRepo = {
   },
 
   listStale(
-    projectId: string | undefined,
+    projectIds: ProjectScope,
     updatedBefore: string,
     limit: number,
     workflows: WorkflowScope,
     priorities: PriorityScope
   ): AttentionRow[] {
-    const project = scope(projectId);
+    const project = scope(projectIds);
     const columns = attentionColumns(priorities);
     const isOpen = openStatus(workflows);
     const rows = getDb()
@@ -302,13 +308,13 @@ export const dashboardRepo = {
 
   /** Same rules as the three attention lists, counted without their limits */
   countNeedsAttention(
-    projectId: string | undefined,
+    projectIds: ProjectScope,
     reopenedSince: string,
     updatedBefore: string,
     workflows: WorkflowScope,
     priorities: PriorityScope
   ): number {
-    const project = scope(projectId);
+    const project = scope(projectIds);
     const isOpen = openStatus(workflows);
     const isUrgent = urgent(priorities);
     const wasReopened = reopened(workflows);
@@ -336,8 +342,8 @@ export const dashboardRepo = {
     return row.count;
   },
 
-  listActivity(projectId: string | undefined, limit: number): ActivityRow[] {
-    const project = scope(projectId);
+  listActivity(projectIds: ProjectScope, limit: number): ActivityRow[] {
+    const project = scope(projectIds);
     const rows = getDb()
       .query(
         `SELECT h.id, h.report_id, r.title AS report_title, r.source AS report_source,
@@ -395,7 +401,7 @@ export const dashboardRepo = {
            r.intake_at
          )) AS oldestAssignedAt
          FROM actionable_reports r
-         WHERE ${isOpen.sql} AND r.assigned_to = ? ${scope(undefined).sql}`
+         WHERE ${isOpen.sql} AND r.assigned_to = ? AND ${LIVE_PROJECT}`
       )
       .get(userId, ...isOpen.params, userId) as {
       count: number;
