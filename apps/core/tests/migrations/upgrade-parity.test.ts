@@ -290,6 +290,31 @@ it('takes its snapshot before bootstrap writes and leaves existing rows and FTS 
   ]) {
     expect(db.query(`SELECT * FROM ${table}`).all()).toEqual([]);
   }
+  expect(
+    db
+      .query(
+        'SELECT category_id, original_category_id, original_category_label, original_category_preset FROM reports'
+      )
+      .all()
+  ).toEqual([
+    {
+      category_id: null,
+      original_category_id: null,
+      original_category_label: null,
+      original_category_preset: null,
+    },
+    {
+      category_id: null,
+      original_category_id: null,
+      original_category_label: null,
+      original_category_preset: null,
+    },
+  ]);
+  expect(
+    (await settingsRepo.getAll()).categories.categories
+      .filter((item) => item.public)
+      .map((item) => item.id)
+  ).toEqual(['bug-report']);
   expect((await reportsRepo.findById('first'))?.originalDescriptionBackfilled).toBe(true);
   const upgraded = schema(db);
   await initSchema();

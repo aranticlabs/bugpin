@@ -3,6 +3,7 @@ import { withEffectiveBranding } from '../../utils/effective-branding.js';
 import { getEEHooks } from '../../utils/ee-hooks.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { publicCategories } from '@shared/categories';
 import { reportsService, type MediaFile } from '../../services/reports.service.js';
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
 import { projectsService } from '../../services/projects.service.js';
@@ -89,6 +90,7 @@ const submitReportSchema = z.object({
   title: z.string().min(4, 'Title must be at least 4 characters').max(200),
   description: z.string().optional(),
   priority: z.string().regex(WORKFLOW_ID_PATTERN).optional(),
+  categoryId: z.string().regex(WORKFLOW_ID_PATTERN).optional(),
   reporterName: z.string().optional(),
   reporterEmail: z.string().email().optional().or(z.literal('')),
   locale: z.string().optional(),
@@ -471,6 +473,7 @@ widget.post(
         const result = await reportsService.create({
           apiKey,
           title: data.title,
+          categoryId: data.categoryId,
           description: data.description,
           priority: data.priority,
           files: media,
@@ -784,6 +787,7 @@ widget.get('/config/:apiKey', async (c) => {
       dialogShowPriority,
       dialogPriorities,
       dialogDefaultPriority,
+      categories: publicCategories(project.settings.categories ?? appSettings.categories),
       captureMethod: 'visible', // Default capture method
       useScreenCaptureAPI,
       maxScreenshotSizeMb,

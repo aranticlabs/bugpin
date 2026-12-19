@@ -1,10 +1,12 @@
 import { getDb, transaction } from '../database.js';
+import { categoriesRepo } from './categories.repo.js';
 import { readReportAnnotations } from '../report-annotations.js';
 import { DEFAULT_WORKFLOW_SCOPE, statusInCategories, type WorkflowScope } from '../workflow-sql.js';
 import { generateReportId } from '../../utils/id.js';
 import type { CreateReportData } from './interfaces.js';
 import type {
   Report,
+  CategoryPreset,
   ReportSource,
   ReportAssignee,
   ReportBoardScope,
@@ -281,6 +283,10 @@ const TOP_OF_COLUMN = `(SELECT COALESCE(MIN(board_position), 0) - 1 FROM reports
 // Database Row Type
 
 interface ReportRow {
+  category_id: string | null;
+  original_category_id: string | null;
+  original_category_label: string | null;
+  original_category_preset: CategoryPreset | null;
   id: string;
   project_id: string;
   source: ReportSource;
@@ -341,6 +347,10 @@ function mapRowToReport(row: ReportRow & { project_name?: string }): Report {
     projectId: row.project_id,
     projectName: row.project_name ?? undefined,
     source: row.source ?? 'widget',
+    categoryId: row.category_id ?? undefined,
+    originalCategoryId: row.original_category_id ?? undefined,
+    originalCategoryLabel: row.original_category_label ?? undefined,
+    originalCategoryPreset: row.original_category_preset ?? undefined,
     title: row.title,
     description: row.description ?? undefined,
     status: row.status,
@@ -395,35 +405,43 @@ export const reportsRepo = {
     const now = new Date().toISOString();
     const status: ReportStatus = data.status ?? 'open';
 
-    db.run(
-      `INSERT INTO reports (
+    db.transaction(() => {
+      db.run(
+        `INSERT INTO reports (
+        category_id, original_category_id, original_category_label, original_category_preset,
         id, project_id, source, title, description, status, priority,
         annotations, metadata, reporter_email, reporter_name, reporter_locale, assigned_to,
         submission_id, created_at, updated_at, original_description, claimable_email, board_position
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${TOP_OF_COLUMN})`,
-      [
-        id,
-        data.projectId,
-        data.source ?? 'widget',
-        data.title,
-        data.description ?? null,
-        status,
-        data.priority ?? 'medium',
-        data.annotations ? JSON.stringify(data.annotations) : null,
-        JSON.stringify(data.metadata),
-        data.reporterEmail ?? null,
-        data.reporterName ?? null,
-        data.reporterLocale ?? 'en',
-        data.assignedTo ?? null,
-        data.submissionId ?? null,
-        now,
-        now,
-        data.description ?? null,
-        data.claimableEmail ?? null,
-        status,
-      ]
-    );
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${TOP_OF_COLUMN})`,
+        [
+          data.categoryId ?? null,
+          data.originalCategoryId ?? null,
+          data.originalCategoryLabel ?? null,
+          data.originalCategoryPreset ?? null,
+          id,
+          data.projectId,
+          data.source ?? 'widget',
+          data.title,
+          data.description ?? null,
+          status,
+          data.priority ?? 'medium',
+          data.annotations ? JSON.stringify(data.annotations) : null,
+          JSON.stringify(data.metadata),
+          data.reporterEmail ?? null,
+          data.reporterName ?? null,
+          data.reporterLocale ?? 'en',
+          data.assignedTo ?? null,
+          data.submissionId ?? null,
+          now,
+          now,
+          data.description ?? null,
+          data.claimableEmail ?? null,
+          status,
+        ]
+      );
 
+      categoriesRepo.lockPreset(data.originalCategoryId);
+    })();
     const report = await this.findById(id);
     if (!report) {
       throw new Error('Failed to create report');

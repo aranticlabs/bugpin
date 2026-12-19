@@ -27,12 +27,13 @@ import type {
   ApiToken,
   ApiTokenScope,
   ReportMessage,
+  ReportCategories,
   LocaleCode,
 } from '@shared/types';
 
 // Report Repository Interface
 
-export interface CreateReportData {
+export interface CreateReportData extends ReportCategories {
   projectId: string;
   source?: ReportSource;
   title: string;

@@ -48,6 +48,7 @@ import { getDefaultPriorityId, type PrioritySettings } from '@shared/priorities'
 import type { ChannelSettings } from '@shared/channels';
 import { workflowService } from './workflow.service.js';
 import { prioritiesService } from './priorities.service.js';
+import { categoriesService, submissionCategory } from './categories.service.js';
 import { channelsService } from './channels.service.js';
 import { privacyPolicyService } from './privacy-policy.service.js';
 import { resolveLiveAnnotationSettings } from '../utils/live-annotation-settings.js';
@@ -80,6 +81,7 @@ export interface MediaFile extends MediaMetadata {
 }
 
 export interface CreateReportInput {
+  categoryId?: string;
   apiKey: string;
   title: string;
   description?: string;
@@ -94,6 +96,7 @@ export interface CreateReportInput {
 }
 
 export interface CreateManualReportInput {
+  categoryId?: string;
   projectId: string;
   title: string;
   description?: string;
@@ -393,6 +396,7 @@ async function createForProject(
     title: string;
     description?: string;
     priority?: ReportPriority;
+    categoryId?: string;
     annotations?: SubmittedReportAnnotations;
     metadata: ReportMetadata;
     reporterEmail?: string;
@@ -483,6 +487,8 @@ async function createForProject(
   const inserted = await runSettingsWrite(async (): Promise<Result<Report>> => {
     const current = await projectsRepo.findById(project.id);
     if (!current) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
+    const selection = await categoriesService.select(project.id, input.categoryId, options.source);
+    if (!selection.success) return selection;
     const [workflow, priorityConfig, channelConfig] = await Promise.all([
       workflowService.getForProjectSettings(current.settings),
       prioritiesService.getForProjectSettings(current.settings),
@@ -512,6 +518,7 @@ async function createForProject(
     return Result.ok(
       await reportsRepo.create({
         ...reportData,
+        ...submissionCategory(selection.value),
         status: getDefaultStatusId(workflow),
         priority,
       })
@@ -911,6 +918,7 @@ export const reportsService = {
       project,
       {
         title: input.title,
+        categoryId: input.categoryId,
         description: input.description,
         priority: input.priority,
         annotations: input.annotations,
@@ -953,6 +961,7 @@ export const reportsService = {
       project,
       {
         title: input.title,
+        categoryId: input.categoryId,
         description: input.description,
         priority: input.priority,
         metadata,

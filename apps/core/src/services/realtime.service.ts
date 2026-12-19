@@ -68,6 +68,7 @@ export const realtimeService = {
       type === 'workflow.updated' ||
       type === 'priorities.updated' ||
       type === 'channels.updated' ||
+      type === 'categories.updated' ||
       !data.reportId
     )
       return;

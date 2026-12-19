@@ -52,9 +52,12 @@ portalSubmissionsRoutes.post(
           400
         );
       if (
-        ['projectId', 'title', 'description'].some((key) => form.getAll(key).length > 1) ||
+        ['projectId', 'categoryId', 'title', 'description'].some(
+          (key) => form.getAll(key).length > 1
+        ) ||
         [...form.keys()].some(
-          (key) => !['projectId', 'title', 'description', 'files[]', 'files'].includes(key)
+          (key) =>
+            !['projectId', 'categoryId', 'title', 'description', 'files[]', 'files'].includes(key)
         )
       )
         return c.json(
@@ -66,6 +69,7 @@ portalSubmissionsRoutes.post(
         {
           projectId: form.get('projectId'),
           title: form.get('title'),
+          categoryId: form.get('categoryId') ?? undefined,
           description: form.get('description') ?? undefined,
         },
         values.filter((value) => typeof value !== 'string')
