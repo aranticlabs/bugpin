@@ -9,7 +9,7 @@ export const TOOLTIP_BUILTIN_PREVIEW = {
   it: 'Hai trovato un bug?',
   ja: 'バグを見つけましたか？',
   'pt-BR': 'Encontrou um problema?',
-  zh: '发现 bug 了？',
+  zh: '发现缺陷了？',
 } as const;
 
 // Available icons for the button
@@ -18,3 +18,88 @@ export const AVAILABLE_ICONS = [
   { value: 'message-square', label: 'Message', icon: MessageSquare },
   { value: 'alert-circle', label: 'Alert', icon: AlertCircle },
 ] as const;
+
+// Mirrors the widget catalog without pulling the widget into the Admin Console.
+export const QUICK_ACTION_LABELS = {
+  en: {
+    launcher: 'Report Bug',
+    menu: 'Quick actions',
+    close: 'Close menu',
+    report: 'Report',
+    screenshot: 'Screenshot',
+    live: 'Live annotation',
+    recording: 'Recording',
+  },
+  de: {
+    launcher: 'Bug melden',
+    menu: 'Schnellaktionen',
+    close: 'Menü schließen',
+    report: 'Melden',
+    screenshot: 'Screenshot',
+    live: 'Live-Markierung',
+    recording: 'Aufnahme',
+  },
+  es: {
+    launcher: 'Informar de un error',
+    menu: 'Acciones rápidas',
+    close: 'Cerrar menú',
+    report: 'Informar',
+    screenshot: 'Captura de pantalla',
+    live: 'Anotación en vivo',
+    recording: 'Grabación',
+  },
+  fr: {
+    launcher: 'Signaler un bug',
+    menu: 'Actions rapides',
+    close: 'Fermer le menu',
+    report: 'Signaler',
+    screenshot: "Capture d'écran",
+    live: 'Annotation en direct',
+    recording: 'Enregistrement',
+  },
+  it: {
+    launcher: 'Segnala bug',
+    menu: 'Azioni rapide',
+    close: 'Chiudi menu',
+    report: 'Segnala',
+    screenshot: 'Screenshot',
+    live: 'Annotazione dal vivo',
+    recording: 'Registrazione',
+  },
+  ja: {
+    launcher: 'バグを報告',
+    menu: 'クイックアクション',
+    close: 'メニューを閉じる',
+    report: '報告',
+    screenshot: 'スクリーンショット',
+    live: 'ライブ注釈',
+    recording: '録画',
+  },
+  nl: {
+    launcher: 'Bug melden',
+    menu: 'Snelle acties',
+    close: 'Menu sluiten',
+    report: 'Melden',
+    screenshot: 'Schermafbeelding',
+    live: 'Live-annotatie',
+    recording: 'Opname',
+  },
+  'pt-BR': {
+    launcher: 'Relatar problema',
+    menu: 'Ações rápidas',
+    close: 'Fechar menu',
+    report: 'Relatar',
+    screenshot: 'Captura de tela',
+    live: 'Anotação ao vivo',
+    recording: 'Gravação',
+  },
+  zh: {
+    launcher: '报告缺陷',
+    menu: '快捷操作',
+    close: '关闭菜单',
+    report: '报告',
+    screenshot: '截图',
+    live: '实时标注',
+    recording: '录屏',
+  },
+} as const;

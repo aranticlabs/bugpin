@@ -96,7 +96,7 @@ export function projectSettingsToForm(
     widgetDialogSettings: widgetDialog,
     useCustomDialogContent: hasDefinedValue(widgetDialogContent),
     dialogContentSettings: widgetDialogContent,
-    useCustomButton: hasKeys(widgetLauncherButton),
+    useCustomButton: hasDefinedValue(widgetLauncherButton),
     buttonSettings: widgetLauncherButton,
     useCustomScreenshot: hasDefinedValue(screenshotSettings),
     screenshotSettings,
@@ -141,6 +141,10 @@ export function mergeLoadedForm(
 ): ProjectSettingsForm {
   const merged = { ...form };
   for (const key of Object.keys(loaded) as (keyof ProjectSettingsForm)[]) {
+    // Keep unsaved launcher fields editable if a refetch removes the saved override.
+    if (key === 'useCustomButton' && !sameValue(form.buttonSettings, baseline.buttonSettings)) {
+      continue;
+    }
     if (sameValue(form[key], baseline[key])) {
       Object.assign(merged, { [key]: loaded[key] });
     }
@@ -193,7 +197,7 @@ export function buildProjectSettingsUpdate(
 
   setOverride(
     'widgetLauncherButton',
-    form.useCustomButton && hasKeys(form.buttonSettings) ? form.buttonSettings : undefined
+    form.useCustomButton && hasDefinedValue(form.buttonSettings) ? form.buttonSettings : undefined
   );
 
   // Screenshot, recording and Live annotation settings are stored together.
