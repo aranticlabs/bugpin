@@ -284,7 +284,7 @@ export const dashboardService = {
     const since = timelineSince(query, today);
     const projects = await dashboardProjects(query.projectId);
     if (!projects.success) return projects;
-    const projectIds = projects.value.map((project) => project.id);
+    const projectIds = query.projectId ?? projects.value.map((project) => project.id);
     const scopes = await dashboardScopes(query.projectId);
     const timeline = dateTimeline(
       dashboardRepo.listTimeline(projectIds, since, scopes.workflows),
