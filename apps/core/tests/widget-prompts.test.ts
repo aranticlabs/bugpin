@@ -110,3 +110,38 @@ it('applies current field, destination, visibility and rating constraints to que
   }));
   expect((await submit(response)).status).toBe(400);
 });
+
+it('keeps legacy bug reports voluntary and rejects invitation details outside a public feedback or rating form', async () => {
+  const legacy = { title: 'Broken checkout' };
+  const accepted = await submit(legacy);
+  expect(accepted.status).toBe(201);
+  const { reportId } = (await accepted.json()) as { reportId: string };
+  const report = await reportsRepo.findById(reportId);
+  expect(report?.categoryId).toBe('bug-report');
+  expect(report?.promptId).toBeUndefined();
+  expect(report?.promptQuestion).toBeUndefined();
+  for (const categoryId of [undefined, 'bug-report', 'feature-request']) {
+    const invalid = await submit({ ...legacy, ...original, categoryId });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: 'INVALID_PROMPT' });
+  }
+});
+
+it('retains the invitation and strips page context when rating diagnostics are disabled', async () => {
+  const result = await submit({
+    ...response,
+    metadata: {
+      url: 'https://shop.example/private',
+      browser: { name: 'Example', version: '1', userAgent: 'test' },
+      device: { type: 'desktop', os: 'Linux' },
+      viewport: { width: 320, height: 540, devicePixelRatio: 1 },
+      timestamp: new Date().toISOString(),
+    },
+  });
+  expect(result.status).toBe(201);
+  const { reportId } = (await result.json()) as { reportId: string };
+  const item = await reportsRepo.findById(reportId);
+  expect(item).toMatchObject({ ...original, rating: 5 });
+  expect(item?.metadata.url).toBeUndefined();
+  expect(item?.metadata.browser).toBeUndefined();
+});

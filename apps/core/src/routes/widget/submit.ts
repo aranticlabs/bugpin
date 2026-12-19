@@ -331,6 +331,13 @@ widget.post(
     try {
       // Filter and prepare media files data
       const settings = await settingsCacheService.getAll();
+      if (!data.categoryId && mediaFiles.length) {
+        const categories = projectResult.value.settings?.categories ?? settings.categories;
+        const legacy = publicCategories(categories).find(
+          (item) => item.id === 'bug-report' && item.preset === 'bug-report'
+        );
+        if (legacy?.fields.media === 'hidden') mediaFiles = [];
+      }
       const projScreenshot = projectResult.value.settings?.screenshot;
       const globalScreenshot = settings.screenshot;
       const maxScreenshotMb =
