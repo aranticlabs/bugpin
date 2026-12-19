@@ -84,7 +84,7 @@ export const reportMessagesRepo = {
       .query<
         {
           project_id: string;
-          status: ReportStatus;
+          status: ReportStatus | null;
           reporter_id: string | null;
           reporter_email: string | null;
           claimable_email: string | null;

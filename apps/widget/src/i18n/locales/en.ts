@@ -1,4 +1,6 @@
+import { dialogControls } from '@shared/dialog-controls';
 const en = {
+  ...dialogControls['en'],
   'tooltip.launcher': 'Found a bug?',
 
   'prompt.giveFeedback': 'Give feedback',
@@ -14,29 +16,16 @@ const en = {
   'aria.close': 'Close',
 
   'dialog.title': 'Report a Bug',
-  'dialog.tabs.details': 'Details',
-  'dialog.tabs.media': 'Screenshots',
   'dialog.tabs.liveAnnotation': 'Live annotation',
-  'dialog.tabs.recording': 'Recordings',
 
-  'dialog.fields.title.label': 'Title',
   'dialog.fields.title.placeholder': 'Brief description of the issue',
-  'dialog.fields.description.label': 'Description',
   'dialog.fields.description.placeholder': 'Steps to reproduce, expected behavior, etc.',
-  'dialog.fields.priority.label': 'Priority',
   'dialog.fields.name.label': 'Name (optional)',
   'dialog.fields.name.placeholder': 'Your name',
   'dialog.fields.email.label': 'Email (optional)',
   'dialog.fields.email.placeholder': 'you@example.com',
   'dialog.fields.email.portalHint': 'Add your email to track this report in the Reporter Portal.',
 
-  'dialog.priority.highest': 'Highest',
-  'dialog.priority.high': 'High',
-  'dialog.priority.medium': 'Medium',
-  'dialog.priority.low': 'Low',
-  'dialog.priority.lowest': 'Lowest',
-
-  'dialog.buttons.cancel': 'Cancel',
   'dialog.buttons.submit': 'Submit Report',
 
   'dialog.branding.poweredBy': 'Powered by',

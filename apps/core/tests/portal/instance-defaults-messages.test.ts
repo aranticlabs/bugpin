@@ -11,7 +11,7 @@ import { notificationsService } from '../../src/services/notifications.service';
 import { reportMessagesService } from '../../src/services/report-messages.service';
 import type {
   Project,
-  Report,
+  Submission,
   ReporterPortalProjectSettings,
 } from '../../../../packages/shared/src/types';
 
@@ -51,7 +51,7 @@ function createProject(portal?: ReporterPortalProjectSettings): Promise<Project>
   });
 }
 
-function unownedReport(projectId: string): Promise<Report> {
+function unownedReport(projectId: string): Promise<Submission> {
   return reportsRepo.create({
     projectId,
     title: 'Report title',
@@ -60,7 +60,7 @@ function unownedReport(projectId: string): Promise<Report> {
   });
 }
 
-async function ownedReport(projectId: string): Promise<{ report: Report; reporterId: string }> {
+async function ownedReport(projectId: string): Promise<{ report: Submission; reporterId: string }> {
   const report = await unownedReport(projectId);
   const reporter = reportersRepo.resolve('owner@example.com', 'Owner', new Date().toISOString());
   reporterOwnershipRepo.setOwner(report.id, reporter.id, null);

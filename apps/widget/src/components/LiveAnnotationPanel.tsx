@@ -57,12 +57,14 @@ const PassThumbnail: FunctionComponent<{ pass: CapturedPass; path: string }> = (
           }
         }}
       />
-      <MarkOverlay
-        class="absolute inset-0 w-full h-full"
-        marks={pass.pageMarks.marks}
-        width={width}
-        height={height}
-      />
+      {!pass.baked && (
+        <MarkOverlay
+          class="absolute inset-0 w-full h-full"
+          marks={pass.pageMarks.marks}
+          width={width}
+          height={height}
+        />
+      )}
       {pass.annotated && (
         <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded text-2xs font-medium uppercase tracking-wide bg-primary text-primary-foreground">
           {t('screenshot.badge.annotated')}
@@ -95,7 +97,7 @@ const PassCard: FunctionComponent<{
 }) => {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [draft, setDraft] = useState<{ number: number; text: string } | null>(null);
-  const path = pagePath(pass.pageMarks.page.url);
+  const path = pagePath(pass.pageMarks.page?.url ?? '');
   const deleteMark = (number: number) => {
     const next = removeMark(pass.pageMarks, number);
     if (next) onChangeMarks(pass.id, next, true);
@@ -113,7 +115,7 @@ const PassCard: FunctionComponent<{
         <div class="flex items-center gap-1 px-2 py-1.5 bg-muted border-t border-solid border-border">
           <span
             class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-            title={pass.pageMarks.page.url}
+            title={pass.pageMarks.page?.url}
             data-live-annotation-path=""
           >
             {path}
@@ -215,7 +217,7 @@ const PassCard: FunctionComponent<{
                 variant="ghost"
                 size="icon"
                 class="shrink-0 hover:bg-destructive/10 hover:text-destructive"
-                disabled={disabled}
+                disabled={disabled || pass.baked}
                 onClick={() => deleteMark(mark.number)}
                 title={t('liveAnnotation.pass.deleteMark', { number: mark.number })}
                 aria-label={t('liveAnnotation.pass.deleteMark', { number: mark.number })}

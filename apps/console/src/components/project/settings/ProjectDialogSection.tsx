@@ -1,3 +1,4 @@
+import type { CategorySettings } from '@shared/categories';
 import type { AppSettings, LocaleCode, ThemeColors } from '@shared/types';
 import type { ColorMode } from '../../ThemeColorPicker';
 import { SectionCard } from '../../settings/SectionCard';
@@ -13,6 +14,7 @@ import { CustomSwitch, InheritedBadge, InheritedFields } from './ProjectSettings
 import type { ProjectSettingsForm, UpdateProjectSettingsForm } from './projectSettingsForm';
 
 export function ProjectDialogSection({
+  categories,
   form,
   update,
   globalSettings,
@@ -24,6 +26,7 @@ export function ProjectDialogSection({
   colorMode,
   onColorModeChange,
 }: {
+  categories?: CategorySettings;
   form: ProjectSettingsForm;
   update: UpdateProjectSettingsForm;
   globalSettings: AppSettings | undefined;
@@ -54,6 +57,8 @@ export function ProjectDialogSection({
         placement="side-wide"
         preview={
           <DialogPreviewCard
+            categories={categories}
+            locale={previewLocale}
             colors={resolveDialogColors(widgetDialogSettings, globalWidgetColors)}
             mode={colorMode}
             content={resolveDialogContentPreview(

@@ -49,7 +49,7 @@ describe('settings navigation', () => {
     ['smtp', ['Email']],
     ['white-label', ['Branding']],
     ['rate limits', ['Reporter Portal']],
-    ['  PRIORIT ', ['Priorities & Channels']],
+    ['  PRIORIT ', ['Report Settings']],
     ['widget defaults', ['Launcher Button', 'Dialog', 'Prompts', 'Capture', 'Language']],
     ['nothing like this', []],
   ])('finds pages by their content when searching for %s', (query, titles) => {

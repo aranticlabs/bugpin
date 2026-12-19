@@ -1,6 +1,8 @@
+import { dialogControls } from '@shared/dialog-controls';
 import type { WidgetCatalog } from '../catalog.js';
 
 const es: WidgetCatalog = {
+  ...dialogControls['es'],
   'tooltip.launcher': '¿Has encontrado un error?',
 
   'prompt.giveFeedback': 'Dar mi opinión',
@@ -16,16 +18,10 @@ const es: WidgetCatalog = {
   'aria.close': 'Cerrar',
 
   'dialog.title': 'Informar de un error',
-  'dialog.tabs.details': 'Detalles',
-  'dialog.tabs.media': 'Capturas',
   'dialog.tabs.liveAnnotation': 'Anotación en vivo',
-  'dialog.tabs.recording': 'Grabaciones',
 
-  'dialog.fields.title.label': 'Título',
   'dialog.fields.title.placeholder': 'Breve descripción del problema',
-  'dialog.fields.description.label': 'Descripción',
   'dialog.fields.description.placeholder': 'Pasos para reproducirlo, comportamiento esperado, etc.',
-  'dialog.fields.priority.label': 'Prioridad',
   'dialog.fields.name.label': 'Nombre (opcional)',
   'dialog.fields.name.placeholder': 'Tu nombre',
   'dialog.fields.email.label': 'Correo electrónico (opcional)',
@@ -33,13 +29,6 @@ const es: WidgetCatalog = {
   'dialog.fields.email.portalHint':
     'Con tu correo podrás seguir este informe en el Portal de informantes.',
 
-  'dialog.priority.highest': 'Máxima',
-  'dialog.priority.high': 'Alta',
-  'dialog.priority.medium': 'Media',
-  'dialog.priority.low': 'Baja',
-  'dialog.priority.lowest': 'Mínima',
-
-  'dialog.buttons.cancel': 'Cancelar',
   'dialog.buttons.submit': 'Enviar informe',
 
   'dialog.branding.poweredBy': 'Powered by',

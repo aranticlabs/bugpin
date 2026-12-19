@@ -1,3 +1,4 @@
+import { publicCategories, type CategorySettings } from '@shared/categories';
 import {
   portalReportsRepo,
   type ListRow,
@@ -171,6 +172,7 @@ function toSummary(row: ListRow, scope: PortalScope, workflowOf: WorkflowOf): Po
   return {
     id: row.id,
     title: row.title,
+    rating: row.rating ?? undefined,
     status: row.status,
     statusInfo: statusInfo(workflowOf(row.projectId), row.status),
     project: { id: row.projectId, name: row.projectName },
@@ -277,6 +279,14 @@ export const portalReportsService = {
       portalReportsRepo.projects(scope).map((project) => ({
         id: project.id,
         name: project.name,
+        categories:
+          scope.kind === 'reporter' && project.allowNewReports === 1
+            ? publicCategories(
+                project.categories
+                  ? (JSON.parse(project.categories) as CategorySettings)
+                  : settings.categories
+              )
+            : undefined,
         allowNewReports: scope.kind === 'reporter' && project.allowNewReports === 1,
         maxImageMb: project.maxImageMb ?? settings.screenshot.maxImageUploadSizeMb,
         maxVideoMb: project.maxVideoMb ?? settings.screenshot.maxVideoUploadSizeMb,
@@ -373,7 +383,16 @@ export const portalReportsService = {
       const row = portalReportsRepo.detail(reportId, scope);
       if (!row) return Result.fail('Report not found', 'NOT_FOUND');
       const workflow = workflowOf(row.projectId);
-      const status = statusInfo(workflow, row.status);
+      const status: PortalStatusInfo =
+        row.status === null
+          ? {
+              id: 'received',
+              label: 'Received',
+              category: 'open',
+              color: 'slate',
+              icon: 'circle-dot',
+            }
+          : statusInfo(workflow, row.status);
       const readOnly = scope.kind === 'operator';
       // The team view shows the thread as the current owner sees it.
       const perspective = scope.kind === 'reporter' ? scope.reporterId : (row.ownerId ?? '');
@@ -388,8 +407,9 @@ export const portalReportsService = {
       const report: PortalReportDetail = {
         id: row.id,
         title: row.title,
+        rating: row.rating ?? undefined,
         description: row.description,
-        status: row.status,
+        status: status.id,
         statusInfo: status,
         project: { id: row.projectId, name: row.projectName },
         assigneeName: row.assigneeName,

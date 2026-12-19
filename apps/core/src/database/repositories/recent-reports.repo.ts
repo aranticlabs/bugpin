@@ -41,7 +41,7 @@ export const recentReportsRepo: IRecentReportsRepository = {
       .query(
         `SELECT r.id, r.title, r.project_id, r.status, ur.viewed_at
          FROM user_recent_reports ur
-         JOIN reports r ON r.id = ur.report_id
+         JOIN actionable_reports r ON r.id = ur.report_id
          JOIN projects p ON p.id = r.project_id
          WHERE ur.user_id = ? AND p.deleted_at IS NULL
          ORDER BY ur.rowid DESC

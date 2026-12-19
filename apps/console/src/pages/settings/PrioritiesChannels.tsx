@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { LoadError } from '../../components/dashboard/LoadError';
+import { CategoriesTab } from '../../components/categories/CategoriesTab';
 import { ChannelsEditor } from '../../components/channels/ChannelsEditor';
 import { PrioritiesEditor } from '../../components/priorities/PrioritiesEditor';
 import { SettingsLoadingCard } from '../../components/settings/ItemEditorControls';
@@ -95,13 +96,14 @@ function GlobalChannelsTab() {
 
 export function PrioritiesChannels() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') === 'channels' ? 'channels' : 'priorities';
+  const tab = searchParams.get('tab');
+  const activeTab = tab === 'categories' || tab === 'channels' ? tab : 'priorities';
 
   const handleTabChange = (nextTab: string) => {
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
-        if (nextTab === 'channels') next.set('tab', 'channels');
+        if (nextTab !== 'priorities') next.set('tab', nextTab);
         else next.delete('tab');
         return next;
       },
@@ -115,6 +117,7 @@ export function PrioritiesChannels() {
         <TabsList>
           <TabsTrigger value="priorities">Priorities</TabsTrigger>
           <TabsTrigger value="channels">Channels</TabsTrigger>
+          <TabsTrigger value="categories">Categories</TabsTrigger>
         </TabsList>
       </div>
       <TabsContent value="priorities" forceMount className="mt-0">
@@ -122,6 +125,9 @@ export function PrioritiesChannels() {
       </TabsContent>
       <TabsContent value="channels" forceMount className="mt-0">
         <GlobalChannelsTab />
+      </TabsContent>
+      <TabsContent value="categories" forceMount className="mt-0">
+        <CategoriesTab />
       </TabsContent>
     </Tabs>
   );

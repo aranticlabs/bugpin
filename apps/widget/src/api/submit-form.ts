@@ -19,19 +19,25 @@ export type MediaItem = MediaData &
     pageMarks?: Pick<SubmittedPageMarkGroup, 'page' | 'marks'>;
     /** The pixel ratio of a Live annotation pass image, for reducing it further. Not submitted. */
     imagePixelRatio?: number;
+    baked?: boolean;
     source?: 'recording';
   };
 
 export interface SubmitFormDataInput {
   submissionId?: string;
-  title: string;
+  categoryId?: string;
+  expectedDestination?: 'reports' | 'feedback';
+  rating?: number;
+  promptId?: string;
+  promptQuestion?: string;
+  title?: string;
   description?: string;
-  priority: string;
+  priority?: string;
   reporterEmail?: string;
   reporterName?: string;
   locale?: string;
   media?: MediaItem[];
-  metadata: object;
+  metadata?: object;
 }
 
 export const MAX_SUBMIT_FORM_BYTES = 256 * 1024 * 1024;
@@ -132,6 +138,11 @@ export function buildSubmitFormData(input: SubmitFormDataInput): BuiltSubmitForm
   });
   const data = JSON.stringify({
     submissionId: input.submissionId,
+    categoryId: input.categoryId,
+    expectedDestination: input.expectedDestination,
+    rating: input.rating,
+    promptId: input.promptId,
+    promptQuestion: input.promptQuestion,
     title: input.title,
     description: input.description,
     priority: input.priority,

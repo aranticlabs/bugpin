@@ -52,6 +52,7 @@ async function createReport(
     priority: options.priority,
     metadata,
   });
+  if (report.status === null) throw new Error('Expected actionable report');
   if (status !== 'open') await reportsRepo.update(report.id, { status });
   return report;
 }

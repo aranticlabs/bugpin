@@ -347,6 +347,7 @@ it('lists only enabled owned projects with upload limits and submission availabi
   expect(body.projects[0]).toEqual({
     id: projectId,
     name: 'Owned project',
+    categories: [expect.objectContaining({ id: 'bug-report', public: true })],
     allowNewReports: true,
     maxImageMb: 3,
     maxVideoMb: 7,

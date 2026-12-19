@@ -79,7 +79,7 @@ export const privacyPolicyService = {
       ...annotations,
       pageMarks: annotations.pageMarks.map((group) => ({
         ...group,
-        page: {
+        page: group.page && {
           ...group.page,
           url: sanitizeUrl(group.page.url, privacy?.euPrivacyMode === true) ?? '',
         },

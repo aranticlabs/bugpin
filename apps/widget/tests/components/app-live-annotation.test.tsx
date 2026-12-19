@@ -283,7 +283,7 @@ describe('finishing a pass', () => {
     );
     const [item] = dialogProps()?.media as CapturedMedia[];
     expect(item.dataUrl).toBe('data:image/png;base64,YQ==');
-    expect(item.pageMarks?.page.devicePixelRatio).toBe(2);
+    expect(item.pageMarks?.page?.devicePixelRatio).toBe(2);
     // A later bake at submit continues below this ratio.
     expect(item.imagePixelRatio).toBe(0.75);
     const [mark] = item.pageMarks?.marks ?? [];

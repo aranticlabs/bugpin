@@ -178,7 +178,7 @@ export function ProjectDetail() {
         </TabsTrigger>
       ))}
       <TabsTrigger value="workflow">Workflow</TabsTrigger>
-      <TabsTrigger value="priorities-channels">Priorities & Channels</TabsTrigger>
+      <TabsTrigger value="priorities-channels">Report Settings</TabsTrigger>
       <TabsTrigger value="integrations">Integrations</TabsTrigger>
     </TabsList>
   );

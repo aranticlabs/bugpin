@@ -5,6 +5,7 @@ export const STAFF_EVENT_TYPES = [
   'workflow.updated',
   'priorities.updated',
   'channels.updated',
+  'categories.updated',
 ] as const;
 
 export type StaffEventType = (typeof STAFF_EVENT_TYPES)[number];

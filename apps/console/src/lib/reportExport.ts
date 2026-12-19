@@ -114,7 +114,7 @@ interface NormalizedReport {
 interface ExportPageMarkGroup {
   fileId: string;
   filename: string;
-  page: PageMarkPage;
+  page?: PageMarkPage;
   marks: PageMark[];
 }
 
@@ -147,7 +147,10 @@ function normalizeReport(report: Report, opts: ExportOptions): NormalizedReport 
     (group) => ({
       fileId: group.fileId,
       filename: group.filename,
-      page: { ...group.page, url: stripQs ? stripQueryString(group.page.url) : group.page.url },
+      page: group.page && {
+        ...group.page,
+        url: stripQs ? stripQueryString(group.page.url) : group.page.url,
+      },
       marks: [...group.marks].sort((a, b) => a.number - b.number),
     })
   );
@@ -262,7 +265,7 @@ function liveAnnotationMarkdown(groups: ExportPageMarkGroup[]): string {
   for (const group of groups) {
     lines.push('');
     lines.push(`### Screenshot ${markdownText(group.filename)}`);
-    lines.push(`- **Page:** ${inlineCode(group.page.url)}`);
+    if (group.page) lines.push(`- **Page:** ${inlineCode(group.page.url)}`);
     lines.push('');
     for (const mark of group.marks) {
       // A literal label, not an ordered list, so gaps in the numbers stay visible.
@@ -295,7 +298,7 @@ function liveAnnotationPlain(groups: ExportPageMarkGroup[]): string {
   for (const group of groups) {
     lines.push('');
     lines.push(`Screenshot: ${singleLine(group.filename)}`);
-    lines.push(`Page: ${singleLine(group.page.url)}`);
+    if (group.page) lines.push(`Page: ${singleLine(group.page.url)}`);
     for (const mark of group.marks) {
       lines.push(`#${mark.number} ${singleLine(mark.note ?? '') || '(no note)'}`);
       const element = mark.element;

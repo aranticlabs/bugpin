@@ -1,5 +1,6 @@
 import type {
   Report,
+  Submission,
   ReportAnnotations,
   ReportFilter,
   ReportStatus,
@@ -32,7 +33,16 @@ import type {
 
 // Report Repository Interface
 
-export interface CreateReportData {
+export interface CreateReportData extends Pick<
+  Report,
+  | 'categoryId'
+  | 'originalCategoryId'
+  | 'originalCategoryLabel'
+  | 'originalCategoryPreset'
+  | 'rating'
+  | 'originalDestination'
+  | 'reviewedAt'
+> {
   projectId: string;
   source?: ReportSource;
   title: string;
@@ -45,6 +55,7 @@ export interface CreateReportData {
   reporterEmail?: string;
   reporterName?: string;
   reporterLocale?: LocaleCode;
+  reporterId?: string;
   claimableEmail?: string;
   submissionId?: string;
   promptId?: string;
@@ -52,10 +63,10 @@ export interface CreateReportData {
 }
 
 export interface IReportsRepository {
-  create(data: CreateReportData): Promise<Report>;
-  findById(id: string): Promise<Report | null>;
+  create(data: CreateReportData): Promise<Submission>;
+  findById(id: string): Promise<Submission | null>;
   find(filter: ReportFilter): Promise<{ data: Report[]; total: number }>;
-  update(id: string, updates: Partial<Report>): Promise<Report | null>;
+  update(id: string, updates: Partial<Report>): Promise<Submission | null>;
   delete(id: string): Promise<boolean>;
   bulkUpdate(ids: string[], updates: Partial<Report>): Promise<number>;
   countByProject(projectId: string): Promise<number>;
@@ -349,7 +360,7 @@ export type MessageAuthor =
 export interface MessageWriteContext {
   claimableEmail: string | null;
   projectId: string;
-  status: ReportStatus;
+  status: ReportStatus | null;
   reporterId: string | null;
   reporterEmail: string | null;
   settings: ProjectSettings;

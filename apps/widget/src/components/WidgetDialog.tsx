@@ -1,3 +1,9 @@
+import { localizeCategory, type CategoryItem, type CategoryField } from '@shared/categories';
+import { fieldRule } from '@shared/category-submission';
+import { categoryFormText } from '@shared/category-form-text';
+import type { Rating } from '@shared/ratings';
+import { StarRating } from './StarRating';
+import { validateFields, type Invitation } from '../lib/category-form';
 import { FunctionComponent } from 'preact';
 import { useState, useCallback } from 'preact/hooks';
 import { Check, FileText, Image, MousePointerClick, Video, X } from 'lucide-preact';
@@ -16,6 +22,11 @@ import { t } from '../i18n/index.js';
 import { resolveLauncherText } from '../i18n/resolve-launcher-text.js';
 
 export interface FormData {
+  rating?: Rating;
+  categoryId?: string;
+  expectedDestination?: CategoryItem['destination'];
+  submissionId?: string;
+  invitation?: Invitation;
   title: string;
   description: string;
   priority: string;
@@ -54,10 +65,13 @@ export interface WidgetDialogContent {
 }
 
 interface WidgetDialogProps {
+  category?: CategoryItem;
+  onChangeCategory?: () => void;
   hidePoweredBy?: boolean;
   portalUrl?: string | null;
   submitted?: boolean;
   submittedWithEmail?: boolean;
+  submittedFeedback?: boolean;
   content?: WidgetDialogContent;
   onClose: () => void;
   onSubmit: (data: FormData, media: CapturedMedia[]) => void;
@@ -109,10 +123,13 @@ const TAB_ICONS = {
 };
 
 export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
+  category,
+  onChangeCategory,
   hidePoweredBy = false,
   portalUrl,
   submitted = false,
   submittedWithEmail = false,
+  submittedFeedback = false,
   content,
   onClose,
   onSubmit,
@@ -154,10 +171,33 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
   const dialogFocus = useDialogFocus(submitted, onClose);
   const contentText = (bundle: LauncherTextBundle | undefined, fallback: string) =>
     (bundle ? resolveLauncherText(bundle.project, bundle.global, locale, null) : null) ?? fallback;
-  const showPriority = content?.showPriority ?? true;
+  const text = categoryFormText[locale];
+  const preset = category?.preset ?? 'bug-report';
+  const bug = preset === 'bug-report';
+  const feedback = preset === 'feedback';
+  const rating = preset === 'rating';
+  const feature = preset === 'feature-request';
+  const visible = (field: CategoryField) => fieldRule(category, field) !== 'hidden';
+  const required = (field: CategoryField) => fieldRule(category, field) === 'required';
+  const showPriority =
+    visible('priority') && (required('priority') || (content?.showPriority ?? true));
+  const showMedia = visible('media');
+  const submitLabel = bug
+    ? contentText(content?.submitButtonText, t('dialog.buttons.submit'))
+    : rating
+      ? text.sendRating
+      : feedback
+        ? text.sendFeedback
+        : feature
+          ? text.sendRequest
+          : text.send;
+  const heading =
+    category && (!bug || category.id !== 'bug-report')
+      ? localizeCategory(category, locale).label
+      : contentText(content?.title, t('dialog.title'));
   const priorityOptions =
     content?.priorities && content.priorities.length > 0 ? content.priorities : DEFAULT_PRIORITIES;
-  const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
+  const [errors, setErrors] = useState<ReturnType<typeof validateFields>>({});
 
   // Marked screenshots belong to the Live annotation tab. With the feature off they are plain
   // screenshots, as App submits them.
@@ -170,7 +210,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
       item.mimeType.startsWith('video/') && (recordingEnabled || item.source !== 'recording')
   );
   const oversizedClip =
-    maxVideoSize && videos.find((item) => (item.blob?.size ?? 0) > maxVideoSize);
+    showMedia && maxVideoSize && videos.find((item) => (item.blob?.size ?? 0) > maxVideoSize);
   const blockingOversize = oversizedClip
     ? {
         sizeMb: Math.round(((oversizedClip.blob?.size ?? 0) / BYTES_PER_MB) * 10) / 10,
@@ -188,26 +228,20 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
     [formData, onFormDataChange, errors]
   );
 
-  const validate = useCallback((): boolean => {
-    const newErrors: Partial<Record<keyof FormData, string>> = {};
-
-    if (!formData.title.trim()) {
-      newErrors.title = t('validation.title.required');
-    } else if (formData.title.trim().length < 4) {
-      newErrors.title = t('validation.title.minLength');
-    }
-
-    if (formData.reporterEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.reporterEmail)) {
-      newErrors.reporterEmail = t('validation.email.invalid');
-    }
-
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  }, [formData]);
+  const validate = (): boolean => {
+    const next = validateFields(
+      category,
+      formData,
+      images.length + passes.length + videos.length > 0
+    );
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
 
   const handleSubmit = useCallback(
     (e: Event) => {
       e.preventDefault();
+      if (isSubmitting) return;
 
       if (!validate()) {
         onActiveTabChange('details');
@@ -243,14 +277,14 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
       count: videos.length,
     },
   ];
-  const currentTab = tabs.some((tab) => tab.id === activeTab) ? activeTab : 'details';
+  const currentTab = showMedia && tabs.some((tab) => tab.id === activeTab) ? activeTab : 'details';
 
   return (
     <div class="fixed inset-0 z-overlay bg-black/50 flex items-center justify-center p-5 animate-[fadeIn_0.2s_ease-out]">
       <div
         class={
-          submitted
-            ? 'relative w-full max-w-md max-h-[calc(100vh-40px)] overflow-y-auto bg-background border border-solid border-border rounded-lg shadow-lg p-6 flex flex-col gap-6 animate-[slideUp_0.2s_ease-out]'
+          submitted || !showMedia
+            ? 'relative w-full max-w-md max-h-[calc(100vh-40px)] overflow-y-auto bg-background border border-solid border-border rounded-lg shadow-lg flex flex-col animate-[slideUp_0.2s_ease-out]'
             : 'relative w-full max-w-3xl h-[810px] max-h-[calc(100vh-40px)] min-h-0 bg-background border border-solid border-border rounded shadow-lg overflow-hidden flex flex-col animate-[slideUp_0.2s_ease-out]'
         }
         {...dialogFocus}
@@ -263,7 +297,12 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
       >
         {!submitted && (
           <div class="shrink-0 flex items-center justify-between p-6 border-b border-solid border-border">
-            <h1 id="bugpin-title">{contentText(content?.title, t('dialog.title'))}</h1>
+            <h1 id="bugpin-title">{heading}</h1>
+            {onChangeCategory && !isSubmitting && (
+              <Button variant="ghost" size="sm" onClick={onChangeCategory}>
+                {text.change}
+              </Button>
+            )}
             <Button variant="ghost" size="icon" onClick={onClose} aria-label={t('aria.close')}>
               <X class="w-5 h-5" />
             </Button>
@@ -272,13 +311,13 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
 
         {submitted ? (
           <>
-            <div class="flex items-start gap-4" role="status">
+            <div class="flex items-start gap-4 p-6" role="status">
               <div class="shrink-0 flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
                 <Check class="w-5 h-5" aria-hidden="true" />
               </div>
               <div class="flex min-w-0 flex-col gap-2 pt-2">
                 <h1 id="bugpin-title" class="text-lg leading-6">
-                  {t('toast.success.submit')}
+                  {submittedFeedback ? text.done : t('toast.success.submit')}
                 </h1>
                 {submittedWithEmail && (
                   <p id="bugpin-success-description" class="text-sm text-muted-foreground">
@@ -287,7 +326,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                 )}
               </div>
             </div>
-            <div class="flex flex-wrap justify-end gap-3">
+            <div class="flex flex-wrap justify-end gap-3 px-6 pb-6">
               <Button variant="outline" onClick={onClose}>
                 {t('aria.close')}
               </Button>
@@ -311,10 +350,11 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
           />
         ) : (
           <>
-            {/* Tabs */}
-            <div class="shrink-0 p-4 pb-0 bg-transparent">
-              <Tabs tabs={tabs} activeTab={currentTab} onTabChange={onActiveTabChange} />
-            </div>
+            {showMedia && (
+              <div class="shrink-0 p-4 pb-0 bg-transparent">
+                <Tabs tabs={tabs} activeTab={currentTab} onTabChange={onActiveTabChange} />
+              </div>
+            )}
 
             {/* Body */}
             <div class="flex-auto min-h-0 flex flex-col">
@@ -324,52 +364,104 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                   class="flex-auto min-h-0 overflow-y-auto p-6 flex flex-col gap-4"
                   onSubmit={handleSubmit}
                 >
-                  {/* Title */}
-                  <div class="flex flex-col gap-1.5">
-                    <Label for="bugpin-title-input" required>
-                      {t('dialog.fields.title.label')}
-                    </Label>
-                    <Input
-                      id="bugpin-title-input"
-                      type="text"
-                      placeholder={contentText(
-                        content?.titlePlaceholder,
-                        t('dialog.fields.title.placeholder')
+                  {formData.invitation && <p>{formData.invitation.promptQuestion}</p>}
+                  {visible('rating') && (
+                    <div>
+                      <StarRating
+                        value={formData.rating}
+                        onChange={(value) => {
+                          onFormDataChange({ ...formData, rating: value });
+                          setErrors((prev) => ({ ...prev, rating: undefined }));
+                        }}
+                        label={text.rating}
+                        starLabel={(value) => text.stars.replace('{count}', String(value))}
+                        required={required('rating')}
+                        clearLabel={required('rating') ? undefined : text.clear}
+                        disabled={isSubmitting}
+                      />
+                      {errors.rating && (
+                        <div role="alert" class="text-destructive text-xs">
+                          {errors.rating}
+                        </div>
                       )}
-                      value={formData.title}
-                      onInput={(e) =>
-                        handleInputChange('title', (e.target as HTMLInputElement).value)
-                      }
-                      maxLength={200}
-                      error={!!errors.title}
-                      aria-describedby={errors.title ? 'bugpin-title-error' : undefined}
-                    />
-                    {errors.title && (
-                      <span id="bugpin-title-error" class="text-destructive text-xs mt-0.5">
-                        {errors.title}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Description */}
-                  <div class="flex flex-col gap-1.5">
-                    <Label for="bugpin-description">{t('dialog.fields.description.label')}</Label>
-                    <Textarea
-                      id="bugpin-description"
-                      placeholder={contentText(
-                        content?.descriptionPlaceholder,
-                        t('dialog.fields.description.placeholder')
+                    </div>
+                  )}
+                  {visible('title') && (
+                    <div class="flex flex-col gap-1.5">
+                      <Label for="bugpin-title-input" required={required('title')}>
+                        {t('dialog.fields.title.label')}
+                      </Label>
+                      <Input
+                        id="bugpin-title-input"
+                        type="text"
+                        placeholder={
+                          !bug
+                            ? feature
+                              ? text.request
+                              : text.subject
+                            : contentText(
+                                content?.titlePlaceholder,
+                                t('dialog.fields.title.placeholder')
+                              )
+                        }
+                        value={formData.title}
+                        onInput={(e) =>
+                          handleInputChange('title', (e.target as HTMLInputElement).value)
+                        }
+                        maxLength={200}
+                        error={!!errors.title}
+                        aria-describedby={errors.title ? 'bugpin-title-error' : undefined}
+                      />
+                      {errors.title && (
+                        <span id="bugpin-title-error" class="text-destructive text-xs mt-0.5">
+                          {errors.title}
+                        </span>
                       )}
-                      value={formData.description}
-                      onInput={(e) =>
-                        handleInputChange('description', (e.target as HTMLTextAreaElement).value)
-                      }
-                    />
-                  </div>
+                    </div>
+                  )}
+                  {visible('description') && (
+                    <div class="flex flex-col gap-1.5">
+                      <Label for="bugpin-description" required={required('description')}>
+                        {feedback
+                          ? text.message
+                          : rating
+                            ? text.comment
+                            : t('dialog.fields.description.label')}
+                      </Label>
+                      <Textarea
+                        id="bugpin-description"
+                        placeholder={
+                          !bug
+                            ? feature
+                              ? text.requestDetails
+                              : feedback
+                                ? text.giveFeedback
+                                : rating
+                                  ? text.rate
+                                  : text.details
+                            : contentText(
+                                content?.descriptionPlaceholder,
+                                t('dialog.fields.description.placeholder')
+                              )
+                        }
+                        value={formData.description}
+                        onInput={(e) =>
+                          handleInputChange('description', (e.target as HTMLTextAreaElement).value)
+                        }
+                      />
+                      {errors.description && (
+                        <span class="text-destructive text-xs" role="alert">
+                          {errors.description}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {showPriority && (
                     <div class="flex flex-col gap-1.5">
-                      <Label for="bugpin-priority">{t('dialog.fields.priority.label')}</Label>
+                      <Label for="bugpin-priority" required={required('priority')}>
+                        {t('dialog.fields.priority.label')}
+                      </Label>
                       <Select
                         id="bugpin-priority"
                         value={formData.priority}
@@ -382,52 +474,70 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                     </div>
                   )}
 
-                  {/* Name */}
-                  <div class="flex flex-col gap-1.5">
-                    <Label for="bugpin-name">{t('dialog.fields.name.label')}</Label>
-                    <Input
-                      id="bugpin-name"
-                      type="text"
-                      placeholder={t('dialog.fields.name.placeholder')}
-                      value={formData.reporterName}
-                      onInput={(e) =>
-                        handleInputChange('reporterName', (e.target as HTMLInputElement).value)
-                      }
-                    />
-                  </div>
-
-                  {/* Email */}
-                  <div class="flex flex-col gap-1.5">
-                    <Label for="bugpin-email">{t('dialog.fields.email.label')}</Label>
-                    <Input
-                      id="bugpin-email"
-                      type="email"
-                      placeholder={t('dialog.fields.email.placeholder')}
-                      value={formData.reporterEmail}
-                      onInput={(e) =>
-                        handleInputChange('reporterEmail', (e.target as HTMLInputElement).value)
-                      }
-                      error={!!errors.reporterEmail}
-                      aria-describedby={
-                        errors.reporterEmail
-                          ? 'bugpin-email-error'
-                          : portalUrl
-                            ? 'bugpin-email-hint'
-                            : undefined
-                      }
-                    />
-                    {errors.reporterEmail ? (
-                      <span id="bugpin-email-error" class="text-destructive text-xs mt-0.5">
-                        {errors.reporterEmail}
-                      </span>
-                    ) : (
-                      portalUrl && (
-                        <span id="bugpin-email-hint" class="text-muted-foreground text-xs mt-0.5">
-                          {t('dialog.fields.email.portalHint')}
+                  {visible('name') && (
+                    <div class="flex flex-col gap-1.5">
+                      <Label for="bugpin-name" required={required('name')}>
+                        {required('name') ? text.name : t('dialog.fields.name.label')}
+                      </Label>
+                      <Input
+                        id="bugpin-name"
+                        type="text"
+                        placeholder={t('dialog.fields.name.placeholder')}
+                        value={formData.reporterName}
+                        onInput={(e) =>
+                          handleInputChange('reporterName', (e.target as HTMLInputElement).value)
+                        }
+                      />
+                      {errors.reporterName && (
+                        <span role="alert" class="text-destructive text-xs">
+                          {errors.reporterName}
                         </span>
-                      )
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  )}
+                  {visible('email') && (
+                    <div class="flex flex-col gap-1.5">
+                      <Label for="bugpin-email" required={required('email')}>
+                        {required('email') ? text.email : t('dialog.fields.email.label')}
+                      </Label>
+                      <Input
+                        id="bugpin-email"
+                        type="email"
+                        placeholder={t('dialog.fields.email.placeholder')}
+                        value={formData.reporterEmail}
+                        onInput={(e) =>
+                          handleInputChange('reporterEmail', (e.target as HTMLInputElement).value)
+                        }
+                        error={!!errors.reporterEmail}
+                        aria-describedby={
+                          errors.reporterEmail
+                            ? 'bugpin-email-error'
+                            : portalUrl
+                              ? 'bugpin-email-hint'
+                              : undefined
+                        }
+                      />
+                      {errors.reporterEmail ? (
+                        <span id="bugpin-email-error" class="text-destructive text-xs mt-0.5">
+                          {errors.reporterEmail}
+                        </span>
+                      ) : (
+                        portalUrl && (
+                          <span id="bugpin-email-hint" class="text-muted-foreground text-xs mt-0.5">
+                            {t('dialog.fields.email.portalHint')}
+                          </span>
+                        )
+                      )}
+                    </div>
+                  )}
+                  {required('media') && !images.length && !passes.length && !videos.length && (
+                    <span
+                      role="alert"
+                      class={errors.media ? 'text-destructive text-sm' : 'text-sm'}
+                    >
+                      {text.mediaRequired}
+                    </span>
+                  )}
                 </form>
               )}
 
@@ -514,7 +624,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                 >
                   {isSubmitting && uploadProgress !== null
                     ? t('submit.uploading', { percent: Math.round(uploadProgress * 100) })
-                    : contentText(content?.submitButtonText, t('dialog.buttons.submit'))}
+                    : submitLabel}
                 </Button>
               </div>
             </div>

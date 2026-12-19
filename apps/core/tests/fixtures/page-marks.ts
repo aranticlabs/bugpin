@@ -23,7 +23,9 @@ const page: PageMarkPage = {
   devicePixelRatio: 2,
 };
 
-export function pageMarkGroup(filename = 'capture.png'): SubmittedPageMarkGroup {
+export function pageMarkGroup(
+  filename = 'capture.png'
+): SubmittedPageMarkGroup & { page: PageMarkPage } {
   const mark: PageMark = {
     number: 1,
     rect: { ...rect },
