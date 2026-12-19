@@ -593,3 +593,77 @@ describe('report buffer', () => {
     expect(await getPendingCount()).toBe(0);
   });
 });
+
+it('deduplicates offline ratings and retains a private, project-scoped recovery for seven days', async () => {
+  const { bufferReport, clearBuffer, getPendingCount, nextRecovery, syncPendingReports } =
+    await import('../../src/storage/report-buffer');
+  await clearBuffer();
+  const report = {
+    submissionId: 'rating-once',
+    apiKey: 'proj_key',
+    serverUrl: 'https://example.com',
+    categoryId: 'product',
+    rating: 4,
+    expectedDestination: 'feedback' as const,
+    promptQuestion: 'How was it?',
+    description: 'Very good',
+    metadata: { url: 'https://example.com/private' },
+    media: [
+      {
+        mimeType: 'image/png',
+        dataUrl: 'data:image/png;base64,QQ==',
+        imagePixelRatio: 2,
+        pageMarks: {
+          page: {
+            url: 'private',
+            scrollX: 1,
+            scrollY: 2,
+            viewportWidth: 640,
+            viewportHeight: 480,
+            devicePixelRatio: 2,
+          },
+          marks: [
+            {
+              number: 1,
+              note: 'Here',
+              rect: { x: 0, y: 0, width: 1, height: 1 },
+              element: { tag: 'p', selector: '#private' },
+            },
+          ],
+        },
+      },
+    ],
+  };
+  await bufferReport(report);
+  await bufferReport(report);
+  expect(await getPendingCount()).toBe(1);
+  globalThis.navigator = { onLine: true } as Navigator;
+  const sent: unknown[] = [];
+  globalThis.fetch = (async (_input, init) => {
+    sent.push(JSON.parse((init?.body as FormData).get('data') as string));
+    return Response.json({ error: 'CATEGORY_CHANGED' }, { status: 409 });
+  }) as typeof fetch;
+  const clock = spyOn(Date, 'now').mockReturnValue(1000);
+  try {
+    expect(await syncPendingReports()).toEqual({ synced: 0, failed: 1 });
+    await syncPendingReports();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      submissionId: 'rating-once',
+      categoryId: 'product',
+      rating: 4,
+      expectedDestination: 'feedback',
+      promptQuestion: 'How was it?',
+    });
+    expect(await nextRecovery('other', report.serverUrl)).toBeUndefined();
+    const draft = await nextRecovery(report.apiKey, report.serverUrl);
+    expect(draft?.media?.[0]?.pageMarks?.marks[0]?.note).toBe('Here');
+    expect(JSON.stringify(draft)).not.toContain('private');
+    expect(draft?.metadata).toBeUndefined();
+    clock.mockReturnValue(1000 + 7 * 86400000);
+    expect(await nextRecovery(report.apiKey, report.serverUrl)).toBeUndefined();
+    expect(await getPendingCount()).toBe(0);
+  } finally {
+    clock.mockRestore();
+  }
+});
