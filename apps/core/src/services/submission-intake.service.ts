@@ -1,6 +1,5 @@
 import type { CategoryItem } from '@shared/categories';
-import { submissionTitle } from '@shared/submission-title';
-import { isRating, ratingError } from '@shared/ratings';
+import { validateSubmission } from '@shared/category-submission';
 import {
   getDefaultPriorityId,
   getDefaultStatusId,
@@ -56,37 +55,20 @@ export async function resolveIntake(
 export function selectedIntake(
   category: CategoryItem | undefined,
   input: SubmissionInput,
-  locale: LocaleCode = 'en'
+  locale: LocaleCode = 'en',
+  validated = validateSubmission(category, { ...input, reporterLocale: locale })
 ) {
-  const originalDestination = category?.destination ?? 'reports';
-  if (input.expectedDestination !== undefined && input.expectedDestination !== originalDestination)
-    return Result.fail<never>('Category destination changed', 'INVALID_DESTINATION');
-  const preset = category?.preset;
-  const rule = preset === 'rating' ? 'required' : (category?.fields.rating ?? 'hidden');
-  const error = ratingError(input.rating, rule);
-  if (error)
-    return Result.fail<never>(
-      error === 'required'
-        ? 'Rating required'
-        : error === 'hidden'
-          ? 'Rating disabled'
-          : 'Expected one to five stars',
-      'INVALID_RATING'
-    );
-  const rating = isRating(input.rating) ? input.rating : undefined;
-  const description = input.description?.trim();
-  if (preset === 'feedback' && !description)
-    return Result.fail<never>('Message required', 'INVALID_DESCRIPTION');
-  const title = submissionTitle(preset ?? 'bug-report', { ...input, reporterLocale: locale });
-  if (!title || (input.title !== undefined && input.title.trim().length < 4))
-    return Result.fail<never>('Title must be at least 4 characters', 'INVALID_TITLE');
+  if (!validated.success) return validated;
+  const { title, rating, originalDestination } = validated.value;
   return Result.ok({
     title,
     rating,
     ...submissionCategory(category),
     originalDestination,
     reviewedAt:
-      originalDestination === 'feedback' && preset === 'rating' && !description
+      originalDestination === 'feedback' &&
+      category?.preset === 'rating' &&
+      !input.description?.trim()
         ? new Date().toISOString()
         : undefined,
     submissionId: input.submissionId,

@@ -411,3 +411,124 @@ it('applies public field rules independently of destination and preserves legacy
   }
   expect((await stored()).metadata.url).toBe('https://example.org/');
 });
+
+it('drops hidden legacy fields and media before storage but rejects explicit hidden values', async () => {
+  const categories = defaultCategorySettings();
+  const bug = categories.categories[0]!;
+  bug.diagnostics = false;
+  Object.assign(bug.fields, {
+    priority: 'hidden',
+    name: 'hidden',
+    email: 'hidden',
+    media: 'hidden',
+    description: 'hidden',
+  });
+  Result.unwrap(await settingsService.update({ categories }));
+  const payload = {
+    submissionId: 'legacy_retry',
+    title: 'Broken button',
+    priority: 'high',
+    reporterName: 'Private',
+    reporterEmail: 'private@example.org',
+    description: 'Private',
+    annotations: { version: 1, canvasAnnotations: [{ objects: [{ type: 'rect' }] }] },
+    metadata: { timestamp: 'client' },
+  };
+  const submitLegacy = () => {
+    const form = new FormData();
+    form.set('data', JSON.stringify(payload));
+    form.append('recording', new File(['hidden'], 'video.webm', { type: 'video/webm' }));
+    return app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey },
+      body: form,
+    });
+  };
+  const first = await submitLegacy();
+  expect(first.status).toBe(201);
+  const { reportId } = (await first.json()) as { reportId: string };
+  const item = await reportsRepo.findById(reportId);
+  expect(item?.priority).toBe('medium');
+  expect(item?.reporterEmail).toBeUndefined();
+  expect(item?.reporterName).toBeUndefined();
+  expect(item?.description).toBeUndefined();
+  expect(item?.annotations).toBeUndefined();
+  expect(item?.metadata.timestamp).not.toBe('client');
+  expect(
+    getDb().query('SELECT COUNT(*) AS count FROM files WHERE report_id = ?').get(reportId)
+  ).toEqual({ count: 0 });
+  expect(await (await submitLegacy()).json()).toMatchObject({ duplicate: true, reportId });
+  const explicit = await app.request('/widget/submit', {
+    method: 'POST',
+    headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ title: payload.title, categoryId: bug.id, priority: 'high' }),
+  });
+  expect(await explicit.json()).toMatchObject({ error: 'INVALID_CATEGORY_FIELD' });
+});
+
+it('preserves allowed context on uncategorized legacy reports under the effective privacy policy', async () => {
+  const categories = defaultCategorySettings();
+  categories.categories[0]!.public = false;
+  categories.categories[1]!.public = true;
+  categories.defaultCategoryId = 'feature-request';
+  Result.unwrap(await settingsService.update({ categories, privacy: { euPrivacyMode: true } }));
+  const result = await app.request('/widget/submit', {
+    method: 'POST',
+    headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Broken button',
+      metadata: {
+        url: 'https://example.org/path?private=1#fragment',
+        browser: { name: 'Example', version: '1', userAgent: 'test' },
+        device: { type: 'desktop', os: 'Linux' },
+        viewport: { width: 100, height: 100, devicePixelRatio: 1 },
+        timestamp: new Date().toISOString(),
+        storageKeys: { cookies: ['private'], localStorage: [], sessionStorage: [] },
+      },
+    }),
+  });
+  expect(result.status).toBe(201);
+  const { reportId } = (await result.json()) as { reportId: string };
+  const item = await reportsRepo.findById(reportId);
+  expect(item?.categoryId).toBeUndefined();
+  expect(item?.metadata.url).toBe('https://example.org/path');
+  expect(item?.metadata.storageKeys).toBeUndefined();
+});
+
+it('accepts title-only legacy clients without inventing fields required by a newer form', async () => {
+  const categories = defaultCategorySettings();
+  const bug = categories.categories[0]!;
+  for (const field of Object.keys(bug.fields) as (keyof CategoryItem['fields'])[]) {
+    bug.fields[field] = 'required';
+  }
+  Result.unwrap(await settingsService.update({ categories }));
+  const send = (values: object) =>
+    app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Legacy report', ...values }),
+    });
+  for (const rating of [undefined, 4] as const) {
+    const response = await send({ rating });
+    expect(response.status).toBe(201);
+    const { reportId } = (await response.json()) as { reportId: string };
+    const item = await reportsRepo.findById(reportId);
+    expect(item?.rating).toBe(rating);
+    expect(item?.categoryId).toBe(bug.id);
+    expect(item?.reporterEmail).toBeUndefined();
+  }
+  for (const invalid of [
+    { title: 'abc' },
+    { title: '    ' },
+    { rating: 0 },
+    { rating: 1.5 },
+    { rating: 6 },
+  ])
+    expect((await send(invalid)).status).toBe(400);
+  expect(await (await send({ categoryId: bug.id })).json()).toMatchObject({
+    error: 'INVALID_RATING',
+  });
+  expect(await (await send({ categoryId: bug.id, rating: 4 })).json()).toMatchObject({
+    error: 'INVALID_CATEGORY_FIELD',
+  });
+});

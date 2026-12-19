@@ -11,6 +11,13 @@ const metadata = {
   storageKeys: { cookies: ['private'], localStorage: [], sessionStorage: [] },
 };
 it('rejects stale routing, hidden fields, invalid scores and absent required media', () => {
+  expect(
+    normalizeCategorySubmission(
+      rating,
+      { metadata, rating: 5, expectedDestination: 'reports' },
+      false
+    )
+  ).toMatchObject({ success: false, code: 'INVALID_DESTINATION' });
   for (const data of [
     { expectedDestination: 'reports', rating: 5 },
     { rating: 1, reporterName: 'private' },
@@ -76,6 +83,6 @@ it('keeps enabled diagnostics and accepts legacy reports without a category', ()
   });
   expect(normalizeCategorySubmission(undefined, data, false)).toMatchObject({
     success: true,
-    value: { title: data.title },
+    value: { title: data.title, metadata },
   });
 });
