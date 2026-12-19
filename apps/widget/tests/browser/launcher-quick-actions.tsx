@@ -1,3 +1,4 @@
+import { defaultCategorySettings } from '@shared/categories';
 import { render } from 'preact';
 import { App } from '../../src/components/App';
 import { WidgetLauncherButton } from '../../src/components/WidgetLauncherButton';
@@ -37,7 +38,12 @@ function mountCapture() {
   setLocale('en');
   render(
     <App
-      config={{ ...defaultConfig, enableQuickActions: true, useScreenCaptureAPI: true }}
+      config={{
+        ...defaultConfig,
+        enableQuickActions: true,
+        useScreenCaptureAPI: true,
+        categories: defaultCategorySettings().categories.map((c) => ({ ...c, public: true })),
+      }}
       deps={{
         openScreenCaptureSession: async () => {
           throw new DOMException('Declined', 'NotAllowedError');

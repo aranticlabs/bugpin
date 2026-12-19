@@ -19,6 +19,7 @@ interface NotificationPreferencesRow {
   notify_on_priority_change: number;
   notify_on_assignment: number;
   notify_on_deletion: number;
+  notify_on_new_feedback: number;
   notify_on_reporter_reply: number;
   email_enabled: number;
   created_at: string;
@@ -33,6 +34,7 @@ interface ProjectNotificationDefaultsRow {
   default_notify_on_priority_change: number;
   default_notify_on_assignment: number;
   default_notify_on_deletion: number;
+  default_notify_on_new_feedback: number;
   default_notify_on_reporter_reply: number;
   default_email_enabled: number;
   created_at: string;
@@ -51,6 +53,7 @@ function mapRowToPreferences(row: NotificationPreferencesRow): NotificationPrefe
     notifyOnPriorityChange: Boolean(row.notify_on_priority_change),
     notifyOnAssignment: Boolean(row.notify_on_assignment),
     notifyOnDeletion: Boolean(row.notify_on_deletion),
+    notifyOnNewFeedback: Boolean(row.notify_on_new_feedback),
     notifyOnReporterReply: Boolean(row.notify_on_reporter_reply),
     emailEnabled: Boolean(row.email_enabled),
     createdAt: row.created_at,
@@ -67,6 +70,7 @@ function mapRowToDefaults(row: ProjectNotificationDefaultsRow): ProjectNotificat
     defaultNotifyOnPriorityChange: Boolean(row.default_notify_on_priority_change),
     defaultNotifyOnAssignment: Boolean(row.default_notify_on_assignment),
     defaultNotifyOnDeletion: Boolean(row.default_notify_on_deletion),
+    defaultNotifyOnNewFeedback: Boolean(row.default_notify_on_new_feedback),
     defaultNotifyOnReporterReply: Boolean(row.default_notify_on_reporter_reply),
     defaultEmailEnabled: Boolean(row.default_email_enabled),
     createdAt: row.created_at,
@@ -127,6 +131,7 @@ export const notificationPreferencesRepo = {
           COALESCE(np.notify_on_priority_change, pnd.default_notify_on_priority_change, ?) as notify_on_priority_change,
           COALESCE(np.notify_on_assignment, pnd.default_notify_on_assignment, ?) as notify_on_assignment,
           COALESCE(np.notify_on_deletion, pnd.default_notify_on_deletion, ?) as notify_on_deletion,
+          COALESCE(np.notify_on_new_feedback, pnd.default_notify_on_new_feedback, ?) as notify_on_new_feedback,
           COALESCE(np.notify_on_reporter_reply, pnd.default_notify_on_reporter_reply, ?) as notify_on_reporter_reply,
           COALESCE(np.email_enabled, pnd.default_email_enabled, ?) as email_enabled,
           COALESCE(np.created_at, u.created_at) as created_at,
@@ -144,6 +149,7 @@ export const notificationPreferencesRepo = {
         toFlag(globalDefaults.notifyOnPriorityChange),
         toFlag(globalDefaults.notifyOnAssignment),
         toFlag(globalDefaults.notifyOnDeletion),
+        toFlag(globalDefaults.notifyOnNewFeedback),
         toFlag(globalDefaults.notifyOnReporterReply),
         toFlag(globalDefaults.emailEnabled),
         projectId,
@@ -196,6 +202,10 @@ export const notificationPreferencesRepo = {
         sets.push('notify_on_deletion = ?');
         params.push(preferences.notifyOnDeletion ? 1 : 0);
       }
+      if (preferences.notifyOnNewFeedback !== undefined) {
+        sets.push('notify_on_new_feedback = ?');
+        params.push(preferences.notifyOnNewFeedback ? 1 : 0);
+      }
       if (preferences.notifyOnReporterReply !== undefined) {
         sets.push('notify_on_reporter_reply = ?');
         params.push(preferences.notifyOnReporterReply ? 1 : 0);
@@ -220,8 +230,8 @@ export const notificationPreferencesRepo = {
         `INSERT INTO notification_preferences (
           id, user_id, project_id,
           notify_on_new_report, notify_on_status_change, notify_on_priority_change, notify_on_assignment,
-          notify_on_deletion, notify_on_reporter_reply, email_enabled, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          notify_on_deletion, notify_on_new_feedback, notify_on_reporter_reply, email_enabled, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           userId,
@@ -250,6 +260,11 @@ export const notificationPreferencesRepo = {
             preferences.notifyOnDeletion ??
               defaults?.defaultNotifyOnDeletion ??
               globalDefaults.notifyOnDeletion
+          ),
+          toFlag(
+            preferences.notifyOnNewFeedback ??
+              defaults?.defaultNotifyOnNewFeedback ??
+              globalDefaults.notifyOnNewFeedback
           ),
           toFlag(
             preferences.notifyOnReporterReply ??
@@ -351,6 +366,10 @@ export const projectNotificationDefaultsRepo = {
         sets.push('default_notify_on_deletion = ?');
         params.push(defaults.defaultNotifyOnDeletion ? 1 : 0);
       }
+      if (defaults.defaultNotifyOnNewFeedback !== undefined) {
+        sets.push('default_notify_on_new_feedback = ?');
+        params.push(defaults.defaultNotifyOnNewFeedback ? 1 : 0);
+      }
       if (defaults.defaultNotifyOnReporterReply !== undefined) {
         sets.push('default_notify_on_reporter_reply = ?');
         params.push(defaults.defaultNotifyOnReporterReply ? 1 : 0);
@@ -374,8 +393,8 @@ export const projectNotificationDefaultsRepo = {
           id, project_id,
           default_notify_on_new_report, default_notify_on_status_change,
           default_notify_on_priority_change, default_notify_on_assignment,
-          default_notify_on_deletion, default_notify_on_reporter_reply, default_email_enabled, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          default_notify_on_deletion, default_notify_on_new_feedback, default_notify_on_reporter_reply, default_email_enabled, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           projectId,
@@ -384,6 +403,7 @@ export const projectNotificationDefaultsRepo = {
           (defaults.defaultNotifyOnPriorityChange ?? true) ? 1 : 0,
           (defaults.defaultNotifyOnAssignment ?? true) ? 1 : 0,
           (defaults.defaultNotifyOnDeletion ?? true) ? 1 : 0,
+          (defaults.defaultNotifyOnNewFeedback ?? false) ? 1 : 0,
           (defaults.defaultNotifyOnReporterReply ?? true) ? 1 : 0,
           (defaults.defaultEmailEnabled ?? true) ? 1 : 0,
           now,

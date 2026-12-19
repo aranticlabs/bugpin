@@ -1,3 +1,4 @@
+import { defaultCategorySettings } from '@shared/categories';
 import { http, HttpResponse } from 'msw';
 import { DEFAULT_CHANNEL_SETTINGS } from '@shared/channels';
 import { DEFAULT_PRIORITY_SETTINGS } from '@shared/priorities';
@@ -759,6 +760,14 @@ export const handlers = [
     });
   }),
 
+  http.get('/api/v2/settings/categories', () =>
+    HttpResponse.json({
+      success: true,
+      categories: defaultCategorySettings(),
+      projectCategories: {},
+    })
+  ),
+
   http.get('/api/v2/settings/channels', () => {
     return HttpResponse.json({
       success: true,
@@ -878,6 +887,7 @@ export const handlers = [
           notifyOnPriorityChange: false,
           notifyOnAssignment: true,
           notifyOnDeletion: true,
+          notifyOnNewFeedback: false,
           notifyOnReporterReply: true,
         },
         branding: {

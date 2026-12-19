@@ -27,6 +27,17 @@ export function useStaffEvents(enabled: boolean) {
         }
         return;
       }
+      if (event.type === 'categories.updated') {
+        for (const queryKey of [
+          ['settings', 'categories'],
+          ['project-categories'],
+          ['reports'],
+          ['dashboard'],
+        ]) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
+        return;
+      }
       if (event.type === 'channels.updated') {
         void queryClient.invalidateQueries({ queryKey: ['settings', 'channels'] });
         void queryClient.invalidateQueries({ queryKey: ['project-channels'] });
@@ -70,6 +81,7 @@ export function useStaffEvents(enabled: boolean) {
         ['reporterMessages', hint.reportId],
         ['report-history', hint.reportId],
         ['reports'],
+        ['feedback'],
         ['reporter-activity-count'],
         ['dashboard'],
         ['dashboard-stats'],

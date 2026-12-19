@@ -1,5 +1,6 @@
 import type {
   PortalMe,
+  PortalFeedbackPage,
   PortalProject,
   PortalReportBoard,
   PortalReportDetail,
@@ -24,6 +25,11 @@ function reportQuery(filters: {
 }
 
 export const portalApi = {
+  feedback: (cursor?: string, signal?: AbortSignal) =>
+    portalFetch<PortalFeedbackPage>(
+      cursor ? `/feedback?cursor=${encodeURIComponent(cursor)}` : '/feedback',
+      { signal }
+    ),
   projects: async (signal?: AbortSignal) =>
     (await portalFetch<{ projects: PortalProject[] }>('/projects', { signal })).projects,
   list: (filters: Parameters<typeof reportQuery>[0], signal?: AbortSignal) =>

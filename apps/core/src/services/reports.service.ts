@@ -1,3 +1,13 @@
+import { normalizeCategorySubmission } from '@shared/category-submission';
+import {
+  intakeWorkflow,
+  selectedIntake,
+  type SubmissionInput,
+} from './submission-intake.service.js';
+import type { CategoryItem } from '@shared/categories';
+import { categoriesService } from './categories.service.js';
+import { feedbackReviewService } from './feedback-review.service.js';
+import { publishSubmission } from './submission-events.service.js';
 import { realtimeService } from './realtime.service.js';
 import {
   InvalidReportCursorError,
@@ -20,6 +30,7 @@ import {
 } from '../storage/files.js';
 import { settingsCacheService } from './settings-cache.service.js';
 import { Result } from '../utils/result.js';
+import { resolveSubmitLocale } from '../utils/locale.js';
 import { normalizeEmail } from '../utils/email-normalize.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
@@ -39,13 +50,12 @@ import { effectiveReporterPortal } from '@shared/reporter-portal';
 import { inspectRecording, remuxRecording } from './video-remux.service.js';
 import {
   canTransitionStatus,
-  getDefaultStatusId,
   getStatusCategory,
   getStatusLabelFromWorkflow,
   type StatusCategory,
   type WorkflowSettings,
 } from '@shared/workflow';
-import { getDefaultPriorityId, type PrioritySettings } from '@shared/priorities';
+import type { PrioritySettings } from '@shared/priorities';
 import type { ChannelSettings } from '@shared/channels';
 import { workflowService } from './workflow.service.js';
 import { prioritiesService } from './priorities.service.js';
@@ -54,6 +64,7 @@ import { privacyPolicyService } from './privacy-policy.service.js';
 import { resolveLiveAnnotationSettings } from '../utils/live-annotation-settings.js';
 import type {
   Report,
+  Submission,
   ReportAnnotations,
   ReportFilter,
   ReportStatus,
@@ -80,10 +91,8 @@ export interface MediaFile extends MediaMetadata {
   isRecording?: boolean;
 }
 
-export interface CreateReportInput {
+export interface CreateReportInput extends SubmissionInput {
   apiKey: string;
-  title: string;
-  description?: string;
   priority?: ReportPriority;
   files?: MediaFile[];
   annotations?: SubmittedReportAnnotations;
@@ -91,13 +100,10 @@ export interface CreateReportInput {
   reporterEmail?: string;
   reporterName?: string;
   reporterLocale?: LocaleCode;
-  submissionId?: string;
 }
 
-export interface CreateManualReportInput {
+export interface CreateManualReportInput extends SubmissionInput {
   projectId: string;
-  title: string;
-  description?: string;
   priority?: ReportPriority;
   assignedTo?: string | null;
   reporterEmail?: string;
@@ -265,8 +271,10 @@ async function saveSubmittedFiles(
   reportId: string,
   files: MediaFile[] | undefined,
   strict: boolean,
-  recordingPolicy: RecordingPolicy | undefined
+  recordingPolicy: RecordingPolicy | undefined,
+  requiresMedia: boolean
 ): Promise<Result<Map<string, string | null>>> {
+  let savedMedia = false;
   const savedImageIds = new Map<string, string | null>();
   for (const file of files ?? []) {
     const fileType = determineFileType(file.mimeType);
@@ -341,6 +349,7 @@ async function saveSubmittedFiles(
         recordingQuality: file.isRecording ? file.recordingQuality : undefined,
       });
 
+      if (fileType !== 'attachment') savedMedia = true;
       if (fileType === 'screenshot' && !file.isRecording) {
         // A filename shared by multiple saved images cannot identify a single capture.
         savedImageIds.set(file.filename, savedImageIds.has(file.filename) ? null : fileRecord.id);
@@ -363,6 +372,8 @@ async function saveSubmittedFiles(
     }
   }
 
+  if (requiresMedia && !savedMedia)
+    return Result.fail('A valid image or video is required', 'INVALID_CATEGORY_FIELD');
   return Result.ok(savedImageIds);
 }
 
@@ -390,9 +401,7 @@ async function createForProject(
   project: Awaited<ReturnType<typeof projectsRepo.findById>> extends infer T
     ? NonNullable<T>
     : never,
-  input: {
-    title: string;
-    description?: string;
+  input: SubmissionInput & {
     priority?: ReportPriority;
     annotations?: SubmittedReportAnnotations;
     metadata: ReportMetadata;
@@ -400,24 +409,18 @@ async function createForProject(
     reporterName?: string;
     reporterLocale?: LocaleCode;
     files?: MediaFile[];
-    submissionId?: string;
   },
   options: {
     source: ReportSource;
     requestedAssignee?: string | null;
-    sendReporterSubmission: boolean;
     strictFileValidation: boolean;
     createdByUserId?: string | null;
   }
-): Promise<Result<Report>> {
+): Promise<Result<Submission>> {
   const access = checkProjectLicense(project.id);
   if (!access.success) return access;
 
-  if (!input.title || input.title.trim().length < 4) {
-    return Result.fail('Title must be at least 4 characters', 'INVALID_TITLE');
-  }
-
-  if (input.title.length > 200) {
+  if (input.title && input.title.length > 200) {
     return Result.fail('Title must be at most 200 characters', 'INVALID_TITLE');
   }
 
@@ -462,12 +465,10 @@ async function createForProject(
     annotations = privacyPolicyService.sanitizeAnnotations(enabledAnnotations, appSettings.privacy);
   }
 
-  const reportData: Omit<CreateReportData, 'status' | 'priority'> = {
+  const reportData: Omit<CreateReportData, 'status' | 'priority' | 'title'> = {
     projectId: project.id,
     source: options.source,
-    title: input.title.trim(),
     description: normalizeOptionalText(input.description),
-    assignedTo,
     metadata: input.metadata,
     reporterEmail,
     reporterName: normalizeOptionalText(input.reporterName),
@@ -476,14 +477,63 @@ async function createForProject(
       options.source === 'widget' && portalEnabled && reporterEmail
         ? normalizeEmail(reporterEmail)
         : undefined,
-    submissionId: input.submissionId,
   };
 
   // Queued with the settings writes, so the status, priority and channel cannot be deleted between
   // checking them and inserting the report.
-  const inserted = await runSettingsWrite(async (): Promise<Result<Report>> => {
+  let requiresMedia = false;
+  let replay = false;
+  const inserted = await runSettingsWrite(async (): Promise<Result<Submission>> => {
     const current = await projectsRepo.findById(project.id);
     if (!current) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
+    if (input.submissionId) {
+      const id = reportsRepo.findIdBySubmission(project.id, input.submissionId);
+      const previous = id && reportsRepo.findByIdSync(id);
+      if (previous) {
+        if (previous.source !== options.source)
+          return Result.fail('Submission ID unavailable', 'INVALID_SUBMISSION_ID');
+        replay = true;
+        return Result.ok(previous);
+      }
+    }
+    const selected = await categoriesService.select(project.id, input.categoryId, options.source);
+    if (!selected.success) return selected;
+    const category = selected.value;
+    if (options.source === 'manual') {
+      const language = current.settings.language ?? appSettings.language;
+      reportData.reporterLocale = resolveSubmitLocale({
+        claimed: input.reporterLocale,
+        projectMode: language?.mode,
+        projectDefault: language?.defaultLanguage,
+      });
+    }
+    const intake = selectedIntake(category, input, reportData.reporterLocale, options.source, {
+      hasFiles: !!input.files?.length,
+      hasMedia: !!input.files?.some((file) => determineFileType(file.mimeType) !== 'attachment'),
+    });
+    if (!intake.success) return intake;
+    if (options.source === 'widget') {
+      const normalized = normalizeCategorySubmission(
+        category,
+        { ...input, annotations },
+        !!input.files?.length
+      );
+      if (!normalized.success) return Result.fail(normalized.error, normalized.code);
+      reportData.metadata = normalized.value.metadata;
+      annotations = normalized.value.annotations;
+      requiresMedia = category?.fields.media === 'required';
+      if (
+        requiresMedia &&
+        !input.files?.some((file) => {
+          const type = determineFileType(file.mimeType);
+          return (
+            type !== 'attachment' &&
+            validateFileContent({ data: file.data, mimeType: file.mimeType, type }).success
+          );
+        })
+      )
+        return Result.fail('Attach a valid image or video', 'INVALID_CATEGORY_FIELD');
+    }
     const [workflow, priorityConfig, channelConfig] = await Promise.all([
       workflowService.getForProjectSettings(current.settings),
       prioritiesService.getForProjectSettings(current.settings),
@@ -491,34 +541,37 @@ async function createForProject(
     ]);
     // A team member is told about an unavailable choice; a widget visitor gets the default.
     if (options.source === 'manual') {
-      const priorityValid = validatePriorityField(priorityConfig, input.priority);
-      if (!priorityValid.success) return priorityValid;
       const channelValid = validateChannelField(
         channelConfig,
         input.metadata.manualContext?.channel
       );
       if (!channelValid.success) return channelValid;
     }
-    const priority =
-      input.priority &&
-      priorityConfig.priorities.some((item) => item.id === input.priority && !item.archived)
-        ? input.priority
-        : getDefaultPriorityId(priorityConfig);
-    if (input.priority && input.priority !== priority) {
-      logger.info(
-        'Submitted priority is not available in the project priorities, using the default',
-        { projectId: project.id, submitted: input.priority, used: priority }
-      );
+    const fields = intakeWorkflow(
+      options.source,
+      intake.value.originalDestination,
+      workflow,
+      priorityConfig,
+      input.priority
+    );
+    if (!fields.success) return fields;
+    if (input.priority && input.priority !== fields.value.priority) {
+      logger.info('Submitted priority is not available in the project priorities', {
+        projectId: project.id,
+        submitted: input.priority,
+        used: fields.value.priority,
+      });
     }
     return Result.ok(
       await reportsRepo.create({
         ...reportData,
-        status: getDefaultStatusId(workflow),
-        priority,
+        ...intake.value,
+        ...fields.value,
+        assignedTo: fields.value.status ? assignedTo : undefined,
       })
     );
   });
-  if (!inserted.success) return inserted;
+  if (!inserted.success || replay) return inserted;
   let report = inserted.value;
 
   const recordingPolicy = input.files?.some((file) => file.isRecording)
@@ -528,10 +581,11 @@ async function createForProject(
     report.id,
     input.files,
     options.strictFileValidation,
-    recordingPolicy
+    recordingPolicy,
+    requiresMedia
   );
   if (!saveFilesResult.success) {
-    if (options.strictFileValidation) {
+    if (options.strictFileValidation || requiresMedia) {
       await deleteReportFiles(report.id);
       await filesRepo.deleteByReportId(report.id);
       await reportsRepo.delete(report.id);
@@ -567,64 +621,17 @@ async function createForProject(
 
   await reportHistoryService.record(report.id, options.createdByUserId ?? null, 'created');
 
-  if (assignedTo) {
+  if (report.assignedTo) {
     await reportHistoryService.record(
       report.id,
       options.createdByUserId ?? null,
       'assignee_changed',
       null,
-      assignedTo
+      report.assignedTo
     );
   }
 
-  getEEHooks()
-    .onReportCreated(report)
-    .catch((error) => {
-      logger.error('Failed to trigger webhooks for report creation', error, {
-        reportId: report.id,
-      });
-    });
-
-  notificationsService.notifyNewReport(report).catch((error) => {
-    logger.error('Failed to send email notification for new report', error, {
-      reportId: report.id,
-    });
-  });
-
-  if (options.sendReporterSubmission) {
-    notificationsService.notifyReporterSubmission(report).catch((error) => {
-      logger.error('Failed to send reporter submission confirmation', error, {
-        reportId: report.id,
-      });
-    });
-  }
-
-  if (assignedTo) {
-    notificationsService.notifyAssignment(report, assignedTo).catch((error) => {
-      logger.error('Failed to send assignment notification', error, { reportId: report.id });
-    });
-
-    notificationsService.notifyReporterAssignment(report, undefined, assignedTo).catch((error) => {
-      logger.error('Failed to send reporter assignment notification', error, {
-        reportId: report.id,
-      });
-    });
-  }
-
-  githubSyncService
-    .getAutoSyncIntegration(project.id)
-    .then((integration) => {
-      if (integration) {
-        syncQueueService.enqueue(report.id, integration.id).catch((error) => {
-          logger.error('Failed to queue report for auto-sync', error, { reportId: report.id });
-        });
-      }
-    })
-    .catch((error) => {
-      logger.error('Failed to check for auto-sync integration', error, { projectId: project.id });
-    });
-
-  realtimeService.publish('report.updated', { reportId: report.id, projectId: report.projectId });
+  publishSubmission(report, options.source);
   return Result.ok(report);
 }
 
@@ -875,7 +882,137 @@ function placeOnBoard(id: string, target: ReportBoardMove): void {
   reportsRepo.setBoardPosition(id, position);
 }
 
+interface Promotion {
+  categoryId?: string;
+  title: string;
+  description?: string;
+  status?: string;
+  priority?: string;
+  assignedTo?: string | null;
+}
+
+function changeCategory(report: Submission, category: CategoryItem, userId: string): void {
+  const categoryId = category.id;
+  if (report.categoryId === categoryId) return;
+  reportsRepo.reclassify(report.id, categoryId, category.preset);
+  reportHistoryRepo.insert({
+    reportId: report.id,
+    userId,
+    action: 'category_changed',
+    oldValue: report.categoryId,
+    newValue: categoryId,
+  });
+}
+
 export const reportsService = {
+  async reclassify(id: string, categoryId: string, userId: string): Promise<Result<Submission>> {
+    const result = await runSettingsWrite(async (): Promise<Result<Submission>> => {
+      const current = reportsRepo.findByIdSync(id);
+      if (!current) return Result.fail('Report not found', 'NOT_FOUND');
+      const access = checkProjectLicense(current.projectId);
+      if (!access.success) return access;
+      const selection = await categoriesService.select(current.projectId, categoryId, 'manual');
+      if (!selection.success) return selection;
+      const category = selection.value;
+      if (!category) return Result.fail('Category unavailable', 'INVALID_CATEGORY');
+      return reportsRepo.transaction(() => {
+        const report = reportsRepo.findByIdSync(id);
+        if (!report) return Result.fail<Submission>('Report not found', 'NOT_FOUND');
+        changeCategory(report, category, userId);
+        return Result.ok({ ...report, categoryId });
+      });
+    });
+    if (result.success)
+      realtimeService.publish('report.updated', {
+        reportId: id,
+        projectId: result.value.projectId,
+      });
+    return result;
+  },
+
+  async promote(id: string, input: Promotion, userId: string): Promise<Result<Report>> {
+    const title = input.title.trim();
+    if (title.length < 4 || title.length > 500)
+      return Result.fail('Enter a title between 4 and 500 characters', 'INVALID_TITLE');
+    const result = await runSettingsWrite(async (): Promise<Result<Report>> => {
+      const current = reportsRepo.findByIdSync(id);
+      if (!current || current.originalDestination !== 'feedback')
+        return Result.fail('Feedback not found', 'NOT_FOUND');
+      const access = checkProjectLicense(current.projectId);
+      if (!access.success) return access;
+      if (current.promotedAt)
+        return Result.fail('Feedback has already been promoted', 'ALREADY_PROMOTED');
+      const project = await projectsRepo.findById(current.projectId);
+      if (!project) return Result.fail('Project unavailable', 'NOT_FOUND');
+      let category: CategoryItem | undefined;
+      if (input.categoryId && input.categoryId !== current.categoryId) {
+        const selection = await categoriesService.select(project.id, input.categoryId, 'manual');
+        if (!selection.success) return selection;
+        category = selection.value;
+        if (!category) return Result.fail('Category unavailable', 'INVALID_CATEGORY');
+      }
+      const workflow = await workflowService.getForProjectSettings(project.settings);
+      const priorities = await prioritiesService.getForProjectSettings(project.settings);
+      const defaults = intakeWorkflow('manual', 'reports', workflow, priorities);
+      if (!defaults.success) return defaults;
+      const status = input.status ?? defaults.value.status;
+      if (
+        !workflow.statuses.some(
+          (item) => item.id === status && item.category === 'open' && !item.archived
+        ) ||
+        !status
+      )
+        return Result.fail('Choose an active open status', 'INVALID_STATUS');
+      const priority = input.priority ?? current.priority ?? defaults.value.priority;
+      if (
+        !priority ||
+        !validatePriorityField(priorities, priority, current.priority ?? undefined).success
+      )
+        return Result.fail('Choose a valid priority', 'INVALID_PRIORITY');
+      const valid = await validateAssignee(input.assignedTo);
+      if (!valid.success) return valid;
+      const assignedTo =
+        input.assignedTo === undefined
+          ? await resolveDefaultAssignee(project.id, project.settings.defaultAssigneeUserId)
+          : (input.assignedTo ?? undefined);
+      return reportsRepo.transaction((): Result<Report> => {
+        if (isReportDeleting(id) || !reportsRepo.findByIdSync(id))
+          return Result.fail('Feedback not found', 'NOT_FOUND');
+        if (
+          !reportsRepo.promote(id, {
+            promotedBy: userId,
+            title,
+            description: input.description?.trim(),
+            status,
+            priority,
+            assignedTo,
+          })
+        )
+          return Result.fail('Feedback has already been promoted', 'ALREADY_PROMOTED');
+        if (category) changeCategory(current, category, userId);
+        reportHistoryRepo.insert({
+          reportId: id,
+          userId,
+          action: 'feedback_promoted',
+          newValue: status,
+        });
+        if (assignedTo)
+          reportHistoryRepo.insert({
+            reportId: id,
+            userId,
+            action: 'assignee_changed',
+            newValue: assignedTo,
+          });
+        const promoted = reportsRepo.findByIdSync(id);
+        if (!promoted || promoted.status === null)
+          throw new Error('Promotion did not create an actionable report');
+        return Result.ok(promoted);
+      });
+    });
+    if (result.success) publishSubmission(result.value, 'promotion');
+    return result;
+  },
+
   reporterActivityCount(): Result<number> {
     return Result.ok(reportsRepo.countReporterActivity());
   },
@@ -895,13 +1032,13 @@ export const reportsService = {
 
   /** The report an earlier widget submission with this id created, if any */
   findIdByWidgetSubmission(projectId: string, submissionId: string): string | null {
-    return reportsRepo.findIdBySubmission(projectId, submissionId);
+    return reportsRepo.findIdBySubmission(projectId, submissionId, 'widget');
   },
 
   /**
    * Create a new bug report (from widget submission)
    */
-  async create(input: CreateReportInput): Promise<Result<Report>> {
+  async create(input: CreateReportInput): Promise<Result<Submission>> {
     const project = await projectsRepo.findByApiKey(input.apiKey);
     if (!project) {
       logger.warn('Invalid API key', { apiKey: input.apiKey });
@@ -912,6 +1049,9 @@ export const reportsService = {
       project,
       {
         title: input.title,
+        rating: input.rating,
+        categoryId: input.categoryId,
+        expectedDestination: input.expectedDestination,
         description: input.description,
         priority: input.priority,
         annotations: input.annotations,
@@ -924,13 +1064,12 @@ export const reportsService = {
       },
       {
         source: 'widget',
-        sendReporterSubmission: true,
         strictFileValidation: false,
       }
     );
   },
 
-  async createManual(input: CreateManualReportInput, userId: string): Promise<Result<Report>> {
+  async createManual(input: CreateManualReportInput, userId: string): Promise<Result<Submission>> {
     const project = await projectsRepo.findById(input.projectId);
 
     if (!project) {
@@ -954,8 +1093,11 @@ export const reportsService = {
       project,
       {
         title: input.title,
+        rating: input.rating,
+        categoryId: input.categoryId,
         description: input.description,
         priority: input.priority,
+        submissionId: input.submissionId,
         metadata,
         reporterEmail: input.reporterEmail,
         reporterName: input.reporterName,
@@ -964,7 +1106,6 @@ export const reportsService = {
       {
         source: 'manual',
         requestedAssignee: input.assignedTo,
-        sendReporterSubmission: false,
         strictFileValidation: true,
         createdByUserId: userId,
       }
@@ -974,10 +1115,10 @@ export const reportsService = {
   /**
    * Get a report by ID
    */
-  async getById(id: string): Promise<Result<Report>> {
+  async getById(id: string): Promise<Result<Submission>> {
     const report = await reportsRepo.findById(id);
 
-    if (!report) {
+    if (!report || !(await feedbackReviewService.canRead(report))) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
@@ -990,11 +1131,11 @@ export const reportsService = {
   async getByIdWithFiles(
     id: string
   ): Promise<
-    Result<{ report: Report; files: Awaited<ReturnType<typeof filesRepo.findByReportId>> }>
+    Result<{ report: Submission; files: Awaited<ReturnType<typeof filesRepo.findByReportId>> }>
   > {
     const report = await reportsRepo.findById(id);
 
-    if (!report) {
+    if (!report || !(await feedbackReviewService.canRead(report))) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
@@ -1066,7 +1207,8 @@ export const reportsService = {
         ]);
         return reportsRepo.transaction((): Result<{ report: Report; changes: ReportChanges }> => {
           const existing = reportsRepo.findByIdSync(id);
-          if (!existing) return Result.fail('Report not found', 'NOT_FOUND');
+          if (!existing || existing.status === null)
+            return Result.fail('Report not found', 'NOT_FOUND');
           const access = checkProjectLicense(existing.projectId);
           if (!access.success) return access;
           if (!assignee.success) return assignee;
@@ -1112,7 +1254,7 @@ export const reportsService = {
             getStatusCategory(workflow, existing.status)
           );
           const report = reportsRepo.findByIdSync(id);
-          if (!report) throw new Error('Updated report not found');
+          if (!report || report.status === null) throw new Error('Updated report not found');
           const changes: ReportChanges = {};
           for (const [field, action] of [
             ['status', 'status_changed'],
@@ -1179,7 +1321,7 @@ export const reportsService = {
     const projectIds = new Set<string>();
     for (const id of ids) {
       const report = await reportsRepo.findById(id);
-      if (!report) return Result.fail('Report not found', 'NOT_FOUND');
+      if (!report || report.status === null) return Result.fail('Report not found', 'NOT_FOUND');
       const access = checkProjectLicense(report.projectId);
       if (!access.success) return access;
       projectIds.add(report.projectId);
@@ -1200,7 +1342,8 @@ export const reportsService = {
           const existing: PlannedBoardMove[] = [];
           for (const id of ids) {
             const report = reportsRepo.findByIdSync(id);
-            if (!report) return Result.fail('Report not found', 'NOT_FOUND');
+            if (!report || report.status === null)
+              return Result.fail('Report not found', 'NOT_FOUND');
             const access = checkProjectLicense(report.projectId);
             if (!access.success) return access;
             const workflow = byProject.get(report.projectId) ?? global;
@@ -1262,7 +1405,8 @@ export const reportsService = {
     const moved: Report[] = [];
     for (const { report: before } of written.value) {
       const report = await reportsRepo.findById(before.id);
-      if (!report) return Result.fail('Failed to move report', 'UPDATE_FAILED');
+      if (!report || report.status === null)
+        return Result.fail('Failed to move report', 'UPDATE_FAILED');
       moved.push(report);
       if (before.status !== report.status) {
         logger.info('Report updated', { reportId: report.id, updates: ['status'] });
@@ -1309,18 +1453,18 @@ export const reportsService = {
       );
     }
 
-    // Trigger webhooks via EE hooks after deletion (async, don't block)
-    getEEHooks()
-      .onReportDeleted(existing)
-      .catch((error) => {
-        logger.error('Failed to trigger webhooks for report deletion', error, { reportId: id });
+    if (existing.status != null) {
+      getEEHooks()
+        .onReportDeleted(existing)
+        .catch((error) => {
+          logger.error('Failed to trigger webhooks for report deletion', error, { reportId: id });
+        });
+
+      // Send deletion notification after deleting (async, don't block)
+      notificationsService.notifyReportDeleted(existing).catch((error) => {
+        logger.error('Failed to send report deleted notification', error, { reportId: id });
       });
-
-    // Send deletion notification after deleting (async, don't block)
-    notificationsService.notifyReportDeleted(existing).catch((error) => {
-      logger.error('Failed to send report deleted notification', error, { reportId: id });
-    });
-
+    }
     logger.info('Report deleted', { reportId: id });
     realtimeService.publish('report.updated', { reportId: id, projectId: existing.projectId });
     return Result.ok(undefined);
@@ -1345,7 +1489,7 @@ export const reportsService = {
     const reports: Report[] = [];
     for (const id of ids) {
       const report = await reportsRepo.findById(id);
-      if (!report) return Result.fail('Report not found', 'NOT_FOUND');
+      if (!report || report.status === null) return Result.fail('Report not found', 'NOT_FOUND');
       const access = checkProjectLicense(report.projectId);
       if (!access.success) return access;
       reports.push(report);
@@ -1481,6 +1625,8 @@ export const reportsService = {
    * Get original files for a report
    */
   async getReportFiles(reportId: string): Promise<Result<FileRecord[]>> {
+    const report = await this.getById(reportId);
+    if (!report.success) return report;
     const files = await filesRepo.findOriginalByReportId(reportId);
     return Result.ok(files);
   },
@@ -1491,7 +1637,7 @@ export const reportsService = {
   ): Promise<Result<{ file: FileRecord; handle: StoredFileHandle }>> {
     const file = await filesRepo.findById(fileId);
 
-    if (!file || file.reportId !== reportId) {
+    if (!file || file.reportId !== reportId || !(await this.getById(reportId)).success) {
       return Result.fail('File not found', 'NOT_FOUND');
     }
 

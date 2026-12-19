@@ -82,6 +82,7 @@ const matrix: MatrixRow[] = [
   { method: 'PATCH', path: '/me', write: true },
   { method: 'GET', path: '/projects' },
   { method: 'GET', path: '/events', write: true },
+  { method: 'GET', path: '/feedback', write: true },
   { method: 'POST', path: '/reports', submission: true, write: true },
   { method: 'POST', path: '/reports/:id/messages', resource: true, write: true },
   { method: 'GET', path: '/reports' },

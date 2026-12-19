@@ -7,7 +7,7 @@ import { Switch } from '../ui/switch';
 import { SUPPORTED_LOCALES } from '@shared/types';
 import type { LocaleCode, LocalizedString } from '@shared/types';
 
-const LOCALE_LABELS: Record<LocaleCode, string> = {
+export const LOCALE_LABELS: Record<LocaleCode, string> = {
   en: 'English',
   de: 'Deutsch',
   fr: 'Français',

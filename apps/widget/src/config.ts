@@ -1,3 +1,4 @@
+import type { CategoryItem } from '@shared/categories';
 import { DEFAULT_RECORDING_QUALITY, type RecordingQuality } from '@shared/recording-quality.js';
 import type { LauncherTextBundle, LocaleCode, UserActivityCapturePolicy } from '@shared/types';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
@@ -16,6 +17,8 @@ export interface WidgetLanguageConfig {
 }
 
 export interface WidgetConfig {
+  categories?: CategoryItem[];
+  configUnavailable?: boolean;
   hidePoweredBy?: boolean;
   portalUrl?: string | null;
   apiKey: string;

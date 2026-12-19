@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { Hono } from '../../node_modules/hono';
 import { settingsCacheService } from '../../src/services/settings-cache.service';
+import { reportsService } from '../../src/services/reports.service';
 import { reportsRoutes } from '../../src/routes/api/reports';
 import { authService } from '../../src/services/auth.service';
 import {
@@ -81,6 +82,7 @@ let tempDir: string | null = null;
 let storedFilePath = '';
 
 const originalAuthService = { ...authService };
+const originalGetById = reportsService.getById;
 const originalFilesRepo = { ...filesRepo };
 const originalIntegrationsService = { ...integrationsService };
 const originalSyncQueueService = { ...syncQueueService };
@@ -105,6 +107,7 @@ beforeEach(() => {
       session: baseSession,
     });
 
+  reportsService.getById = async () => Result.ok(baseReport);
   filesRepo.findById = async () => ({
     id: 'file_1',
     reportId: 'rpt_1',
@@ -136,6 +139,7 @@ beforeEach(() => {
 afterEach(() => {
   settingsCacheService.getAll = originalSettingsCacheGetAll;
   Object.assign(authService, originalAuthService);
+  reportsService.getById = originalGetById;
   Object.assign(filesRepo, originalFilesRepo);
   Object.assign(integrationsService, originalIntegrationsService);
   Object.assign(syncQueueService, originalSyncQueueService);

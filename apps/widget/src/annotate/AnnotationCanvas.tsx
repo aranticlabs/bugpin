@@ -1,6 +1,6 @@
 import { FunctionComponent, JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'preact/hooks';
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 import {
   MousePointer2,
   Move,

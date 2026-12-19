@@ -5,6 +5,7 @@ import { errorStatus } from '../../utils/http-status.js';
 import { reporterPortalSettingsService } from '../../services/reporter-portal-settings.service.js';
 import { workflowService } from '../../services/workflow.service.js';
 import { prioritiesService } from '../../services/priorities.service.js';
+import { categoriesService } from '../../services/categories.service.js';
 import { channelsService } from '../../services/channels.service.js';
 import { authMiddleware, authorize } from '../../middleware/auth.js';
 import { validate, validatedBody, schemas } from '../../middleware/validate.js';
@@ -360,6 +361,54 @@ projects.delete(
   validate({ params: schemas.id }),
   async (c) => {
     const result = await channelsService.resetProject(c.req.param('id'));
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
+  }
+);
+
+projects.get(
+  '/:id/categories',
+  authorize(['admin']),
+  validate({ params: schemas.id }),
+  async (c) => {
+    const result = await categoriesService.getProjectBundle(c.req.param('id'));
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
+  }
+);
+
+projects.put(
+  '/:id/categories',
+  authorize(['admin']),
+  validate({ params: schemas.id, body: schemas.updateProjectCategories }),
+  async (c) => {
+    const result = await categoriesService.saveProject(
+      c.req.param('id'),
+      validatedBody(c, schemas.updateProjectCategories)
+    );
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
+  }
+);
+
+projects.delete(
+  '/:id/categories',
+  authorize(['admin']),
+  validate({ params: schemas.id }),
+  async (c) => {
+    const result = await categoriesService.resetProject(c.req.param('id'));
     if (!result.success)
       return c.json(
         { success: false, error: result.code, message: result.error },

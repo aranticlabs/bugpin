@@ -60,7 +60,7 @@ describe('privacyPolicyService', () => {
 
       const result = privacyPolicyService.sanitizeAnnotations(annotations, privacy);
 
-      expect(result.pageMarks?.map((group) => group.page.url)).toEqual([
+      expect(result.pageMarks?.map((group) => group.page?.url)).toEqual([
         `https://example.com/customers/${redacted}${privacy.euPrivacyMode ? '' : '?tab=settings#profile'}`,
         `https://example.com/customers/${redacted}${privacy.euPrivacyMode ? '' : '#help'}`,
       ]);
@@ -258,4 +258,16 @@ describe('privacyPolicyService', () => {
       })
     ).toBe('disabled');
   });
+});
+
+it('keeps numbered notes without recreating a page on a private annotation', () => {
+  const { filename, marks } = pageMarkGroup();
+  const { number, rect, note } = marks[0]!;
+  const reduced: SubmittedReportAnnotations = {
+    version: 1,
+    pageMarks: [{ filename, marks: [{ number, rect, note }] }],
+  };
+  expect(
+    JSON.parse(JSON.stringify(privacyPolicyService.sanitizeAnnotations(reduced, euPrivacy)))
+  ).toEqual(reduced);
 });

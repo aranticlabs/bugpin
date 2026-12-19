@@ -1,3 +1,4 @@
+import { feedbackReviewService } from './feedback-review.service.js';
 import type { ReportOwnerChangedEvent } from '@shared/types';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { transaction } from '../database/database.js';
@@ -119,14 +120,18 @@ function checkAccess(
     const workflow = context.settings.workflow
       ? normalizeWorkflowSettings(context.settings.workflow)
       : settings.workflow;
-    if (author.kind === 'reporter' && isClosedStatus(workflow, context.status))
+    if (
+      author.kind === 'reporter' &&
+      context.status !== null &&
+      isClosedStatus(workflow, context.status)
+    )
       return Result.fail('This report is closed', 'REPORT_CLOSED');
     if (
       author.kind === 'staff' &&
       !context.reporterId &&
       !context.claimableEmail &&
       !context.reporterEmail &&
-      !invitationEmail
+      (!invitationEmail || context.status === null)
     )
       return Result.fail('Report does not have a reporter email address', 'NO_REPORTER_EMAIL');
   }
@@ -299,12 +304,15 @@ async function writeMessage(
         }
       }
       const savedFiles = staged.map((file) => filesRepo.insert({ ...file, messageId: message.id }));
+      if (author.kind === 'reporter' && current.value.status === null)
+        feedbackReviewService.reopenOnReply(reportId);
       reportMessagesRepo.recordActivity(reportId, author, message.createdAt);
       return Result.ok({ ...message, files: savedFiles });
     });
     committed = result.success;
     if (result.success) {
       reporterOwnershipService.announce(ownershipChanges);
+      if (!reportsRepo.isActionable(reportId)) return result;
       const message = result.value;
       void Promise.resolve()
         .then(() =>
@@ -499,7 +507,8 @@ export const reportMessagesService = {
   },
 
   async listByReport(reportId: string): Promise<Result<ReporterMessage[]>> {
-    if (!(await reportsRepo.findById(reportId)))
+    const report = await reportsRepo.findById(reportId);
+    if (!report || !(await feedbackReviewService.canRead(report)))
       return Result.fail('Report not found', 'NOT_FOUND');
     return Result.ok((await loadMessages(reportId)).map(toLegacyMessage));
   },

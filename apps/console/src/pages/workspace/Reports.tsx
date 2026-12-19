@@ -1,3 +1,6 @@
+import { StarRating } from '@shared-ui/components/StarRating';
+import type { Rating } from '@shared/ratings';
+import { ReportCategoryBadge } from '../../components/report/ReportCategoryBadge';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { cn } from '../../lib/utils';
@@ -69,6 +72,7 @@ import {
   ReportPriorityLabel,
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
+import { useReportCategories, withCategoryLabel } from '../../hooks/useReportCategories';
 import { useChannels } from '../../hooks/useChannels';
 import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
@@ -83,6 +87,7 @@ import type {
   ManualReportChannel,
   ProjectSummary,
   Report,
+  Submission,
   ReportStatus,
   ReportView,
   User,
@@ -93,6 +98,9 @@ const UNASSIGNED_ASSIGNEE = '__unassigned__';
 const NO_CHANNEL = '__none__';
 
 interface CreateReportFormState {
+  categoryId?: string;
+  rating?: Rating;
+  submissionId: string;
   projectId: string;
   title: string;
   description: string;
@@ -111,6 +119,7 @@ function buildCreateReportForm(
 ): CreateReportFormState {
   return {
     projectId: defaultProjectId ?? '',
+    submissionId: crypto.randomUUID(),
     title: '',
     description: '',
     priority: defaultPriority,
@@ -264,8 +273,19 @@ export function Reports({
       ? { status }
       : {};
   const { priorities: prioritySettings, prioritiesForProject } = usePriorities(projectId || null);
+  const categoryBundle = useReportCategories();
+  const intakeSettings =
+    categoryBundle?.projectCategories[createForm.projectId] ?? categoryBundle?.categories;
+  const intakeCategories = intakeSettings?.categories.filter((item) => !item.archived) ?? [];
+  const intakeCategory = intakeCategories.find(
+    (item) => item.id === (createForm.categoryId ?? intakeSettings?.defaultCategoryId)
+  );
+  const fields = intakeCategory?.fields;
+  const sendsFeedback = intakeCategory?.destination === 'feedback';
   const { channelsForProject } = useChannels(projectId || null);
   const assignedTo = searchParams.get('assignedTo') || '';
+  const categoryId = searchParams.get('categoryId') || '';
+  const channel = searchParams.get('channel') || '';
   const reporterId = searchParams.get('reporterId') || '';
   const reporterActivity = searchParams.get('reporterActivity') === 'new' ? 'new' : '';
   const requestedSort = parseReportSort(searchParams);
@@ -313,6 +333,8 @@ export function Reports({
         assignedTo,
         reporterId,
         reporterActivity,
+        categoryId,
+        channel,
         sort,
         search: searchParams.get('search'),
       },
@@ -324,6 +346,8 @@ export function Reports({
       if (projectId) params.projectId = projectId;
       if (assignedTo) params.assignedTo = assignedTo;
       if (reporterId) params.reporterId = reporterId;
+      if (categoryId) params.categoryId = categoryId;
+      if (channel) params.channel = channel;
       if (reporterActivity) params.reporterActivity = reporterActivity;
       params.sortBy = sort.key;
       params.sortOrder = sort.direction;
@@ -346,30 +370,36 @@ export function Reports({
       const formData = new FormData();
       const payload = {
         projectId: form.projectId,
-        title: form.title.trim(),
-        description: form.description.trim() || undefined,
-        priority: form.priority,
-        assignedTo:
-          form.assignedTo === PROJECT_DEFAULT_ASSIGNEE
+        categoryId: intakeCategory?.id,
+        rating: fields?.rating !== 'hidden' ? form.rating : undefined,
+        submissionId: form.submissionId,
+        title: fields?.title !== 'hidden' ? form.title.trim() || undefined : undefined,
+        description:
+          fields?.description !== 'hidden' ? form.description.trim() || undefined : undefined,
+        priority: fields?.priority === 'hidden' ? undefined : form.priority,
+        assignedTo: sendsFeedback
+          ? undefined
+          : form.assignedTo === PROJECT_DEFAULT_ASSIGNEE
             ? undefined
             : form.assignedTo === UNASSIGNED_ASSIGNEE
               ? null
               : form.assignedTo,
-        reporterName: form.reporterName.trim() || undefined,
-        reporterEmail: form.reporterEmail.trim() || undefined,
+        reporterName: fields?.name !== 'hidden' ? form.reporterName.trim() || undefined : undefined,
+        reporterEmail:
+          fields?.email !== 'hidden' ? form.reporterEmail.trim() || undefined : undefined,
         url: normalizeManualReportUrl(form.url) || undefined,
         channel: form.channel === NO_CHANNEL ? undefined : (form.channel as ManualReportChannel),
       };
 
       formData.append('data', JSON.stringify(payload));
-      for (const file of form.files) {
+      for (const file of fields?.media === 'hidden' ? [] : form.files) {
         formData.append('files', file);
       }
 
       const response = await api.post('/reports', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      return response.data.report as Report;
+      return response.data.report as Submission;
     },
     onSuccess: (report) => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
@@ -378,7 +408,9 @@ export function Reports({
       setShowCreateDialog(false);
       setCreateForm(buildCreateReportForm(report.projectId));
       setCreateFormErrors({});
-      toast.success('Report created successfully');
+      void queryClient.invalidateQueries({ queryKey: ['feedback'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      toast.success(report.status === null ? 'Feedback recorded' : 'Report created successfully');
     },
     onError: (error) => {
       toast.error(getApiErrorMessage(error, 'Failed to create report'));
@@ -495,6 +527,12 @@ export function Reports({
   ) => {
     setCreateForm((current) => {
       const next = { ...current, [key]: value };
+      if (key === 'projectId' || key === 'categoryId') {
+        next.rating = undefined;
+        next.files = [];
+        next.submissionId = crypto.randomUUID();
+        if (key === 'projectId') next.categoryId = undefined;
+      }
       if (key === 'projectId') {
         const projectPriorities = prioritiesForProject(next.projectId);
         const priorityValid = getVisiblePriorities(projectPriorities).some(
@@ -562,7 +600,10 @@ export function Reports({
     }
 
     try {
-      downloadReportsShare(selectedReports, format);
+      downloadReportsShare(
+        selectedReports.map((report) => withCategoryLabel(categoryBundle, report)),
+        format
+      );
       const label = format === 'excel' ? 'Excel' : 'CSV';
       toast.success(`Shared ${selectedReports.length} reports as ${label}`);
     } catch {
@@ -662,14 +703,14 @@ export function Reports({
     const trimmedTitle = createForm.title.trim();
     const nextErrors: CreateReportFormErrors = {};
 
-    if (!trimmedTitle) {
+    if (fields?.title !== 'hidden' && fields?.title !== 'optional' && !trimmedTitle) {
       nextErrors.title = 'Title is required';
-    } else if (trimmedTitle.length < 4) {
+    } else if (fields?.title !== 'hidden' && trimmedTitle && trimmedTitle.length < 4) {
       nextErrors.title = 'Title must be at least 4 characters';
     }
 
     const reporterEmailError = validateReporterEmail(createForm.reporterEmail);
-    if (reporterEmailError) {
+    if (fields?.email !== 'hidden' && reporterEmailError) {
       nextErrors.reporterEmail = reporterEmailError;
     }
 
@@ -679,6 +720,13 @@ export function Reports({
     }
 
     setCreateFormErrors({});
+    if (
+      fields?.media === 'required' &&
+      !createForm.files.some((file) => /^(image|video)\//.test(file.type))
+    ) {
+      toast.error('Attach an image or video');
+      return;
+    }
     createReportMutation.mutate(createForm);
   };
 
@@ -710,6 +758,8 @@ export function Reports({
           projectId,
           assignedTo,
           reporterActivity,
+          categoryId,
+          channel,
         }}
         onFilterChange={handleFilterChange}
         projects={projectsData}
@@ -801,77 +851,124 @@ export function Reports({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="create-report-priority">Priority</Label>
+                  <Label htmlFor="create-report-category">Category</Label>
                   <Select
-                    value={createForm.priority}
-                    onValueChange={(value) => updateCreateForm('priority', value)}
+                    value={intakeCategory?.id ?? ''}
+                    onValueChange={(id) => updateCreateForm('categoryId', id)}
                   >
-                    <SelectTrigger id="create-report-priority">
-                      <SelectValue />
+                    <SelectTrigger id="create-report-category">
+                      <SelectValue placeholder="Choose a category" />
                     </SelectTrigger>
                     <SelectContent>
-                      {visiblePriorities.map((item) => (
+                      {intakeCategories.map((item) => (
                         <SelectItem key={item.id} value={item.id}>
                           {item.label}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="create-report-title">Title</Label>
-                <Input
-                  id="create-report-title"
-                  value={createForm.title}
-                  onChange={(e) => updateCreateForm('title', e.target.value)}
-                  placeholder="What needs attention?"
-                  required
-                  aria-invalid={!!createFormErrors.title}
-                  aria-describedby={
-                    createFormErrors.title ? 'create-report-title-error' : undefined
-                  }
-                />
-                {createFormErrors.title && (
-                  <p id="create-report-title-error" className="text-xs text-destructive">
-                    {createFormErrors.title}
+                  <p className="text-sm text-muted-foreground">
+                    {intakeCategory
+                      ? sendsFeedback
+                        ? 'Sends to Feedback'
+                        : 'Sends to Reports'
+                      : 'Choose an available category to continue'}
                   </p>
+                </div>
+                {fields?.priority !== 'hidden' && (
+                  <div className="space-y-2">
+                    <Label htmlFor="create-report-priority">Priority</Label>
+                    <Select
+                      value={createForm.priority}
+                      onValueChange={(value) => updateCreateForm('priority', value)}
+                    >
+                      <SelectTrigger id="create-report-priority">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {visiblePriorities.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 )}
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="create-report-description">Description</Label>
-                <Textarea
-                  id="create-report-description"
-                  value={createForm.description}
-                  onChange={(e) => updateCreateForm('description', e.target.value)}
-                  placeholder="Add context, reproduction notes, or customer details"
-                  rows={4}
+              {fields && fields.rating !== 'hidden' && (
+                <StarRating
+                  label="Rating"
+                  clearLabel="Clear rating"
+                  value={createForm.rating}
+                  required={fields.rating === 'required'}
+                  onChange={(rating) => updateCreateForm('rating', rating)}
+                  starLabel={(score) => `${score} out of 5 stars`}
                 />
-              </div>
+              )}
+              {fields?.title !== 'hidden' && (
+                <div className="space-y-2">
+                  <Label htmlFor="create-report-title">Title</Label>
+                  <Input
+                    id="create-report-title"
+                    value={createForm.title}
+                    onChange={(e) => updateCreateForm('title', e.target.value)}
+                    placeholder="What needs attention?"
+                    required={fields?.title !== 'optional'}
+                    maxLength={200}
+                    aria-invalid={!!createFormErrors.title}
+                    aria-describedby={
+                      createFormErrors.title ? 'create-report-title-error' : undefined
+                    }
+                  />
+                  {createFormErrors.title && (
+                    <p id="create-report-title-error" className="text-xs text-destructive">
+                      {createFormErrors.title}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {fields?.description !== 'hidden' && (
+                <div className="space-y-2">
+                  <Label htmlFor="create-report-description">Description</Label>
+                  <Textarea
+                    id="create-report-description"
+                    required={fields?.description === 'required'}
+                    value={createForm.description}
+                    onChange={(e) => updateCreateForm('description', e.target.value)}
+                    placeholder="Add context, reproduction notes, or customer details"
+                    rows={4}
+                  />
+                </div>
+              )}
 
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="create-report-assignee">Assignee</Label>
-                  <Select
-                    value={createForm.assignedTo}
-                    onValueChange={(value) => updateCreateForm('assignedTo', value)}
-                  >
-                    <SelectTrigger id="create-report-assignee">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={PROJECT_DEFAULT_ASSIGNEE}>Use project default</SelectItem>
-                      <SelectItem value={UNASSIGNED_ASSIGNEE}>Unassigned</SelectItem>
-                      {assignableUsers.map((assignee) => (
-                        <SelectItem key={assignee.id} value={assignee.id}>
-                          {assignee.name}
+                {!sendsFeedback && (
+                  <div className="space-y-2">
+                    <Label htmlFor="create-report-assignee">Assignee</Label>
+                    <Select
+                      value={createForm.assignedTo}
+                      onValueChange={(value) => updateCreateForm('assignedTo', value)}
+                    >
+                      <SelectTrigger id="create-report-assignee">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={PROJECT_DEFAULT_ASSIGNEE}>
+                          Use project default
                         </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                        <SelectItem value={UNASSIGNED_ASSIGNEE}>Unassigned</SelectItem>
+                        {assignableUsers.map((assignee) => (
+                          <SelectItem key={assignee.id} value={assignee.id}>
+                            {assignee.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="create-report-channel">Channel</Label>
@@ -895,43 +992,50 @@ export function Reports({
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="create-report-reporter-name">Reporter Name</Label>
-                  <Input
-                    id="create-report-reporter-name"
-                    value={createForm.reporterName}
-                    onChange={(e) => updateCreateForm('reporterName', e.target.value)}
-                    placeholder="Optional"
-                  />
-                </div>
+                {fields?.name !== 'hidden' && (
+                  <div className="space-y-2">
+                    <Label htmlFor="create-report-reporter-name">Reporter Name</Label>
+                    <Input
+                      id="create-report-reporter-name"
+                      required={fields?.name === 'required'}
+                      value={createForm.reporterName}
+                      onChange={(e) => updateCreateForm('reporterName', e.target.value)}
+                    />
+                  </div>
+                )}
 
-                <div className="space-y-2">
-                  <Label htmlFor="create-report-reporter-email">Reporter Email</Label>
-                  <Input
-                    id="create-report-reporter-email"
-                    type="email"
-                    value={createForm.reporterEmail}
-                    onChange={(e) => updateCreateForm('reporterEmail', e.target.value)}
-                    onBlur={(e) =>
-                      setCreateFormErrors((current) => ({
-                        ...current,
-                        reporterEmail: validateReporterEmail(e.target.value),
-                      }))
-                    }
-                    placeholder="Optional"
-                    aria-invalid={!!createFormErrors.reporterEmail}
-                    aria-describedby={
-                      createFormErrors.reporterEmail
-                        ? 'create-report-reporter-email-error'
-                        : undefined
-                    }
-                  />
-                  {createFormErrors.reporterEmail && (
-                    <p id="create-report-reporter-email-error" className="text-xs text-destructive">
-                      {createFormErrors.reporterEmail}
-                    </p>
-                  )}
-                </div>
+                {fields?.email !== 'hidden' && (
+                  <div className="space-y-2">
+                    <Label htmlFor="create-report-reporter-email">Reporter Email</Label>
+                    <Input
+                      id="create-report-reporter-email"
+                      required={fields?.email === 'required'}
+                      type="email"
+                      value={createForm.reporterEmail}
+                      onChange={(e) => updateCreateForm('reporterEmail', e.target.value)}
+                      onBlur={(e) =>
+                        setCreateFormErrors((current) => ({
+                          ...current,
+                          reporterEmail: validateReporterEmail(e.target.value),
+                        }))
+                      }
+                      aria-invalid={!!createFormErrors.reporterEmail}
+                      aria-describedby={
+                        createFormErrors.reporterEmail
+                          ? 'create-report-reporter-email-error'
+                          : undefined
+                      }
+                    />
+                    {createFormErrors.reporterEmail && (
+                      <p
+                        id="create-report-reporter-email-error"
+                        className="text-xs text-destructive"
+                      >
+                        {createFormErrors.reporterEmail}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -947,17 +1051,21 @@ export function Reports({
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="create-report-files">Files</Label>
-                <FileDropzone
-                  id="create-report-files"
-                  files={createForm.files}
-                  onChange={(files) => updateCreateForm('files', files)}
-                  accept="image/*,video/*,application/pdf,text/plain,application/json,.json,.txt,.pdf"
-                  helperText="Supported: images, videos, PDF, text, and JSON files"
-                  disabled={createReportMutation.isPending}
-                />
-              </div>
+              {fields?.media !== 'hidden' && (
+                <div className="space-y-2">
+                  <Label htmlFor="create-report-files">
+                    Files{fields?.media === 'required' && ' (image or video required)'}
+                  </Label>
+                  <FileDropzone
+                    id="create-report-files"
+                    files={createForm.files}
+                    onChange={(files) => updateCreateForm('files', files)}
+                    accept="image/*,video/*,application/pdf,text/plain,application/json,.json,.txt,.pdf"
+                    helperText="Supported: images, videos, PDF, text, and JSON files"
+                    disabled={createReportMutation.isPending}
+                  />
+                </div>
+              )}
             </DialogBody>
 
             <DialogFooter>
@@ -974,6 +1082,11 @@ export function Reports({
                 disabled={
                   createReportMutation.isPending ||
                   !createForm.projectId ||
+                  !intakeCategory ||
+                  (fields?.rating === 'required' && !createForm.rating) ||
+                  (fields?.description === 'required' && !createForm.description.trim()) ||
+                  (fields?.email === 'required' && !createForm.reporterEmail.trim()) ||
+                  (fields?.name === 'required' && !createForm.reporterName.trim()) ||
                   Boolean(
                     projectsData?.find((project) => project.id === createForm.projectId)
                       ?.licenseLocked
@@ -985,6 +1098,8 @@ export function Reports({
                     <Spinner size="sm" className="mr-2" />
                     Creating...
                   </>
+                ) : sendsFeedback ? (
+                  'Record feedback'
                 ) : (
                   'Create Report'
                 )}
@@ -1034,6 +1149,8 @@ export function Reports({
             assignedTo,
             reporterId,
             reporterActivity,
+            categoryId,
+            channel,
             statusCategory: statusParams.statusCategory,
             search: searchParams.get('search') || '',
             sortBy: boardSort.key,
@@ -1094,6 +1211,7 @@ export function Reports({
                           active={report.hasNewReporterActivity}
                           state={reportOrigin}
                         />
+                        <ReportCategoryBadge {...report} />
                         {report.licenseLocked && (
                           <p className="text-xs text-muted-foreground">Read-only · License limit</p>
                         )}
@@ -1241,6 +1359,7 @@ export function Reports({
                           active={report.hasNewReporterActivity}
                           state={reportOrigin}
                         />
+                        <ReportCategoryBadge {...report} />
                         {report.licenseLocked && (
                           <p className="text-xs text-muted-foreground">Read-only · License limit</p>
                         )}

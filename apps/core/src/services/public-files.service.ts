@@ -67,7 +67,7 @@ export const publicFilesService = {
     }
 
     const report = await reportsRepo.findById(reportId);
-    if (!report) return Result.fail('File not found', 'NOT_FOUND');
+    if (!report || report.status === null) return Result.fail('File not found', 'NOT_FOUND');
     if (!report.githubIssueUrl && !report.forwardedTo?.length) {
       return Result.fail('File not found', 'NOT_FOUND');
     }

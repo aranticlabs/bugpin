@@ -5,6 +5,7 @@ import {
 import { reportsRepo } from '../database/repositories/reports.repo.js';
 import { reportMessagesRepo } from '../database/repositories/report-messages.repo.js';
 import { reportersRepo } from '../database/repositories/reporters.repo.js';
+import { checkProjectLicense } from '../utils/project-license.js';
 import { normalizeEmail } from '../utils/email-normalize.js';
 import { usersRepo } from '../database/repositories/users.repo.js';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
@@ -21,6 +22,7 @@ import type {
   ProjectNotificationDefaults,
   Project,
   Report,
+  Submission,
   ReportStatus,
   ReportPriority,
   AppSettings,
@@ -36,6 +38,7 @@ export interface UpdateNotificationPreferencesInput {
   notifyOnPriorityChange?: boolean;
   notifyOnAssignment?: boolean;
   notifyOnDeletion?: boolean;
+  notifyOnNewFeedback?: boolean;
   notifyOnReporterReply?: boolean;
   emailEnabled?: boolean;
 }
@@ -46,6 +49,7 @@ export interface UpdateProjectNotificationDefaultsInput {
   defaultNotifyOnPriorityChange?: boolean;
   defaultNotifyOnAssignment?: boolean;
   defaultNotifyOnDeletion?: boolean;
+  defaultNotifyOnNewFeedback?: boolean;
   defaultNotifyOnReporterReply?: boolean;
   defaultEmailEnabled?: boolean;
 }
@@ -120,7 +124,7 @@ async function getReporterContext(
 }
 
 function prepareReporterContext(
-  report: Report,
+  report: Submission,
   project: Project,
   settings: AppSettings,
   flag: keyof ReporterNotificationSettings,
@@ -267,7 +271,35 @@ export const notificationsService = {
     return Result.ok(undefined);
   },
 
-  async notifyReporterActivity(report: Report, reporterId = report.reporterId): Promise<void> {
+  async notifyNewFeedback(report: Submission): Promise<void> {
+    if (!checkProjectLicense(report.projectId).success) return;
+    try {
+      const preferences = await notificationPreferencesRepo.findByProjectWithEmailEnabled(
+        report.projectId,
+        await getGlobalNotificationDefaults()
+      );
+      const optedIn = preferences.filter((preference) => preference.notifyOnNewFeedback);
+      if (!optedIn.length) return;
+      const project = await projectsRepo.findById(report.projectId);
+      if (!project) return;
+      const users = await Promise.all(optedIn.map(({ userId }) => usersRepo.findById(userId)));
+      const recipients = users.flatMap((user) =>
+        user?.isActive ? [{ email: user.email, name: user.name }] : []
+      );
+      if (!recipients.length) return;
+      const result = await emailService.sendReporterActivityEmail(
+        recipients,
+        report,
+        project.name,
+        'newFeedback'
+      );
+      if (!result.success) logger.warn('Feedback notification failed', { reportId: report.id });
+    } catch (error) {
+      logger.error('Feedback notification failed', error, { reportId: report.id });
+    }
+  },
+
+  async notifyReporterActivity(report: Submission, reporterId = report.reporterId): Promise<void> {
     try {
       const preferences = await notificationPreferencesRepo.findByProjectWithEmailEnabled(
         report.projectId,
@@ -790,7 +822,7 @@ export const notificationsService = {
    * Send a direct message email to the reporter
    */
   async notifyReporterMessage(
-    report: Report,
+    report: Submission,
     message: string,
     senderUserId: string,
     ccSender?: boolean,

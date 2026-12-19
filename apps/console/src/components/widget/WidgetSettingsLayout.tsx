@@ -1,3 +1,4 @@
+import type { CategorySettings } from '@shared/categories';
 import { useState, type ReactNode } from 'react';
 import { cn } from '../../lib/utils';
 import type {
@@ -85,12 +86,16 @@ export function LauncherPreviewCard({
 }
 
 export function DialogPreviewCard({
+  categories,
+  locale,
   colors,
   mode,
   content,
 }: {
   colors: ThemeColors;
   mode: ColorMode;
+  categories?: CategorySettings;
+  locale?: LocaleCode;
   content?: DialogContentPreview;
 }) {
   return (
@@ -98,7 +103,13 @@ export function DialogPreviewCard({
       {(mode) => (
         <div className={cn('rounded-lg border p-6', HOST_PAGE_BACKGROUND[mode])}>
           <div className="mx-auto max-w-3xl [zoom:0.85]">
-            <WidgetDialogPreview colors={colors} mode={mode} content={content} />
+            <WidgetDialogPreview
+              categories={categories}
+              locale={locale}
+              colors={colors}
+              mode={mode}
+              content={content}
+            />
           </div>
         </div>
       )}

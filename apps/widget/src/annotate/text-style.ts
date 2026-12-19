@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 
 /** Same stack as the widget UI, so text annotations read as part of it. */
 const TEXT_FONT_FAMILY =

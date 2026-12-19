@@ -1,3 +1,4 @@
+import { defaultCategorySettings } from '@shared/categories';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -1679,4 +1680,75 @@ it('lists the reporter’s numbered notes below each marked screenshot', async (
   expect(screen.queryByRole('list', { name: 'Notes on Screenshot 2' })).not.toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'Notes on Screenshot 3' })).not.toBeInTheDocument();
   expect(screen.getAllByRole('list', { name: /^Notes on / })).toHaveLength(1);
+});
+
+it('shows received feedback and links a promoted item to the same conversation', async () => {
+  server.use(
+    http.get('/api/v2/portal/reports', () => unreadResponse(0)),
+    http.get('/api/v2/portal/feedback', () =>
+      HttpResponse.json({
+        success: true,
+        items: [
+          {
+            id: 'rating',
+            projectName: 'Shop',
+            createdAt: summary.createdAt,
+            rating: 1,
+            message: null,
+            promoted: false,
+            unread: false,
+          },
+          {
+            id: 'report',
+            projectName: 'Shop',
+            createdAt: summary.createdAt,
+            rating: null,
+            message: 'Original comment',
+            promoted: true,
+            unread: true,
+          },
+        ],
+        nextCursor: null,
+      })
+    )
+  );
+  mount('/feedback');
+  expect(await screen.findByRole('img', { name: 'Rating 1 out of 5' })).toBeVisible();
+  expect(screen.getByText('Received')).toBeVisible();
+  expect(screen.getByText('Original comment')).toBeVisible();
+  expect(screen.queryByText('Reviewed')).not.toBeInTheDocument();
+  const promoted = screen.getByRole('link', { name: /View in My reports/ });
+  expect(promoted).toHaveAttribute('href', '/reports/report');
+  await userEvent.setup().click(promoted);
+  expect(await screen.findByRole('heading', { name: summary.title })).toBeVisible();
+});
+
+it('uses the public category chooser and sends only the selected score and signed-in project', async () => {
+  const categories = defaultCategorySettings().categories.filter(
+    (item) => item.id === 'bug-report' || item.id === 'rating'
+  );
+  for (const category of categories) category.public = true;
+  let fields: FormData | undefined;
+  server.use(
+    http.get('/api/v2/portal/projects', () =>
+      HttpResponse.json({ success: true, projects: [{ ...project, categories }] })
+    ),
+    http.post('/api/v2/portal/reports', async ({ request }) => {
+      fields = await request.formData();
+      return HttpResponse.json({ success: true, report: detail }, { status: 201 });
+    })
+  );
+  const user = userEvent.setup();
+  mount('/new');
+  await user.click(await screen.findByRole('combobox', { name: 'Category' }));
+  await user.click(await screen.findByRole('option', { name: /rating/i }));
+  expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  await user.click(screen.getByRole('radio', { name: 'Rating 5 out of 5' }));
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
+  await waitFor(() => expect(fields?.get('rating')).toBe('5'));
+  expect(fields?.get('categoryId')).toBe('rating');
+  expect(fields?.get('priority')).toBeNull();
+  expect(fields?.get('title')).toBeNull();
+  expect(fields?.get('reporterEmail')).toBeNull();
 });

@@ -1,3 +1,6 @@
+import { intakeWorkflow, resolveIntake } from './submission-intake.service.js';
+import { normalizeLocale } from '../utils/locale.js';
+import { publishSubmission } from './submission-events.service.js';
 import { portalReportsRepo } from '../database/repositories/portal-reports.repo.js';
 import { filesRepo } from '../database/repositories/files.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
@@ -8,27 +11,17 @@ import { portalReportsService } from './portal-reports.service.js';
 import { settingsCacheService } from './settings-cache.service.js';
 import { uploadQuotaService } from './upload-quota.service.js';
 import { videoQuotaService } from './video-quota.service.js';
-import { notificationsService } from './notifications.service.js';
-import { realtimeService } from './realtime.service.js';
-import { githubSyncService } from './integrations/github-sync.service.js';
-import { syncQueueService } from './integrations/sync-queue.service.js';
 import type { MessageUpload } from './report-messages.service.js';
 import { saveFile, deleteFile, validateFile, ALLOWED_MEDIA_MIME_TYPES } from '../storage/files.js';
 import { portalSubmissionSchema } from '../utils/portal-schemas.js';
 import { MAX_MESSAGE_FILES, MESSAGE_BODY_OVERHEAD_BYTES } from '../utils/request-limits.js';
 import { generateReportId } from '../utils/id.js';
 import { checkProjectLicense } from '../utils/project-license.js';
-import { getEEHooks } from '../utils/ee-hooks.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 import { normalizeMimeType } from '@shared/mime';
-import {
-  getDefaultPriorityId,
-  getDefaultStatusId,
-  normalizePrioritySettings,
-  normalizeWorkflowSettings,
-} from '@shared/types';
+import { normalizePrioritySettings, normalizeWorkflowSettings } from '@shared/types';
 import type { PortalReportDetail } from '@shared/portal-types';
 
 export const portalSubmissionsService = {
@@ -66,7 +59,7 @@ export const portalSubmissionsService = {
     if (!parsed.success) return Result.fail('Invalid report request', 'VALIDATION_ERROR');
     if (files.length > MAX_MESSAGE_FILES)
       return Result.fail('Attach at most 5 image or video files', 'INVALID_FILE');
-    const { projectId, title, description } = parsed.data;
+    const { projectId, description, submissionId, priority } = parsed.data;
     const id = generateReportId();
     const staged: CreateFileData[] = [];
     let committed = false;
@@ -80,6 +73,10 @@ export const portalSubmissionsService = {
       if (!context) return Result.fail('Project not found', 'NOT_FOUND');
       const license = checkProjectLicense(projectId);
       if (!license.success) return license;
+      const previous =
+        submissionId && reportsRepo.findIdBySubmission(projectId, submissionId, 'portal');
+      if (previous)
+        return portalReportsService.detail(previous, { kind: 'reporter', reporterId }, false);
       const uploads = files.map((file) => ({
         source: file,
         filename: 'data' in file ? file.filename : file.name,
@@ -149,7 +146,20 @@ export const portalSubmissionsService = {
       // between reading them and inserting the report.
       const result = await runSettingsWrite(async () => {
         settings = await settingsCacheService.getAll();
-        return portalReportsRepo.transaction((): Result<void> => {
+        const existing =
+          submissionId && reportsRepo.findIdBySubmission(projectId, submissionId, 'portal');
+        if (existing) return Result.ok(existing);
+        const intake = await resolveIntake(
+          projectId,
+          'portal',
+          parsed.data,
+          normalizeLocale(context.locale) ?? 'en',
+          { hasFiles: staged.length > 0, hasMedia: staged.length > 0 }
+        );
+        if (!intake.success) return intake;
+        return portalReportsRepo.transaction((): Result<string> => {
+          if (submissionId && reportsRepo.findIdBySubmission(projectId, submissionId))
+            return Result.fail('Submission ID unavailable', 'INVALID_SUBMISSION_ID');
           const currentAuthor = reportersRepo.findById(reporterId);
           if (!currentAuthor || currentAuthor.suspendedAt)
             return Result.fail('Authentication required', 'UNAUTHORIZED');
@@ -191,61 +201,52 @@ export const portalSubmissionsService = {
           const priorities = current.settings.priorities
             ? normalizePrioritySettings(current.settings.priorities)
             : settings.priorities;
-          portalReportsRepo.insertSubmission({
+          const fields = intakeWorkflow(
+            'portal',
+            intake.value.originalDestination,
+            workflow,
+            priorities,
+            priority
+          );
+          if (!fields.success) return fields;
+          const feedback = intake.value.originalDestination === 'feedback';
+          const now = new Date().toISOString();
+          reportsRepo.insert(
             id,
-            projectId,
-            reporterId,
-            title,
-            description,
-            email: current.email,
-            displayName: current.displayName,
-            locale: current.locale,
-            assignedTo: current.assignedTo,
-            status: getDefaultStatusId(workflow),
-            priority: getDefaultPriorityId(priorities),
-            now: new Date().toISOString(),
-          });
+            {
+              ...intake.value,
+              source: 'portal',
+              projectId,
+              reporterId,
+              description,
+              reporterEmail: current.email,
+              reporterName: current.displayName,
+              reporterLocale: normalizeLocale(current.locale) ?? 'en',
+              assignedTo: feedback ? undefined : (current.assignedTo ?? undefined),
+              ...fields.value,
+              metadata: { timestamp: now, portal: true },
+            },
+            now
+          );
           for (const file of staged) filesRepo.insert(file);
           reportHistoryRepo.insert({ reportId: id, action: 'created' });
-          if (current.assignedTo)
+          if (!feedback && current.assignedTo)
             reportHistoryRepo.insert({
               reportId: id,
               action: 'assignee_changed',
               oldValue: null,
               newValue: current.assignedTo,
             });
-          return Result.ok(undefined);
+          return Result.ok(id);
         });
       });
       if (!result.success) return result;
+      if (result.value !== id)
+        return portalReportsService.detail(result.value, { kind: 'reporter', reporterId }, false);
       committed = true;
       const report = await reportsRepo.findById(id);
       if (!report) return Result.fail('Report not found', 'NOT_FOUND');
-      void Promise.resolve()
-        .then(() => {
-          realtimeService.publish('report.updated', { reportId: id, projectId });
-          realtimeService.publish('reporter_activity.changed', { reportId: id, projectId });
-          return notificationsService.notifyReporterActivity(report, reporterId);
-        })
-        .catch(() => logger.warn('Reporter activity notification failed', { reportId: id }));
-      void Promise.resolve()
-        .then(() => getEEHooks().onReportCreated(report))
-        .catch(() => logger.warn('Report webhook dispatch failed', { reportId: id }));
-      if (report.assignedTo) {
-        const assigneeId = report.assignedTo;
-        void Promise.resolve()
-          .then(() => notificationsService.notifyAssignment(report, assigneeId))
-          .catch(() => logger.warn('Assignment notification failed', { reportId: id }));
-        void Promise.resolve()
-          .then(() => notificationsService.notifyReporterAssignment(report, undefined, assigneeId))
-          .catch(() => logger.warn('Reporter assignment notification failed', { reportId: id }));
-      }
-      void githubSyncService
-        .getAutoSyncIntegration(projectId)
-        .then((integration) =>
-          integration ? syncQueueService.enqueue(id, integration.id) : undefined
-        )
-        .catch(() => logger.warn('Failed to queue report sync', { reportId: id }));
+      publishSubmission(report, 'portal');
       return await portalReportsService.detail(id, { kind: 'reporter', reporterId }, false);
     } catch (error) {
       logger.error('Failed to save portal report', error, { reportId: id });

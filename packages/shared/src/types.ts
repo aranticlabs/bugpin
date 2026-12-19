@@ -3,10 +3,12 @@ import type { MediaMetadata } from './media-metadata';
 import type { ReportAnnotations, SubmittedReportAnnotations } from './page-marks';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { CategorySettings, CategoryItem, CategoryPreset } from './categories';
 import type { ChannelSettings } from './channels';
 import type { PrioritySettings } from './priorities';
 import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
 
+export * from './categories';
 export * from './channels';
 export * from './page-marks';
 export * from './priorities';
@@ -129,7 +131,11 @@ export type ReportHistoryAction =
   | 'owner_removed'
   | 'claimable_set'
   | 'message_hidden'
-  | 'message_unhidden';
+  | 'message_unhidden'
+  | 'category_changed'
+  | 'feedback_reviewed'
+  | 'feedback_reopened'
+  | 'feedback_promoted';
 
 export type ReporterAuthTokenSource = 'request' | 'confirmation' | 'invitation';
 export type ReporterSuppressionSource = 'portal' | 'unsubscribe';
@@ -270,7 +276,29 @@ export interface StorageKeys {
   sessionStorage: string[];
 }
 
-export interface Report {
+export interface ReportCategories {
+  categoryId?: string;
+  originalCategoryId?: string;
+  originalCategoryLabel?: string;
+  originalCategoryPreset?: CategoryPreset;
+}
+
+export type Submission =
+  | Report
+  | (Omit<Report, 'status' | 'priority'> & {
+      originalDestination: 'feedback';
+      status: null;
+      priority: ReportPriority | null;
+    });
+
+export interface Report extends ReportCategories {
+  rating?: import('./ratings').Rating;
+  originalDestination?: 'reports' | 'feedback';
+  intakeAt?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  promotedAt?: string;
+  promotedBy?: string;
   licenseLocked?: boolean;
   id: string;
   projectId: string;
@@ -288,6 +316,7 @@ export interface Report {
   reporterId?: string;
   owner?: ReportOwner;
   claimableEmail?: string;
+  originalTitle?: string;
   originalDescription?: string;
   originalDescriptionBackfilled?: boolean;
   ownerSeenAt?: string;
@@ -479,6 +508,8 @@ export interface ProjectSettings {
   // Missing: inherit the instance-wide priorities or channels. Set and cleared through their endpoints.
   priorities?: PrioritySettings | null;
   channels?: ChannelSettings | null;
+  categories?: CategorySettings;
+  archivedCategories?: CategoryItem[];
   defaultAssigneeUserId?: string | null;
   widgetLauncherButton?: WidgetLauncherButtonSettings;
   widgetDialog?: WidgetDialogSettings;
@@ -672,6 +703,7 @@ export interface ReportOwnerChangedEvent {
 }
 
 export type WebhookEvent =
+  | 'feedback.created'
   | 'report.created'
   | 'report.updated'
   | 'report.status_changed'
@@ -704,7 +736,11 @@ export type WebhookResponse = Omit<Webhook, 'secret'> & { secretSet: boolean };
 
 export interface CreateReportRequest {
   apiKey: string;
-  title: string;
+  title?: string;
+  categoryId?: string;
+  submissionId?: string;
+  rating?: number;
+  expectedDestination?: 'reports' | 'feedback';
   description?: string;
   priority?: ReportPriority;
   screenshot: Blob | File;
@@ -715,6 +751,8 @@ export interface CreateReportRequest {
 }
 
 export interface ReportFilter {
+  categoryId?: string;
+  channel?: string;
   reporterActivity?: 'new';
   reporterId?: string;
   projectId?: string;
@@ -739,8 +777,10 @@ export interface ReportFilter {
 export type ReportBoardScope = Pick<
   ReportFilter,
   | 'projectId'
+  | 'categoryId'
   | 'reporterId'
   | 'reporterActivity'
+  | 'channel'
   | 'status'
   | 'statusCategory'
   | 'priority'
@@ -779,6 +819,7 @@ export interface NotificationDefaultSettings {
   notifyOnPriorityChange: boolean;
   notifyOnAssignment: boolean;
   notifyOnDeletion: boolean;
+  notifyOnNewFeedback: boolean;
   notifyOnReporterReply: boolean;
 }
 
@@ -940,6 +981,7 @@ export interface AppSettings {
   priorities: PrioritySettings;
   // Manual report source channels
   channels: ChannelSettings;
+  categories: CategorySettings;
   // White-label settings (EE feature)
   whiteLabel?: WhiteLabelSettings;
 }
@@ -1004,6 +1046,7 @@ export interface NotificationPreferences {
   notifyOnPriorityChange: boolean;
   notifyOnAssignment: boolean;
   notifyOnDeletion: boolean;
+  notifyOnNewFeedback: boolean;
   notifyOnReporterReply: boolean;
   emailEnabled: boolean;
   createdAt: string;
@@ -1018,6 +1061,7 @@ export interface ProjectNotificationDefaults {
   defaultNotifyOnPriorityChange: boolean;
   defaultNotifyOnAssignment: boolean;
   defaultNotifyOnDeletion: boolean;
+  defaultNotifyOnNewFeedback: boolean;
   defaultNotifyOnReporterReply: boolean;
   defaultEmailEnabled: boolean;
   createdAt: string;
@@ -1051,6 +1095,7 @@ export type ReporterTemplateType =
   | 'reporterAssignment';
 
 export type TeamTemplateType =
+  | 'newFeedback'
   | 'newReport'
   | 'reporterActivity'
   | 'statusChange'
@@ -1084,6 +1129,7 @@ export type CustomEmailTemplates = Partial<{
 
 export interface EmailTemplates {
   reporterLogin: EmailTemplate;
+  newFeedback: EmailTemplate;
   newReport: EmailTemplate;
   reporterActivity: EmailTemplate;
   statusChange: EmailTemplate;

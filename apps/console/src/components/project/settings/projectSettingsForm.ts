@@ -115,6 +115,7 @@ export function projectSettingsToForm(
           notifyOnPriorityChange: notificationDefaults.defaultNotifyOnPriorityChange,
           notifyOnAssignment: notificationDefaults.defaultNotifyOnAssignment,
           notifyOnDeletion: notificationDefaults.defaultNotifyOnDeletion,
+          notifyOnNewFeedback: notificationDefaults.defaultNotifyOnNewFeedback,
           notifyOnReporterReply: notificationDefaults.defaultNotifyOnReporterReply,
         }
       : {},
@@ -251,6 +252,7 @@ export function formToNotificationDefaults(
     defaultNotifyOnPriorityChange: notificationSettings.notifyOnPriorityChange,
     defaultNotifyOnAssignment: notificationSettings.notifyOnAssignment,
     defaultNotifyOnDeletion: notificationSettings.notifyOnDeletion,
+    defaultNotifyOnNewFeedback: notificationSettings.notifyOnNewFeedback,
     defaultNotifyOnReporterReply: notificationSettings.notifyOnReporterReply,
   };
 }

@@ -105,7 +105,11 @@ export async function captureLiveAnnotation(
   marks: readonly LiveMark[],
   passUrl: string,
   { capture }: CaptureLiveAnnotationOptions
-): Promise<{ dataUrl: string; pixelRatio?: number; pageMarks: CapturedPageMarks }> {
+): Promise<{
+  dataUrl: string;
+  pixelRatio?: number;
+  pageMarks: CapturedPageMarks & { page: PageMarkPage };
+}> {
   let measured = measureMarks(marks);
   let page = snapshotPage(passUrl);
   /** Marks measured again right before rendering, in the coordinates of the captured area */

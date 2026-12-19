@@ -1,3 +1,4 @@
+import { defaultCategorySettings } from '@shared/categories';
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { Hono } from 'hono';
 import { getDb } from '../src/database/database';
@@ -15,7 +16,7 @@ import { createDefaultHooks } from '../src/types/ee-plugin';
 import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
 import { logger } from '../src/utils/logger';
 import { Result } from '../src/utils/result';
-import type { Report, ReportAnnotations, ScreenshotSettings } from '@shared/types';
+import type { Report, Submission, ReportAnnotations, ScreenshotSettings } from '@shared/types';
 import { pageMarkGroup } from './fixtures/page-marks';
 import { openPortalDatabase } from './portal/helpers';
 
@@ -107,12 +108,12 @@ it('persists resolved annotations before returning the report or triggering inte
   const notifyReporter = spyOn(notificationsService, 'notifyReporterSubmission');
   const webhook = mock(async (_report: Report) => {});
   registerEEHooks({ ...createDefaultHooks(), onReportCreated: webhook });
-  let autoSyncReport: Report | null = null;
+  let autoSyncReport: Submission | null = null;
   const queue = spyOn(syncQueueService, 'enqueue').mockImplementation(async (id) => {
     autoSyncReport = await reportsRepo.findById(id);
     return Result.ok(undefined);
   });
-  const submissions: Result<Report>[] = [];
+  const submissions: Result<Submission>[] = [];
   const create = reportsService.create.bind(reportsService);
   spyOn(reportsService, 'create').mockImplementation(async (input) => {
     const result = await create(input);
@@ -272,12 +273,12 @@ it('keeps and dispatches a submission when the annotation write fails', async ()
   const notifyNewReport = spyOn(notificationsService, 'notifyNewReport');
   const notifyReporter = spyOn(notificationsService, 'notifyReporterSubmission');
   const errorLog = spyOn(logger, 'error');
-  let autoSyncReport: Report | null = null;
+  let autoSyncReport: Submission | null = null;
   const queue = spyOn(syncQueueService, 'enqueue').mockImplementation(async (id) => {
     autoSyncReport = await reportsRepo.findById(id);
     return Result.ok(undefined);
   });
-  const submissions: Result<Report>[] = [];
+  const submissions: Result<Submission>[] = [];
   const create = reportsService.create.bind(reportsService);
   spyOn(reportsService, 'create').mockImplementation(async (input) => {
     const result = await create(input);
@@ -341,4 +342,51 @@ it('keeps and dispatches a submission when the annotation write fails', async ()
   expect(await duplicate.json()).toMatchObject({ reportId, duplicate: true });
   expect(write).toHaveBeenCalledTimes(1);
   expect(notifyNewReport).toHaveBeenCalledTimes(1);
+});
+
+it('requires accepted media and persists only notes and marker positions for a private category', async () => {
+  const categories = defaultCategorySettings();
+  const feature = categories.categories.find((category) => category.preset === 'feature-request')!;
+  feature.public = true;
+  feature.fields.media = 'required';
+  const project = await projectsRepo.create({ name: 'Features', settings: { categories } });
+  const group = pageMarkGroup();
+  const broken = new File(['invalid content'], 'bad.png', { type: 'image/png' });
+  const capture = new File([png], group.filename, { type: 'image/png' });
+  const submit = (...files: File[]) => {
+    const form = new FormData();
+    form.set(
+      'data',
+      JSON.stringify({
+        title: 'Search by tag',
+        categoryId: feature.id,
+        metadata: { ...metadata, referrer: 'https://private.example', timezone: 'Europe/Berlin' },
+        annotations: { version: 1, pageMarks: [group] },
+      })
+    );
+    for (const file of files) form.append('media', file);
+    return app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey },
+      body: form,
+    });
+  };
+  expect((await submit()).status).toBe(400);
+  expect((await submit(broken)).status).toBe(400);
+  expect((await reportsRepo.find({ projectId: project.id })).total).toBe(0);
+  const response = await submit(broken, capture);
+  expect(response.status).toBe(201);
+  const { reportId } = (await response.json()) as { reportId: string };
+  const files = await filesRepo.findByReportId(reportId);
+  expect(files).toHaveLength(1);
+  const stored = await reportsRepo.findById(reportId);
+  expect(stored?.metadata).toEqual({ timestamp: expect.any(String) });
+  expect(stored?.metadata.timestamp).not.toBe(metadata.timestamp);
+  const { number, note, rect } = group.marks[0]!;
+  expect(stored?.annotations).toEqual({
+    version: 1,
+    pageMarks: [
+      { filename: group.filename, fileId: files[0]!.id, marks: [{ number, note, rect }] },
+    ],
+  });
 });

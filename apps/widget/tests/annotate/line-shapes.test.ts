@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type * as fabric from 'fabric';
+import type * as fabric from 'fabric/es';
 import { classRegistry } from '../helpers/fabric-mock';
 import {
   AnnotationArrow,
