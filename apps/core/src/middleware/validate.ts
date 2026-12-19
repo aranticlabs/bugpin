@@ -192,6 +192,7 @@ const launcherButtonCommonFields = {
   buttonSizeUnit: z.enum(['px', 'rem']).optional(),
   theme: themeEnum.optional(),
   enableHoverScaleEffect: z.boolean().optional(),
+  enableQuickActions: z.boolean().optional(),
   tooltipEnabled: z.boolean().optional(),
   lightButtonColor: hexColor.optional(),
   lightTextColor: hexColor.optional(),
@@ -631,7 +632,12 @@ export const schemas = {
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
     // Custom workflow, priorities, and channels go through their dedicated endpoints.
     settings: z
-      .looseObject({ screenshot: z.looseObject(liveAnnotationScreenshotFields).nullish() })
+      .looseObject({
+        screenshot: z.looseObject(liveAnnotationScreenshotFields).nullish(),
+        widgetLauncherButton: z
+          .looseObject({ enableQuickActions: launcherButtonCommonFields.enableQuickActions })
+          .nullish(),
+      })
       .refine(
         (settings) =>
           !('workflow' in settings) &&

@@ -828,6 +828,7 @@ export const handlers = [
           buttonSizeUnit: 'px',
           theme: 'auto' as const,
           enableHoverScaleEffect: true,
+          enableQuickActions: false,
           tooltipEnabled: false,
           tooltipText: null,
           lightButtonColor: '#02658D',

@@ -68,6 +68,7 @@ function createBaseSettings(): AppSettings {
       buttonSizeUnit: 'px',
       theme: 'auto',
       enableHoverScaleEffect: true,
+      enableQuickActions: false,
       tooltipEnabled: true,
       tooltipText: { en: 'Found a bug?' },
       ...baseColors,
