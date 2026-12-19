@@ -7,6 +7,7 @@ import {
   recordPromptAction,
   resolvePrompts,
   type Prompt,
+  type PromptCategory,
   type PromptPreferences,
   type PromptRequest,
 } from '../src/prompts';
@@ -24,7 +25,7 @@ const rating: Prompt = {
 };
 const other = { ...rating, id: 'other' };
 const written: Prompt = { ...rating, id: 'dashboard', categoryId: 'write', mode: 'developer' };
-const categories = [
+const categories: PromptCategory[] = [
   { id: 'rate', preset: 'rating', public: true },
   { id: 'write', preset: 'feedback', public: true },
 ];
@@ -63,7 +64,7 @@ it('excludes hidden, archived, missing and incompatible categories regardless of
     { id: 'missing' },
     { preset: 'feature-request' },
     { preset: 'feedback' },
-  ]) {
+  ] as const) {
     expect(publicPrompts(only, [{ ...categories[0], ...category }])).toBeUndefined();
   }
   for (const destination of ['reports', 'feedback']) {

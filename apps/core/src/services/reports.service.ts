@@ -1,3 +1,4 @@
+import { promptsService } from './prompts.service.js';
 import { normalizeCategorySubmission } from '@shared/category-submission';
 import { categoriesService } from './categories.service.js';
 import {
@@ -87,6 +88,8 @@ export interface MediaFile extends MediaMetadata {
 }
 
 export interface CreateReportInput extends SubmissionInput {
+  promptId?: string;
+  promptQuestion?: string;
   apiKey: string;
   priority?: ReportPriority;
   files?: MediaFile[];
@@ -397,6 +400,8 @@ async function createForProject(
     ? NonNullable<T>
     : never,
   input: SubmissionInput & {
+    promptId?: string;
+    promptQuestion?: string;
     priority?: ReportPriority;
     annotations?: SubmittedReportAnnotations;
     metadata: ReportMetadata;
@@ -498,6 +503,9 @@ async function createForProject(
     const intake = selectedIntake(category, input, input.reporterLocale);
     if (!intake.success) return intake;
     if (options.source === 'widget') {
+      const attribution = promptsService.attribution(category, input);
+      if (!attribution.success) return attribution;
+      Object.assign(reportData, attribution.value);
       const normalized = normalizeCategorySubmission(
         category,
         { ...input, annotations },
@@ -958,6 +966,8 @@ export const reportsService = {
         title: input.title,
         rating: input.rating,
         categoryId: input.categoryId,
+        promptId: input.promptId,
+        promptQuestion: input.promptQuestion,
         expectedDestination: input.expectedDestination,
         description: input.description,
         priority: input.priority,

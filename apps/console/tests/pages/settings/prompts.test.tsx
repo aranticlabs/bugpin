@@ -12,7 +12,7 @@ const category = {
   public: true,
   label: 'Product rating',
   destination: 'reports',
-};
+} as const;
 const prompt: Prompt = {
   id: 'checkout',
   categoryId: 'rating',

@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
+import type { CategoryItem } from '@shared/categories';
 import { slugifyItemId } from '@shared/item-primitives';
 import { SUPPORTED_LOCALES, type LocaleCode } from '@shared/types';
 import {
   DEFAULT_PROMPT_TIMING,
+  isPromptCategory,
   promptKind,
   resolvePrompts,
   type ProjectPrompts,
@@ -32,10 +34,7 @@ import { SettingsCard } from '../ui/settings-card';
 import { SettingRow } from '../ui/setting-row';
 import { Switch } from '../ui/switch';
 
-export interface PromptChoice extends PromptCategory {
-  label: string;
-  destination: string;
-}
+type PromptChoice = PromptCategory & Pick<CategoryItem, 'label' | 'destination'>;
 
 const modes = { developer: 'Developer-triggered', automatic: 'Automatic' };
 const intervals: [keyof PromptTiming, string][] = [
@@ -314,9 +313,7 @@ export function PromptEditor({
   const effective = project
     ? resolvePrompts(global, layer)
     : { timing: { ...DEFAULT_PROMPT_TIMING, ...timing }, prompts: layer.prompts };
-  const choices = categories.filter(
-    (c) => c.public && !c.archived && (c.preset === 'rating' || c.preset === 'feedback')
-  );
+  const choices = categories.filter(isPromptCategory);
   function update(prompt: Prompt) {
     const prompts = layer.prompts.some((p) => p.id === prompt.id)
       ? layer.prompts.map((p) => (p.id === prompt.id ? prompt : p))

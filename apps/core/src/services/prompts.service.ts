@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DEFAULT_PROMPT_TIMING,
+  isPromptCategory,
   mergePreferences,
   resolvePrompts,
   publicPrompts,
@@ -99,6 +100,7 @@ export const promptsService = {
     overrides: ProjectPrompts | undefined,
     categories: readonly PromptCategory[]
   ): Promise<PublicPromptSettings | undefined> {
+    if (!categories.some(isPromptCategory)) return undefined;
     return publicPrompts(resolvePrompts(await this.global(), overrides), categories);
   },
 
@@ -107,9 +109,8 @@ export const promptsService = {
     const question = text.safeParse(input.promptQuestion);
     if (
       !question.success ||
-      !category?.public ||
-      category.archived ||
-      (category.preset !== 'feedback' && category.preset !== 'rating') ||
+      !category ||
+      !isPromptCategory(category) ||
       (input.promptId !== undefined && !id.safeParse(input.promptId).success)
     ) {
       return Result.fail('Invalid invitation details', 'INVALID_PROMPT');

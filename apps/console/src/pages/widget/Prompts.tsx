@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import type { CategorySettings } from '@shared/categories';
 import type { ProjectPrompts, PromptSettings } from '@shared/prompts';
 import { api } from '../../api/client';
 import { LoadError } from '../../components/dashboard/LoadError';
 import { SettingsLoadingCard } from '../../components/settings/ItemEditorControls';
-import { PromptEditor, type PromptChoice } from '../../components/widget/PromptEditor';
+import { PromptEditor } from '../../components/widget/PromptEditor';
 import { apiErrorMessage } from '../../lib/apiError';
 
 interface Bundle {
@@ -24,7 +25,7 @@ export function Prompts({ projectId }: { projectId?: string }) {
     queryKey: projectId ? ['project-categories', projectId] : ['settings', 'categories'],
     queryFn: async () =>
       (
-        await api.get<{ categories: { categories: PromptChoice[] } }>(
+        await api.get<{ categories: CategorySettings }>(
           projectId ? `/projects/${projectId}/categories` : '/settings/categories'
         )
       ).data,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import { render } from 'preact';
-import { DEFAULT_PROMPT_TIMING, type PublicPrompt } from '@shared/prompts';
+import { DEFAULT_PROMPT_TIMING, type PromptCategory, type PublicPrompt } from '@shared/prompts';
 import type { WidgetConfig } from '../../src/config';
 import { usePrompts } from '../../src/hooks/use-prompts';
 import { promptApi } from '../../src/lib/prompt-api';
@@ -15,7 +15,7 @@ const written: PublicPrompt = {
   maybeLater: true,
   neverAsk: false,
 };
-const categories = [{ id: 'feedback', preset: 'feedback', public: true }];
+const categories: PromptCategory[] = [{ id: 'feedback', preset: 'feedback', public: true }];
 let restore: () => void;
 let root: HTMLElement;
 const originalFetch = globalThis.fetch;

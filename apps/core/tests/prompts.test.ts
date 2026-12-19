@@ -194,7 +194,7 @@ it('drops retired global IDs from persisted order and stale editor saves', async
 });
 
 it('preserves bounded historical attribution without depending on current invitation settings', async () => {
-  const selected = { id: 'rating', preset: 'rating', public: true };
+  const selected = { id: 'rating', preset: 'rating', public: true } as const;
   const input = { promptId: 'checkout', promptQuestion: 'Wie war der Einkauf?' };
   expect(promptsService.attribution(undefined, {})).toEqual(Result.ok({}));
   await promptsService.save(globalSettings);
@@ -213,7 +213,7 @@ it('preserves bounded historical attribution without depending on current invita
     { ...selected, public: false },
     { ...selected, archived: true },
     { ...selected, preset: 'bug-report' },
-  ]) {
+  ] as const) {
     expect(promptsService.attribution(category, input).success).toBe(false);
   }
   for (const invalid of [
@@ -224,4 +224,46 @@ it('preserves bounded historical attribution without depending on current invita
   ]) {
     expect(promptsService.attribution(selected, invalid).success).toBe(false);
   }
+});
+
+it('retains the invitation and score on promotion and after schema verification', async () => {
+  const { id: projectId } = await projectsRepo.create({ name: 'Checkout' });
+  const actor = await usersRepo.create({
+    name: 'Staff',
+    email: 'staff@example.test',
+    passwordHash: 'unused',
+    role: 'editor',
+  });
+  const attribution = { promptId: 'checkout', promptQuestion: 'How was checkout?' };
+  const submission = await reportsRepo.create({
+    projectId,
+    title: 'Checkout rating',
+    originalDestination: 'feedback',
+    originalCategoryId: 'rating',
+    originalCategoryPreset: 'rating',
+    rating: 4,
+    metadata: { timestamp: new Date().toISOString() },
+    ...attribution,
+  });
+  expect(reportsRepo.isActionable(submission.id)).toBe(false);
+  const promotion = {
+    title: 'Improve checkout',
+    status: 'open',
+    priority: 'medium',
+    promotedBy: actor.id,
+  };
+  expect(reportsRepo.promote(submission.id, promotion)).toBe(true);
+  expect(reportsRepo.promote(submission.id, promotion)).toBe(false);
+  getDb().run(
+    "DELETE FROM migrations WHERE name IN ('027_submission_lifecycle.sql', '029_widget_prompts.sql')"
+  );
+  await runMigrations();
+  expect(reportsRepo.isActionable(submission.id)).toBe(true);
+  expect(await reportsRepo.findById(submission.id)).toMatchObject({
+    ...attribution,
+    originalDestination: 'feedback',
+    rating: 4,
+    originalCategoryId: 'rating',
+    title: 'Improve checkout',
+  });
 });

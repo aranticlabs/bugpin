@@ -1,3 +1,4 @@
+import { promptsService } from '../../services/prompts.service.js';
 import { projectPortalUrl } from '../../utils/portal-url.js';
 import { withEffectiveBranding } from '../../utils/effective-branding.js';
 import { getEEHooks } from '../../utils/ee-hooks.js';
@@ -95,6 +96,11 @@ const submitReportSchema = z.object({
   reporterEmail: z.string().email().optional().or(z.literal('')),
   locale: z.string().optional(),
   ...submissionFields,
+  promptId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
+  promptQuestion: z.string().trim().min(1).max(300).optional(),
   expectedDestination: z.enum(['reports', 'feedback']).optional(),
   metadata: z
     .object({
@@ -475,6 +481,8 @@ widget.post(
           apiKey,
           title: data.title,
           categoryId: data.categoryId,
+          promptId: data.promptId,
+          promptQuestion: data.promptQuestion,
           expectedDestination: data.expectedDestination,
           rating: data.rating,
           description: data.description,
@@ -701,6 +709,8 @@ widget.get('/config/:apiKey', async (c) => {
     projDialog?.darkTabTextHoverColor ?? globalDialog.darkTabTextHoverColor;
 
   const whiteLabel = await getEEHooks().getWhiteLabelService()?.getConfig();
+  const categories = publicCategories(project.settings.categories ?? appSettings.categories);
+  const prompts = await promptsService.forWidget(project.settings.promptOverrides, categories);
   // Return widget configuration
   return c.json({
     success: true,
@@ -790,7 +800,8 @@ widget.get('/config/:apiKey', async (c) => {
       dialogShowPriority,
       dialogPriorities,
       dialogDefaultPriority,
-      categories: publicCategories(project.settings.categories ?? appSettings.categories),
+      categories,
+      ...(prompts && { prompts, projectId: project.id }),
       captureMethod: 'visible', // Default capture method
       useScreenCaptureAPI,
       maxScreenshotSizeMb,

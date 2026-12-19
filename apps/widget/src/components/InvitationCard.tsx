@@ -1,0 +1,150 @@
+import { useRef, useState } from 'preact/hooks';
+import type { CategoryItem } from '@shared/categories';
+import { categoryFormText } from '@shared/category-form-text';
+import { fieldRule } from '@shared/category-submission';
+import type { choosePrompt } from '@shared/prompts';
+import type { Rating } from '@shared/ratings';
+import type { WidgetConfig } from '../config';
+import type { SubmitReportInput } from '../api/submit';
+import { createSubmissionId } from '../api/submit-form';
+import { categoryInput, openInvitation, validateFields } from '../lib/category-form';
+import { t } from '../i18n';
+import { useLocale } from '../hooks/use-locale';
+import { StarRating } from './StarRating';
+import { PromptCard } from './PromptCard';
+import { Button, Input, Label, Textarea } from './ui';
+import type { FormData } from './WidgetDialog';
+
+interface Props {
+  config: WidgetConfig;
+  category: CategoryItem;
+  selection: NonNullable<ReturnType<typeof choosePrompt>>;
+  dismiss: (action: 'later' | 'close' | 'never') => void;
+  interact: () => void;
+  focusLauncher: () => void;
+  submitting: boolean;
+  send: (input: SubmitReportInput, rating: Rating) => Promise<void>;
+}
+
+export function InvitationCard({
+  config,
+  category,
+  selection,
+  dismiss,
+  focusLauncher,
+  submitting,
+  send,
+  interact,
+}: Props) {
+  const text = categoryFormText[useLocale()];
+  const { prompt, invitation, kind } = selection;
+  const [form, setForm] = useState<Partial<FormData>>({
+    reporterName: config.reporterName,
+    reporterEmail: config.reporterEmail,
+  });
+  const [errors, setErrors] = useState<ReturnType<typeof validateFields>>({});
+  const [error, setError] = useState('');
+  const submissionId = useRef<string>();
+  const complex =
+    category.fields.media !== 'hidden' ||
+    category.fields.priority !== 'hidden' ||
+    category.fields.title !== 'hidden';
+
+  function open(rating?: Rating) {
+    openInvitation(category.id, invitation, rating);
+  }
+
+  async function submit() {
+    if (!form.rating || submitting) return;
+    const invalid = validateFields(category, form, false);
+    setErrors(invalid);
+    if (Object.keys(invalid).length) return;
+    setError('');
+    try {
+      const data = categoryInput(config, category, form, invitation);
+      submissionId.current ??= createSubmissionId();
+      await send({ ...data, submissionId: submissionId.current }, form.rating);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('toast.error.submit'));
+    }
+  }
+
+  return (
+    <PromptCard
+      prompt={prompt}
+      question={invitation.promptQuestion}
+      submitting={submitting}
+      onInteract={interact}
+      onDismiss={dismiss}
+      focusLauncher={focusLauncher}
+      onFeedback={kind === 'feedback' ? () => open() : undefined}
+    >
+      <div class="grid gap-3">
+        <StarRating
+          label={text.rating}
+          starLabel={(value) => text.stars.replace('{count}', String(value))}
+          required
+          disabled={submitting}
+          value={form.rating}
+          onChange={(rating) => {
+            interact();
+            if (complex) open(rating);
+            else setForm({ ...form, rating });
+          }}
+        />
+        {form.rating && (
+          <>
+            {(['description', 'name', 'email'] as const).map((field) => {
+              const rule = fieldRule(category, field);
+              if (rule === 'hidden') return null;
+              const key =
+                field === 'name'
+                  ? 'reporterName'
+                  : field === 'email'
+                    ? 'reporterEmail'
+                    : 'description';
+              const id = 'bugpin-prompt-' + field;
+              const props = {
+                id,
+                disabled: submitting,
+                value: form[key] ?? '',
+                error: !!errors[key],
+                'aria-required': rule === 'required',
+                'aria-describedby': errors[key] ? id + '-error' : undefined,
+                onInput: (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => {
+                  setForm({ ...form, [key]: e.currentTarget.value });
+                  setErrors({ ...errors, [key]: undefined });
+                },
+              };
+              return (
+                <div key={field} class="grid gap-1">
+                  <Label for={id} required={rule === 'required'}>
+                    {field === 'description' ? text.comment : text[field]}
+                  </Label>
+                  {field === 'description' ? (
+                    <Textarea {...props} placeholder={text.rate} />
+                  ) : (
+                    <Input {...props} type={field === 'email' ? 'email' : 'text'} />
+                  )}
+                  {errors[key] && (
+                    <span role="alert" id={id + '-error'} class="text-destructive text-xs">
+                      {errors[key]}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+            {error && (
+              <p role="alert" class="text-destructive text-sm">
+                {error}
+              </p>
+            )}
+            <Button disabled={submitting} onClick={submit}>
+              {text.sendRating}
+            </Button>
+          </>
+        )}
+      </div>
+    </PromptCard>
+  );
+}

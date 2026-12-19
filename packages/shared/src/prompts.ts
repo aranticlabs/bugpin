@@ -1,3 +1,4 @@
+import type { CategoryItem } from './categories';
 import type { LocaleCode, LocalizedString } from './types';
 
 export type PromptKind = 'rating' | 'feedback';
@@ -59,18 +60,21 @@ export function resolvePrompts(global: PromptSettings, project?: ProjectPrompts)
   };
 }
 
-export interface PromptCategory {
-  id: string;
-  preset: string;
-  public: boolean;
-  archived?: boolean;
+export type PromptCategory = Pick<CategoryItem, 'id' | 'preset' | 'public' | 'archived'>;
+
+export function isPromptCategory(category: PromptCategory): boolean {
+  return (
+    category.public &&
+    !category.archived &&
+    (category.preset === 'rating' || category.preset === 'feedback')
+  );
 }
 
 export function promptKind(
   prompt: PublicPrompt,
   categories: readonly PromptCategory[]
 ): PromptKind | undefined {
-  const category = categories.find((c) => c.id === prompt.categoryId && c.public && !c.archived);
+  const category = categories.find((c) => c.id === prompt.categoryId && isPromptCategory(c));
   if (!category || !prompt.enabled) return;
   if (category.preset === 'rating') return 'rating';
   if (category.preset === 'feedback' && prompt.mode === 'developer') return 'feedback';

@@ -14,7 +14,7 @@ const rating: Prompt = {
   question: { en: 'Rate us' },
 };
 const written: Prompt = { ...rating, id: 'dashboard', categoryId: 'write', mode: 'developer' };
-const config = {
+const config: Parameters<typeof promptSession>[0] = {
   serverUrl: 'https://installation.example',
   apiKey: 'project-key',
   projectId: 'shop',
