@@ -149,11 +149,12 @@ function LauncherPreview({
           dismiss();
           buttonRef.current?.focus({ preventScroll: true });
         } else if (event.key === 'Tab') {
-          dismiss();
+          // Let the browser move focus before making the current item inert.
+          setTimeout(dismiss, 0);
         }
       }}
       className={cn(
-        'relative min-h-[inherit]',
+        'relative min-h-[inherit] rounded-[inherit]',
         enableQuickActions && 'flex gap-[12px]',
         enableQuickActions && (vertical === 'top' ? 'flex-col' : 'flex-col-reverse'),
         enableQuickActions && (horizontal === 'left' ? 'items-start' : 'items-end')
@@ -226,9 +227,9 @@ function LauncherPreview({
         {/* Radii mirror the widget's own launcher, which does not use the Admin Console radius scale */}
         <button
           ref={buttonRef}
-          aria-label={open ? labels.close : buttonText || labels.launcher}
+          aria-label={buttonText || (open ? labels.close : labels.launcher)}
           aria-haspopup={enableQuickActions ? 'menu' : undefined}
-          aria-controls={enableQuickActions ? menuId : undefined}
+          aria-controls={open ? menuId : undefined}
           aria-expanded={enableQuickActions ? open : undefined}
           type="button"
           className={cn(

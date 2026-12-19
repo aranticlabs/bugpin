@@ -110,7 +110,12 @@ describe('Quick Actions', () => {
     await user.click(trigger);
     await user.tab();
     expect(outside).toHaveFocus();
-    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(trigger).not.toHaveAttribute('aria-controls');
+    await user.click(trigger);
+    await user.tab({ shift: true });
+    expect(trigger).toHaveFocus();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     await user.click(trigger);
     await user.click(outside);
     expect(outside).toHaveFocus();
@@ -186,6 +191,7 @@ describe('Quick Actions', () => {
       const trigger = screen.getByRole('button', { name: 'Hilfe' });
       await user.click(trigger);
       expect(trigger).toHaveTextContent('Hilfe');
+      expect(trigger).toHaveAccessibleName('Hilfe');
       expect(trigger).toHaveClass('rounded-[8px]');
       const menu = screen.getByRole('menu', { name: 'Schnellaktionen' });
       expect(rows()).toEqual(['Melden', 'Screenshot', 'Live-Markierung', 'Aufnahme']);
