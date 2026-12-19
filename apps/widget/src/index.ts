@@ -1,3 +1,4 @@
+import { promptApi } from './lib/prompt-api.js';
 import { h, render } from 'preact';
 import { DEFAULT_RECORDING_QUALITY } from '@shared/recording-quality.js';
 import type { LocaleCode } from '@shared/types';
@@ -40,6 +41,8 @@ async function fetchConfig(
           hidePoweredBy: cfg.hidePoweredBy === true,
           portalUrl: typeof cfg.portalUrl === 'string' ? cfg.portalUrl : null,
           buttonText: cfg.buttonText,
+          prompts: cfg.prompts,
+          projectId: cfg.projectId,
           buttonShape: cfg.buttonShape,
           buttonIcon: cfg.buttonIcon,
           buttonIconSize: cfg.buttonIconSize,
@@ -247,6 +250,7 @@ async function initFromScriptTag(scriptElement: HTMLScriptElement): Promise<void
     ...fetchedConfig,
     apiKey,
     serverUrl,
+    userId: scriptElement.getAttribute('data-user-id') || undefined,
     reporterName: scriptElement.getAttribute('data-reporter-name') ?? undefined,
     reporterEmail: scriptElement.getAttribute('data-reporter-email') ?? undefined,
     // Data attributes override API config
@@ -273,7 +277,7 @@ async function initFromScriptTag(scriptElement: HTMLScriptElement): Promise<void
 
 declare global {
   interface Window {
-    BugPin?: {
+    BugPin?: typeof promptApi & {
       init: (
         config: Partial<WidgetConfig> & {
           apiKey: string;
@@ -292,6 +296,7 @@ declare global {
 
 // Public API object
 const BugPin = {
+  ...promptApi,
   /**
    * Initialize the widget programmatically (for npm/module usage)
    */
@@ -317,6 +322,8 @@ const BugPin = {
       ...defaultConfig,
       ...fetchedConfig,
       ...rest,
+      prompts: fetchedConfig.prompts,
+      projectId: fetchedConfig.projectId,
       serverUrl,
       categories: fetchedConfig.categories,
       configUnavailable: fetchedConfig.configUnavailable,

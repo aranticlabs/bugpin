@@ -3,6 +3,7 @@ import { DEFAULT_RECORDING_QUALITY, type RecordingQuality } from '@shared/record
 import type { LauncherTextBundle, LocaleCode, UserActivityCapturePolicy } from '@shared/types';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import { DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES } from '@shared/page-marks';
+import type { PublicPromptSettings } from '@shared/prompts';
 
 export type { LauncherTextBundle };
 
@@ -23,6 +24,9 @@ export interface WidgetConfig {
   portalUrl?: string | null;
   apiKey: string;
   serverUrl: string;
+  prompts?: PublicPromptSettings;
+  projectId?: string;
+  userId?: string;
   reporterName?: string;
   reporterEmail?: string;
   language?: WidgetLanguageConfig;

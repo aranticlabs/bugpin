@@ -2,6 +2,8 @@ import { FunctionComponent, JSX } from 'preact';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'preact/hooks';
 import { isRating } from '@shared/ratings';
 import type { CategoryItem } from '@shared/categories';
+import { usePrompts } from '../hooks/use-prompts';
+import { InvitationCard } from './InvitationCard';
 import { CategoryChooser } from './CategoryChooser';
 import {
   categoryInput,
@@ -241,6 +243,7 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
   const [submittedMessage, setSubmittedMessage] = useState<string>();
   const [submittedWithEmail, setSubmittedWithEmail] = useState(false);
   const [isSubmitting, setIsSubmitting, isSubmittingRef] = useImmediateState(false);
+  const [inline, setInline, inlineRef] = useImmediateState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isCapturing, setIsCapturing, isCapturingRef] = useImmediateState(false);
   const [media, setMedia, mediaRef] = useImmediateState<CapturedMedia[]>([]);
@@ -304,6 +307,7 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
     return (
       (current === 'closed' || current === 'form') &&
       !pendingRef.current &&
+      !inlineRef.current &&
       !isCapturingRef.current &&
       !isSubmittingRef.current
     );
@@ -1423,6 +1427,13 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
         }
       : undefined;
 
+  const { selection, dismiss, interact } = usePrompts(
+    config,
+    categories,
+    step !== 'closed' || !!pending || isCapturing || isSubmitting || recording.status !== 'idle',
+    inline
+  );
+  const invited = selection && categories?.find((c) => c.id === selection.prompt.categoryId);
   // Get the media item being annotated
   const annotatingMedia = annotatingMediaId
     ? media.find((item) => item.id === annotatingMediaId)
@@ -1435,6 +1446,36 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
     >
       {!isRecordingStep && step !== 'screenshot' && step !== 'marking' && (
         <WidgetLauncherButton
+          invitation={
+            selection &&
+            invited && (
+              <InvitationCard
+                key={selection.prompt.id}
+                config={config}
+                category={invited}
+                selection={selection}
+                dismiss={dismiss}
+                interact={interact}
+                focusLauncher={() => launcherRef.current?.focus()}
+                submitting={inline}
+                send={async (input, rating) => {
+                  if (stepRef.current !== 'closed' || !canStartCapture()) return;
+                  setInline(true);
+                  try {
+                    const result = await submitReportFn(input);
+                    completed(invited, rating, selection.invitation, !!result.queued);
+                    setToast(
+                      result.queued
+                        ? { message: t('submit.queued'), type: 'info' }
+                        : { message: submissionSuccess(invited.preset), type: 'success' }
+                    );
+                  } finally {
+                    setInline(false);
+                  }
+                }}
+              />
+            )
+          }
           position={config.position}
           buttonText={config.buttonText}
           buttonShape={config.buttonShape}
@@ -1464,6 +1505,7 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
             captureCategories?.length !== 0 &&
             step === 'closed' &&
             !pending &&
+            !inline &&
             !isCapturing &&
             !isSubmitting &&
             recording.status === 'idle'

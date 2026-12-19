@@ -67,6 +67,9 @@ const WidgetButton = lazyWithRetry(() =>
 const WidgetDialog = lazyWithRetry(() =>
   import('../widget/Dialog').then((m) => ({ default: m.Dialog }))
 );
+const WidgetPrompts = lazyWithRetry(() =>
+  import('../widget/Prompts').then((m) => ({ default: m.Prompts }))
+);
 const WidgetLanguage = lazyWithRetry(() =>
   import('../widget/Language').then((m) => ({ default: m.Language }))
 );
@@ -284,6 +287,14 @@ export function SettingsRouter() {
         element={
           <SettingsPage adminOnly wide>
             <WidgetDialog />
+          </SettingsPage>
+        }
+      />
+      <Route
+        path="widget-defaults/prompts"
+        element={
+          <SettingsPage adminOnly>
+            <WidgetPrompts />
           </SettingsPage>
         }
       />

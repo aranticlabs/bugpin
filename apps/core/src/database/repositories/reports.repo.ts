@@ -321,6 +321,8 @@ interface ReportRow {
   reporter_email: string | null;
   reporter_name: string | null;
   reporter_locale: string;
+  prompt_id: string | null;
+  prompt_question: string | null;
   reporter_id: string | null;
   claimable_email: string | null;
   original_title: string | null;
@@ -394,6 +396,8 @@ function mapRowToSubmission(row: ReportRow & { project_name?: string }): Submiss
     reporterEmail: row.reporter_email ?? undefined,
     reporterName: row.reporter_name ?? undefined,
     reporterLocale: mapRowLocale(row.reporter_locale),
+    promptId: row.prompt_id ?? undefined,
+    promptQuestion: row.prompt_question ?? undefined,
     reporterId: row.reporter_id ?? undefined,
     claimableEmail: row.claimable_email ?? undefined,
     originalTitle: row.original_title ?? undefined,
@@ -458,14 +462,14 @@ export const reportsRepo = {
         submission_id, created_at, updated_at, original_title, original_description, claimable_email,
         category_id, original_category_id, original_category_label, original_category_preset,
         original_destination, rating, reviewed_at, reporter_id, owner_seen_at,
-        last_reporter_activity_at, board_position
+        last_reporter_activity_at, prompt_id, prompt_question, board_position
       ) VALUES (
         ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?,
         ?, ?, ?, ?, ?,
-        ?, ${TOP_OF_COLUMN}
+        ?, ?, ?, ${TOP_OF_COLUMN}
       )`,
       [
         id,
@@ -497,6 +501,8 @@ export const reportsRepo = {
         data.reporterId ?? null,
         data.source === 'portal' ? now : null,
         data.source === 'portal' ? now : null,
+        data.promptId ?? null,
+        data.promptQuestion ?? null,
         status,
       ]
     );

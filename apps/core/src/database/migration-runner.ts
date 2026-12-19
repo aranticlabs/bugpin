@@ -325,6 +325,13 @@ const migrations: Record<string, Migration> = {
       addMissingColumns(db, sql.slice(split));
     },
   },
+  '029_widget_prompts.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'reports', 'prompt_id') &&
+      hasColumn(db, 'reports', 'prompt_question') &&
+      hasObjects(db, ['widget_prompt_preferences']),
+    apply: addMissingColumns,
+  },
 };
 
 function checkIntegrity(db: Database): void {

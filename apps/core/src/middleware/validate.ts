@@ -671,10 +671,11 @@ export const schemas = {
           !('priorities' in settings) &&
           !('channels' in settings) &&
           !('categories' in settings) &&
-          !('archivedCategories' in settings),
+          !('archivedCategories' in settings) &&
+          !('promptOverrides' in settings),
         {
           message:
-            'Set custom workflow, priorities, channels or categories after creating the project',
+            'Set custom workflow, priorities, channels, categories or prompts after creating the project',
         }
       )
       .optional(),

@@ -3,6 +3,7 @@ import type { MediaMetadata } from './media-metadata';
 import type { ReportAnnotations, SubmittedReportAnnotations } from './page-marks';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { ProjectPrompts } from './prompts';
 import type { CategorySettings, CategoryItem, CategoryPreset } from './categories';
 import type { ChannelSettings } from './channels';
 import type { PrioritySettings } from './priorities';
@@ -292,6 +293,8 @@ export type Submission =
     });
 
 export interface Report extends ReportCategories {
+  promptId?: string;
+  promptQuestion?: string;
   rating?: import('./ratings').Rating;
   originalDestination?: 'reports' | 'feedback';
   intakeAt?: string;
@@ -500,6 +503,7 @@ export interface ProjectLanguageSettings {
 // Project Types
 
 export interface ProjectSettings {
+  promptOverrides?: ProjectPrompts;
   // Missing or null: inherit the instance-wide Reporter Portal defaults. null clears an override on PATCH.
   reporterPortal?: ReporterPortalProjectSettings | null;
   // Missing: inherit the instance-wide workflow. Set and cleared through the workflow endpoints.
