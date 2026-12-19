@@ -240,6 +240,9 @@ export const projectsService = {
 
     await projectsRepo.delete(id);
     realtimeService.invalidatePortalAccess({ projectId: id });
+    if (existing.settings.categories || existing.settings.archivedCategories) {
+      realtimeService.publish('categories.updated', { projectId: id });
+    }
 
     logger.info('Project deleted', { projectId: id });
     return Result.ok(undefined);
