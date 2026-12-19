@@ -26,6 +26,8 @@ import {
 } from '@shared/types';
 import { prioritiesService } from '../../services/priorities.service.js';
 import { normalizeMimeType } from '@shared/mime';
+import { resolveLiveAnnotationSettings } from '../../utils/live-annotation-settings.js';
+import { reportAnnotationsSchema } from '../../utils/report-annotations-schema.js';
 
 const widget = new Hono();
 
@@ -158,7 +160,7 @@ const submitReportSchema = z.object({
       })
       .optional(),
   }),
-  annotations: z.record(z.string(), z.unknown()).optional(),
+  annotations: reportAnnotationsSchema.optional(),
 });
 
 // Submit Report
@@ -472,7 +474,7 @@ widget.post(
           description: data.description,
           priority: data.priority,
           files: media,
-          annotations: data.annotations as object,
+          annotations: data.annotations,
           metadata: privacyPolicyService.applySubmissionPolicy(
             data.metadata as ReportMetadata,
             settings.privacy,
@@ -549,6 +551,7 @@ widget.get('/config/:apiKey', async (c) => {
   const projDialogContent = project.settings?.widgetDialogContent;
   const globalDialogContent = appSettings.widgetDialogContent;
   const globalScreenshot = appSettings.screenshot;
+  const liveAnnotationSettings = resolveLiveAnnotationSettings(globalScreenshot, projScreenshot);
   const diagnosticPolicy = privacyPolicyService.resolveDiagnosticPolicy(
     appSettings.privacy,
     project.settings,
@@ -702,6 +705,7 @@ widget.get('/config/:apiKey', async (c) => {
       features: {
         screenshot: true, // Always enabled
         annotation: true, // Always enabled for now
+        liveAnnotation: liveAnnotationSettings.enableLiveAnnotation,
         attachments: false, // Not implemented yet
         consoleCapture: diagnosticPolicy.consoleCapture,
         networkCapture: diagnosticPolicy.networkCapture,
@@ -710,6 +714,7 @@ widget.get('/config/:apiKey', async (c) => {
         screenRecording: enableScreenRecording,
         recordingMicrophone: enableScreenRecording && allowRecordingMicrophone,
       },
+      liveAnnotationSelectorAttributes: liveAnnotationSettings.liveAnnotationSelectorAttributes,
       theme,
       position,
       buttonText: buttonTextBundle,

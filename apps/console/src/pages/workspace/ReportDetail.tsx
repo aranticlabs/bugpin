@@ -73,7 +73,8 @@ import { UserAvatar } from '../../components/ui/user-avatar';
 import { Spinner } from '../../components/ui/spinner';
 import { formatDateTime } from '../../lib/format';
 import { cn } from '../../lib/utils';
-import { ImageLightbox } from '../../components/report/ImageLightbox';
+import { ImageLightbox, type LightboxImage } from '../../components/report/ImageLightbox';
+import { formatMarkCount, pageMarkGroupsByFile } from '../../lib/liveAnnotation';
 import {
   activityTypeTone,
   consoleEntryTone,
@@ -155,7 +156,7 @@ export function ReportDetail() {
     parseLegacy: (raw) => raw === 'true',
   });
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [viewingImage, setViewingImage] = useState<{ url: string; filename: string } | null>(null);
+  const [viewingImage, setViewingImage] = useState<LightboxImage | null>(null);
   const [videoMetadata, setVideoMetadata] = useState<Record<string, MediaMetadata>>({});
   const [resolveMessage, setResolveMessage] = useState('');
   const [confirmResolutionAccess, setConfirmResolutionAccess] = useState(false);
@@ -339,6 +340,7 @@ export function ReportDetail() {
     report: Report;
     files: FileRecord[];
   };
+  const pageMarkGroups = pageMarkGroupsByFile(report.annotations);
   const consoleErrors = report.metadata.consoleErrors ?? [];
   const networkErrors = report.metadata.networkErrors ?? [];
   const userActivity = report.metadata.userActivity ?? [];
@@ -368,6 +370,7 @@ export function ReportDetail() {
       summary: false,
       environment: false,
       page: false,
+      liveAnnotation: false,
       console: false,
       network: false,
       userActivity: false,
@@ -583,6 +586,7 @@ export function ReportDetail() {
                     const isVideo = file.mimeType?.startsWith('video/');
                     const metadata = { ...file, ...videoMetadata[file.id] };
                     const timestamp = file.capturedAt ?? file.createdAt;
+                    const pageMarks = isVideo ? undefined : pageMarkGroups.get(file.id);
                     const details = [
                       file.recordingQuality && RECORDING_QUALITY_LABELS[file.recordingQuality],
                       formatMediaDetails(metadata, 'en'),
@@ -625,6 +629,11 @@ export function ReportDetail() {
                               setViewingImage({
                                 url: fileUrl,
                                 filename: file.filename || `screenshot-${file.id}.png`,
+                                pageMarks,
+                                naturalSize:
+                                  file.width && file.height
+                                    ? { width: file.width, height: file.height }
+                                    : null,
                               })
                             }
                             className="relative block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary rounded-lg"
@@ -640,6 +649,11 @@ export function ReportDetail() {
                             <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors rounded-lg flex items-center justify-center">
                               <ZoomIn className="w-8 h-8 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow-lg" />
                             </div>
+                            {pageMarks && (
+                              <Badge className="pointer-events-none absolute left-2 top-2 shadow-sm">
+                                {formatMarkCount(pageMarks.marks.length)}
+                              </Badge>
+                            )}
                           </button>
                         )}
                         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 py-1.5 text-xs text-muted-foreground border-t border-solid border-border">

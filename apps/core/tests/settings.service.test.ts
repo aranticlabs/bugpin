@@ -87,6 +87,8 @@ function createBaseSettings(): AppSettings {
       maxVideoUploadSizeMb: 50,
       maxVideoUploadMbPerDay: 2048,
       enableScreenRecording: false,
+      enableLiveAnnotation: true,
+      liveAnnotationSelectorAttributes: ['data-testid', 'data-cy', 'data-test', 'data-qa'],
       allowRecordingMicrophone: false,
       maxRecordingDurationSeconds: 180,
       recordingQuality: 'standard',
@@ -351,6 +353,29 @@ describe('settingsService.getAll', () => {
 });
 
 describe('settingsService nested merge', () => {
+  it('validates the Live annotation selector attributes for direct updates', async () => {
+    const attributes = Array.from({ length: 10 }, (_, index) => `data-${'a'.repeat(58)}${index}`);
+    const screenshot = {
+      enableLiveAnnotation: false,
+      liveAnnotationSelectorAttributes: attributes,
+    };
+    expect((await settingsService.update({ screenshot })).success).toBe(true);
+    expect(lastUpdates?.screenshot).toMatchObject(screenshot);
+    for (const invalid of [
+      [...attributes, 'data-extra'],
+      ['aria-label'],
+      [`data-${'a'.repeat(60)}`],
+    ]) {
+      const result = await settingsService.update({
+        screenshot: { liveAnnotationSelectorAttributes: invalid },
+      });
+      expect(result).toMatchObject({
+        success: false,
+        code: 'INVALID_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES',
+      });
+    }
+  });
+
   it('keeps untouched screenshot fields on a partial update', async () => {
     const result = await settingsService.update({ screenshot: { maxScreenshotSize: 20 } });
 

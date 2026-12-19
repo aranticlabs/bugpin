@@ -493,7 +493,11 @@ describe('submit API (media + config)', () => {
 
     let capturedNames: string[] = [];
     let capturedRecordings: string[] = [];
-    let capturedData: { mediaCount?: number; mediaAnnotations?: unknown[] } | null = null;
+    let capturedData: {
+      mediaCount?: number;
+      annotations?: unknown;
+      mediaAnnotations?: unknown;
+    } | null = null;
     const progress: number[] = [];
 
     installMockXMLHttpRequest((request) => {
@@ -526,7 +530,7 @@ describe('submit API (media + config)', () => {
           {
             dataUrl: 'data:image/jpeg;base64,AA==',
             mimeType: 'image/jpeg',
-            annotations: { note: 'anno' },
+            annotations: { objects: [{ type: 'rect' }] },
           },
           {
             dataUrl: 'data:image/png;base64,AA==',
@@ -551,9 +555,11 @@ describe('submit API (media + config)', () => {
     expect(capturedNames).toContain('video-2.mov');
     expect(capturedRecordings).toEqual(['recording-3.mp4']);
     expect((capturedData as unknown as { mediaCount?: number })?.mediaCount).toBe(4);
-    expect(
-      (capturedData as unknown as { mediaAnnotations?: unknown[] })?.mediaAnnotations?.length
-    ).toBe(1);
+    expect((capturedData as unknown as { annotations?: unknown })?.annotations).toEqual({
+      version: 1,
+      canvasAnnotations: [{ filename: 'screenshot-0.jpg', objects: [{ type: 'rect' }] }],
+    });
+    expect(capturedData).not.toHaveProperty('mediaAnnotations');
     expect(progress).toEqual([0.5]);
   });
 

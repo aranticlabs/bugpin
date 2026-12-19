@@ -1,5 +1,5 @@
 import { FunctionComponent, JSX } from 'preact';
-import { useEffect, useRef, useState, useCallback } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'preact/hooks';
 import * as fabric from 'fabric';
 import {
   MousePointer2,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-preact';
 import { cn } from '../lib/utils';
 import { Button, Tooltip } from '../components/ui';
+import { MarkOverlay } from '../components/MarkOverlay';
 import { useLocale } from '../hooks/use-locale.js';
 import { t } from '../i18n/index.js';
 import {
@@ -48,6 +49,7 @@ import {
 } from './selection-style';
 import { textAnnotationOptions } from './text-style';
 import { frostedBlurRadius, frostRegion } from './frosted-region';
+import type { PageMark } from '@shared/page-marks';
 
 export type AnnotationTool =
   'select' | 'pan' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'circle' | 'text' | 'pixelate';
@@ -94,6 +96,12 @@ interface AnnotationCanvasProps {
   onToggleMaximize: () => void;
   onSave: (annotatedImage: string, annotations: object) => void;
   onCancel: () => void;
+  /**
+   * Live annotation marks of the screenshot. They are shown above the drawing as a locked
+   * overlay outside the Fabric canvas, so they are part of neither the exported image nor its
+   * JSON: the marks are baked in at submit, on top of any redaction drawn here.
+   */
+  marks?: readonly PageMark[];
 }
 
 interface Scene {
@@ -208,9 +216,12 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   onToggleMaximize,
   onSave,
   onCancel,
+  marks,
 }) => {
   useLocale();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const markLayerRef = useRef<HTMLDivElement>(null);
+  const [imageSize, setImageSize] = useState<Size | null>(null);
   const canvasWrapperRef = useRef<HTMLDivElement>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const fabricRef = useRef<fabric.Canvas | null>(null);
@@ -246,12 +257,23 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   // the touch turns into a pinch.
   const objectsBeforeTouchRef = useRef<Set<fabric.FabricObject> | null>(null);
 
+  /** Moves the mark overlay with the view: screenshot pixels to scene units to the viewport. */
+  const syncMarkLayer = useCallback(() => {
+    const layer = markLayerRef.current;
+    const vpt = fabricRef.current?.viewportTransform;
+    const scale = sceneRef.current?.scale;
+    if (!layer || !vpt || !scale) return;
+    const [a, b, c, d, e, f] = vpt;
+    layer.style.transform = `matrix(${a * scale}, ${b * scale}, ${c * scale}, ${d * scale}, ${e}, ${f})`;
+  }, []);
+
   const applyViewport = useCallback((vpt: ViewportTransform) => {
     const canvas = fabricRef.current;
     const scene = sceneRef.current;
     if (!canvas || !scene) return;
     canvas.setViewportTransform(vpt);
     canvas.requestRenderAll();
+    syncMarkLayer();
     const limits = zoomLimits(viewSizeRef.current, scene.size, scene.scale);
     // Panning keeps the zoom, so skip the re-render unless something shown changes.
     setZoomState((previous) =>
@@ -332,6 +354,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     fabric.FabricImage.fromURL(screenshot).then((img) => {
       const original = { width: img.width || 800, height: img.height || 600 };
       originalDimensionsRef.current = original;
+      setImageSize(original);
 
       const scale = sceneScaleFor(viewSizeRef.current, original);
       sceneRef.current = {
@@ -421,6 +444,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       }
     };
   }, [screenshot]);
+
+  // The overlay mounts once the screenshot's size is known, after the first fit.
+  useLayoutEffect(syncMarkLayer, [imageSize, marks, syncMarkLayer]);
 
   // Keep the canvas filling the work area; refit, or keep the user's zoom centered.
   useEffect(() => {
@@ -1484,6 +1510,26 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         <div class="absolute inset-0" ref={canvasHostRef}>
           <canvas ref={canvasRef} />
         </div>
+
+        {marks && marks.length > 0 && imageSize && (
+          <div
+            ref={markLayerRef}
+            data-annotation-mark-layer=""
+            class="absolute left-0 top-0 pointer-events-none"
+            style={{
+              width: `${imageSize.width}px`,
+              height: `${imageSize.height}px`,
+              transformOrigin: '0 0',
+            }}
+          >
+            <MarkOverlay
+              class="block w-full h-full"
+              marks={marks}
+              width={imageSize.width}
+              height={imageSize.height}
+            />
+          </div>
+        )}
 
         {/* Zoom Controls */}
         <div class="absolute bottom-3 right-3 flex items-center gap-0.5 p-1 rounded-lg border border-solid border-border bg-background text-foreground [box-shadow:0_4px_12px_rgb(0_0_0/0.15)]">

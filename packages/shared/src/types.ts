@@ -1,5 +1,6 @@
 import type { RecordingQuality } from './recording-quality';
 import type { MediaMetadata } from './media-metadata';
+import type { ReportAnnotations, SubmittedReportAnnotations } from './page-marks';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
 import type { ChannelSettings } from './channels';
@@ -7,6 +8,7 @@ import type { PrioritySettings } from './priorities';
 import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
 
 export * from './channels';
+export * from './page-marks';
 export * from './priorities';
 export * from './workflow';
 
@@ -277,7 +279,7 @@ export interface Report {
   description?: string;
   status: ReportStatus;
   priority: ReportPriority;
-  annotations?: object;
+  annotations?: ReportAnnotations;
   metadata: ReportMetadata;
   reporterEmail?: string;
   reporterName?: string;
@@ -449,6 +451,8 @@ export interface ScreenshotSettings {
   maxVideoUploadSizeMb?: number;
   maxVideoUploadMbPerDay?: number;
   enableScreenRecording?: boolean;
+  enableLiveAnnotation?: boolean;
+  liveAnnotationSelectorAttributes?: string[];
   allowRecordingMicrophone?: boolean;
   maxRecordingDurationSeconds?: number;
   recordingQuality?: RecordingQuality;
@@ -702,7 +706,7 @@ export interface CreateReportRequest {
   description?: string;
   priority?: ReportPriority;
   screenshot: Blob | File;
-  annotations?: object;
+  annotations?: SubmittedReportAnnotations;
   metadata: ReportMetadata;
   reporterEmail?: string;
   reporterName?: string;
@@ -851,6 +855,8 @@ export interface GlobalScreenshotSettings {
   maxVideoUploadSizeMb: number;
   maxVideoUploadMbPerDay: number;
   enableScreenRecording: boolean;
+  enableLiveAnnotation: boolean;
+  liveAnnotationSelectorAttributes: string[];
   allowRecordingMicrophone: boolean;
   maxRecordingDurationSeconds: number;
   recordingQuality: RecordingQuality;

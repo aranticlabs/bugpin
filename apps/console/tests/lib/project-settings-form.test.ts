@@ -61,3 +61,47 @@ describe('project portal settings updates', () => {
     ).toBeNull();
   });
 });
+
+describe('project Live annotation overrides', () => {
+  it('round-trips the switch and an empty, inherited selector list', () => {
+    const saved: ProjectSettings = {
+      screenshot: {
+        maxScreenshotSize: 5,
+        enableLiveAnnotation: false,
+        liveAnnotationSelectorAttributes: [],
+      },
+    };
+    const form = projectSettingsToForm(saved, null);
+    expect(form.useCustomLiveAnnotation).toBe(true);
+    expect(form.liveAnnotationSettings).toEqual({
+      enableLiveAnnotation: false,
+      liveAnnotationSelectorAttributes: [],
+    });
+    expect(buildProjectSettingsUpdate(saved, form, undefined).screenshot).toEqual({
+      maxScreenshotSize: 5,
+      enableLiveAnnotation: false,
+      liveAnnotationSelectorAttributes: [],
+    });
+
+    const changed = {
+      ...form,
+      liveAnnotationSettings: {
+        enableLiveAnnotation: true,
+        liveAnnotationSelectorAttributes: ['data-cy'],
+      },
+    };
+    expect(buildProjectSettingsUpdate(saved, changed, undefined).screenshot).toEqual({
+      maxScreenshotSize: 5,
+      enableLiveAnnotation: true,
+      liveAnnotationSelectorAttributes: ['data-cy'],
+    });
+  });
+
+  it('drops the Live annotation fields when the project inherits them', () => {
+    const saved: ProjectSettings = { screenshot: { enableLiveAnnotation: false } };
+    const form = projectSettingsToForm(saved, null);
+    const inherited = { ...form, useCustomLiveAnnotation: false, liveAnnotationSettings: {} };
+    expect(buildProjectSettingsUpdate(saved, inherited, undefined).screenshot).toBeNull();
+    expect(projectSettingsToForm(undefined, null).useCustomLiveAnnotation).toBe(false);
+  });
+});

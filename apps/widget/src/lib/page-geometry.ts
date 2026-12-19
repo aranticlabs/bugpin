@@ -1,3 +1,5 @@
+import type { PageMarkRect } from '@shared/page-marks';
+
 export type Axis = 'x' | 'y';
 
 export interface Box {
@@ -23,11 +25,92 @@ function isSet(value: string | undefined): boolean {
   return !!value && value !== 'none';
 }
 
-function parentInFlatTree(element: Element): Element | null {
+export function parentInFlatTree(element: Element, openShadowOnly = false): Element | null {
   if (element.assignedSlot) return element.assignedSlot;
   if (element.parentElement) return element.parentElement;
   const parent = element.parentNode;
-  return parent && 'host' in parent ? (parent as ShadowRoot).host : null;
+  if (!parent || !('host' in parent)) return null;
+  const shadow = parent as ShadowRoot;
+  return openShadowOnly && shadow.mode !== 'open' ? null : shadow.host;
+}
+
+export function closestAcrossShadow(element: Element, selector: string): Element | null {
+  for (
+    let ancestor: Element | null = element;
+    ancestor;
+    ancestor = parentInFlatTree(ancestor, true)
+  ) {
+    if (ancestor.matches(selector)) return ancestor;
+  }
+  return null;
+}
+
+export function getViewportElement(): HTMLElement {
+  // In quirks mode the body reports the viewport size and the root reports the page size.
+  return document.compatMode === 'BackCompat' && document.body
+    ? document.body
+    : document.documentElement;
+}
+
+/** The viewport in CSS pixels, measured like the visible capture measures it. */
+export function viewportBox(): Box {
+  const { clientWidth, clientHeight } = getViewportElement();
+  return { left: 0, top: 0, width: clientWidth, height: clientHeight };
+}
+
+export interface VisualViewportBox extends Box {
+  scale: number;
+}
+
+/**
+ * What the reporter sees, in viewport CSS pixels. On a phone, panning and pinch-zoom move it
+ * inside the layout viewport, which element boxes and pointer events are measured in.
+ */
+export function visualViewportBox(): VisualViewportBox {
+  const visual = window.visualViewport;
+  if (!visual) {
+    return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight, scale: 1 };
+  }
+  const { offsetLeft: left, offsetTop: top, width, height, scale } = visual;
+  // A desktop browser can report sub-pixel offsets and a scale just off 1 for an unmoved one.
+  const moved = Math.abs(left) > 1 || Math.abs(top) > 1 || Math.abs(scale - 1) > 0.01;
+  return moved ? { left, top, width, height, scale } : { left: 0, top: 0, width, height, scale: 1 };
+}
+
+/**
+ * How far the visible capture moves from the window's scroll position to show what the reporter
+ * sees. On each axis where the visual viewport lies outside the viewport box, the capture starts
+ * at the visual viewport instead, so a panned page wider than the screen is captured where it was.
+ */
+export function visualViewportOffset(): { x: number; y: number } {
+  const { width, height } = viewportBox();
+  const visual = visualViewportBox();
+  // A pixel of tolerance, as the visual viewport reports fractional sizes. A right-to-left page
+  // can show it at a negative offset.
+  const outside = (start: number, size: number, box: number) =>
+    start < -1 || start + size > box + 1;
+  return {
+    x: outside(visual.left, visual.width, width) ? visual.left : 0,
+    y: outside(visual.top, visual.height, height) ? visual.top : 0,
+  };
+}
+
+/**
+ * Normalizes a viewport rect to 0..1 coordinates of `area`, the captured part of the viewport.
+ * A rect outside the area is clamped to its nearest edge.
+ */
+export function normalizeRectToArea(rect: Box, area: Box): PageMarkRect {
+  const normalizeEdge = (edge: number, origin: number, size: number) =>
+    size > 0 ? Math.max(0, Math.min(edge - origin, size)) / size : 0;
+  const x = normalizeEdge(rect.left, area.left, area.width);
+  const y = normalizeEdge(rect.top, area.top, area.height);
+  const right = normalizeEdge(rect.left + rect.width, area.left, area.width);
+  const bottom = normalizeEdge(rect.top + rect.height, area.top, area.height);
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
+}
+
+export function normalizeViewportRect(rect: Box): PageMarkRect {
+  return normalizeRectToArea(rect, viewportBox());
 }
 
 function establishesFixedContainingBlock(style: CSSStyleDeclaration): boolean {
@@ -155,6 +238,108 @@ export function pageElementAtPoint(x: number, y: number): Element | undefined {
   if (!element || element === document.documentElement) return undefined;
   if (element === document.body && bodyScrollsViewport()) return undefined;
   return element;
+}
+
+/** Children as rendered: an open shadow root's, or the flattened elements a slot shows */
+function flatChildren(element: Element): Element[] {
+  const slot = element as HTMLSlotElement;
+  if (typeof slot.assignedElements === 'function') return slot.assignedElements({ flatten: true });
+  return Array.from((element.shadowRoot ?? element).children);
+}
+
+/** Whether a box starts a stacking context of its own without a z-index */
+function stacksWithoutZIndex(style: CSSStyleDeclaration): boolean {
+  return (
+    style.position === 'fixed' ||
+    style.position === 'sticky' ||
+    parseFloat(style.opacity) < 1 ||
+    style.isolation === 'isolate' ||
+    (style.mixBlendMode || 'normal') !== 'normal' ||
+    isSet(style.clipPath) ||
+    establishesFixedContainingBlock(style)
+  );
+}
+
+/**
+ * Where a box paints: for each stacking context from the outermost, its layer there and its tree
+ * order. Lexical order of these keys is paint order, and a box paints above its ancestors.
+ */
+type PaintKey = number[];
+
+function paintsAbove(a: PaintKey, b: PaintKey): boolean {
+  for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return a.length > b.length;
+}
+
+interface PaintSearch {
+  x: number;
+  y: number;
+  order: number;
+  hit?: { element: Element; key: PaintKey };
+}
+
+/**
+ * Visits a box and its flat-tree descendants and keeps the topmost box at the point. `context` is
+ * the key of the enclosing stacking context. `flow` is the key flow content paints under: that
+ * context's, or the nearest positioned ancestor's in it, which paints its flow content as one unit.
+ */
+function searchPaint(
+  search: PaintSearch,
+  element: Element,
+  style: CSSStyleDeclaration,
+  parentDisplay: string,
+  context: PaintKey,
+  flow: PaintKey
+): void {
+  if (style.display === 'none' || element.matches('[data-bugpin-exclude],[inert]')) return;
+  const positioned = style.position !== 'static';
+  // z-index applies to positioned boxes and to flex and grid items.
+  const zIndex =
+    positioned || /flex|grid/.test(parentDisplay) ? parseInt(style.zIndex, 10) : Number.NaN;
+  const stacks = !isNaN(zIndex) || stacksWithoutZIndex(style);
+  const ownsLayer = positioned || stacks;
+  // Negative z-index paints below the flow, positioned boxes and stacking contexts without a
+  // z-index above it, and positive z-index above those.
+  const layer = isNaN(zIndex) ? (ownsLayer ? 1 : 0) : zIndex < 0 ? zIndex : zIndex + 1;
+  const key = [...(ownsLayer ? context : flow), layer, search.order++];
+  const { x, y } = search;
+  const rect = element.getBoundingClientRect();
+  const inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+  if (
+    inside &&
+    style.visibility === 'visible' &&
+    style.pointerEvents !== 'none' &&
+    (!search.hit || paintsAbove(key, search.hit.key))
+  ) {
+    search.hit = { element, key };
+  }
+  // Content an overflow container clips, such as scrolled-out rows, is not under the point.
+  if (!inside && !(isVisibleOverflow(style.overflowX) && isVisibleOverflow(style.overflowY))) {
+    return;
+  }
+  for (const child of flatChildren(element)) {
+    searchPaint(
+      search,
+      child,
+      getComputedStyle(child),
+      // A box without one of its own leaves its children in its parent's flex or grid layout.
+      style.display === 'contents' ? parentDisplay : style.display,
+      stacks ? key : context,
+      ownsLayer ? key : flow
+    );
+  }
+}
+
+/**
+ * The topmost element of `root`'s flat tree at a point, found by geometry rather than by the
+ * browser's hit testing, which skips inert content. It follows open shadow roots and slots, skips
+ * excluded and inert subtrees, hidden and `pointer-events: none` boxes and clipped overflow, and
+ * orders boxes by the stacking contexts, z-index layers and tree order they paint in.
+ */
+export function elementInTreeAtPoint(root: Element, x: number, y: number): Element | undefined {
+  const search: PaintSearch = { x, y, order: 0 };
+  searchPaint(search, root, getComputedStyle(root), '', [], []);
+  return search.hit?.element;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { FunctionComponent, JSX } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import type { VisualViewportBox } from '../lib/page-geometry';
 import { cn } from '../lib/utils';
 import { Button, type ButtonProps, Tooltip, type TooltipSide } from './ui';
 
@@ -13,6 +14,9 @@ export const CAPTURE_BAR_SHADOW_CLASS =
 
 export const CAPTURE_BAR_CLASS =
   'fixed inset-auto z-top m-0 flex w-max max-w-[calc(100vw-16px)] cursor-default select-none flex-col gap-1.5 overflow-visible p-1.5';
+
+/** Marks the selected tool or mode, so it stands out in both bar themes. */
+export const ACTIVE_TOOL_CLASS = 'bg-foreground text-background hover:bg-foreground/90';
 
 const CAPTURE_BAR_DARK_CLASS = 'bugpin-theme-dark [--bugpin-bar-outline:rgb(255_255_255/0.25)]';
 const CAPTURE_BAR_LIGHT_CLASS = 'bugpin-capture-bar-light [--bugpin-bar-outline:rgb(0_0_0/0.12)]';
@@ -91,10 +95,29 @@ export interface CaptureBarPosition {
   y: number;
 }
 
-function clampToViewport(bar: HTMLElement, x: number, y: number): CaptureBarPosition {
+/**
+ * The box a bar is placed in, in viewport CSS pixels, and how many of the bar's pixels make one of
+ * those. A bar on the Live annotation screen frame is placed in the visual viewport.
+ */
+type BarFrame = () => VisualViewportBox;
+
+const windowFrame: BarFrame = () => ({
+  left: 0,
+  top: 0,
+  width: window.innerWidth,
+  height: window.innerHeight,
+  scale: 1,
+});
+
+function clampToViewport(
+  bar: HTMLElement,
+  x: number,
+  y: number,
+  { width: frameWidth, height: frameHeight, scale }: VisualViewportBox
+): CaptureBarPosition {
   const { width, height } = bar.getBoundingClientRect();
-  const maxX = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
-  const maxY = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
+  const maxX = Math.max(VIEWPORT_MARGIN, (frameWidth - width) * scale - VIEWPORT_MARGIN);
+  const maxY = Math.max(VIEWPORT_MARGIN, (frameHeight - height) * scale - VIEWPORT_MARGIN);
   return {
     x: Math.min(Math.max(VIEWPORT_MARGIN, x), maxX),
     y: Math.min(Math.max(VIEWPORT_MARGIN, y), maxY),
@@ -104,11 +127,14 @@ function clampToViewport(bar: HTMLElement, x: number, y: number): CaptureBarPosi
 /**
  * Drag, viewport clamping and top-layer handling shared by the capture bars.
  * `layoutKeys` re-clamps the bar whenever its content (and thus its size) changes.
+ * A bar inside another top-layer element passes `ownTopLayer: false` and has no `popover`.
  */
 export function useCaptureBar(
   position: CaptureBarPosition | null,
   onPositionChange: (position: CaptureBarPosition) => void,
-  layoutKeys: readonly unknown[]
+  layoutKeys: readonly unknown[],
+  ownTopLayer = true,
+  frame: BarFrame = windowFrame
 ) {
   const barRef = useRef<HTMLDivElement>(null);
   const dragOffsetRef = useRef<{ x: number; y: number } | null>(null);
@@ -119,34 +145,49 @@ export function useCaptureBar(
     const keepInViewport = () => {
       const bar = barRef.current;
       const current = positionRef.current;
-      if (bar && current) onPositionChange(clampToViewport(bar, current.x, current.y));
+      if (bar && current) onPositionChange(clampToViewport(bar, current.x, current.y, frame()));
     };
 
     keepInViewport();
     window.addEventListener('resize', keepInViewport);
     return () => window.removeEventListener('resize', keepInViewport);
-  }, [onPositionChange, ...layoutKeys]);
+  }, [onPositionChange, frame, ...layoutKeys]);
 
   useEffect(() => {
-    barRef.current?.showPopover?.();
-  }, []);
+    if (ownTopLayer) barRef.current?.showPopover?.();
+  }, [ownTopLayer]);
 
-  const handlePointerDown = useCallback((event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    const bar = barRef.current;
-    if (!bar || event.button !== 0) return;
-    const rect = bar.getBoundingClientRect();
-    dragOffsetRef.current = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    bar.setPointerCapture?.(event.pointerId);
-  }, []);
+  const handlePointerDown = useCallback(
+    (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+      const bar = barRef.current;
+      if (!bar || event.button !== 0) return;
+      const rect = bar.getBoundingClientRect();
+      const { scale } = frame();
+      dragOffsetRef.current = {
+        x: (event.clientX - rect.left) * scale,
+        y: (event.clientY - rect.top) * scale,
+      };
+      bar.setPointerCapture?.(event.pointerId);
+    },
+    [frame]
+  );
 
   const handlePointerMove = useCallback(
     (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
       const bar = barRef.current;
       const offset = dragOffsetRef.current;
       if (!bar || !offset) return;
-      onPositionChange(clampToViewport(bar, event.clientX - offset.x, event.clientY - offset.y));
+      const box = frame();
+      onPositionChange(
+        clampToViewport(
+          bar,
+          (event.clientX - box.left) * box.scale - offset.x,
+          (event.clientY - box.top) * box.scale - offset.y,
+          box
+        )
+      );
     },
-    [onPositionChange]
+    [onPositionChange, frame]
   );
 
   const handlePointerUp = useCallback(() => {

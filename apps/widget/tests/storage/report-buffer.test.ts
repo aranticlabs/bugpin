@@ -159,6 +159,67 @@ describe('report buffer', () => {
     ]);
   });
 
+  it('queues baked Live annotation images and syncs the same annotations without baking again', async () => {
+    const { buildSubmitFormData } = await import('../../src/api/submit-form');
+    const { bufferReport, getPendingReports, clearBuffer, syncPendingReports } =
+      await import('../../src/storage/report-buffer');
+    const composeModule = await import('../../src/capture/compose-marks');
+    const compose = spyOn(composeModule, 'composeMarks');
+    await clearBuffer();
+
+    const baked = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    const pageMarks = {
+      page: {
+        url: 'https://shop.example.com/checkout',
+        scrollX: 0,
+        scrollY: 40,
+        viewportWidth: 1280,
+        viewportHeight: 720,
+        devicePixelRatio: 2,
+      },
+      marks: [{ number: 1, note: 'Total', rect: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 } }],
+    };
+    const report = {
+      submissionId: 'submission-marks',
+      apiKey: 'proj_key',
+      serverUrl: 'https://example.com',
+      title: 'Bug report',
+      priority: 'medium',
+      metadata: { url: 'https://example.com' },
+      media: [
+        { dataUrl: 'data:image/png;base64,AA==', mimeType: 'image/png' },
+        { blob: new Blob([baked], { type: 'image/png' }), mimeType: 'image/png', pageMarks },
+      ],
+    };
+    const expected = JSON.parse(buildSubmitFormData(report).formData.get('data') as string);
+    await bufferReport(report);
+
+    const [pending] = await getPendingReports();
+    expect(pending.media?.[1]?.pageMarks).toEqual(pageMarks);
+
+    let submitted: { data?: { annotations?: unknown }; image?: Uint8Array } = {};
+    globalThis.navigator = { onLine: true } as Navigator;
+    globalThis.fetch = (async (_input, init) => {
+      const body = init?.body as FormData;
+      const image = body.getAll('media')[1] as File;
+      submitted = {
+        data: JSON.parse(body.get('data') as string),
+        image: new Uint8Array(await image.arrayBuffer()),
+      };
+      return new Response(null, { status: 200 });
+    }) as typeof fetch;
+    expect(await syncPendingReports()).toMatchObject({ synced: 1, failed: 0 });
+
+    expect(submitted.data?.annotations).toEqual(expected.annotations);
+    expect(submitted.data?.annotations).toEqual({
+      version: 1,
+      pageMarks: [{ filename: 'screenshot-1.png', ...pageMarks }],
+    });
+    expect(submitted.image).toEqual(baked);
+    expect(compose).not.toHaveBeenCalled();
+    compose.mockRestore();
+  });
+
   it('skips sync when offline', async () => {
     const { syncPendingReports } = await import('../../src/storage/report-buffer');
     const result = await syncPendingReports();

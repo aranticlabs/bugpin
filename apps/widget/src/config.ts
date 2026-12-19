@@ -1,6 +1,7 @@
 import { DEFAULT_RECORDING_QUALITY, type RecordingQuality } from '@shared/recording-quality.js';
 import type { LauncherTextBundle, LocaleCode, UserActivityCapturePolicy } from '@shared/types';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
+import { DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES } from '@shared/page-marks';
 
 export type { LauncherTextBundle };
 
@@ -106,6 +107,9 @@ export interface WidgetConfig {
   recordingQuality: RecordingQuality;
   /** Keyboard shortcut that runs BugPin.capture(), e.g. "Alt+Shift+S". Off when unset. */
   captureShortcut?: string;
+  enableLiveAnnotation: boolean;
+  /** Test attributes that Live annotation prefers for selectors, in order */
+  liveAnnotationSelectorAttributes: readonly string[];
 }
 
 export const defaultConfig: WidgetConfig = {
@@ -192,4 +196,25 @@ export const defaultConfig: WidgetConfig = {
   maxVideoUploadSize: 50 * 1024 * 1024, // 50MB
   maxRecordingDurationSeconds: 180,
   recordingQuality: DEFAULT_RECORDING_QUALITY,
+  enableLiveAnnotation: true,
+  liveAnnotationSelectorAttributes: DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES,
 };
+
+interface LiveAnnotationConfigResponse {
+  features?: { liveAnnotation?: boolean };
+  liveAnnotationSelectorAttributes?: unknown;
+}
+
+/** Live annotation settings from a `GET /config/:apiKey` response. */
+export function liveAnnotationConfigFrom(
+  cfg: LiveAnnotationConfigResponse
+): Pick<WidgetConfig, 'enableLiveAnnotation' | 'liveAnnotationSelectorAttributes'> {
+  const attributes = cfg.liveAnnotationSelectorAttributes;
+  return {
+    enableLiveAnnotation: cfg.features?.liveAnnotation ?? true,
+    liveAnnotationSelectorAttributes:
+      Array.isArray(attributes) && attributes.every((name) => typeof name === 'string')
+        ? attributes
+        : DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES,
+  };
+}

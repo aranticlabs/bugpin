@@ -20,6 +20,7 @@ import type {
 } from '@shared/types';
 import {
   DEFAULT_DIAGNOSTIC_SETTINGS,
+  DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES,
   DEFAULT_REPORTER_PORTAL_LIMITS,
   normalizeChannelSettings,
   normalizePrioritySettings,
@@ -117,6 +118,8 @@ const DEFAULT_SCREENSHOT: GlobalScreenshotSettings = {
   maxVideoUploadSizeMb: 50,
   maxVideoUploadMbPerDay: 2048,
   enableScreenRecording: false,
+  enableLiveAnnotation: true,
+  liveAnnotationSelectorAttributes: [...DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES],
   allowRecordingMicrophone: false,
   maxRecordingDurationSeconds: 180,
   recordingQuality: DEFAULT_RECORDING_QUALITY,

@@ -35,10 +35,17 @@ import type {
   PortalReportPage,
   PortalReportSummary,
   PortalMessage,
+  PortalPageMarkNotes,
   PortalStatusEvent,
   PortalStatusInfo,
 } from '@shared/portal-types';
-import type { FileRecord, ReportMessage, ReportMetadata, ReportStatus } from '@shared/types';
+import type {
+  FileRecord,
+  ReportAnnotations,
+  ReportMessage,
+  ReportMetadata,
+  ReportStatus,
+} from '@shared/types';
 
 type WorkflowOf = (projectId: string) => WorkflowSettings;
 
@@ -99,6 +106,20 @@ function toPortalFile(reportId: string, file: PortalFileRow | FileRecord): Porta
     height: file.height ?? null,
     url: `${API_V2_BASE_PATH}/portal/reports/${encodeURIComponent(reportId)}/files/${encodeURIComponent(file.id)}`,
   };
+}
+
+function toPageMarkNotes(annotations?: ReportAnnotations): PortalPageMarkNotes[] {
+  const groups = annotations?.pageMarks;
+  if (!Array.isArray(groups)) return [];
+  return groups.flatMap((group) => {
+    if (typeof group?.fileId !== 'string' || !Array.isArray(group.marks)) return [];
+    const marks = group.marks.flatMap((mark) => {
+      // A report sent straight to the API can hold a note of only whitespace.
+      const note = typeof mark?.note === 'string' ? mark.note.trim() : '';
+      return typeof mark?.number === 'number' && note ? [{ number: mark.number, note }] : [];
+    });
+    return marks.length ? [{ fileId: group.fileId, marks }] : [];
+  });
 }
 
 function toPortalMessage(
@@ -375,6 +396,7 @@ export const portalReportsService = {
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         files: byMessage.get(null) ?? [],
+        pageMarkNotes: row.handedOver ? [] : toPageMarkNotes(row.annotations),
         messages: messages.map((message) =>
           toPortalMessage(message, perspective, byMessage.get(message.id) ?? [])
         ),

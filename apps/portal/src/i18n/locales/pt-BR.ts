@@ -76,6 +76,8 @@ const catalog = {
   showLess: 'Mostrar menos',
   media: 'Mídia',
   mediaCount: 'Mídia ({count})',
+  markNotes: 'Notas sobre {label}',
+  markNumber: '#{number}',
   fileCount: 'Arquivos ({count})',
   screenshot: 'Captura de tela {number}',
   video: 'Vídeo {number}',

@@ -19,6 +19,7 @@ import {
 import { cn } from '../lib/utils';
 import { Alert, Card, Popover, Separator } from './ui';
 import {
+  ACTIVE_TOOL_CLASS,
   CAPTURE_BAR_CLASS,
   CAPTURE_BAR_SHADOW_CLASS,
   CaptureBarButton,
@@ -39,7 +40,6 @@ import { t } from '../i18n/index.js';
 const NEAR_LIMIT_MS = 30_000;
 const PEN_TRAY_OFFSET = 14;
 const PEN_TRAY_OFFSET_BELOW_WARNING = 58;
-const ACTIVE_TOOL_CLASS = 'bg-foreground text-background hover:bg-foreground/90';
 
 interface VideoCaptureBarProps {
   isReady: boolean;

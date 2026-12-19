@@ -17,6 +17,13 @@ import { getLocale, t } from '../i18n/index.js';
 import { getExtensionFromMimeType, type MediaData } from '../api/submit-form.js';
 import { formatMediaDetails } from '@shared/media-metadata';
 import type { RecordingQuality } from '@shared/recording-quality';
+import type { PageMark, PageMarkPage } from '@shared/page-marks';
+
+/** The marks of a Live annotation pass, relative to the clean screenshot they belong to */
+export interface CapturedPageMarks {
+  page: PageMarkPage;
+  marks: PageMark[];
+}
 
 interface CapturedMediaBase {
   id: string;
@@ -30,6 +37,9 @@ interface CapturedMediaBase {
   annotations?: object;
   source?: 'recording';
   recovered?: boolean;
+  pageMarks?: CapturedPageMarks;
+  /** The pixel ratio of a Live annotation pass image, for reducing it further. Not submitted. */
+  imagePixelRatio?: number;
 }
 
 export type CapturedMedia = CapturedMediaBase & MediaData;

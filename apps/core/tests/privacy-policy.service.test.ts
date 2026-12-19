@@ -4,7 +4,9 @@ import type {
   PrivacySettings,
   ProjectSettings,
   ReportMetadata,
+  SubmittedReportAnnotations,
 } from '../../../packages/shared/src/types';
+import { pageMarkGroup } from './fixtures/page-marks';
 
 const standardPrivacy: PrivacySettings = { euPrivacyMode: false };
 const euPrivacy: PrivacySettings = { euPrivacyMode: true };
@@ -31,6 +33,51 @@ function projectSettings(overrides: ProjectSettings = {}): ProjectSettings {
 }
 
 describe('privacyPolicyService', () => {
+  it.each([standardPrivacy, euPrivacy])(
+    'sanitizes Live annotation fields with policy %j',
+    (privacy) => {
+      const first = pageMarkGroup('first.png');
+      const second = pageMarkGroup('second.png');
+      const address = 'https://example.com/customers/person@example.com';
+      const redacted = '[bugpin:redacted-email]';
+      const sensitiveElement = {
+        selector: '[data-test="person@example.com"]',
+        shadowHostSelectors: ['[data-host="person@example.com"]', '#shop'],
+        tag: 'button',
+        text: 'Call 4111 1111 1111 1111',
+        testAttribute: { name: 'data-test', value: 'person@example.com' },
+      };
+      first.page.url = `${address}?tab=settings#profile`;
+      first.marks[0]!.element = sensitiveElement;
+      second.page.url = `${address}#help`;
+      delete second.marks[0]!.element;
+      const annotations: SubmittedReportAnnotations = {
+        version: 1,
+        pageMarks: [first, second],
+        canvasAnnotations: [{ objects: [{ type: 'path' }] }],
+      };
+      const original = structuredClone(annotations);
+
+      const result = privacyPolicyService.sanitizeAnnotations(annotations, privacy);
+
+      expect(result.pageMarks?.map((group) => group.page.url)).toEqual([
+        `https://example.com/customers/${redacted}${privacy.euPrivacyMode ? '' : '?tab=settings#profile'}`,
+        `https://example.com/customers/${redacted}${privacy.euPrivacyMode ? '' : '#help'}`,
+      ]);
+      expect(result.pageMarks?.[0]?.marks[0]?.element).toEqual({
+        selector: `[data-test="${redacted}"]`,
+        shadowHostSelectors: [`[data-host="${redacted}"]`, '#shop'],
+        tag: 'button',
+        text: 'Call [bugpin:redacted-card]',
+        testAttribute: { name: 'data-test', value: redacted },
+      });
+      expect(result.pageMarks?.[0]?.marks[0]?.note).toBe(first.marks[0]?.note);
+      expect(result.pageMarks?.[1]?.marks[0]).toEqual(second.marks[0]);
+      expect(result.canvasAnnotations).toEqual(annotations.canvasAnnotations);
+      expect(annotations).toEqual(original);
+    }
+  );
+
   it('keeps automatic activity capture as the default operating mode', () => {
     expect(privacyPolicyService.resolveUserActivityPolicy(standardPrivacy, projectSettings())).toBe(
       'automatic'

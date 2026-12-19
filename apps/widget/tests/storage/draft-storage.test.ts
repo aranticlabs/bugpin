@@ -194,6 +194,112 @@ describe('draft storage', () => {
     expect(loaded?.media[0]).toMatchObject({ recordingQuality: 'high', width: 1920, height: 1080 });
   });
 
+  it('keeps the marks of a Live annotation pass on its screenshot', async () => {
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
+    const apiKey = `${TEST_API_KEY}-page-marks`;
+    const pageMarks = {
+      page: {
+        url: 'https://shop.example.com/checkout',
+        scrollX: 0,
+        scrollY: 120,
+        viewportWidth: 1280,
+        viewportHeight: 720,
+        devicePixelRatio: 2,
+      },
+      marks: [
+        {
+          number: 1,
+          note: 'Total is wrong',
+          rect: { x: 0.1, y: 0.2, width: 0.3, height: 0.05 },
+          element: { selector: '[data-testid="total"]', tag: 'span' },
+        },
+      ],
+    };
+
+    await draftStorage.save(
+      apiKey,
+      { title: '', description: '', priority: 'medium', reporterEmail: '', reporterName: '' },
+      'live-annotation',
+      [
+        {
+          id: 'capture-1',
+          dataUrl: 'data:image/png;base64,abc',
+          timestamp: new Date(),
+          annotated: false,
+          mimeType: 'image/png',
+          pageMarks,
+        },
+      ]
+    );
+
+    const loaded = await draftStorage.load(apiKey);
+    expect(loaded?.activeTab).toBe('live-annotation');
+    expect(loaded?.media[0]?.pageMarks).toEqual(pageMarks);
+  });
+
+  it('restores a pass with its clean image and marks that stay editable', async () => {
+    const { draftStorage } = await import('../../src/storage/draft-storage.js');
+    const { removeMark, setMarkNote } = await import('../../src/lib/live-annotation-passes.js');
+    const apiKey = `${TEST_API_KEY}-editable-pass`;
+    const formData = {
+      title: 'Checkout',
+      description: '',
+      priority: 'medium',
+      reporterEmail: '',
+      reporterName: '',
+    };
+    const clean = 'data:image/png;base64,Y2xlYW4=';
+    const page = {
+      url: 'https://shop.example.com/checkout',
+      scrollX: 0,
+      scrollY: 0,
+      viewportWidth: 1280,
+      viewportHeight: 720,
+      devicePixelRatio: 1,
+    };
+    const rect = { x: 0.1, y: 0.2, width: 0.3, height: 0.05 };
+    await draftStorage.save(apiKey, formData, 'live-annotation', [
+      {
+        id: 'capture-1',
+        dataUrl: clean,
+        timestamp: new Date(),
+        annotated: false,
+        mimeType: 'image/png',
+        width: 1280,
+        height: 720,
+        // Done reduced the image, so a bake at submit continues from this ratio.
+        imagePixelRatio: 0.75,
+        pageMarks: {
+          page,
+          marks: [
+            { number: 1, note: 'Total', rect },
+            { number: 2, rect },
+            { number: 3, note: 'Coupon', rect },
+          ],
+        },
+      },
+    ]);
+
+    // A reload of the dialog restores the clean image, not a baked one.
+    const restored = await draftStorage.load(apiKey);
+    const [pass] = restored?.media ?? [];
+    expect(pass?.dataUrl).toBe(clean);
+    expect(pass?.pageMarks?.marks).toHaveLength(3);
+    expect(pass?.imagePixelRatio).toBe(0.75);
+
+    const edited = removeMark(setMarkNote(pass!.pageMarks!, 2, 'Shipping'), 1);
+    expect(edited?.marks).toEqual([
+      { number: 1, note: 'Shipping', rect },
+      { number: 2, note: 'Coupon', rect },
+    ]);
+    await draftStorage.replaceMedia(apiKey, [{ ...pass!, pageMarks: edited! }]);
+
+    const reloaded = await draftStorage.load(apiKey);
+    expect(reloaded?.media[0]?.dataUrl).toBe(clean);
+    expect(reloaded?.media[0]?.pageMarks).toEqual({ page, marks: edited!.marks });
+    expect(reloaded?.media[0]?.imagePixelRatio).toBe(0.75);
+  });
+
   it('clears drafts and media owned by another or unknown reporter', async () => {
     const { draftStorage } = await import('../../src/storage/draft-storage.js');
     const formData = {

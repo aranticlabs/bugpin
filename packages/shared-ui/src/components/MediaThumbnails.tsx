@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Download, FileText, Play, ZoomIn } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { Button } from './ui/button';
@@ -77,11 +77,14 @@ export function MediaThumbnails({
   labels,
   variant = 'gallery',
   className,
+  renderItemFooter,
 }: {
   items: MediaItem[];
   labels: MediaThumbnailsLabels;
   variant?: Variant;
   className?: string;
+  /** Extra content below an image or video in the gallery and compact variants */
+  renderItemFooter?: (item: MediaItem) => ReactNode;
 }) {
   const [image, setImage] = useState<MediaItem | null>(null);
   const [video, setVideo] = useState<MediaItem | null>(null);
@@ -126,6 +129,7 @@ export function MediaThumbnails({
                 <span className="min-w-0 truncate">{item.label}</span>
                 {item.details && <span>{item.details}</span>}
               </div>
+              {renderItemFooter?.(item)}
               <a
                 href={item.url}
                 download={item.filename}
@@ -170,6 +174,7 @@ export function MediaThumbnails({
                 <Download className="size-3.5 shrink-0" aria-hidden />
                 <span className="truncate">{item.label}</span>
               </a>
+              {renderItemFooter?.(item)}
             </li>
           ))}
         </ul>

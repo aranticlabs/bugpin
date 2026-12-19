@@ -131,7 +131,15 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         description: 'Default screenshot and recording settings',
         path: '/settings/widget-defaults/capture',
         icon: Camera,
-        keywords: ['screenshot', 'recording', 'diagnostics', 'console', 'microphone'],
+        keywords: [
+          'screenshot',
+          'recording',
+          'diagnostics',
+          'console',
+          'microphone',
+          'live annotation',
+          'selector',
+        ],
       },
       {
         title: 'Language',

@@ -491,6 +491,84 @@ describe('ReportDetail', () => {
     expect(await screen.findByText('Open in new tab')).toBeInTheDocument();
   });
 
+  it('badges marked screenshots with their mark count and opens the Live annotation panel', async () => {
+    const page = {
+      url: 'https://shop.example/checkout',
+      scrollX: 0,
+      scrollY: 0,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      devicePixelRatio: 1,
+    };
+    const rect = { x: 0, y: 0, width: 0.5, height: 0.5 };
+    const image = (id: string, filename: string) => ({
+      id,
+      mimeType: 'image/png',
+      filename,
+      width: 800,
+      height: 600,
+      sizeBytes: 1024,
+    });
+    server.use(
+      http.get('/api/v2/reports/:id', () =>
+        HttpResponse.json({
+          success: true,
+          report: {
+            ...mockReports[0],
+            annotations: {
+              version: 1,
+              pageMarks: [
+                {
+                  fileId: 'file-1',
+                  filename: 'one.png',
+                  page,
+                  marks: [{ number: 1, note: 'Only mark', rect }],
+                },
+                {
+                  fileId: 'file-3',
+                  filename: 'three.png',
+                  page,
+                  marks: [1, 2, 3].map((number) => ({
+                    number,
+                    rect,
+                    element: { selector: `#item-${number}`, tag: 'li' },
+                  })),
+                },
+              ],
+            },
+          },
+          files: [
+            image('file-1', 'one.png'),
+            image('file-2', 'two.png'),
+            image('file-3', 'three.png'),
+          ],
+        })
+      )
+    );
+    const user = userEvent.setup();
+    renderReportDetail();
+
+    expect(await screen.findByText('Media (3)')).toBeInTheDocument();
+    const thumbnail = (name: string) => screen.getByRole('img', { name }).closest('button')!;
+    expect(within(thumbnail('one.png')).getByText('1 mark')).toBeInTheDocument();
+    expect(within(thumbnail('three.png')).getByText('3 marks')).toBeInTheDocument();
+    expect(within(thumbnail('two.png')).queryByText(/marks?$/)).not.toBeInTheDocument();
+
+    await user.click(thumbnail('three.png'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Live annotation' })).toBeInTheDocument();
+    expect(
+      within(within(dialog).getByRole('list', { name: 'Marks' })).getAllByRole('listitem')
+    ).toHaveLength(3);
+    expect(within(dialog).getByText('#item-2')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(thumbnail('two.png'));
+    const plain = await screen.findByRole('dialog');
+    expect(within(plain).queryByRole('heading', { name: 'Live annotation' })).toBeNull();
+  });
+
   it('renders not found state when report is missing', async () => {
     server.use(
       http.get('/api/v2/reports/:id', () => {

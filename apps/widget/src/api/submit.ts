@@ -224,7 +224,9 @@ export async function fetchWidgetConfig(
     userActivityCapture: UserActivityCapturePolicy;
     screenRecording?: boolean;
     recordingMicrophone?: boolean;
+    liveAnnotation?: boolean;
   };
+  liveAnnotationSelectorAttributes?: string[];
   maxRecordingDurationSeconds?: number;
   recordingQuality?: RecordingQuality;
   theme: string;

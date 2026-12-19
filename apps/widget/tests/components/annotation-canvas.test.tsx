@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
 import { render } from 'preact';
 import { installDom } from '../helpers/dom';
 import { installFabricMock } from '../helpers/fabric-mock';
+import type { PageMark } from '@shared/page-marks';
 
 installFabricMock();
 
@@ -412,7 +413,10 @@ describe('AnnotationCanvas', () => {
       resizeCallback?.();
     }
 
-    async function renderCanvas(onSave: (image: string, annotations: object) => void = () => {}) {
+    async function renderCanvas(
+      onSave: (image: string, annotations: object) => void = () => {},
+      marks?: PageMark[]
+    ) {
       const { AnnotationCanvas } = await import('../../src/annotate/AnnotationCanvas');
       const container = document.createElement('div');
       document.body.appendChild(container);
@@ -423,6 +427,7 @@ describe('AnnotationCanvas', () => {
           onToggleMaximize={() => undefined}
           onSave={onSave}
           onCancel={() => undefined}
+          marks={marks}
         />,
         container
       );
@@ -566,6 +571,54 @@ describe('AnnotationCanvas', () => {
       expect(canvas.viewportTransform).toEqual(zoomedViewport as Vpt);
       expect(onSave).toHaveBeenCalled();
 
+      cleanup();
+    });
+
+    it('shows Live annotation marks as a locked overlay that is not exported', async () => {
+      const onSave = mock((_image: string, _annotations: object) => undefined);
+      const marks: PageMark[] = [
+        { number: 1, rect: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 } },
+        {
+          number: 2,
+          rect: { x: 0.5, y: 0.5, width: 0.2, height: 0.1 },
+          element: { selector: 'button', tag: 'button' },
+        },
+      ];
+      const { container, canvas, cleanup } = await renderCanvas(onSave, marks);
+      const layer = () =>
+        container.querySelector('[data-annotation-mark-layer]') as HTMLElement | null;
+      await waitFor(() => Boolean(layer()?.style.transform), 'Mark overlay not placed');
+
+      // Laid out in screenshot pixels and moved with the view (scene scale 0.5).
+      expect(layer()?.style.width).toBe('1600px');
+      expect(layer()?.style.height).toBe('1200px');
+      expect(layer()?.style.transform).toBe('matrix(0.5, 0, 0, 0.5, 16, 16)');
+      expect(layer()?.className).toContain('pointer-events-none');
+      expect(
+        Array.from(layer()!.querySelectorAll('[data-mark-badge]')).map((badge) => badge.textContent)
+      ).toEqual(['1', '2']);
+      // It is outside the Fabric canvas: not an object that can be selected, moved or deleted.
+      expect(layer()?.closest('.canvas-container')).toBeNull();
+      expect(canvas.getObjects()).toHaveLength(0);
+
+      wheel(canvas, { deltaY: -100, ctrlKey: true, offsetX: 416, offsetY: 316 });
+      const [a, , , d, e, f] = canvas.viewportTransform;
+      expect(layer()?.style.transform).toBe(`matrix(${a * 0.5}, 0, 0, ${d * 0.5}, ${e}, ${f})`);
+
+      const doneButton = Array.from(container.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Done'
+      );
+      doneButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      // The export and the saved JSON hold only what was drawn in the editor.
+      expect(onSave).toHaveBeenCalledWith('data:image/png;base64,stub', { objects: [] });
+      expect(canvas.lastExport).not.toBeNull();
+
+      cleanup();
+    });
+
+    it('shows no mark overlay for a screenshot without marks', async () => {
+      const { container, cleanup } = await renderCanvas();
+      expect(container.querySelector('[data-annotation-mark-layer]')).toBeNull();
       cleanup();
     });
 

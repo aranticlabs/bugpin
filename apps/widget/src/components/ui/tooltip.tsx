@@ -37,6 +37,7 @@ export const Tooltip: FunctionComponent<TooltipProps> = ({
           role="tooltip"
           class={cn(
             'pointer-events-none invisible absolute z-20 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground group-hover/tooltip:visible',
+            content.includes('\n') && 'whitespace-pre',
             align === 'end' ? 'right-0' : 'left-1/2 -translate-x-1/2',
             side === 'top' ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]',
             // Visibility switches at the end of its transition delay, so hover waits before

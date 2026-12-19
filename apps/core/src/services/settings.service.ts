@@ -9,6 +9,8 @@ import { emailService } from './email.service.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { reporterPortalLimitsSchema } from '../utils/reporter-portal-limits.js';
+import { liveAnnotationSelectorAttributesSchema } from '../utils/live-annotation-settings.js';
+import { PAGE_MARK_LIMITS } from '@shared/types';
 import {
   isValidUrl,
   isValidHexColor,
@@ -257,6 +259,17 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
         'INVALID_RECORDING_DURATION'
       );
     }
+  }
+
+  const selectorAttributes = input.screenshot?.liveAnnotationSelectorAttributes;
+  if (
+    selectorAttributes !== undefined &&
+    !liveAnnotationSelectorAttributesSchema.safeParse(selectorAttributes).success
+  ) {
+    return Result.fail(
+      `Live annotation accepts up to ${PAGE_MARK_LIMITS.maxSelectorAttributes} data-* attribute names, each up to ${PAGE_MARK_LIMITS.maxAttributeNameLength} characters`,
+      'INVALID_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES'
+    );
   }
 
   // Validate rateLimitPerMinute if provided
