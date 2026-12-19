@@ -82,6 +82,20 @@ function Choice<T extends string>({
   );
 }
 
+function cleanTranslations(translations: CategoryItem['translations']) {
+  if (!translations) return undefined;
+  const cleaned: CategoryItem['translations'] = {};
+  for (const locale of SUPPORTED_LOCALES) {
+    if (locale === 'en') continue;
+    const label = translations[locale]?.label?.trim();
+    const description = translations[locale]?.description?.trim();
+    if (label || description) {
+      cleaned[locale] = { ...(label && { label }), ...(description && { description }) };
+    }
+  }
+  return Object.keys(cleaned).length ? cleaned : undefined;
+}
+
 export function CategoryDialog({
   initial,
   creating,
@@ -203,7 +217,7 @@ export function CategoryDialog({
           </div>
           <p className="text-xs text-muted-foreground">
             {locked
-              ? 'This preset is locked after the first submission. Duplicate the category to change it.'
+              ? 'Shared categories and categories with submissions keep their preset. Duplicate the category to change it.'
               : 'Changing the preset resets the field and diagnostics settings.'}
           </p>
           <div className="space-y-3">
@@ -266,7 +280,12 @@ export function CategoryDialog({
             disabled={!item.label.trim()}
             onClick={() =>
               onApply(
-                { ...item, label: item.label.trim(), description: item.description.trim() },
+                {
+                  ...item,
+                  label: item.label.trim(),
+                  description: item.description.trim(),
+                  translations: cleanTranslations(item.translations),
+                },
                 makeDefault
               )
             }

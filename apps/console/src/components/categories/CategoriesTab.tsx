@@ -25,6 +25,7 @@ import { CategoriesEditor } from './CategoriesEditor';
 
 interface CategoryBundle {
   categories: CategorySettings;
+  globalCategories?: CategorySettings;
   lockedIds: string[];
   customProjectIds?: string[];
   isCustom?: boolean;
@@ -103,6 +104,7 @@ export function CategoriesTab({ projectId }: { projectId?: string }) {
       <CategoriesEditor
         key={`${projectId}:${readOnly}`}
         saved={data.categories}
+        globalCategories={data.globalCategories}
         lockedIds={data.lockedIds}
         readOnly={readOnly}
         onSave={async (categories) => {

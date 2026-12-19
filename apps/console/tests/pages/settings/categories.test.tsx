@@ -89,3 +89,47 @@ it('copies inherited categories for editing and confirms reversion', async () =>
   await user.click(screen.getByRole('button', { name: 'Use global categories' }));
   await waitFor(() => expect(toggle).not.toBeChecked());
 });
+
+it('re-adds a global category with its shared preset and trims translated fields on save', async () => {
+  const user = userEvent.setup();
+  const globalCategories = defaultCategorySettings();
+  const categories = defaultCategorySettings();
+  categories.categories.pop();
+  const path = '/api/v2/projects/one/categories';
+  let saved: CategorySettings | undefined;
+  const response = () =>
+    HttpResponse.json({
+      categories: saved ?? categories,
+      globalCategories,
+      isCustom: true,
+      lockedIds: ['question'],
+    });
+  server.use(
+    http.get(path, response),
+    http.put(path, async ({ request }) => {
+      saved = (await request.json()) as CategorySettings;
+      return response();
+    })
+  );
+  renderWithProviders(<CategoriesTab projectId="one" />);
+  await user.click(await screen.findByRole('button', { name: 'Add from global' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Question' }));
+  expect(screen.queryByRole('button', { name: 'Add from global' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Edit Question' }));
+  const modal = within(await screen.findByRole('dialog'));
+  expect(modal.getByRole('combobox', { name: 'Form preset' })).toBeDisabled();
+  await user.click(modal.getByRole('combobox', { name: 'Language' }));
+  await user.click(screen.getByRole('option', { name: 'Deutsch' }));
+  await user.type(modal.getByLabelText('Label'), '  Anfrage  ');
+  await user.type(modal.getByLabelText('Short description'), '  ');
+  await user.click(modal.getByRole('combobox', { name: 'Language' }));
+  await user.click(screen.getByRole('option', { name: 'Français' }));
+  await user.type(modal.getByLabelText('Label'), '   ');
+  await user.click(modal.getByRole('button', { name: 'Apply' }));
+  await user.click(screen.getByRole('button', { name: /save changes/i }));
+  await waitFor(() => expect(saved).toBeDefined());
+  expect(saved?.categories[4]).toEqual({
+    ...globalCategories.categories[4],
+    translations: { de: { label: 'Anfrage' } },
+  });
+});

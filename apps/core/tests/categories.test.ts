@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { Hono } from 'hono';
-import { defaultCategorySettings, type CategoryItem, type Project } from '@shared/types';
+import {
+  categoryForm,
+  defaultCategorySettings,
+  type CategoryItem,
+  type Project,
+} from '@shared/types';
 import { getDb } from '../src/database/database';
+import { categoriesRepo } from '../src/database/repositories/categories.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { sessionsRepo } from '../src/database/repositories/sessions.repo';
@@ -240,4 +246,124 @@ it('retains shared IDs across renamed overrides and separates identically named 
     'Support'
   );
   expect((await categoriesService.select(project.id, extra.id, 'portal')).success).toBe(false);
+});
+
+function feedbackQuestion() {
+  const settings = defaultCategorySettings();
+  Object.assign(settings.categories[4]!, { preset: 'feedback', ...categoryForm('feedback') });
+  return settings;
+}
+
+it('keeps one preset across global and custom lists even before the first submission', async () => {
+  const second = await projectsRepo.create({ name: 'Second' });
+  const path = `/projects/${project.id}/categories`;
+  const global = defaultCategorySettings();
+  const changed = feedbackQuestion();
+  expect((await write(path, changed)).status).toBe(409);
+  expect((await write('/settings', { categories: changed })).status).toBe(200);
+  expect((await categoriesService.resolve(second.id)).categories[4]?.preset).toBe('feedback');
+  expect((await write(path, global)).status).toBe(409);
+  changed.categories[4]!.archived = true;
+  expect((await write(path, changed)).status).toBe(200);
+  expect((await categoriesService.getAllForClient()).lockedIds).toContain('question');
+  expect((await write('/settings', { categories: global })).status).toBe(409);
+  expect((await write(path, global)).status).toBe(409);
+  expect((await write(path, undefined, 'DELETE')).status).toBe(200);
+  expect((await write('/settings', { categories: global })).status).toBe(200);
+  expect((await categoriesService.getAllForClient()).lockedIds).not.toContain('question');
+});
+
+it('re-adds a removed inherited ID only with the shared preset, including after deletion and reset', async () => {
+  const second = await projectsRepo.create({ name: 'Second' });
+  const path = `/projects/${project.id}/categories`;
+  const local = defaultCategorySettings();
+  local.categories.pop();
+  expect((await write(path, local)).status).toBe(200);
+  expect((await write(path, feedbackQuestion())).status).toBe(409);
+  const first = Result.unwrap(
+    await reportsService.createManual(
+      { projectId: second.id, title: 'Question', categoryId: 'question' },
+      admin
+    )
+  );
+  expect(first.originalCategoryPreset).toBe('custom');
+  expect(categoriesRepo.lockedPreset('question')).toBe('custom');
+  await reportsRepo.delete(first.id);
+  const bundle = Result.unwrap(await categoriesService.getProjectBundle(project.id));
+  expect(bundle.lockedIds).toContain('question');
+  expect((await write(path, bundle.globalCategories)).status).toBe(200);
+  expect((await write(path, feedbackQuestion())).status).toBe(409);
+  expect((await write(path, undefined, 'DELETE')).status).toBe(200);
+  expect((await write('/settings', { categories: feedbackQuestion() })).status).toBe(409);
+  const next = Result.unwrap(
+    await reportsService.createManual(
+      { projectId: project.id, title: 'More', categoryId: 'question' },
+      admin
+    )
+  );
+  expect(next.originalCategoryPreset).toBe('custom');
+  await expect(reportsRepo.create({ ...next, originalCategoryPreset: 'feedback' })).rejects.toThrow(
+    'preset'
+  );
+  expect((await reportsRepo.find({})).total).toBe(1);
+});
+
+it('rejects divergent stored settings on first intake and prevents reset to a conflicting preset', async () => {
+  const second = await projectsRepo.create({ name: 'Second' });
+  const categories = feedbackQuestion();
+  categories.categories[4]!.public = true;
+  projectsRepo.mutateSettings(project.id, (settings) => ({ ...settings, categories }));
+  expect((await submit('question')).status).toBe(400);
+  expect((await categoriesService.select(project.id, 'question', 'portal')).success).toBe(false);
+  expect((await categoriesService.select(second.id, 'question', 'manual')).success).toBe(false);
+  expect(categoriesRepo.lockedPreset('question')).toBeUndefined();
+  categoriesRepo.lockPreset('question', 'feedback');
+  expect((await categoriesService.select(second.id, 'question', 'manual')).success).toBe(false);
+  expect((await write(`/projects/${project.id}/categories`, undefined, 'DELETE')).status).toBe(409);
+  expect(Result.unwrap(await categoriesService.getProjectBundle(project.id)).isCustom).toBe(true);
+  expect((await write('/settings', { categories })).status).toBe(200);
+  expect((await write(`/projects/${project.id}/categories`, undefined, 'DELETE')).status).toBe(200);
+  expect((await stored('question')).originalCategoryPreset).toBe('feedback');
+});
+
+it('allows project-only preset edits until use and checks the lock on archive and restore', async () => {
+  const local = defaultCategorySettings();
+  const item = { ...local.categories[4]!, id: 'local-question', public: true };
+  local.categories.push(item);
+  const path = `/projects/${project.id}/categories`;
+  expect((await write(path, local)).status).toBe(200);
+  Object.assign(item, { preset: 'feedback', ...categoryForm('feedback') });
+  expect((await write(path, local)).status).toBe(200);
+  expect((await stored(item.id)).originalCategoryPreset).toBe('feedback');
+  item.archived = true;
+  expect((await write(path, local)).status).toBe(200);
+  Object.assign(item, { preset: 'custom', ...categoryForm('custom') });
+  expect((await write(path, local)).status).toBe(409);
+  expect((await write(path, undefined, 'DELETE')).status).toBe(200);
+  item.archived = false;
+  expect((await write(path, local)).status).toBe(409);
+  Object.assign(item, { preset: 'feedback', ...categoryForm('feedback') });
+  expect((await write(path, local)).status).toBe(200);
+});
+
+it('keeps legacy intake uncategorized when the bug preset conflicts with the stored lock', async () => {
+  categoriesRepo.lockPreset('bug-report', 'custom');
+  expect((await submit('bug-report')).status).toBe(400);
+  const legacy = await stored();
+  expect(legacy.categoryId).toBeUndefined();
+  expect(legacy.originalCategoryPreset).toBeUndefined();
+  expect(categoriesRepo.lockedPreset('bug-report')).toBe('custom');
+});
+
+it('preserves the shared preset across two custom lists after global removal', async () => {
+  const second = await projectsRepo.create({ name: 'Second' });
+  const local = defaultCategorySettings();
+  Result.unwrap(await categoriesService.saveProject(project.id, local));
+  Result.unwrap(await categoriesService.saveProject(second.id, local));
+  local.categories.pop();
+  Result.unwrap(await settingsService.update({ categories: local }));
+  const path = `/projects/${project.id}/categories`;
+  expect((await write(path, feedbackQuestion())).status).toBe(409);
+  await projectsRepo.delete(second.id);
+  expect((await write(path, feedbackQuestion())).status).toBe(409);
 });

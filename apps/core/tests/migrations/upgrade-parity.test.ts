@@ -508,3 +508,31 @@ it('accepts ownership and moderation history with a nullable staff author', asyn
     )
   ).toThrow();
 });
+
+it('does not accept category columns as proof of the workflow schema', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  const name = '022_custom_workflow_fields.sql';
+  db.run('DELETE FROM migrations WHERE name = ?', [name]);
+  db.exec('ALTER TABLE reports RENAME COLUMN priority TO unexpected_priority');
+  const before = schema(db);
+  expect(() => new MigrationRunner(db, config.migrationsDir).run()).toThrow();
+  expect(db.query('SELECT name FROM migrations WHERE name = ?').get(name)).toBeNull();
+  expect(schema(db)).toEqual(before);
+});
+
+it('rejects an incomplete preset lock table when recording category support', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  const name = '026_report_categories.sql';
+  db.run('DELETE FROM migrations WHERE name = ?', [name]);
+  db.exec(
+    'DROP TABLE category_preset_locks; CREATE TABLE category_preset_locks (id TEXT, preset TEXT)'
+  );
+  expect(() => new MigrationRunner(db, config.migrationsDir).run()).toThrow('expected schema');
+  expect(db.query('SELECT name FROM migrations WHERE name = ?').get(name)).toBeNull();
+});

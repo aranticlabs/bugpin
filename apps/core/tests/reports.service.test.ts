@@ -9,6 +9,7 @@ import { getDb } from '../src/database/database';
 import { openPortalDatabase } from './portal/helpers';
 import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { categoriesRepo } from '../src/database/repositories/categories.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { filesRepo } from '../src/database/repositories/files.repo';
 import { registerEEHooks, resetEEHooks } from '../src/utils/ee-hooks';
@@ -92,6 +93,7 @@ const baseReport: Report = {
 const originalOwnershipRepo = { ...reporterOwnershipRepo };
 const originalInsertHistory = reportHistoryRepo.insert;
 const originalReportsRepo = { ...reportsRepo };
+const originalCategoriesRepo = { ...categoriesRepo };
 const originalProjectsRepo = { ...projectsRepo };
 const originalFilesRepo = { ...filesRepo };
 const originalNotificationsService = { ...notificationsService };
@@ -147,6 +149,8 @@ beforeEach(() => {
     warningCalls.push({ message, context });
   };
 
+  categoriesRepo.lockedPreset = () => undefined;
+  categoriesRepo.presetConstraints = () => [];
   projectsRepo.findByApiKey = async () => projectByApiKey;
   projectsRepo.findById = async () => baseProject;
   projectsRepo.findAll = async () => [baseProject];
@@ -249,6 +253,7 @@ afterEach(() => {
   Object.assign(reporterOwnershipRepo, originalOwnershipRepo);
   reportHistoryRepo.insert = originalInsertHistory;
   Object.assign(reportsRepo, originalReportsRepo);
+  Object.assign(categoriesRepo, originalCategoriesRepo);
   Object.assign(projectsRepo, originalProjectsRepo);
   Object.assign(filesRepo, originalFilesRepo);
   Object.assign(notificationsService, originalNotificationsService);

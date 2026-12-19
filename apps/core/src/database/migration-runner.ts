@@ -62,20 +62,42 @@ function schemaMatches(db: Database, sql: string): boolean {
     });
 }
 
+const CATEGORY_COLUMNS = [
+  'category_id',
+  'original_category_id',
+  'original_category_label',
+  'original_category_preset',
+];
+
+// SQLite appends ALTER TABLE additions immediately before the closing parenthesis.
+const REPORTS_CATEGORY_SCHEMA = REPORTS_SCHEMA.trim().replace(
+  /\);$/,
+  `, ${CATEGORY_COLUMNS.map((column) => column + ' TEXT').join(', ')});`
+);
+
 function hasCategorySchema(db: Database): boolean {
+  const locks = db
+    .query<{ matched: number }, []>(
+      `SELECT count(*) AS matched FROM pragma_table_info('category_preset_locks')
+     WHERE type = 'TEXT' AND "notnull" = 1
+       AND ((name = 'id' AND pk = 1) OR (name = 'preset' AND pk = 0))`
+    )
+    .get();
   return (
-    hasObjects(db, ['category_preset_locks']) &&
-    [
-      'category_id',
-      'original_category_id',
-      'original_category_label',
-      'original_category_preset',
-    ].every((column) => hasColumn(db, 'reports', column))
+    locks?.matched === 2 &&
+    CATEGORY_COLUMNS.every((column) =>
+      db
+        .query(
+          `SELECT 1 FROM pragma_table_info('reports')
+        WHERE name = ? AND type = 'TEXT' AND "notnull" = 0 AND dflt_value IS NULL`
+        )
+        .get(column)
+    )
   );
 }
 
 function hasWorkflowSchema(db: Database): boolean {
-  return schemaMatches(db, REPORTS_SCHEMA) || hasCategorySchema(db);
+  return schemaMatches(db, REPORTS_SCHEMA) || schemaMatches(db, REPORTS_CATEGORY_SCHEMA);
 }
 
 function copyColumns(db: Database, table: string): Record<string, string> {

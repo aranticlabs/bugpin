@@ -242,7 +242,7 @@ export const portalReportsRepo = {
         input.status,
       ]
     );
-    categoriesRepo.lockPreset(input.originalCategoryId);
+    categoriesRepo.lockPreset(input.originalCategoryId, input.originalCategoryPreset);
   },
 
   projects(scope: PortalScope): ProjectRow[] {

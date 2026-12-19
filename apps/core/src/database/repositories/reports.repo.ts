@@ -440,7 +440,7 @@ export const reportsRepo = {
         ]
       );
 
-      categoriesRepo.lockPreset(data.originalCategoryId);
+      categoriesRepo.lockPreset(data.originalCategoryId, data.originalCategoryPreset);
     })();
     const report = await this.findById(id);
     if (!report) {

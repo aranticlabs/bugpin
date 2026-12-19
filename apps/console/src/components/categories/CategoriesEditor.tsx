@@ -17,6 +17,12 @@ import {
 } from '../ui/alert-dialog';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu';
 import { SettingsCard } from '../ui/settings-card';
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard';
 import { CategoryDialog, CategoryIcon, presetLabels } from './CategoryDialog';
@@ -30,11 +36,13 @@ function newId(label: string) {
 
 export function CategoriesEditor({
   saved,
+  globalCategories,
   lockedIds,
   readOnly,
   onSave,
 }: {
   saved: CategorySettings;
+  globalCategories?: CategorySettings;
   lockedIds: string[];
   readOnly: boolean;
   onSave: (categories: CategorySettings) => Promise<void>;
@@ -43,6 +51,8 @@ export function CategoriesEditor({
   const [deleting, setDeleting] = useState<CategoryItem>();
   const [editor, setEditor] = useState<CategoryItem>();
   const draft = edits ?? saved;
+  const currentIds = new Set(draft.categories.map((item) => item.id));
+  const missing = globalCategories?.categories.filter((item) => !currentIds.has(item.id));
   const change = (categories: CategoryItem[], defaultCategoryId = draft.defaultCategoryId) =>
     setEdits({ categories, defaultCategoryId });
   const apply = (item: CategoryItem, makeDefault: boolean) => {
@@ -88,25 +98,48 @@ export function CategoriesEditor({
         description="Public categories appear in the widget and Reporter Portal, with the default first. The team can also use internal categories."
         action={
           !readOnly && (
-            <Button
-              size="sm"
-              onClick={() =>
-                setEditor({
-                  id: '',
-                  label: '',
-                  description: '',
-                  preset: 'custom',
-                  destination: 'reports',
-                  icon: 'tag',
-                  color: 'sky',
-                  public: false,
-                  ...categoryForm('custom'),
-                })
-              }
-            >
-              <Plus className="mr-1 size-4" />
-              Add Category
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {missing && missing.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant="outline">
+                      Add from global
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {missing.map((item) => (
+                      <DropdownMenuItem
+                        key={item.id}
+                        onSelect={() => change([...draft.categories, item])}
+                      >
+                        <CategoryIcon item={item} />
+                        {item.label}
+                        {item.archived && ' (archived)'}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <Button
+                size="sm"
+                onClick={() =>
+                  setEditor({
+                    id: '',
+                    label: '',
+                    description: '',
+                    preset: 'custom',
+                    destination: 'reports',
+                    icon: 'tag',
+                    color: 'sky',
+                    public: false,
+                    ...categoryForm('custom'),
+                  })
+                }
+              >
+                <Plus className="mr-1 size-4" />
+                Add Category
+              </Button>
+            </div>
           )
         }
       >
