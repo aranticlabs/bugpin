@@ -508,7 +508,7 @@ it('accepts title-only legacy clients without inventing fields required by a new
       headers: { 'x-api-key': project.apiKey, 'content-type': 'application/json' },
       body: JSON.stringify({ title: 'Legacy report', ...values }),
     });
-  for (const rating of [undefined, 4]) {
+  for (const rating of [undefined, 4] as const) {
     const response = await send({ rating });
     expect(response.status).toBe(201);
     const { reportId } = (await response.json()) as { reportId: string };
