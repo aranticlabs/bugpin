@@ -116,6 +116,7 @@ export interface UserPreferences {
   editorLocale?: LocaleCode;
   dismissedUpdateVersion?: string | null;
   dismissedWidgetWarningId?: string | null;
+  dashboardView?: 'reports' | 'feedback';
   /** Achievements the user has already been told about, so each unlock is announced once */
   seenAchievements?: AchievementId[];
   /** Written only through the gamification endpoint; counts only while the workspace lets users opt out */
@@ -1194,14 +1195,14 @@ export interface ReportHistoryEntry {
 
 // Dashboard
 
-export const DASHBOARD_RANGES = [7, 30, 90] as const;
+export const DASHBOARD_RANGES = [7, 30, 90, '12m', 'all', 'custom'] as const;
 export type DashboardRange = (typeof DASHBOARD_RANGES)[number];
 
 export interface DashboardKpi {
   value: number | null;
   /** The same measure for the period before, for the trend badge */
   previous: number | null;
-  /** One value per day for the last 14 days, oldest first */
+  /** One value per chart interval, oldest first */
   series: (number | null)[];
 }
 
@@ -1241,7 +1242,15 @@ export interface DashboardActivityItem extends ReportHistoryEntry {
   actor: DashboardActivityActor;
 }
 
+export interface DashboardPeriod {
+  start: string;
+  end: string;
+  previousStart: string | null;
+  interval: 'day' | 'week' | 'month' | 'year';
+}
+
 export interface DashboardOverview {
+  period: DashboardPeriod;
   kpis: {
     backlog: DashboardKpi;
     created: DashboardKpi;

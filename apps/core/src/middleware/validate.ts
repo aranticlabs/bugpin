@@ -549,6 +549,23 @@ const boardMoveShape = {
     .optional(),
 };
 
+const dashboardQuery = z
+  .object({
+    projectId: z.string().min(1).max(100).optional(),
+    range: z
+      .union([z.enum(['12m', 'all', 'custom']), z.coerce.number()])
+      .pipe(z.literal(DASHBOARD_RANGES))
+      .default(30),
+    timeZone: z.string().max(100).optional(),
+    start: z.iso.date().optional(),
+    end: z.iso.date().optional(),
+  })
+  .refine(
+    ({ range, start, end }) =>
+      range !== 'custom' || (!!start && !!end && start <= end && start >= '0001-01-01'),
+    'Select a valid date range'
+  );
+
 export const schemas = {
   updateWorkflowLayout: z
     .object({
@@ -582,6 +599,7 @@ export const schemas = {
 
   // Report filter query
   reportFilter: z.object({
+    dashboard: z.literal('true').optional(),
     categoryId: submissionFields.categoryId,
     reporterActivity: z.literal('new').optional(),
     channel: workflowIdSchema.optional(),
@@ -793,6 +811,7 @@ export const schemas = {
       editorLocale: z.enum(localeEnumValues).optional(),
       dismissedUpdateVersion: z.string().max(100).nullable().optional(),
       dismissedWidgetWarningId: z.string().max(200).nullable().optional(),
+      dashboardView: z.enum(['reports', 'feedback']).optional(),
       seenAchievements: z.array(z.enum(ACHIEVEMENT_IDS)).max(ACHIEVEMENT_IDS.length).optional(),
     })
     .strict(),
@@ -1052,10 +1071,29 @@ export const schemas = {
 
   apiAccess: z.object({ enabled: z.boolean() }),
 
-  dashboardOverview: z.object({
+  dashboardOverview: dashboardQuery,
+  feedbackOverview: dashboardQuery.safeExtend({
+    categoryId: z.string().min(1).max(100).optional(),
+    source: z.enum(['widget', 'manual', 'portal']).optional(),
+    invitation: z.enum(['prompted', 'voluntary']).optional(),
+    promptId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
+    promptProjectId: z.string().min(1).max(100).optional(),
+  }),
+  feedbackSubmissions: z.object({
     projectId: z.string().min(1).max(100).optional(),
-    range: z.coerce.number().pipe(z.literal(DASHBOARD_RANGES)).optional().default(30),
-    timeZone: z.string().max(100).optional(),
+    tab: z.enum(['feedback', 'ratings', 'features']).default('feedback'),
+    page: z.coerce.number().int().min(1).max(10000000).default(1),
+    includePromoted: z
+      .enum(['true', 'false'])
+      .transform((v) => v === 'true')
+      .default(false),
+    onlyNew: z
+      .enum(['true', 'false'])
+      .transform((v) => v === 'true')
+      .default(false),
   }),
 
   dashboardTeam: z.object({

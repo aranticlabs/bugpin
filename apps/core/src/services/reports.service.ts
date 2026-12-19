@@ -35,6 +35,7 @@ import { resolveSubmitLocale } from '../utils/locale.js';
 import { normalizeEmail } from '../utils/email-normalize.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
+import { dashboardProjects } from './dashboard-projects.js';
 import { checkProjectLicense } from '../utils/project-license.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { notificationsService } from './notifications.service.js';
@@ -1189,11 +1190,15 @@ export const reportsService = {
   /**
    * List reports with filtering and pagination
    */
-  async list(filter: ReportFilter): Promise<Result<PaginatedResponse<Report>>> {
+  async list(
+    filter: ReportFilter & { dashboard?: boolean }
+  ): Promise<Result<PaginatedResponse<Report>>> {
     let result: Awaited<ReturnType<typeof reportsRepo.find>>;
     try {
+      const projects = filter.dashboard ? await dashboardProjects(filter.projectId) : undefined;
+      if (projects && !projects.success) return projects;
       result = await reportsRepo.find(
-        filter,
+        projects ? { ...filter, projectIds: projects.value.map((project) => project.id) } : filter,
         await workflowSortOrder(filter.projectId),
         filter.statusCategory ? await workflowService.getProjectScope() : undefined
       );

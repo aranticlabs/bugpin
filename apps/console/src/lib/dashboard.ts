@@ -1,4 +1,4 @@
-import type { GamificationProgress } from '@shared/types';
+import type { DashboardPeriod, DashboardRange, GamificationProgress } from '@shared/types';
 
 /** Where the report page's back link leads when a report is opened from the dashboard */
 export const DASHBOARD_ORIGIN = { path: '/', label: 'Dashboard' };
@@ -59,4 +59,21 @@ export function levelProgressPercent(game: GamificationProgress): number {
 
 export function unlockedCount(game: GamificationProgress): number {
   return game.achievements.filter((item) => item.unlockedAt).length;
+}
+
+export function intervalLabel(date: string, interval: DashboardPeriod['interval']) {
+  if (interval === 'year') return date.slice(0, 4);
+  if (interval === 'month')
+    return new Date(date + 'T12:00:00').toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    });
+  return formatDay(date);
+}
+
+export function rangeLabel(range: DashboardRange) {
+  if (range === '12m') return 'Last 12 months';
+  if (range === 'all') return 'All time';
+  if (range === 'custom') return 'Custom dates';
+  return `Last ${range} days`;
 }

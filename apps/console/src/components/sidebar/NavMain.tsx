@@ -16,6 +16,8 @@ import {
   LayoutDashboard,
   UserCheck,
 } from 'lucide-react';
+import { FeedbackLink } from './FeedbackLink';
+import { useFeedbackCount } from '../../hooks/useFeedbackReview';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { Badge } from '../ui/badge';
@@ -161,6 +163,7 @@ export function NavMain() {
   const [pinnedOpen, setPinnedOpen] = usePinnedProjectsOpen();
   const [recentShown, setRecentShown] = useState(RECENT_PAGE_SIZE);
 
+  const { data: feedbackCount } = useFeedbackCount(undefined, canLoadData);
   const { data: activityCount } = useQuery({
     queryKey: ['reporter-activity-count'],
     queryFn: async () =>
@@ -281,6 +284,7 @@ export function NavMain() {
             </SidebarMenuButton>
             <CountBadge count={reportStats?.total} />
           </SidebarMenuItem>
+          <FeedbackLink count={feedbackCount} onNavigate={closeSidebarOnMobile} />
           <Collapsible asChild open={pinnedOpen} onOpenChange={setPinnedOpen}>
             <SidebarMenuItem>
               <SidebarMenuButton

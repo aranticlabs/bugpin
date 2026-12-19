@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { feedbackDashboardService } from '../../services/feedback-dashboard.service.js';
 import { dashboardService } from '../../services/dashboard.service.js';
 import { gamificationService } from '../../services/gamification.service.js';
 import { authMiddleware } from '../../middleware/auth.js';
@@ -26,6 +27,30 @@ dashboard.get('/overview', validate({ query: schemas.dashboardOverview }), async
     );
   }
   return c.json({ success: true, overview: result.value });
+});
+
+dashboard.get('/feedback', validate({ query: schemas.feedbackOverview }), async (c) => {
+  const result = await feedbackDashboardService.overview(
+    validatedQuery(c, schemas.feedbackOverview)
+  );
+  if (!result.success)
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
+  return c.json({ success: true, overview: result.value });
+});
+
+dashboard.get('/submissions', validate({ query: schemas.feedbackSubmissions }), async (c) => {
+  const result = await feedbackDashboardService.submissions(
+    validatedQuery(c, schemas.feedbackSubmissions)
+  );
+  if (!result.success)
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
+  return c.json({ success: true, submissions: result.value });
 });
 
 dashboard.get('/me', validate({ query: schemas.dashboardPersonal }), async (c) => {

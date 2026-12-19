@@ -32,6 +32,7 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
   const query = c.req.query();
 
   const filter = {
+    ...(query.dashboard === 'true' ? { dashboard: true } : {}),
     projectId: query.projectId,
     categoryId: query.categoryId,
     reporterId: query.reporterId,
@@ -53,7 +54,10 @@ reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
   const result = await reportsService.list(filter);
 
   if (!result.success) {
-    return c.json({ success: false, error: result.code, message: result.error }, 400);
+    return c.json(
+      { success: false, error: result.code, message: result.error },
+      errorStatus(result.code)
+    );
   }
 
   return c.json({
