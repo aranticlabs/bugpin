@@ -375,6 +375,7 @@ export interface WidgetLauncherButtonSettings {
   buttonSizeUnit?: 'px' | 'rem';
   theme?: 'auto' | 'light' | 'dark';
   enableHoverScaleEffect?: boolean;
+  enableQuickActions?: boolean;
   tooltipEnabled?: boolean;
   tooltipText?: LocalizedString | null;
   // Colors
@@ -835,6 +836,7 @@ export interface GlobalWidgetLauncherButtonSettings {
   buttonSizeUnit: 'px' | 'rem';
   theme: 'auto' | 'light' | 'dark';
   enableHoverScaleEffect: boolean;
+  enableQuickActions: boolean;
   tooltipEnabled: boolean;
   tooltipText: LocalizedString | null;
   lightButtonColor: string;

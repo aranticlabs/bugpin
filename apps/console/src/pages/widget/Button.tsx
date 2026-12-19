@@ -49,6 +49,7 @@ const buttonSettingsSchema = z.object({
   buttonSizeUnit: z.enum(['px', 'rem']),
   theme: z.enum(['auto', 'light', 'dark']),
   enableHoverScaleEffect: z.boolean(),
+  enableQuickActions: z.boolean(),
   tooltipEnabled: z.boolean(),
   tooltipText: z.union([z.null(), localizedStringSchema]),
   lightButtonColor: z.string(),
@@ -91,6 +92,7 @@ const DEFAULT_GENERAL_SETTINGS: Omit<ButtonSettingsFormValues, ColorKey> = {
   buttonSizeUnit: 'px',
   theme: 'auto',
   enableHoverScaleEffect: true,
+  enableQuickActions: false,
   tooltipEnabled: true,
   tooltipText: null,
 };
