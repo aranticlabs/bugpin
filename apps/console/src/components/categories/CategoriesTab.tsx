@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import type { CategorySettings } from '@shared/categories';
+import type { CategoryItem, CategorySettings } from '@shared/categories';
 import { api } from '../../api/client';
 import { useUpdateSettings } from '../../hooks/useSettings';
 import { apiErrorMessage } from '../../lib/apiError';
@@ -25,6 +25,7 @@ import { CategoriesEditor } from './CategoriesEditor';
 
 interface CategoryBundle {
   categories: CategorySettings;
+  builtinCategories?: CategoryItem[];
   globalCategories?: CategorySettings;
   lockedIds: string[];
   customProjectIds?: string[];
@@ -104,6 +105,7 @@ export function CategoriesTab({ projectId }: { projectId?: string }) {
       <CategoriesEditor
         key={`${projectId}:${readOnly}`}
         saved={data.categories}
+        builtinCategories={data.builtinCategories}
         globalCategories={data.globalCategories}
         lockedIds={data.lockedIds}
         readOnly={readOnly}

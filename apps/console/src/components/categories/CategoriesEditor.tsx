@@ -36,12 +36,14 @@ function newId(label: string) {
 
 export function CategoriesEditor({
   saved,
+  builtinCategories,
   globalCategories,
   lockedIds,
   readOnly,
   onSave,
 }: {
   saved: CategorySettings;
+  builtinCategories?: CategoryItem[];
   globalCategories?: CategorySettings;
   lockedIds: string[];
   readOnly: boolean;
@@ -52,7 +54,9 @@ export function CategoriesEditor({
   const [editor, setEditor] = useState<CategoryItem>();
   const draft = edits ?? saved;
   const currentIds = new Set(draft.categories.map((item) => item.id));
-  const missing = globalCategories?.categories.filter((item) => !currentIds.has(item.id));
+  const missing = (globalCategories?.categories ?? builtinCategories)?.filter(
+    (item) => !currentIds.has(item.id)
+  );
   const change = (categories: CategoryItem[], defaultCategoryId = draft.defaultCategoryId) =>
     setEdits({ categories, defaultCategoryId });
   const apply = (item: CategoryItem, makeDefault: boolean) => {
@@ -103,7 +107,7 @@ export function CategoriesEditor({
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button size="sm" variant="outline">
-                      Add from global
+                      {globalCategories ? 'Add from global' : 'Add from defaults'}
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
