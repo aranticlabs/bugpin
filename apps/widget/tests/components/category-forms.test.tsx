@@ -210,7 +210,7 @@ it('recovers a stale selection explicitly with the original ID and no automatic 
     recoverUntil: Date.now() + 86400000,
   });
   try {
-    await mount([feedback]);
+    await mount([{ ...feedback, diagnostics: true }]);
     open();
     await flush();
     expect(root.querySelector('#category-title')?.textContent).toBe(categoryFormText.en.review);
@@ -221,6 +221,7 @@ it('recovers a stale selection explicitly with the original ID and no automatic 
     button(categoryFormText.en.sendFeedback).click();
     await flush();
     expect(submitReport.mock.calls[0][0]).toMatchObject({
+      metadata: undefined,
       submissionId: 'original-id',
       description: 'Original message',
       categoryId: feedback.id,
@@ -287,5 +288,128 @@ it('accepts a direct API call immediately after initialization and rejects a pri
     render(null, widget);
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+it('links validation errors to the affected controls and announces missing media on submit', async () => {
+  await mount([
+    {
+      ...rating,
+      fields: { ...rating.fields, description: 'required', media: 'required', name: 'required' },
+    },
+  ]);
+  open();
+  await flush();
+  expect(root.textContent).toContain(categoryFormText.en.mediaRequired);
+  expect(root.querySelector('[role=alert]')).toBeNull();
+  button(categoryFormText.en.sendRating).click();
+  await flush();
+  for (const selector of ['input[type=radio]', '#bugpin-description', '#bugpin-name']) {
+    const control = root.querySelector(selector);
+    expect(control?.getAttribute('aria-invalid')).toBe('true');
+    const id = control?.getAttribute('aria-describedby');
+    expect(document.getElementById(id ?? '')?.textContent).toBe(categoryFormText.en.required);
+  }
+  expect(
+    Array.from(root.querySelectorAll('[role=alert]')).some(
+      (el) => el.textContent === categoryFormText.en.mediaRequired
+    )
+  ).toBe(true);
+});
+
+it('reloads changed online forms, preserves the submission ID and waits for explicit selection and resend', async () => {
+  const { CategoryChangedError } = await import('../../src/api/submit');
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json({
+      success: true,
+      config: {
+        categories: [{ ...feature, destination: 'feedback' }],
+        features: { userActivityCapture: 'disabled' },
+      },
+    })) as unknown as typeof fetch;
+  try {
+    config.portalUrl = 'https://portal.example.org';
+    await mount([feature]);
+    open();
+    await flush();
+    const title = root.querySelector<HTMLInputElement>('#bugpin-title-input')!;
+    title.value = 'Better search';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    submitReport.mockRejectedValueOnce(new CategoryChangedError('stale destination'));
+    button(categoryFormText.en.sendRequest).click();
+    await flush();
+    expect(submitReport).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain(categoryFormText.en.changed);
+    expect(root.textContent).not.toContain('stale destination');
+    expect(root.querySelector('[aria-current=true]')?.textContent).toContain(
+      categoryFormText.en.current
+    );
+    expect(root.textContent).toContain(categoryFormText.en.destinationFeedback);
+    button(feature.label).click();
+    await flush();
+    expect(submitReport).toHaveBeenCalledTimes(1);
+    expect(root.querySelector<HTMLInputElement>('#bugpin-title-input')?.value).toBe(
+      'Better search'
+    );
+    submitReport.mockResolvedValueOnce({ success: true, queued: false });
+    button(categoryFormText.en.sendRequest).click();
+    await flush();
+    expect(submitReport.mock.calls[0][0].expectedDestination).toBe('reports');
+    expect(submitReport.mock.calls[1][0]).toMatchObject({
+      submissionId: submitReport.mock.calls[0][0].submissionId,
+      expectedDestination: 'feedback',
+      title: 'Better search',
+    });
+    expect(root.textContent).toContain(categoryFormText.en.requestSent);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+it('loads the direct category draft even after a separate general draft was cleared', async () => {
+  const { draftStorage } = await import('../../src/storage/draft-storage');
+  const fields = {
+    title: 'Specific draft',
+    description: '',
+    priority: 'medium',
+    reporterName: '',
+    reporterEmail: '',
+    categoryId: feature.id,
+    expectedDestination: feature.destination,
+    submissionId: 'direct-id',
+  };
+  await draftStorage.save(
+    config.apiKey,
+    { ...fields, categoryId: bug.id, title: 'General draft' },
+    'details',
+    []
+  );
+  await draftStorage.save(config.apiKey + ':' + feature.id, fields, 'details', [
+    {
+      id: 'attachment',
+      timestamp: new Date(),
+      annotated: false,
+      dataUrl: 'data:image/png;base64,QQ==',
+      mimeType: 'image/png',
+    },
+  ]);
+  await draftStorage.clear(config.apiKey);
+  await mount();
+  open(feature.id);
+  await flush();
+  expect(root.querySelector<HTMLInputElement>('#bugpin-title-input')?.value).toBe('Specific draft');
+  button(categoryFormText.en.sendRequest).click();
+  await flush();
+  expect(submitReport.mock.calls[0][0].submissionId).toBe('direct-id');
+  expect(submitReport.mock.calls[0][0].media).toHaveLength(1);
+});
+
+it('uses a distinct confirmation for each preset in every locale', async () => {
+  const { submissionSuccess } = await import('../../src/lib/category-form');
+  for (const locale of SUPPORTED_LOCALES) {
+    setLocale(locale);
+    expect(new Set(categories.map((item) => submissionSuccess(item.preset))).size).toBe(5);
   }
 });
