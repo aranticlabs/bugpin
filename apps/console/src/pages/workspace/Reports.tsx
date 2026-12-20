@@ -213,7 +213,7 @@ function ReportTitleLink({
       to={`/reports/${reportId}`}
       state={state}
       onClick={(event) => event.stopPropagation()}
-      className="block rounded-sm font-medium hover:underline focus-visible:focus-ring"
+      className="min-w-0 rounded-sm font-medium wrap-anywhere hover:underline focus-visible:focus-ring"
     >
       <ReporterActivityIndicator active={active} />
       {title}
@@ -1205,13 +1205,15 @@ export function Reports({
                         />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <ReportTitleLink
-                          reportId={report.id}
-                          title={report.title}
-                          active={report.hasNewReporterActivity}
-                          state={reportOrigin}
-                        />
-                        <ReportCategoryBadge {...report} />
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                          <ReportTitleLink
+                            reportId={report.id}
+                            title={report.title}
+                            active={report.hasNewReporterActivity}
+                            state={reportOrigin}
+                          />
+                          <ReportCategoryBadge {...report} />
+                        </div>
                         {report.licenseLocked && (
                           <p className="text-xs text-muted-foreground">Read-only · License limit</p>
                         )}
@@ -1353,13 +1355,15 @@ export function Reports({
                         />
                       </TableCell>
                       <TableCell className="w-[45%] min-w-48 max-w-0">
-                        <ReportTitleLink
-                          reportId={report.id}
-                          title={report.title}
-                          active={report.hasNewReporterActivity}
-                          state={reportOrigin}
-                        />
-                        <ReportCategoryBadge {...report} />
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                          <ReportTitleLink
+                            reportId={report.id}
+                            title={report.title}
+                            active={report.hasNewReporterActivity}
+                            state={reportOrigin}
+                          />
+                          <ReportCategoryBadge {...report} />
+                        </div>
                         {report.licenseLocked && (
                           <p className="text-xs text-muted-foreground">Read-only · License limit</p>
                         )}

@@ -286,7 +286,7 @@ function BoardCardContent({ report, showProject }: { report: Report; showProject
         <ReporterActivityIndicator active={report.hasNewReporterActivity} />
         {report.title}
       </p>
-      <ReportCategoryBadge {...report} />
+      <ReportCategoryBadge {...report} className="self-start" />
       {report.licenseLocked && (
         <p className="text-xs text-muted-foreground">Read-only · License limit</p>
       )}
