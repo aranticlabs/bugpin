@@ -15,8 +15,8 @@ BUGPIN_TAG ?= latest
         image build-prod prod deploy-prod logs-prod down-prod \
         typecheck typecheck-core typecheck-console typecheck-widget typecheck-shared typecheck-tests \
         test test-core test-console test-widget test-portal test-packages test-tools test-widget-touch knip format \
-        seed-all seed-projects seed-user seed-reports \
-        seed-clean-all seed-clean-projects seed-clean-user seed-clean-reports \
+        seed-all seed-projects seed-user seed-reports seed-feedback \
+        seed-clean-all seed-clean-projects seed-clean-user seed-clean-reports seed-clean-feedback \
         clean clean-db clean-uploads clean-data clean-deps clean-all clean-purge \
         version-check bump-version bump-patch bump-minor bump-major \
         release release-widget finalize-widget retag
@@ -157,14 +157,14 @@ SEED_CONTAINER_RUNNING = $(shell docker ps -q --filter name=^$(SEED_CONTAINER)$$
 # The image holds a build-time copy of scripts/seed, so the current one is copied in before each run.
 SEED = $(if $(SEED_CONTAINER_RUNNING),docker exec $(SEED_CONTAINER) mkdir -p /app/scripts/seed && docker cp -q scripts/seed/. $(SEED_CONTAINER):/app/scripts/seed/ && docker exec $(SEED_CONTAINER) bun scripts/seed/seed.ts,bun scripts/seed/seed.ts)
 
-seed-projects seed-user seed-reports seed-clean-all seed-clean-projects seed-clean-user seed-clean-reports: scripts/seed/seed.ts
+seed-projects seed-user seed-reports seed-feedback seed-clean-all seed-clean-projects seed-clean-user seed-clean-reports seed-clean-feedback: scripts/seed/seed.ts
 
 scripts/seed/seed.ts:
 	@echo "Seed commands require the local scripts/seed/seed.ts helper, which is excluded from Git." >&2
 	@exit 1
 
 seed-all:
-	@$(MAKE) seed-projects seed-user seed-reports
+	@$(MAKE) seed-projects seed-user seed-reports seed-feedback
 
 seed-projects:
 	@$(SEED) projects
@@ -174,6 +174,9 @@ seed-user:
 
 seed-reports:
 	@$(SEED) reports
+
+seed-feedback:
+	@$(SEED) feedback
 
 seed-clean-all:
 	@$(SEED) clean-all
@@ -186,6 +189,9 @@ seed-clean-user:
 
 seed-clean-reports:
 	@$(SEED) clean-reports
+
+seed-clean-feedback:
+	@$(SEED) clean-feedback
 
 # ==============================================================================
 # Clean
@@ -430,10 +436,12 @@ help:
 	row 'make knip' 'Find unused code and dependencies'; \
 	row 'make format' 'Format with Prettier'; \
 	section 'Seed data'; \
-	row 'make seed-all' 'Seed projects, users, and reports'; \
+	row 'make seed-all' 'Seed projects, users, reports, and feedback'; \
 	row 'make seed-projects|seed-user|seed-reports' 'Seed one kind'; \
+	row 'make seed-feedback' 'Seed feedback and ratings only'; \
 	row 'make seed-clean-all' 'Remove all seeded data'; \
 	row 'make seed-clean-projects|user|reports' 'Remove one kind of seeded data'; \
+	row 'make seed-clean-feedback' 'Remove seeded feedback and ratings only'; \
 	section 'Clean'; \
 	row 'make clean' 'Remove build output'; \
 	row 'make clean-db' 'Remove the SQLite database files'; \
