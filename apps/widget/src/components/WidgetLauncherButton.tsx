@@ -1,3 +1,5 @@
+import { localizeCategory, type CategoryItem } from '@shared/categories';
+import { launcherFormLabel } from '@shared/launcher-forms';
 import { FileText, Image, MousePointerClick, Video, X } from 'lucide-preact';
 import type { ComponentChildren, FunctionComponent, JSX, RefObject } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
@@ -5,12 +7,14 @@ import { Icon } from './Icon.js';
 import { cn } from '../lib/utils';
 import { useEffectiveTheme } from '../hooks/use-effective-theme.js';
 import { useLocale } from '../hooks/use-locale.js';
-import { getLocale, t } from '../i18n/index.js';
+import { t } from '../i18n/index.js';
 import { resolveLauncherText } from '../i18n/resolve-launcher-text.js';
 import type { LauncherTextBundle } from '../config.js';
 import { computeTooltipShift, LAUNCHER_TOOLTIP_DELAY_MS } from '@shared/tooltip-position.js';
 
 interface WidgetLauncherButtonProps {
+  categories?: CategoryItem[];
+  onCategory?: (id: string) => void;
   invitation?: ComponentChildren;
   position: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
   buttonText: LauncherTextBundle;
@@ -82,13 +86,15 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
   tooltipText,
   hasPendingRecording = false,
   launcherRef,
+  categories,
+  onCategory,
   enableQuickActions = false,
   onClick,
   onScreenshot,
   onLiveAnnotation,
   onRecording,
 }) => {
-  useLocale();
+  const activeLocale = useLocale();
   const [isHovered, setIsHovered] = useState(false);
   const [tooltipVisible, setTooltipVisible] = useState(false);
   const [tooltipShift, setTooltipShift] = useState(0);
@@ -97,25 +103,39 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
   const buttonRef = launcherRef ?? internalRef;
   const menuRef = useRef<HTMLDivElement>(null);
   const [initialFocus, setInitialFocus] = useState<'first' | 'last' | null>(null);
-  const hasMenu = enableQuickActions && !!(onScreenshot || onLiveAnnotation || onRecording);
+  const formActions =
+    enableQuickActions && categories && categories.length > 1 && onCategory
+      ? categories.map(
+          (item) =>
+            [
+              item.icon,
+              localizeCategory(item, activeLocale).label,
+              () => onCategory(item.id),
+            ] as const
+        )
+      : undefined;
+  const hasMenu =
+    enableQuickActions && !!(formActions || onScreenshot || onLiveAnnotation || onRecording);
   const expanded = hasMenu && initialFocus !== null;
   const effectiveTheme = useEffectiveTheme(theme);
   const isDarkMode = effectiveTheme === 'dark';
-  const activeLocale = getLocale();
   const resolvedButtonText = resolveLauncherText(
     buttonText.project,
     buttonText.global,
     activeLocale,
     buttonText.builtin?.[activeLocale] ?? null
   );
-  const tooltipBuiltinForActive = tooltipText.builtin?.[activeLocale] ?? null;
+  const formLabel = launcherFormLabel(categories, activeLocale);
+  const tooltipBuiltinForActive = formLabel ?? tooltipText.builtin?.[activeLocale] ?? null;
   const resolvedTooltipText =
     resolveLauncherText(
       tooltipText.project,
       tooltipText.global,
       activeLocale,
       tooltipBuiltinForActive
-    ) ?? t('tooltip.launcher');
+    ) ??
+    formLabel ??
+    t('tooltip.launcher');
 
   useLayoutEffect(() => {
     if (!hasMenu) setInitialFocus(null);
@@ -196,7 +216,8 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
     '--launcher-fg': isDarkMode ? darkTextColor : lightTextColor,
     '--launcher-fg-hover': isDarkMode ? darkTextHoverColor : lightTextHoverColor,
   };
-  const ariaLabel = resolvedButtonText || t(expanded ? 'launcher.closeMenu' : 'aria.launcher');
+  const ariaLabel =
+    resolvedButtonText || (expanded ? t('launcher.closeMenu') : (formLabel ?? t('aria.launcher')));
   const tooltipBelow = position.startsWith('top');
   const [vertical, horizontal] = position.split('-');
   const offsets = getPositionStyle(position, buttonOffsetX, buttonOffsetY, buttonSizeUnit);
@@ -275,7 +296,7 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
         >
           {(
             [
-              [FileText, t('launcher.report'), onClick],
+              ...(formActions ?? [[FileText, formLabel ?? t('launcher.report'), onClick] as const]),
               // Share the existing singular feature names across the launcher and dialog.
               [Image, t('screenshot.alt'), onScreenshot],
               [MousePointerClick, t('dialog.tabs.liveAnnotation'), onLiveAnnotation],
@@ -300,7 +321,11 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
                     action();
                   }}
                 >
-                  <ActionIcon size={18} class="shrink-0" />
+                  {typeof ActionIcon === 'string' ? (
+                    <Icon name={ActionIcon} size={18} class="shrink-0" />
+                  ) : (
+                    <ActionIcon size={18} class="shrink-0" />
+                  )}
                   <span>{label}</span>
                 </button>
               )
@@ -311,8 +336,9 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
       {!invitation && !expanded && tooltipEnabled && resolvedTooltipText && tooltipVisible && (
         <div
           ref={tooltipRef}
+          role="tooltip"
           class={cn(
-            'absolute left-1/2 translate-x-[calc(-50%+var(--tooltip-shift))] px-3 py-1.5 text-xs rounded whitespace-nowrap pointer-events-none z-top opacity-0 animate-[bugpin-tooltip-fade-in_0.2s_ease-in-out_forwards] shadow-md bg-(--launcher-bg) text-(--launcher-fg)',
+            'absolute left-1/2 translate-x-[calc(-50%+var(--tooltip-shift))] px-3 py-1.5 text-xs rounded w-max max-w-[min(90vw,384px)] wrap-anywhere pointer-events-none z-top opacity-0 animate-[bugpin-tooltip-fade-in_0.2s_ease-in-out_forwards] shadow-md bg-(--launcher-bg) text-(--launcher-fg)',
             tooltipBelow ? 'top-full mt-2' : 'bottom-full mb-2'
           )}
           style={{ '--tooltip-shift': `${tooltipShift}px` }}

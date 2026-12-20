@@ -1,3 +1,5 @@
+import type { CategorySettings } from '@shared/categories';
+import { LauncherForms } from '../../widget/launcher/LauncherForms';
 import { useState } from 'react';
 import type { AppSettings, LocaleCode } from '@shared/types';
 import type { ColorMode } from '../../ThemeColorPicker';
@@ -9,6 +11,8 @@ import { CustomSwitch, InheritedBadge, InheritedFields } from './ProjectSettings
 import type { ProjectSettingsForm, UpdateProjectSettingsForm } from './projectSettingsForm';
 
 export function ProjectLauncherSection({
+  projectId,
+  categories,
   form,
   update,
   globalSettings,
@@ -17,6 +21,8 @@ export function ProjectLauncherSection({
   colorMode,
   onColorModeChange,
 }: {
+  projectId: string;
+  categories?: CategorySettings;
   form: ProjectSettingsForm;
   update: UpdateProjectSettingsForm;
   globalSettings: AppSettings | undefined;
@@ -49,6 +55,7 @@ export function ProjectLauncherSection({
       <SettingsWithPreview
         preview={
           <LauncherPreviewCard
+            categories={categories}
             launcher={buttonSettings}
             launcherGlobals={globalSettings}
             locale={previewLocale}
@@ -59,7 +66,8 @@ export function ProjectLauncherSection({
         }
       >
         {(['general', 'colors'] as const).map((part) => (
-          <TabsContent key={part} value={part} className="mt-0">
+          <TabsContent key={part} value={part} className="mt-0 space-y-4">
+            {part === 'general' && <LauncherForms projectId={projectId} categories={categories} />}
             <SectionCard
               section={part === 'general' ? 'launcher' : 'launcherColors'}
               badge={!useCustomButton && <InheritedBadge />}
@@ -83,6 +91,7 @@ export function ProjectLauncherSection({
                 defaultsPath="/settings/widget-defaults/launcher-button"
               >
                 <WidgetLauncherButtonSettingsForm
+                  categories={categories}
                   part={part}
                   value={buttonSettings}
                   onChange={(next) => update({ buttonSettings: next })}

@@ -1,3 +1,5 @@
+import { publicCategories, type CategorySettings, type CategoryItem } from '@shared/categories';
+import { launcherFormLabel } from '@shared/launcher-forms';
 import {
   useCallback,
   useId,
@@ -28,6 +30,7 @@ interface LauncherPreviewProps extends Omit<
   GlobalWidgetLauncherButtonSettings,
   'buttonText' | 'tooltipText'
 > {
+  forms?: CategoryItem[];
   locale: LocaleCode;
   capture: PreviewCapture;
   buttonText: string | null;
@@ -56,6 +59,7 @@ function LauncherPreview({
   enableHoverScaleEffect,
   enableQuickActions,
   locale,
+  forms,
   capture,
   tooltipEnabled,
   tooltipText,
@@ -227,7 +231,10 @@ function LauncherPreview({
         {/* Radii mirror the widget's own launcher, which does not use the Admin Console radius scale */}
         <button
           ref={buttonRef}
-          aria-label={buttonText || (open ? labels.close : labels.launcher)}
+          aria-label={
+            buttonText ||
+            (open ? labels.close : (launcherFormLabel(forms, locale) ?? labels.launcher))
+          }
           aria-haspopup={enableQuickActions ? 'menu' : undefined}
           aria-controls={open ? menuId : undefined}
           aria-expanded={enableQuickActions ? open : undefined}
@@ -270,7 +277,7 @@ function LauncherPreview({
             ref={tooltipRef}
             data-testid="launcher-preview-tooltip"
             className={cn(
-              'pointer-events-none absolute left-1/2 whitespace-nowrap',
+              'pointer-events-none absolute left-1/2 w-max max-w-[min(75vw,16rem)] wrap-anywhere',
               'translate-x-[calc(-50%+var(--tooltip-shift))] opacity-0 animate-tooltip-in',
               'rounded-[4px] bg-(--launcher-bg) px-3 py-1.5 font-widget text-xs font-normal text-(--launcher-fg) shadow-md',
               tooltipBelow ? 'top-full mt-2' : 'bottom-full mb-2'
@@ -283,6 +290,7 @@ function LauncherPreview({
       </div>
       {enableQuickActions && (
         <QuickActionsPreview
+          forms={forms}
           id={menuId}
           locale={locale}
           capture={capture}
@@ -297,12 +305,14 @@ function LauncherPreview({
 }
 
 export function WidgetLauncherPreview({
+  categories,
   value,
   globalSettings,
   mode,
   locale = 'en',
   capture = { enableLiveAnnotation: true, enableScreenRecording: false },
 }: {
+  categories?: CategorySettings;
   value: WidgetLauncherButtonSettings;
   globalSettings: LauncherGlobals;
   mode?: 'light' | 'dark';
@@ -310,19 +320,25 @@ export function WidgetLauncherPreview({
   capture?: PreviewCapture;
 }) {
   const effective = resolveLauncherSettings(value, globalSettings);
+  const forms = categories && publicCategories(categories);
+  const builtin = launcherFormLabel(forms, locale) ?? TOOLTIP_BUILTIN_PREVIEW[locale];
   const globalButtonText = globalSettings?.widgetLauncherButton.buttonText ?? null;
   const globalTooltipText = globalSettings?.widgetLauncherButton.tooltipText ?? null;
   return (
     <LauncherPreview
       key={String(effective.enableQuickActions)}
       {...effective}
+      forms={forms}
+      enableQuickActions={
+        effective.enableQuickActions && !(forms?.length === 1 && forms[0].fields.media === 'hidden')
+      }
       locale={locale}
       capture={capture}
       theme={mode ?? effective.theme}
       buttonText={resolveForPreview(value.buttonText, globalButtonText, null, locale)}
       tooltipText={
-        resolveForPreview(value.tooltipText, globalTooltipText, TOOLTIP_BUILTIN_PREVIEW, locale) ??
-        TOOLTIP_BUILTIN_PREVIEW[locale]
+        resolveForPreview(value.tooltipText, globalTooltipText, { [locale]: builtin }, locale) ??
+        builtin
       }
     />
   );

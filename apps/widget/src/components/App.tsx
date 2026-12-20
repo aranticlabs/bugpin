@@ -691,8 +691,10 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
   // An open during consent or capture preparation would compete with the active request.
   // As with an open bar, the host can close the request first and then open the form.
   const handleOpenWidget = useCallback(
-    (event?: Event) => {
-      const detail: Entry = (event as CustomEvent<Entry> | undefined)?.detail ?? {};
+    (event?: Event, launcherCategory?: string) => {
+      const detail: Entry = (event as CustomEvent<Entry> | undefined)?.detail ?? {
+        category: launcherCategory,
+      };
       const explicit = categories?.find((c) => c.id === detail.category);
       if (detail.category !== undefined && !explicit) {
         detail.invalid = true;
@@ -722,6 +724,8 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
           )
             selectCategory(categories[0]);
           else setChoosing(categories);
+        }
+        if (!explicit || launcherCategory) {
           void nextRecovery(config.apiKey, config.serverUrl, config.reporterEmail).then((item) => {
             if (
               item &&
@@ -1421,7 +1425,7 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
 
   // A second menu item may still receive a click before the first action re-renders App.
   const launcherAction = (enabled: boolean, action: () => void) =>
-    enabled
+    enabled && captureCategories?.length !== 0
       ? () => {
           if (stepRef.current === 'closed') action();
         }
@@ -1502,7 +1506,6 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
           launcherRef={launcherRef}
           enableQuickActions={
             config.enableQuickActions &&
-            captureCategories?.length !== 0 &&
             step === 'closed' &&
             !pending &&
             !inline &&
@@ -1510,6 +1513,8 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
             !isSubmitting &&
             recording.status === 'idle'
           }
+          categories={categories}
+          onCategory={(id) => handleOpenWidget(undefined, id)}
           onScreenshot={launcherAction(config.enableScreenshot, handleCaptureScreenshot)}
           onLiveAnnotation={launcherAction(config.enableLiveAnnotation, handleStartLiveAnnotation)}
           onRecording={launcherAction(recordingEnabled, handleStartRecording)}

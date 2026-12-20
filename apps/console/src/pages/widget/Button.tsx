@@ -1,3 +1,5 @@
+import type { CategorySettings } from '@shared/categories';
+import { LauncherForms } from '../../components/widget/launcher/LauncherForms';
 import { useState } from 'react';
 import { z } from 'zod';
 import { useDraft, useSettings, useUpdateSettings } from '../../hooks/useSettings';
@@ -124,13 +126,21 @@ export function Button() {
     );
   }
 
-  return <ButtonSettingsForm saved={settings.widgetLauncherButton} capture={settings.screenshot} />;
+  return (
+    <ButtonSettingsForm
+      categories={settings.categories}
+      saved={settings.widgetLauncherButton}
+      capture={settings.screenshot}
+    />
+  );
 }
 
 function ButtonSettingsForm({
+  categories,
   saved,
   capture,
 }: {
+  categories?: CategorySettings;
   saved: ButtonSettingsFormValues;
   capture: GlobalScreenshotSettings;
 }) {
@@ -179,6 +189,7 @@ function ButtonSettingsForm({
       <SettingsWithPreview
         preview={
           <LauncherPreviewCard
+            categories={categories}
             launcher={value}
             locale={previewLocale}
             mode={colorMode}
@@ -187,10 +198,12 @@ function ButtonSettingsForm({
           />
         }
       >
-        <TabsContent value="general" forceMount className="mt-0">
+        <TabsContent value="general" forceMount className="mt-0 space-y-4">
+          <LauncherForms categories={categories} />
           <SectionCard section="launcher" showHeader={false}>
             <div className="space-y-6">
               <WidgetLauncherButtonSettingsForm
+                categories={categories}
                 value={value}
                 onChange={handleFormChange}
                 buttonTextError={buttonTextError}

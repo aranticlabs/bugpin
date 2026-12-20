@@ -1,3 +1,4 @@
+import type { CategorySettings } from '@shared/categories';
 import { SettingRows } from './ui/setting-row';
 import type { ColorMode } from './ThemeColorPicker';
 import type {
@@ -14,6 +15,7 @@ import { LauncherColorsSection } from './widget/launcher/LauncherColorsSection';
 export { WidgetLauncherPreview } from './widget/launcher/LauncherPreview';
 
 interface ButtonSettingsFormProps {
+  categories?: CategorySettings;
   value: WidgetLauncherButtonSettings;
   onChange: (value: WidgetLauncherButtonSettings) => void;
   globalSettings?: {
@@ -29,6 +31,7 @@ interface ButtonSettingsFormProps {
 }
 
 export function WidgetLauncherButtonSettingsForm({
+  categories,
   value,
   onChange,
   globalSettings,
@@ -70,6 +73,7 @@ export function WidgetLauncherButtonSettingsForm({
           buttonTextError={buttonTextError}
         />
         <LauncherBehaviorFields
+          categories={categories}
           {...fields}
           isProjectLayer={isProjectLayer}
           globalTooltipText={globalSettings?.widgetLauncherButton.tooltipText ?? null}

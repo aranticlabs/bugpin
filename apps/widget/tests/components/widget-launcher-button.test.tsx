@@ -180,7 +180,7 @@ describe('WidgetLauncherButton', () => {
     await waitForTooltipDelay();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    const tooltip = container.querySelector('div.whitespace-nowrap') as HTMLDivElement;
+    const tooltip = container.querySelector('[role="tooltip"]') as HTMLDivElement;
     expect(tooltip.textContent).toBe('Need help?');
     expect(tooltip.className).toContain('top-full');
     // Mocked rects: button center 60, tooltip 120 wide -> centered left edge 0, shifted to 4.

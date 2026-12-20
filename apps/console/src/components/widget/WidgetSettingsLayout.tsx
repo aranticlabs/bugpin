@@ -1,4 +1,4 @@
-import type { CategorySettings } from '@shared/categories';
+import { publicCategories, type CategorySettings } from '@shared/categories';
 import { useState, type ReactNode } from 'react';
 import { cn } from '../../lib/utils';
 import type {
@@ -48,6 +48,7 @@ function PreviewCard({
 const HOST_PAGE_BACKGROUND = { dark: 'bg-[#1f1f1f]', light: 'bg-neutral-100' } as const;
 
 export function LauncherPreviewCard({
+  categories,
   launcher,
   launcherGlobals,
   capture,
@@ -56,6 +57,7 @@ export function LauncherPreviewCard({
   mode,
 }: {
   mode: ColorMode;
+  categories?: CategorySettings;
   launcher: WidgetLauncherButtonSettings;
   editingColors: boolean;
   capture: PreviewCapture;
@@ -64,7 +66,10 @@ export function LauncherPreviewCard({
 }) {
   const defaults = launcherGlobals?.widgetLauncherButton;
   const theme = launcher.theme ?? defaults?.theme ?? 'auto';
-  const quickActions = launcher.enableQuickActions ?? defaults?.enableQuickActions;
+  const forms = publicCategories(categories);
+  const quickActions =
+    (launcher.enableQuickActions ?? defaults?.enableQuickActions) &&
+    (forms.length > 1 || forms.some((c) => c.fields.media !== 'hidden'));
   const description = quickActions
     ? 'Activate the button to preview Quick Actions. No report or capture will start.'
     : 'Hover over the button to see its effects.';
@@ -73,6 +78,7 @@ export function LauncherPreviewCard({
       {(mode) => (
         <div className={cn('relative min-h-50 rounded-lg border', HOST_PAGE_BACKGROUND[mode])}>
           <WidgetLauncherPreview
+            categories={categories}
             value={launcher}
             capture={capture}
             globalSettings={launcherGlobals}

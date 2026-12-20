@@ -1,4 +1,6 @@
-import type { LocaleCode, LocalizedString } from '@shared/types';
+import { publicCategories, type CategorySettings } from '@shared/categories';
+import { launcherFormLabel } from '@shared/launcher-forms';
+import { SUPPORTED_LOCALES, type LocaleCode, type LocalizedString } from '@shared/types';
 import { cn } from '../../../lib/utils';
 import { buildPerLocalePreview } from '../../../lib/localizedPreview';
 import { LocalizedTextEditor } from '../../i18n/LocalizedTextEditor';
@@ -10,6 +12,7 @@ import { TOOLTIP_BUILTIN_PREVIEW } from './constants';
 import type { LauncherFieldsProps } from './fields';
 
 interface LauncherBehaviorFieldsProps extends LauncherFieldsProps {
+  categories?: CategorySettings;
   isProjectLayer: boolean;
   globalTooltipText: LocalizedString | null;
   onPreviewLocaleChange?: (locale: LocaleCode) => void;
@@ -32,6 +35,7 @@ function ResetButton({ onClick, label }: { onClick: () => void; label: string })
 }
 
 export function LauncherBehaviorFields({
+  categories,
   value,
   effective,
   onChange,
@@ -41,6 +45,13 @@ export function LauncherBehaviorFields({
   onPreviewLocaleChange,
   tooltipTextError,
 }: LauncherBehaviorFieldsProps) {
+  const forms = categories && publicCategories(categories);
+  const builtin = Object.fromEntries(
+    SUPPORTED_LOCALES.map((code) => [
+      code,
+      launcherFormLabel(forms, code) ?? TOOLTIP_BUILTIN_PREVIEW[code],
+    ])
+  );
   function behaviorDescription(
     key: 'enableHoverScaleEffect' | 'enableQuickActions',
     description: string
@@ -80,7 +91,7 @@ export function LauncherBehaviorFields({
         htmlFor="enable-quick-actions"
         description={behaviorDescription(
           'enableQuickActions',
-          'Show a menu so reporters can open the report form or start a capture directly.'
+          'Show available forms and capture shortcuts together in the launcher menu.'
         )}
       >
         <div className="flex items-center gap-2">
@@ -160,9 +171,7 @@ export function LauncherBehaviorFields({
           label="Tooltip Text"
           helpText="Text shown in the tooltip on hover. Toggle the switch to override the tooltip text."
           builtInPreview={
-            isProjectLayer
-              ? buildPerLocalePreview(globalTooltipText, TOOLTIP_BUILTIN_PREVIEW)
-              : TOOLTIP_BUILTIN_PREVIEW
+            isProjectLayer ? buildPerLocalePreview(globalTooltipText, builtin) : builtin
           }
           disabled={disabled}
           onActiveLocaleChange={onPreviewLocaleChange}

@@ -69,6 +69,8 @@ export function ProjectSettingsPanel({ projectId, section }: ProjectSettingsPane
 
         {section === 'launcher' && (
           <ProjectLauncherSection
+            projectId={projectId}
+            categories={settings.project?.settings?.categories ?? globalSettings?.categories}
             form={form}
             update={update}
             globalSettings={globalSettings}

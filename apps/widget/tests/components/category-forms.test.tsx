@@ -413,3 +413,33 @@ it('uses a distinct confirmation for each preset in every locale', async () => {
     expect(new Set(categories.map((item) => submissionSuccess(item.preset))).size).toBe(5);
   }
 });
+
+it('opens a public form directly from Quick Actions and keeps capture shortcuts separate', async () => {
+  config.enableQuickActions = true;
+  config.enableScreenshot = true;
+  await mount([bug, feedback, rating, { ...feature, public: false }]);
+  const trigger = root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+  expect(trigger.getAttribute('aria-label')).toBe('Report a bug or give feedback');
+  trigger.click();
+  await flush();
+  const labels = Array.from(root.querySelectorAll('[role="menuitem"]'), (el) => el.textContent);
+  expect(labels.slice(0, 3)).toEqual([bug.label, feedback.label, rating.label]);
+  expect(labels).toContain('Screenshot');
+  expect(labels).not.toContain(feature.label);
+  button(rating.label).click();
+  await flush();
+  expect(root.querySelector('h1')?.textContent).toBe(rating.label);
+  expect(root.querySelectorAll('input[type="radio"]').length).toBeGreaterThanOrEqual(5);
+  expect(submitReport).not.toHaveBeenCalled();
+});
+
+it('offers multiple localized forms even when none accepts a capture', async () => {
+  config.enableQuickActions = true;
+  setLocale('de');
+  await mount([rating, { ...feedback, fields: { ...feedback.fields, media: 'hidden' } }]);
+  root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click();
+  await flush();
+  expect(Array.from(root.querySelectorAll('[role="menuitem"]'), (el) => el.textContent)).toEqual(
+    [rating, feedback].map((item) => localizeCategory(item, 'de').label)
+  );
+});

@@ -1,3 +1,6 @@
+import { localizeCategory, type CategoryItem } from '@shared/categories';
+import { launcherFormLabel } from '@shared/launcher-forms';
+import { CategoryIcon } from '../../categories/CategoryDialog';
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { FileText, Image, MousePointerClick, Video } from 'lucide-react';
 import type { GlobalScreenshotSettings, LocaleCode } from '@shared/types';
@@ -10,6 +13,7 @@ export type PreviewCapture = Pick<
 >;
 
 interface QuickActionsPreviewProps {
+  forms?: CategoryItem[];
   id: string;
   locale: LocaleCode;
   capture: PreviewCapture;
@@ -20,6 +24,7 @@ interface QuickActionsPreviewProps {
 }
 
 export function QuickActionsPreview({
+  forms,
   id,
   locale,
   capture,
@@ -31,10 +36,18 @@ export function QuickActionsPreview({
   const menu = useRef<HTMLDivElement>(null);
   const labels = QUICK_ACTION_LABELS[locale];
   const actions = [
-    { label: labels.report, icon: FileText },
-    { label: labels.screenshot, icon: Image },
-    ...(capture.enableLiveAnnotation ? [{ label: labels.live, icon: MousePointerClick }] : []),
-    ...(capture.enableScreenRecording ? [{ label: labels.recording, icon: Video }] : []),
+    ...(forms && (forms.length > 1 || launcherFormLabel(forms, locale))
+      ? forms.map((item) => ({ label: localizeCategory(item, locale).label, icon: FileText, item }))
+      : [{ label: labels.report, icon: FileText, item: undefined }]),
+    ...(forms?.every((c) => c.fields.media === 'hidden')
+      ? []
+      : [
+          { label: labels.screenshot, icon: Image },
+          ...(capture.enableLiveAnnotation
+            ? [{ label: labels.live, icon: MousePointerClick }]
+            : []),
+          ...(capture.enableScreenRecording ? [{ label: labels.recording, icon: Video }] : []),
+        ]),
   ];
 
   useLayoutEffect(() => {
@@ -84,27 +97,34 @@ export function QuickActionsPreview({
       aria-hidden={!initialFocus}
       inert={!initialFocus}
       className={cn(
-        'grid w-[192px] max-w-full gap-px rounded-[15px] bg-(--launcher-bg) p-[5px] text-(--launcher-fg) shadow-lg',
+        'grid max-h-96 overflow-y-auto w-[192px] max-w-full gap-px rounded-[15px] bg-(--launcher-bg) p-[5px] text-(--launcher-fg) shadow-lg',
         initialFocus
           ? 'motion-safe:animate-[bugpin-actions_140ms_ease-out]'
           : 'pointer-events-none opacity-0'
       )}
       style={{ transformOrigin: origin }}
     >
-      {actions.map(({ label, icon: Icon }, index) => (
-        <button
-          key={label}
-          type="button"
-          role="menuitem"
-          tabIndex={-1}
-          onClick={close}
-          onKeyDown={(event) => navigate(event, index)}
-          className="flex min-h-11 min-w-0 cursor-pointer items-center gap-[11px] rounded-[10px] px-3 text-left text-sm font-medium hover:bg-(--launcher-bg-hover) hover:text-(--launcher-fg-hover) focus-visible:bg-(--launcher-bg-hover) focus-visible:text-(--launcher-fg-hover) focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-current"
-        >
-          <Icon size={18} className="shrink-0" />
-          <span className="wrap-anywhere">{label}</span>
-        </button>
-      ))}
+      {actions.map((action, index) => {
+        const { label, icon: Icon } = action;
+        return (
+          <button
+            key={index}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            onClick={close}
+            onKeyDown={(event) => navigate(event, index)}
+            className="flex min-h-11 min-w-0 cursor-pointer items-center gap-[11px] rounded-[10px] px-3 text-left text-sm font-medium hover:bg-(--launcher-bg-hover) hover:text-(--launcher-fg-hover) focus-visible:bg-(--launcher-bg-hover) focus-visible:text-(--launcher-fg-hover) focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-current"
+          >
+            {'item' in action && action.item ? (
+              <CategoryIcon item={action.item} />
+            ) : (
+              <Icon size={18} className="shrink-0" />
+            )}
+            <span className="wrap-anywhere">{label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

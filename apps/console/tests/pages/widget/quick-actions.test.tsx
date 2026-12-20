@@ -208,3 +208,21 @@ describe('Quick Actions', () => {
     }
   );
 });
+
+it('lists the public forms in the launcher settings and its Quick Actions preview', async () => {
+  const { defaultCategorySettings } = await import('@shared/categories');
+  const categories = defaultCategorySettings();
+  categories.categories[3].public = true;
+  const user = userEvent.setup();
+  mockSettingsServer({
+    categories,
+    widgetLauncherButton: { ...launcher, enableQuickActions: true },
+  });
+  renderWithQueryAndRouter(<Button />);
+  expect(await screen.findByRole('link', { name: 'Configure Feedback & Ratings' })).toHaveAttribute(
+    'href',
+    '/settings/widget-defaults/feedback-ratings'
+  );
+  await user.click(screen.getByRole('button', { name: 'Report a bug or give feedback' }));
+  expect(rows()).toEqual(['Bug Report', 'Product Rating', 'Screenshot', 'Live annotation']);
+});
