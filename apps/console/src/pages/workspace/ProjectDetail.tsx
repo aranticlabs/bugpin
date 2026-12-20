@@ -33,7 +33,7 @@ const SETTINGS_TABS: { value: ProjectSettingsSection; label: string }[] = [
   { value: 'general', label: 'General' },
   { value: 'launcher', label: 'Launcher Button' },
   { value: 'dialog', label: 'Dialog' },
-  { value: 'prompts', label: 'Prompts' },
+  { value: 'feedback-ratings', label: 'Feedback & Ratings' },
   { value: 'language', label: 'Language' },
   { value: 'capture', label: 'Capture' },
   { value: 'notifications', label: 'Notifications' },
@@ -48,6 +48,7 @@ function isSettingsTab(tab: ProjectTab): tab is ProjectSettingsSection {
 }
 
 function toProjectTab(value: string | null): ProjectTab {
+  if (value === 'prompts') return 'feedback-ratings';
   if (value === 'integrations') return 'integrations';
   if (value === 'workflow') return 'workflow';
   if (value === 'priorities-channels') return 'priorities-channels';

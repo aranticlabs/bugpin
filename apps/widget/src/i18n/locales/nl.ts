@@ -5,9 +5,9 @@ const nl: WidgetCatalog = {
   ...dialogControls['nl'],
   'tooltip.launcher': 'Bug gevonden?',
 
-  'prompt.giveFeedback': 'Feedback geven',
-  'prompt.later': 'Misschien later',
-  'prompt.never': 'Niet meer vragen',
+  'invitation.giveFeedback': 'Feedback geven',
+  'invitation.later': 'Misschien later',
+  'invitation.never': 'Niet meer vragen',
 
   'launcher.quickActions': 'Snelle acties',
   'launcher.closeMenu': 'Menu sluiten',

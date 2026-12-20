@@ -68,7 +68,7 @@ function categoryOptions(
   const global = new Map(globalCategories.map((item) => [item.id, item]));
   const byId = new Map<string, FeedbackCategory>();
   const byProject = new Map(projects.map((p) => [p.id, p]));
-  const { categories, prompts } = feedbackDashboardRepo.options([...byProject.keys()]);
+  const { categories, invitations } = feedbackDashboardRepo.options([...byProject.keys()]);
   for (const { id, projectId, label } of categories) {
     if (byId.has(id)) continue;
     if (id === 'uncategorized') {
@@ -94,7 +94,7 @@ function categoryOptions(
       option.projectName = byProject.get(option.projectId)?.name;
     }
   }
-  return { byId, prompts };
+  return { byId, invitations };
 }
 
 export function feedbackOverview(
@@ -137,7 +137,7 @@ export function feedbackOverview(
     if (recent.length < 5 && isFeedback(row) && (row.hasMessage || row.rating !== null))
       recent.push(row.id);
   }
-  const { byId, prompts } = categoryOptions(projects, query.projectId ? [] : globalCategories);
+  const { byId, invitations } = categoryOptions(projects, query.projectId ? [] : globalCategories);
   const review = feedbackDashboardRepo.needsReview(scope.projectIds);
   const categoryOptionsList = [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
   return {
@@ -151,7 +151,7 @@ export function feedbackOverview(
       .filter((c) => c.count)
       .sort((a, b) => b.count - a.count),
     categoryOptions: categoryOptionsList,
-    prompts,
+    invitations,
     needsReview: review.entries,
     outstanding: review.total,
     recent: feedbackDashboardRepo.recent(scope, recent),

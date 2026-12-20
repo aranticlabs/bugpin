@@ -3,7 +3,7 @@ import { fieldRule } from '@shared/category-submission';
 import { categoryFormText } from '@shared/category-form-text';
 import type { Rating } from '@shared/ratings';
 import { StarRating } from './StarRating';
-import { validateFields, type Invitation } from '../lib/category-form';
+import { validateFields, type InvitationAttribution } from '../lib/category-form';
 import { FunctionComponent } from 'preact';
 import { useState, useCallback } from 'preact/hooks';
 import { Check, FileText, Image, MousePointerClick, Video, X } from 'lucide-preact';
@@ -26,7 +26,7 @@ export interface FormData {
   categoryId?: string;
   expectedDestination?: CategoryItem['destination'];
   submissionId?: string;
-  invitation?: Invitation;
+  invitation?: InvitationAttribution;
   title: string;
   description: string;
   priority: string;
@@ -364,7 +364,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
                   class="flex-auto min-h-0 overflow-y-auto p-6 flex flex-col gap-4"
                   onSubmit={handleSubmit}
                 >
-                  {formData.invitation && <p>{formData.invitation.promptQuestion}</p>}
+                  {formData.invitation && <p>{formData.invitation.invitationQuestion}</p>}
                   {visible('rating') && (
                     <div>
                       <StarRating

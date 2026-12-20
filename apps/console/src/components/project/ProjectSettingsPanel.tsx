@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { LocaleCode } from '@shared/types';
-import { Prompts } from '../../pages/widget/Prompts';
+import { FeedbackRatings } from '../../pages/widget/FeedbackRatings';
 import { Spinner } from '../ui/spinner';
 import { UnsavedChangesGuard } from '../UnsavedChangesGuard';
 import { useColorMode } from '../widget/WidgetSettingsLayout';
@@ -18,7 +18,7 @@ export type ProjectSettingsSection =
   | 'general'
   | 'launcher'
   | 'dialog'
-  | 'prompts'
+  | 'feedback-ratings'
   | 'language'
   | 'capture'
   | 'notifications'
@@ -34,10 +34,11 @@ export function ProjectSettingsPanel({ projectId, section }: ProjectSettingsPane
   const { form, update, globalSettings } = settings;
   const [previewLocale, setPreviewLocale] = useState<LocaleCode>('en');
   const [colorMode, setColorMode] = useColorMode();
-  const [promptsMountedFor, setPromptsMountedFor] = useState(
-    section === 'prompts' ? projectId : null
+  const [feedbackRatingsMountedFor, setFeedbackRatingsMountedFor] = useState(
+    section === 'feedback-ratings' ? projectId : null
   );
-  if (section === 'prompts' && promptsMountedFor !== projectId) setPromptsMountedFor(projectId);
+  if (section === 'feedback-ratings' && feedbackRatingsMountedFor !== projectId)
+    setFeedbackRatingsMountedFor(projectId);
 
   if (settings.isLoading) {
     return (
@@ -47,7 +48,8 @@ export function ProjectSettingsPanel({ projectId, section }: ProjectSettingsPane
     );
   }
 
-  const hasPreview = section === 'launcher' || section === 'dialog';
+  const hasPreview =
+    section === 'launcher' || section === 'dialog' || section === 'feedback-ratings';
 
   return (
     <AutoSaveContext.Provider value={settings.requestSave}>
@@ -93,9 +95,9 @@ export function ProjectSettingsPanel({ projectId, section }: ProjectSettingsPane
           />
         )}
 
-        {promptsMountedFor === projectId && (
-          <div className={section === 'prompts' ? undefined : 'hidden'}>
-            <Prompts projectId={projectId} />
+        {feedbackRatingsMountedFor === projectId && (
+          <div className={section === 'feedback-ratings' ? undefined : 'hidden'}>
+            <FeedbackRatings key={projectId} projectId={projectId} />
           </div>
         )}
 

@@ -94,8 +94,8 @@ describe('feedback analytics', () => {
       { id: 'survey', projectId: 'a', label: 'How was it?', count: 3 },
     ]);
     expect(overview({ projectId: 'b' }).categories[0].label).toBe('Renamed');
-    expect(data.prompts).toEqual([]);
-    expect(overview({ invitation: 'prompted' }).current.ratings).toBe(0);
+    expect(data.invitations).toEqual([]);
+    expect(overview({ invitation: 'invited' }).current.ratings).toBe(0);
     expect(overview({ invitation: 'voluntary' }).current.ratings).toBe(3);
     getDb().exec('DELETE FROM reports WHERE rating IS NOT NULL');
     expect(overview().current).toMatchObject({
@@ -153,9 +153,9 @@ describe('feedback analytics', () => {
   });
 
   it('limits filters, records, counts and review links to accessible live projects at every age', () => {
-    getDb().exec(`ALTER TABLE reports ADD COLUMN prompt_id TEXT;
-      ALTER TABLE reports ADD COLUMN prompt_question TEXT;
-      INSERT INTO reports(id,project_id,original_category_id,rating,prompt_id,prompt_question) VALUES
+    getDb().exec(`ALTER TABLE reports ADD COLUMN invitation_id TEXT;
+      ALTER TABLE reports ADD COLUMN invitation_question TEXT;
+      INSERT INTO reports(id,project_id,original_category_id,rating,invitation_id,invitation_question) VALUES
       ('1','a','a-only',4,'shop','Shop?'),('2','a','a-only',5,'shop','Laden?'),
       ('3','b','b-only',2,'shop','Blog?'),('4','a','survey',1,NULL,'Anonymous?'),
       ('5','c','secret',5,'secret','Private?'),('6','d','deleted',4,'deleted','Deleted?');
@@ -170,18 +170,18 @@ describe('feedback analytics', () => {
       { id: 'b-only', label: 'Suggestion', projectName: 'Blog' },
       { id: 'a-only', label: 'Suggestion', projectName: 'Shop' },
     ]);
-    expect(data.prompts.map((p) => p.id)).toEqual(['shop', 'shop']);
-    expect(overview({ promptId: 'shop', promptProjectId: 'a' }).current.average).toBe(4.5);
-    expect(overview({ promptId: 'shop', promptProjectId: 'c' }).current.ratings).toBe(0);
+    expect(data.invitations.map((p) => p.id)).toEqual(['shop', 'shop']);
+    expect(overview({ invitationId: 'shop', invitationProjectId: 'a' }).current.average).toBe(4.5);
+    expect(overview({ invitationId: 'shop', invitationProjectId: 'c' }).current.ratings).toBe(0);
     expect(overview({ categoryId: 'a-only' }).current.ratings).toBe(2);
-    expect(overview({ invitation: 'prompted' }).current.ratings).toBe(4);
+    expect(overview({ invitation: 'invited' }).current.ratings).toBe(4);
     expect(overview({ invitation: 'voluntary' }).outstanding).toBe(6);
     const filtered = overview({
       projectId: 'b',
       categoryId: 'b-only',
       source: 'manual',
-      promptId: 'shop',
-      promptProjectId: 'b',
+      invitationId: 'shop',
+      invitationProjectId: 'b',
     });
     expect(filtered.current.ratings).toBe(0);
     const newItems = feedbackDashboardRepo.list(

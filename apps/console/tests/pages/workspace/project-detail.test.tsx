@@ -73,7 +73,7 @@ describe('ProjectDetail', () => {
       'General',
       'Launcher Button',
       'Dialog',
-      'Prompts',
+      'Feedback & Ratings',
       'Language',
       'Capture',
       'Notifications',

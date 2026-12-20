@@ -1,17 +1,17 @@
 import {
   mergePreferences,
-  recordPromptAction,
-  type PromptAction,
-  type PromptPreferences,
-  type PublicPromptSettings,
-} from '@shared/prompts';
+  recordInvitationAction,
+  type InvitationAction,
+  type InvitationPreferences,
+  type PublicInvitationSettings,
+} from '@shared/widget-invitations';
 import { WIDGET_API_PATH } from '../api/config-url.js';
 
-interface PromptScope {
+interface InvitationScope {
   serverUrl: string;
   apiKey: string;
   projectId: string;
-  prompts: PublicPromptSettings;
+  invitationSettings: PublicInvitationSettings;
 }
 
 async function visitorKey(scope: string, userId: string): Promise<string> {
@@ -22,11 +22,15 @@ async function visitorKey(scope: string, userId: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function read(key: string, fallback: PromptPreferences): PromptPreferences {
+function legacyKey(key: string) {
+  return key.replace(/^bugpin-invitations-/, 'bugpin-prompts-');
+}
+
+function read(key: string, fallback: InvitationPreferences): InvitationPreferences {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(key) ?? localStorage.getItem(legacyKey(key));
     if (raw) {
-      const value: PromptPreferences = JSON.parse(raw);
+      const value: InvitationPreferences = JSON.parse(raw);
       if (Number.isFinite(value.firstVisit) && Array.isArray(value.pauses)) {
         return mergePreferences(value, fallback, Date.now());
       }
@@ -37,9 +41,9 @@ function read(key: string, fallback: PromptPreferences): PromptPreferences {
   return fallback;
 }
 
-export function promptVisitor(config: PromptScope, userId?: string) {
+export function invitationVisitor(config: InvitationScope, userId?: string) {
   const scope = config.serverUrl + '/' + config.projectId;
-  const anonymous = 'bugpin-prompts-' + scope;
+  const anonymous = 'bugpin-invitations-' + scope;
   let preferences = read(anonymous, { firstVisit: Date.now(), pauses: [] });
   let key = anonymous;
   let visitor: string | undefined;
@@ -49,6 +53,7 @@ export function promptVisitor(config: PromptScope, userId?: string) {
     preferences = read(key, preferences);
     try {
       localStorage.setItem(key, JSON.stringify(preferences));
+      localStorage.removeItem(legacyKey(key));
     } catch {
       // Retain the current page's restrictions in memory.
     }
@@ -57,7 +62,7 @@ export function promptVisitor(config: PromptScope, userId?: string) {
   async function sync() {
     if (!visitor) return;
     try {
-      const response = await fetch(config.serverUrl + WIDGET_API_PATH + '/prompt-preferences', {
+      const response = await fetch(config.serverUrl + WIDGET_API_PATH + '/invitation-preferences', {
         method: 'POST',
         credentials: 'omit',
         keepalive: true,
@@ -85,6 +90,7 @@ export function promptVisitor(config: PromptScope, userId?: string) {
     try {
       // Claim the anonymous restrictions before another identity can be selected.
       localStorage.removeItem(anonymous);
+      localStorage.removeItem(legacyKey(anonymous));
     } catch {
       // No persistent anonymous state is available.
     }
@@ -94,7 +100,7 @@ export function promptVisitor(config: PromptScope, userId?: string) {
       persist();
       await sync();
     } catch {
-      // Without a project-scoped key an identified visitor cannot safely be prompted.
+      // Without a project-scoped key an identified visitor cannot safely receive invitations.
     }
   }
 
@@ -107,8 +113,13 @@ export function promptVisitor(config: PromptScope, userId?: string) {
       preferences = read(key, preferences);
       return preferences;
     },
-    record(action: PromptAction) {
-      const next = recordPromptAction(config.prompts, preferences, action, Date.now());
+    record(action: InvitationAction) {
+      const next = recordInvitationAction(
+        config.invitationSettings,
+        preferences,
+        action,
+        Date.now()
+      );
       if (preferences === next) return;
       preferences = next;
       if (userId && !visitor) return;

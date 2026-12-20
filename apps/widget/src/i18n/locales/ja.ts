@@ -5,9 +5,9 @@ const ja: WidgetCatalog = {
   ...dialogControls['ja'],
   'tooltip.launcher': 'バグを見つけましたか？',
 
-  'prompt.giveFeedback': 'フィードバックを送る',
-  'prompt.later': '後で',
-  'prompt.never': '今後表示しない',
+  'invitation.giveFeedback': 'フィードバックを送る',
+  'invitation.later': '後で',
+  'invitation.never': '今後表示しない',
 
   'launcher.quickActions': 'クイックアクション',
   'launcher.closeMenu': 'メニューを閉じる',

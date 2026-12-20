@@ -2,7 +2,7 @@ import { FunctionComponent, JSX } from 'preact';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'preact/hooks';
 import { isRating } from '@shared/ratings';
 import type { CategoryItem } from '@shared/categories';
-import { usePrompts } from '../hooks/use-prompts';
+import { useInvitations } from '../hooks/use-invitations';
 import { InvitationCard } from './InvitationCard';
 import { CategoryChooser } from './CategoryChooser';
 import {
@@ -479,8 +479,8 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
           categoryId,
           expectedDestination,
           rating,
-          promptId: invitation?.promptId,
-          promptQuestion: invitation?.promptQuestion,
+          invitationId: invitation?.invitationId,
+          invitationQuestion: invitation?.invitationQuestion,
           media: privateMedia(mediaRef.current).map((item) => ({
             ...item,
             baked: item.baked ?? false,
@@ -1427,13 +1427,13 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
         }
       : undefined;
 
-  const { selection, dismiss, interact } = usePrompts(
+  const { selection, dismiss, interact } = useInvitations(
     config,
     categories,
     step !== 'closed' || !!pending || isCapturing || isSubmitting || recording.status !== 'idle',
     inline
   );
-  const invited = selection && categories?.find((c) => c.id === selection.prompt.categoryId);
+  const invited = selection && categories?.find((c) => c.id === selection.invitation.categoryId);
   // Get the media item being annotated
   const annotatingMedia = annotatingMediaId
     ? media.find((item) => item.id === annotatingMediaId)
@@ -1450,7 +1450,7 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
             selection &&
             invited && (
               <InvitationCard
-                key={selection.prompt.id}
+                key={selection.invitation.id}
                 config={config}
                 category={invited}
                 selection={selection}
@@ -1463,7 +1463,7 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
                   setInline(true);
                   try {
                     const result = await submitReportFn(input);
-                    completed(invited, rating, selection.invitation, !!result.queued);
+                    completed(invited, rating, selection.attribution, !!result.queued);
                     setToast(
                       result.queued
                         ? { message: t('submit.queued'), type: 'info' }
@@ -1639,8 +1639,11 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
                 reporterName: rejected.reporterName ?? '',
                 reporterEmail: rejected.reporterEmail ?? '',
                 rating: isRating(rejected.rating) ? rejected.rating : undefined,
-                invitation: rejected.promptQuestion
-                  ? { promptId: rejected.promptId, promptQuestion: rejected.promptQuestion }
+                invitation: rejected.invitationQuestion
+                  ? {
+                      invitationId: rejected.invitationId,
+                      invitationQuestion: rejected.invitationQuestion,
+                    }
                   : undefined,
               });
               setMedia(

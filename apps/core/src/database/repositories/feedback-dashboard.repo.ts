@@ -20,17 +20,20 @@ interface Selection {
   params: string[];
 }
 
-function promptColumns() {
+function invitationColumns() {
   const columns = getDb().query<{ name: string }, []>('PRAGMA table_info(reports)').all();
   return {
-    id: columns.some((column) => column.name === 'prompt_id') ? 'r.prompt_id' : 'NULL',
-    question: columns.some((column) => column.name === 'prompt_question')
-      ? 'r.prompt_question'
+    id: columns.some((column) => column.name === 'invitation_id') ? 'r.invitation_id' : 'NULL',
+    question: columns.some((column) => column.name === 'invitation_question')
+      ? 'r.invitation_question'
       : 'NULL',
   };
 }
 
-function selection(scope: FeedbackScope, prompt: ReturnType<typeof promptColumns>): Selection {
+function selection(
+  scope: FeedbackScope,
+  invitation: ReturnType<typeof invitationColumns>
+): Selection {
   const clauses = ['p.deleted_at IS NULL', 'r.project_id IN (SELECT value FROM json_each(?))'];
   const params = [JSON.stringify(scope.projectIds)];
   if (scope.source) {
@@ -42,13 +45,15 @@ function selection(scope: FeedbackScope, prompt: ReturnType<typeof promptColumns
     params.push(scope.categoryId);
   }
   if (scope.invitation)
-    clauses.push(`(${prompt.question} IS NOT NULL) = ${scope.invitation === 'prompted' ? 1 : 0}`);
-  if (scope.promptId) {
-    clauses.push(`${prompt.id} = ?`);
-    params.push(scope.promptId);
-    if (scope.promptProjectId) {
+    clauses.push(
+      `(${invitation.question} IS NOT NULL) = ${scope.invitation === 'invited' ? 1 : 0}`
+    );
+  if (scope.invitationId) {
+    clauses.push(`${invitation.id} = ?`);
+    params.push(scope.invitationId);
+    if (scope.invitationProjectId) {
       clauses.push('r.project_id = ?');
-      params.push(scope.promptProjectId);
+      params.push(scope.invitationProjectId);
     }
   }
   return {
@@ -59,7 +64,7 @@ function selection(scope: FeedbackScope, prompt: ReturnType<typeof promptColumns
 
 function page(
   where: Selection,
-  prompt: ReturnType<typeof promptColumns>,
+  invitation: ReturnType<typeof invitationColumns>,
   limit: number,
   offset = 0
 ) {
@@ -75,7 +80,7 @@ function page(
     CASE WHEN r.original_destination = 'reports' THEN NULL WHEN r.promoted_at IS NOT NULL THEN 'promoted'
       WHEN r.reviewed_at IS NOT NULL THEN 'reviewed' ELSE 'new' END AS review,
     r.category_id AS categoryId, r.original_category_id AS originalCategoryId,
-    r.original_category_label AS originalCategoryLabel, ${prompt.id} AS promptId, ${prompt.question} AS promptQuestion
+    r.original_category_label AS originalCategoryLabel, ${invitation.id} AS invitationId, ${invitation.question} AS invitationQuestion
     ${where.sql} ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`
     )
     .all(...where.params, limit, offset);
@@ -94,8 +99,8 @@ export const feedbackDashboardRepo = {
     onlyNew: boolean,
     featureCategories: Record<string, string[]>
   ) {
-    const prompt = promptColumns();
-    const where = selection(scope, prompt);
+    const invitation = invitationColumns();
+    const where = selection(scope, invitation);
     if (tab === 'feedback') {
       where.sql += " AND r.original_destination = 'feedback'";
       if (!includePromoted || onlyNew) where.sql += ' AND r.promoted_at IS NULL';
@@ -108,12 +113,12 @@ export const feedbackDashboardRepo = {
       where.params.push(JSON.stringify(featureCategories));
     }
     const size = 25;
-    return page(where, prompt, size, (pageNumber - 1) * size);
+    return page(where, invitation, size, (pageNumber - 1) * size);
   },
 
   metrics(scope: FeedbackScope, since: string, until?: string) {
-    const prompt = promptColumns();
-    const where = selection(scope, prompt);
+    const invitation = invitationColumns();
+    const where = selection(scope, invitation);
     where.params.push(since);
     if (until) where.params.push(until);
     return getDb()
@@ -128,13 +133,13 @@ export const feedbackDashboardRepo = {
   },
 
   options(projectIds: string[]) {
-    const prompt = promptColumns();
-    const where = selection({ projectIds }, prompt);
-    const prompts = getDb()
+    const invitation = invitationColumns();
+    const where = selection({ projectIds }, invitation);
+    const invitations = getDb()
       .query<{ id: string; projectId: string; projectName: string }, string[]>(
         `
-      SELECT DISTINCT r.project_id AS projectId, p.name AS projectName, ${prompt.id} AS id
-      ${where.sql} ${HISTORICAL} AND ${prompt.id} IS NOT NULL ORDER BY p.name,id`
+      SELECT DISTINCT r.project_id AS projectId, p.name AS projectName, ${invitation.id} AS id
+      ${where.sql} ${HISTORICAL} AND ${invitation.id} IS NOT NULL ORDER BY p.name,id`
       )
       .all(...where.params);
     const categories = getDb()
@@ -144,23 +149,23 @@ export const feedbackDashboardRepo = {
       r.original_category_label AS label ${where.sql} ${HISTORICAL} ORDER BY p.name, id`
       )
       .all(...where.params);
-    return { prompts, categories };
+    return { invitations, categories };
   },
 
   recent(scope: FeedbackScope, ids: string[]) {
     if (!ids.length) return [];
-    const prompt = promptColumns();
-    const where = selection(scope, prompt);
+    const invitation = invitationColumns();
+    const where = selection(scope, invitation);
     where.sql += ' AND r.id IN (SELECT value FROM json_each(?))';
     where.params.push(JSON.stringify(ids));
-    return page(where, prompt, ids.length).entries;
+    return page(where, invitation, ids.length).entries;
   },
 
   needsReview(projectIds: string[]) {
-    const prompt = promptColumns();
-    const where = selection({ projectIds }, prompt);
+    const invitation = invitationColumns();
+    const where = selection({ projectIds }, invitation);
     where.sql +=
       " AND r.original_destination='feedback' AND r.promoted_at IS NULL AND r.reviewed_at IS NULL";
-    return page(where, prompt, 5);
+    return page(where, invitation, 5);
   },
 };

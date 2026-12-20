@@ -2,15 +2,15 @@ import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import { render } from 'preact';
 import { defaultCategorySettings } from '@shared/categories';
 import { categoryFormText } from '@shared/category-form-text';
-import { DEFAULT_PROMPT_TIMING, type PublicPrompt } from '@shared/prompts';
+import { DEFAULT_INVITATION_TIMING, type PublicInvitation } from '@shared/widget-invitations';
 import type { WidgetConfig } from '../../src/config';
 import type { SubmitReportInput } from '../../src/api/submit';
 import { setLocale } from '../../src/i18n';
-import { promptApi } from '../../src/lib/prompt-api';
+import { invitationApi } from '../../src/lib/invitation-api';
 import { installDom } from '../helpers/dom';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
 
-const rating: PublicPrompt = {
+const rating: PublicInvitation = {
   id: 'checkout',
   categoryId: 'rating',
   enabled: true,
@@ -19,7 +19,7 @@ const rating: PublicPrompt = {
   maybeLater: true,
   neverAsk: true,
 };
-const written: PublicPrompt = {
+const written: PublicInvitation = {
   ...rating,
   id: 'dashboard',
   categoryId: 'feedback',
@@ -44,7 +44,10 @@ beforeEach(async () => {
     serverUrl: 'https://installation.example',
     categories,
     reporterName: 'Private name',
-    prompts: { timing: { ...DEFAULT_PROMPT_TIMING, initialDays: 0 }, prompts: [rating, written] },
+    invitationSettings: {
+      timing: { ...DEFAULT_INVITATION_TIMING, initialDays: 0 },
+      invitations: [rating, written],
+    },
   };
   root = document.body.appendChild(document.createElement('div'));
   submitReport.mockClear();
@@ -85,19 +88,19 @@ it('uses the localized automatic invitation, protects active input, validates em
   await mount();
   expect(root.textContent).toContain(rating.question.de!);
   await score();
-  promptApi.showFeedbackPrompt();
+  invitationApi.showFeedbackInvitation();
   await flush();
   expect(root.textContent).toContain(rating.question.de!);
-  expect(root.querySelector('#bugpin-prompt-name')).toBeNull();
-  input('#bugpin-prompt-email', 'invalid');
+  expect(root.querySelector('#bugpin-invitation-name')).toBeNull();
+  input('#bugpin-invitation-email', 'invalid');
   await flush();
   button(categoryFormText.de.sendRating).click();
   await flush();
   expect(root.querySelector('[role=alert]')).toBeTruthy();
   expect(submitReport).not.toHaveBeenCalled();
-  input('#bugpin-prompt-email', 'shop@example.test');
+  input('#bugpin-invitation-email', 'shop@example.test');
   await flush();
-  input('#bugpin-prompt-description', 'Great!');
+  input('#bugpin-invitation-description', 'Great!');
   await flush();
   const send = button(categoryFormText.de.sendRating);
   send.click();
@@ -109,8 +112,8 @@ it('uses the localized automatic invitation, protects active input, validates em
     rating: 4,
     categoryId: 'rating',
     expectedDestination: 'feedback',
-    promptId: 'checkout',
-    promptQuestion: rating.question.de,
+    invitationId: 'checkout',
+    invitationQuestion: rating.question.de,
     reporterEmail: 'shop@example.test',
     description: 'Great!',
   });
@@ -125,7 +128,7 @@ it('queues the question and score offline and starts the submission pause immedi
   const { getPendingReports, clearBuffer } = await import('../../src/storage/report-buffer');
   await clearBuffer();
   try {
-    promptApi.showRatingPrompt({ question: 'How was delivery?' });
+    invitationApi.showRatingInvitation({ question: 'How was delivery?' });
     await mount(false);
     await score();
     button(categoryFormText.en.sendRating).click();
@@ -133,16 +136,16 @@ it('queues the question and score offline and starts the submission pause immedi
     const reports = await getPendingReports();
     expect(reports).toHaveLength(1);
     expect(reports[0]).toMatchObject({
-      promptId: 'checkout',
-      promptQuestion: 'How was delivery?',
+      invitationId: 'checkout',
+      invitationQuestion: 'How was delivery?',
       rating: 4,
     });
     expect(reports[0].metadata).toBeUndefined();
-    promptApi.showRatingPrompt();
+    invitationApi.showRatingInvitation();
     await flush();
     expect(root.querySelector('section')).toBeNull();
     const prefs = JSON.parse(
-      localStorage.getItem('bugpin-prompts-https://installation.example/shop')!
+      localStorage.getItem('bugpin-invitations-https://installation.example/shop')!
     );
     expect(prefs.pauses[0].until).toBeGreaterThan(Date.now() + 179 * 86400000);
   } finally {
@@ -152,7 +155,7 @@ it('queues the question and score offline and starts the submission pause immedi
 
 it('opens written feedback from an eligible developer call and enforces the full required message', async () => {
   await mount();
-  promptApi.showFeedbackPrompt({ id: 'dashboard', question: 'Share your experience?' });
+  invitationApi.showFeedbackInvitation({ id: 'dashboard', question: 'Share your experience?' });
   await flush();
   expect(root.textContent).toContain('Share your experience?');
   button('Give feedback').click();
@@ -167,8 +170,8 @@ it('opens written feedback from an eligible developer call and enforces the full
   button(categoryFormText.en.sendFeedback).click();
   await flush();
   expect(submitReport.mock.calls[0][0]).toMatchObject({
-    promptId: 'dashboard',
-    promptQuestion: 'Share your experience?',
+    invitationId: 'dashboard',
+    invitationQuestion: 'Share your experience?',
     categoryId: 'feedback',
     description: 'A detailed message',
   });
@@ -197,7 +200,7 @@ it('allows Escape without sending a score and keeps manual entry available', asy
   const detail = { category: 'feedback', accepted: false };
   document.dispatchEvent(new CustomEvent('bugpin:open', { detail }));
   expect(detail.accepted).toBe(true);
-  promptApi.showRatingPrompt();
+  invitationApi.showRatingInvitation();
   await flush();
   expect(root.textContent).not.toContain(rating.question.en);
   expect(submitReport).not.toHaveBeenCalled();
@@ -243,14 +246,14 @@ it('blocks direct opens, capture and duplicate sends while an inline request is 
 });
 
 it('keeps developer requests out of an active manual form and uses no invitation when disabled', async () => {
-  config.prompts = undefined;
+  config.invitationSettings = undefined;
   await mount();
   const detail = { category: 'feedback', accepted: false };
   document.dispatchEvent(new CustomEvent('bugpin:open', { detail }));
   expect(detail.accepted).toBe(true);
-  promptApi.showRatingPrompt();
+  invitationApi.showRatingInvitation();
   await flush();
   expect(root.querySelector('h1')?.textContent).toBe(categories[2].label);
   expect(root.textContent).not.toContain(rating.question.en);
-  await promptApi.resetIdentity();
+  await invitationApi.resetIdentity();
 });

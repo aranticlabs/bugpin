@@ -1,21 +1,21 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { choosePrompt, PromptCategory } from '@shared/prompts';
+import type { chooseInvitation, InvitationCategory } from '@shared/widget-invitations';
 import type { WidgetConfig } from '../config.js';
-import { attachPrompts } from '../lib/prompt-api.js';
+import { attachInvitations } from '../lib/invitation-api.js';
 
-export function usePrompts(
+export function useInvitations(
   config: WidgetConfig,
-  categories: PromptCategory[] | undefined,
+  categories: InvitationCategory[] | undefined,
   busy: boolean,
   submitting: boolean
 ) {
-  const [selection, setSelection] = useState<ReturnType<typeof choosePrompt>>();
-  const session = useRef<ReturnType<typeof attachPrompts>>();
+  const [selection, setSelection] = useState<ReturnType<typeof chooseInvitation>>();
+  const session = useRef<ReturnType<typeof attachInvitations>>();
   useLayoutEffect(() => {
-    const { prompts, projectId, serverUrl, apiKey, userId } = config;
-    if (!prompts?.prompts.length || !categories || !projectId) return;
-    const current = attachPrompts(
-      { prompts, projectId, categories, serverUrl, apiKey, userId },
+    const { invitationSettings, projectId, serverUrl, apiKey, userId } = config;
+    if (!invitationSettings?.invitations.length || !categories || !projectId) return;
+    const current = attachInvitations(
+      { invitationSettings, projectId, categories, serverUrl, apiKey, userId },
       setSelection,
       busy
     );

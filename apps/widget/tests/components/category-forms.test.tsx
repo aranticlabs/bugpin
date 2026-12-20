@@ -89,7 +89,7 @@ it('retains the invitation score and sends once only after explicit submission',
     events.push((event as CustomEvent).detail)
   );
   expect(
-    openInvitation(rating.id, { promptQuestion: 'Rate checkout', promptId: 'checkout' }, 4)
+    openInvitation(rating.id, { invitationQuestion: 'Rate checkout', invitationId: 'checkout' }, 4)
   ).toBe(true);
   await flush();
   expect(root.querySelector<HTMLInputElement>('input:checked')?.value).toBe('4');
@@ -100,12 +100,12 @@ it('retains the invitation score and sends once only after explicit submission',
   await flush();
   expect(submitReport).toHaveBeenCalledTimes(1);
   expect(submitReport.mock.calls[0][0]).toMatchObject({
-    promptQuestion: 'Rate checkout',
+    invitationQuestion: 'Rate checkout',
     categoryId: rating.id,
     rating: 4,
   });
   expect(events).toEqual([
-    { categoryId: rating.id, preset: 'rating', rating: 4, promptId: 'checkout', queued: true },
+    { categoryId: rating.id, preset: 'rating', rating: 4, invitationId: 'checkout', queued: true },
   ]);
 });
 

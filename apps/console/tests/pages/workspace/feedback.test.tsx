@@ -26,8 +26,8 @@ const entry: FeedbackEntry = {
   categoryId: 'feature',
   originalCategoryId: 'survey',
   originalCategoryLabel: 'Original feedback',
-  promptId: 'checkout',
-  promptQuestion: 'Ready?',
+  invitationId: 'checkout',
+  invitationQuestion: 'Ready?',
 };
 const overview: FeedbackOverview = {
   period: { start: '2026-03-01', end: '2026-03-02', interval: 'day', previousStart: '2026-02-27' },
@@ -40,7 +40,7 @@ const overview: FeedbackOverview = {
   ],
   categories: [{ id: 'survey', label: 'Product', count: 4, projectId: 'project-1' }],
   categoryOptions: [{ id: 'survey', label: 'Product', projectId: 'project-1' }],
-  prompts: [{ projectId: 'project-1', projectName: 'Test Project', id: 'checkout' }],
+  invitations: [{ projectId: 'project-1', projectName: 'Test Project', id: 'checkout' }],
   outstanding: 1,
   needsReview: [entry],
   recent: [],
@@ -319,7 +319,9 @@ describe('Dashboard feedback', () => {
       end: '2026-03-02',
     });
     await choose('Invitation', 'Test Project · checkout');
-    await waitFor(() => expect(requests[requests.length - 1]?.get('promptId')).toBe('checkout'));
+    await waitFor(() =>
+      expect(requests[requests.length - 1]?.get('invitationId')).toBe('checkout')
+    );
     await choose('Submission source', 'Manual');
     await screen.findByText('3.33');
     await choose('Original category', 'Product');
@@ -327,8 +329,8 @@ describe('Dashboard feedback', () => {
       expect(Object.fromEntries(requests[requests.length - 1]!)).toMatchObject({
         categoryId: 'survey',
         source: 'manual',
-        promptProjectId: 'project-1',
-        promptId: 'checkout',
+        invitationProjectId: 'project-1',
+        invitationId: 'checkout',
       })
     );
     await user.click(screen.getByRole('tab', { name: 'Reports' }));

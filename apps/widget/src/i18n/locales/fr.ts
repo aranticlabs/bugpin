@@ -5,9 +5,9 @@ const fr: WidgetCatalog = {
   ...dialogControls['fr'],
   'tooltip.launcher': 'Vous avez trouvé un bug ?',
 
-  'prompt.giveFeedback': 'Donner mon avis',
-  'prompt.later': 'Plus tard',
-  'prompt.never': 'Ne plus demander',
+  'invitation.giveFeedback': 'Donner mon avis',
+  'invitation.later': 'Plus tard',
+  'invitation.never': 'Ne plus demander',
 
   'launcher.quickActions': 'Actions rapides',
   'launcher.closeMenu': 'Fermer le menu',

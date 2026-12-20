@@ -271,8 +271,8 @@ export function Feedback({ category, review, pending }: Props) {
                         </time>
                         <span>{SOURCES[item.source]}</span>
                         <span>
-                          {item.promptId || item.promptQuestion
-                            ? `Prompted · ${item.promptId ?? item.promptQuestion}`
+                          {item.invitationId || item.invitationQuestion
+                            ? `Invited · ${item.invitationId ?? item.invitationQuestion}`
                             : 'Voluntary'}
                         </span>
                         {item.originalCategoryLabel && (

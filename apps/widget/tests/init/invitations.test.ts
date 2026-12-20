@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { render } from 'preact';
 import { defaultCategorySettings } from '@shared/categories';
-import { DEFAULT_PROMPT_TIMING, type PublicPrompt } from '@shared/prompts';
+import { DEFAULT_INVITATION_TIMING, type PublicInvitation } from '@shared/widget-invitations';
 import { installDom } from '../helpers/dom';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
 
 const originalFetch = globalThis.fetch;
 const serverUrl = 'https://bugpin.example.test';
-const prompt: PublicPrompt = {
+const invitation: PublicInvitation = {
   id: 'checkout',
   categoryId: 'rating',
   enabled: true,
@@ -41,7 +41,7 @@ for (const hosted of [true, false]) {
       projectId: 'shop',
       features: { consoleCapture: false, networkCapture: false, userActivityCapture: 'disabled' },
       categories: defaultCategorySettings().categories.map((c) => ({ ...c, public: true })),
-      prompts: { timing: DEFAULT_PROMPT_TIMING, prompts: [prompt] },
+      invitationSettings: { timing: DEFAULT_INVITATION_TIMING, invitations: [invitation] },
     };
     const syncs: string[] = [];
     const firstSync = Promise.withResolvers<void>();
@@ -49,7 +49,7 @@ for (const hosted of [true, false]) {
       async (url: RequestInfo | URL, options?: RequestInit) => {
         if (String(url).includes('/widget/config/'))
           return Response.json({ success: true, config });
-        if (String(url) !== serverUrl + '/api/v2/widget/prompt-preferences')
+        if (String(url) !== serverUrl + '/api/v2/widget/invitation-preferences')
           throw new Error('Unexpected request');
         const body = String(options?.body);
         syncs.push(body);
@@ -65,7 +65,7 @@ for (const hosted of [true, false]) {
       script.dataset.userId = 'visitor-a';
       Object.defineProperty(document, 'currentScript', { value: script });
     }
-    const entry = `../../src/index.ts?prompts-${hosted}`;
+    const entry = `../../src/index.ts?invitations-${hosted}`;
     const { default: BugPin }: typeof import('../../src/index') = await import(entry);
     expect(window.BugPin).toBe(BugPin);
     if (!hosted) {
@@ -77,13 +77,15 @@ for (const hosted of [true, false]) {
     expect(syncs[0]).not.toContain('visitor-a');
     expect(JSON.parse(syncs[0]).visitorKey).toMatch(/^[a-f0-9]{64}$/);
     expect(root()?.querySelector('section')).toBeNull();
-    BugPin.showFeedbackPrompt();
-    BugPin.showRatingPrompt({ id: 'checkout', question: 'How was delivery?' });
+    BugPin.showFeedbackInvitation();
+    BugPin.showRatingInvitation({ id: 'checkout', question: 'How was delivery?' });
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     expect(root()?.querySelector('section')?.getAttribute('aria-label')).toBe('How was delivery?');
     await BugPin.resetIdentity();
-    BugPin.showRatingPrompt();
+    BugPin.showRatingInvitation();
     await new Promise((resolve) => window.setTimeout(resolve, 0));
-    expect(root()?.querySelector('section')?.getAttribute('aria-label')).toBe(prompt.question.en);
+    expect(root()?.querySelector('section')?.getAttribute('aria-label')).toBe(
+      invitation.question.en
+    );
   });
 }

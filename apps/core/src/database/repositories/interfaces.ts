@@ -58,8 +58,8 @@ export interface CreateReportData extends Pick<
   reporterId?: string;
   claimableEmail?: string;
   submissionId?: string;
-  promptId?: string;
-  promptQuestion?: string;
+  invitationId?: string;
+  invitationQuestion?: string;
 }
 
 export interface IReportsRepository {

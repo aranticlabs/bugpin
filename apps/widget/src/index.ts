@@ -1,4 +1,4 @@
-import { promptApi } from './lib/prompt-api.js';
+import { invitationApi } from './lib/invitation-api.js';
 import { h, render } from 'preact';
 import { DEFAULT_RECORDING_QUALITY } from '@shared/recording-quality.js';
 import type { LocaleCode } from '@shared/types';
@@ -41,7 +41,7 @@ async function fetchConfig(
           hidePoweredBy: cfg.hidePoweredBy === true,
           portalUrl: typeof cfg.portalUrl === 'string' ? cfg.portalUrl : null,
           buttonText: cfg.buttonText,
-          prompts: cfg.prompts,
+          invitationSettings: cfg.invitationSettings,
           projectId: cfg.projectId,
           buttonShape: cfg.buttonShape,
           buttonIcon: cfg.buttonIcon,
@@ -277,7 +277,7 @@ async function initFromScriptTag(scriptElement: HTMLScriptElement): Promise<void
 
 declare global {
   interface Window {
-    BugPin?: typeof promptApi & {
+    BugPin?: typeof invitationApi & {
       init: (
         config: Partial<WidgetConfig> & {
           apiKey: string;
@@ -296,7 +296,7 @@ declare global {
 
 // Public API object
 const BugPin = {
-  ...promptApi,
+  ...invitationApi,
   /**
    * Initialize the widget programmatically (for npm/module usage)
    */
@@ -322,7 +322,7 @@ const BugPin = {
       ...defaultConfig,
       ...fetchedConfig,
       ...rest,
-      prompts: fetchedConfig.prompts,
+      invitationSettings: fetchedConfig.invitationSettings,
       projectId: fetchedConfig.projectId,
       serverUrl,
       categories: fetchedConfig.categories,

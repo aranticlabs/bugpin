@@ -325,11 +325,11 @@ const migrations: Record<string, Migration> = {
       addMissingColumns(db, sql.slice(split));
     },
   },
-  '029_widget_prompts.sql': {
+  '029_widget_invitations.sql': {
     isSatisfied: (db) =>
-      hasColumn(db, 'reports', 'prompt_id') &&
-      hasColumn(db, 'reports', 'prompt_question') &&
-      hasObjects(db, ['widget_prompt_preferences']),
+      hasColumn(db, 'reports', 'invitation_id') &&
+      hasColumn(db, 'reports', 'invitation_question') &&
+      hasObjects(db, ['widget_invitation_preferences']),
     apply: addMissingColumns,
   },
 };

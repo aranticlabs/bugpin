@@ -36,6 +36,7 @@ function newId(label: string) {
 
 export function CategoriesEditor({
   saved,
+  projectId,
   builtinCategories,
   globalCategories,
   lockedIds,
@@ -43,6 +44,7 @@ export function CategoriesEditor({
   onSave,
 }: {
   saved: CategorySettings;
+  projectId?: string;
   builtinCategories?: CategoryItem[];
   globalCategories?: CategorySettings;
   lockedIds: string[];
@@ -84,6 +86,7 @@ export function CategoriesEditor({
     <>
       {!readOnly && (
         <UnsavedChangesGuard
+          guardedSearchParams={projectId ? ['tab'] : undefined}
           isDirty={!sameValue(canonical(saved), canonical(draft))}
           onSave={async () => {
             try {

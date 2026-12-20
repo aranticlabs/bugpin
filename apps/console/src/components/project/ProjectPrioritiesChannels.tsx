@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
 import { toast } from 'sonner';
@@ -296,8 +296,18 @@ function ProjectChannelsTab({ projectId }: { projectId: string }) {
 }
 
 export function ProjectPrioritiesChannels({ projectId }: { projectId: string }) {
+  const [params, setParams] = useSearchParams();
+  const section = params.get('section');
   return (
-    <Tabs defaultValue="priorities" className="flex flex-col gap-4">
+    <Tabs
+      value={section === 'categories' || section === 'channels' ? section : 'priorities'}
+      onValueChange={(value) => {
+        const next = new URLSearchParams(params);
+        next.set('section', value);
+        setParams(next, { replace: true });
+      }}
+      className="flex flex-col gap-4"
+    >
       <div className="max-w-full overflow-x-auto">
         <TabsList>
           <TabsTrigger value="priorities">Priorities</TabsTrigger>

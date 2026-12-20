@@ -672,10 +672,10 @@ export const schemas = {
           !('channels' in settings) &&
           !('categories' in settings) &&
           !('archivedCategories' in settings) &&
-          !('promptOverrides' in settings),
+          !('invitationOverrides' in settings),
         {
           message:
-            'Set custom workflow, priorities, channels, categories or prompts after creating the project',
+            'Set custom workflow, priorities, channels, categories or invitations after creating the project',
         }
       )
       .optional(),
@@ -1075,12 +1075,12 @@ export const schemas = {
   feedbackOverview: dashboardQuery.safeExtend({
     categoryId: z.string().min(1).max(100).optional(),
     source: z.enum(['widget', 'manual', 'portal']).optional(),
-    invitation: z.enum(['prompted', 'voluntary']).optional(),
-    promptId: z
+    invitation: z.enum(['invited', 'voluntary']).optional(),
+    invitationId: z
       .string()
       .regex(/^[A-Za-z0-9_-]{1,64}$/)
       .optional(),
-    promptProjectId: z.string().min(1).max(100).optional(),
+    invitationProjectId: z.string().min(1).max(100).optional(),
   }),
   feedbackSubmissions: z.object({
     projectId: z.string().min(1).max(100).optional(),

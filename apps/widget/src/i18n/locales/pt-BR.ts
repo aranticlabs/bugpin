@@ -5,9 +5,9 @@ const ptBR: WidgetCatalog = {
   ...dialogControls['pt-BR'],
   'tooltip.launcher': 'Encontrou um problema?',
 
-  'prompt.giveFeedback': 'Dar feedback',
-  'prompt.later': 'Talvez mais tarde',
-  'prompt.never': 'Não perguntar novamente',
+  'invitation.giveFeedback': 'Dar feedback',
+  'invitation.later': 'Talvez mais tarde',
+  'invitation.never': 'Não perguntar novamente',
 
   'launcher.quickActions': 'Ações rápidas',
   'launcher.closeMenu': 'Fechar menu',

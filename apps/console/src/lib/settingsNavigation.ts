@@ -128,9 +128,9 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         keywords: ['title', 'placeholders', 'form'],
       },
       {
-        title: 'Prompts',
-        description: 'Invite visitors to rate a product or give written feedback',
-        path: '/settings/widget-defaults/prompts',
+        title: 'Feedback & Ratings',
+        description: 'Choose how visitors share feedback and rate your product',
+        path: '/settings/widget-defaults/feedback-ratings',
         icon: Star,
         keywords: ['invitations', 'ratings', 'timing'],
       },

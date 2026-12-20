@@ -113,7 +113,7 @@ function Submissions({
                 <div className="line-clamp-2 wrap-anywhere">{item.message || item.title}</div>
                 <div className="mt-1 truncate text-xs text-muted-foreground">
                   {item.projectName} · {new Date(item.createdAt).toLocaleDateString()} ·{' '}
-                  {item.promptQuestion || item.promptId ? 'Prompted' : 'Voluntary'}
+                  {item.invitationQuestion || item.invitationId ? 'Invited' : 'Voluntary'}
                 </div>
               </div>
               {item.rating !== null && (
@@ -142,7 +142,7 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
   const [source, setSource] = useState('all');
   const [category, setCategory] = useState('*');
   const [invitation, setInvitation] = useState('all');
-  const [promptProjectId, promptId] = invitation.includes(':')
+  const [invitationProjectId, invitationId] = invitation.includes(':')
     ? invitation.split(':')
     : [undefined, undefined];
   const params = {
@@ -150,9 +150,9 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
     timeZone: browserTimeZone(),
     source: source === 'all' ? undefined : source,
     categoryId: category === '*' ? undefined : category,
-    invitation: promptId || invitation === 'all' ? undefined : invitation,
-    promptId,
-    promptProjectId,
+    invitation: invitationId || invitation === 'all' ? undefined : invitation,
+    invitationId,
+    invitationProjectId,
   };
   const query = useQuery({
     queryKey: ['dashboard', 'feedback', params],
@@ -194,8 +194,8 @@ export function FeedbackOverview({ selection }: { selection: DashboardSelection 
           options={[
             ['all', 'All invitations'],
             ['voluntary', 'Voluntary'],
-            ['prompted', 'Prompted'],
-            ...(data?.prompts ?? []).map((p): [string, string] => [
+            ['invited', 'Invited'],
+            ...(data?.invitations ?? []).map((p): [string, string] => [
               p.projectId + ':' + p.id,
               p.projectName + ' · ' + p.id,
             ]),

@@ -28,8 +28,8 @@ export interface SubmitFormDataInput {
   categoryId?: string;
   expectedDestination?: 'reports' | 'feedback';
   rating?: number;
-  promptId?: string;
-  promptQuestion?: string;
+  invitationId?: string;
+  invitationQuestion?: string;
   title?: string;
   description?: string;
   priority?: string;
@@ -141,8 +141,8 @@ export function buildSubmitFormData(input: SubmitFormDataInput): BuiltSubmitForm
     categoryId: input.categoryId,
     expectedDestination: input.expectedDestination,
     rating: input.rating,
-    promptId: input.promptId,
-    promptQuestion: input.promptQuestion,
+    invitationId: input.invitationId,
+    invitationQuestion: input.invitationQuestion,
     title: input.title,
     description: input.description,
     priority: input.priority,

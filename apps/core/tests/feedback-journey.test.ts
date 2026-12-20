@@ -25,8 +25,8 @@ it('counts a retried invitation once through team review and promotion', async (
       description: 'Hard to find the cart',
       expectedDestination: 'feedback',
       submissionId: 'checkout-test-001',
-      promptId: 'checkout',
-      promptQuestion: 'How was checkout?',
+      invitationId: 'checkout',
+      invitationQuestion: 'How was checkout?',
     };
     const send = async () => {
       const response = await widgetRoutes.request('/submit', {
@@ -47,9 +47,9 @@ it('counts a retried invitation once through team review and promotion', async (
           timeZone: 'UTC',
           range: 30,
           source: 'widget',
-          invitation: 'prompted',
-          promptProjectId: projectId,
-          promptId: payload.promptId,
+          invitation: 'invited',
+          invitationProjectId: projectId,
+          invitationId: payload.invitationId,
         })
       );
     const ratings = async () =>
@@ -81,8 +81,8 @@ it('counts a retried invitation once through team review and promotion', async (
       id,
       rating: 4,
       review: 'promoted',
-      promptId: 'checkout',
-      promptQuestion: payload.promptQuestion,
+      invitationId: 'checkout',
+      invitationQuestion: payload.invitationQuestion,
     });
     expect((await summary()).current).toEqual(metrics);
     expect((await summary()).outstanding).toBe(0);

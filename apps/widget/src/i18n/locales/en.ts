@@ -3,9 +3,9 @@ const en = {
   ...dialogControls['en'],
   'tooltip.launcher': 'Found a bug?',
 
-  'prompt.giveFeedback': 'Give feedback',
-  'prompt.later': 'Maybe later',
-  'prompt.never': 'Don’t ask again',
+  'invitation.giveFeedback': 'Give feedback',
+  'invitation.later': 'Maybe later',
+  'invitation.never': 'Don’t ask again',
 
   'launcher.quickActions': 'Quick actions',
   'launcher.closeMenu': 'Close menu',

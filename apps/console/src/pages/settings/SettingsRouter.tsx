@@ -67,8 +67,8 @@ const WidgetButton = lazyWithRetry(() =>
 const WidgetDialog = lazyWithRetry(() =>
   import('../widget/Dialog').then((m) => ({ default: m.Dialog }))
 );
-const WidgetPrompts = lazyWithRetry(() =>
-  import('../widget/Prompts').then((m) => ({ default: m.Prompts }))
+const WidgetFeedbackRatings = lazyWithRetry(() =>
+  import('../widget/FeedbackRatings').then((m) => ({ default: m.FeedbackRatings }))
 );
 const WidgetLanguage = lazyWithRetry(() =>
   import('../widget/Language').then((m) => ({ default: m.Language }))
@@ -292,9 +292,13 @@ export function SettingsRouter() {
       />
       <Route
         path="widget-defaults/prompts"
+        element={<Navigate to="/settings/widget-defaults/feedback-ratings" replace />}
+      />
+      <Route
+        path="widget-defaults/feedback-ratings"
         element={
-          <SettingsPage adminOnly>
-            <WidgetPrompts />
+          <SettingsPage adminOnly wide>
+            <WidgetFeedbackRatings />
           </SettingsPage>
         }
       />

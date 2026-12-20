@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
-import { DEFAULT_PROMPT_TIMING, type Prompt } from '@shared/prompts';
-import { promptSession } from '../../src/lib/prompt-session';
+import { DEFAULT_INVITATION_TIMING, type Invitation } from '@shared/widget-invitations';
+import { invitationSession } from '../../src/lib/invitation-session';
 import { installDom } from '../helpers/dom';
 
-const rating: Prompt = {
+const rating: Invitation = {
   id: 'checkout',
   name: 'Checkout',
   categoryId: 'rate',
@@ -13,8 +13,8 @@ const rating: Prompt = {
   neverAsk: true,
   question: { en: 'Rate us' },
 };
-const written: Prompt = { ...rating, id: 'dashboard', categoryId: 'write', mode: 'developer' };
-const config: Parameters<typeof promptSession>[0] = {
+const written: Invitation = { ...rating, id: 'dashboard', categoryId: 'write', mode: 'developer' };
+const config: Parameters<typeof invitationSession>[0] = {
   serverUrl: 'https://installation.example',
   apiKey: 'project-key',
   projectId: 'shop',
@@ -22,25 +22,30 @@ const config: Parameters<typeof promptSession>[0] = {
     { id: 'rate', preset: 'rating', public: true },
     { id: 'write', preset: 'feedback', public: true },
   ],
-  prompts: { timing: { ...DEFAULT_PROMPT_TIMING, initialDays: 0 }, prompts: [rating, written] },
+  invitationSettings: {
+    timing: { ...DEFAULT_INVITATION_TIMING, initialDays: 0 },
+    invitations: [rating, written],
+  },
 };
 
 let restore: () => void;
 const cards: (string | undefined)[] = [];
-let session: ReturnType<typeof promptSession>;
+let session: ReturnType<typeof invitationSession>;
 beforeEach(() => {
   restore = installDom();
   cards.length = 0;
 });
 function start() {
-  session = promptSession(config, (selection) => cards.push(selection?.invitation.promptQuestion));
+  session = invitationSession(config, (selection) =>
+    cards.push(selection?.attribution.invitationQuestion)
+  );
 }
 afterEach(() => {
   session.dispose();
   restore();
 });
 
-it('prioritizes an explicit invitation before automatic selection and never stacks prompts', async () => {
+it('prioritizes an explicit invitation before automatic selection and never stacks invitations', async () => {
   start();
   session.request({ kind: 'feedback', question: 'What could we improve?' });
   await new Promise((resolve) => window.setTimeout(resolve, 0));
@@ -64,12 +69,12 @@ it('never interrupts manual entry, capture or submission and closes on busy tran
   expect(cards).toEqual(['Rate us', undefined]);
 });
 
-it('applies local queue acceptance immediately and keeps other prompts paused', async () => {
+it('applies local queue acceptance immediately and keeps other invitations paused', async () => {
   start();
   await new Promise((resolve) => window.setTimeout(resolve, 0));
   document.dispatchEvent(
     new CustomEvent('bugpin:submitted', {
-      detail: { preset: 'rating', promptId: 'checkout', rating: 5, queued: true },
+      detail: { preset: 'rating', invitationId: 'checkout', rating: 5, queued: true },
     })
   );
   session.request({ kind: 'rating' });
@@ -130,17 +135,22 @@ it('checks restrictions from other tabs before replacing an automatic invitation
 });
 
 it('uses the submitted interval after opening a full form even when repeat is longer', async () => {
-  session = promptSession(
+  session = invitationSession(
     {
       ...config,
-      prompts: { ...config.prompts, timing: { ...config.prompts.timing, submittedDays: 2 } },
+      invitationSettings: {
+        ...config.invitationSettings,
+        timing: { ...config.invitationSettings.timing, submittedDays: 2 },
+      },
     },
     () => {}
   );
   session.request({ kind: 'feedback' });
   session.setBusy(true);
   document.dispatchEvent(
-    new CustomEvent('bugpin:submitted', { detail: { preset: 'feedback', promptId: 'dashboard' } })
+    new CustomEvent('bugpin:submitted', {
+      detail: { preset: 'feedback', invitationId: 'dashboard' },
+    })
   );
   session.setBusy(false);
   const saved = JSON.parse(localStorage.getItem(localStorage.key(0)!)!);

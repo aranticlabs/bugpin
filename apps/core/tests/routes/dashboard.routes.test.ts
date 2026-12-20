@@ -145,7 +145,7 @@ describe('dashboard routes', () => {
         range: 'all',
         projectId: 'unknown',
         categoryId: 'survey',
-        promptId: 'checkout',
+        invitationId: 'checkout',
         source: 'manual',
       });
       return Result.fail('Project not found', 'NOT_FOUND');
@@ -155,11 +155,11 @@ describe('dashboard routes', () => {
     );
     expect((await request('/dashboard/submissions?tab=invalid')).status).toBe(400);
     expect((await request('/dashboard/feedback?range=custom')).status).toBe(400);
-    expect((await request('/dashboard/feedback?promptId=too%20long')).status).toBe(400);
+    expect((await request('/dashboard/feedback?invitationId=too%20long')).status).toBe(400);
     expect(
       (
         await request(
-          '/dashboard/feedback?range=all&projectId=unknown&categoryId=survey&source=manual&promptId=checkout'
+          '/dashboard/feedback?range=all&projectId=unknown&categoryId=survey&source=manual&invitationId=checkout'
         )
       ).status
     ).toBe(404);

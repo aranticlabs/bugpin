@@ -1,4 +1,4 @@
-import { promptsService } from './prompts.service.js';
+import { widgetInvitationsService } from './widget-invitations.service.js';
 import { normalizeCategorySubmission } from '@shared/category-submission';
 import {
   intakeWorkflow,
@@ -93,8 +93,8 @@ export interface MediaFile extends MediaMetadata {
 }
 
 export interface CreateReportInput extends SubmissionInput {
-  promptId?: string;
-  promptQuestion?: string;
+  invitationId?: string;
+  invitationQuestion?: string;
   apiKey: string;
   priority?: ReportPriority;
   files?: MediaFile[];
@@ -405,8 +405,8 @@ async function createForProject(
     ? NonNullable<T>
     : never,
   input: SubmissionInput & {
-    promptId?: string;
-    promptQuestion?: string;
+    invitationId?: string;
+    invitationQuestion?: string;
     priority?: ReportPriority;
     annotations?: SubmittedReportAnnotations;
     metadata: ReportMetadata;
@@ -550,7 +550,7 @@ async function createForProject(
     );
     if (!intake.success) return intake;
     if (normalized) {
-      const attribution = promptsService.attribution(category, input);
+      const attribution = widgetInvitationsService.attribution(category, input);
       if (!attribution.success) return attribution;
       Object.assign(reportData, attribution.value);
       reportData.metadata = normalized.value.metadata;
@@ -1085,8 +1085,8 @@ export const reportsService = {
         title: input.title,
         rating: input.rating,
         categoryId: input.categoryId,
-        promptId: input.promptId,
-        promptQuestion: input.promptQuestion,
+        invitationId: input.invitationId,
+        invitationQuestion: input.invitationQuestion,
         expectedDestination: input.expectedDestination,
         description: input.description,
         priority: input.priority,

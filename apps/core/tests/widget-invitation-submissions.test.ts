@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
 import { defaultCategorySettings } from '@shared/categories';
-import { DEFAULT_PROMPT_TIMING, type Prompt } from '@shared/prompts';
+import { DEFAULT_INVITATION_TIMING, type Invitation } from '@shared/widget-invitations';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { widgetRoutes } from '../src/routes/widget/submit';
-import { promptsService } from '../src/services/prompts.service';
+import { widgetInvitationsService } from '../src/services/widget-invitations.service';
 import { openPortalDatabase } from './portal/helpers';
 
-const prompt: Prompt = {
+const invitation: Invitation = {
   id: 'checkout',
   categoryId: 'rating',
   name: 'Private campaign name',
@@ -17,7 +17,7 @@ const prompt: Prompt = {
   maybeLater: true,
   neverAsk: true,
 };
-const original = { promptId: 'checkout', promptQuestion: 'Wie war der Einkauf?' };
+const original = { invitationId: 'checkout', invitationQuestion: 'Wie war der Einkauf?' };
 const response = { ...original, categoryId: 'rating', rating: 5, expectedDestination: 'feedback' };
 let close: () => void;
 let apiKey: string;
@@ -46,15 +46,15 @@ function submit(body: unknown) {
   });
 }
 
-it('skips loading prompt settings when the project only offers the default bug form', async () => {
+it('skips loading invitation settings when the project only offers the default bug form', async () => {
   projectsRepo.mutateSettings(projectId, (settings) => ({
     ...settings,
     categories: defaultCategorySettings(),
   }));
-  const read = spyOn(promptsService, 'global');
+  const read = spyOn(widgetInvitationsService, 'global');
   try {
     const defaults = await config();
-    expect(defaults).not.toHaveProperty('prompts');
+    expect(defaults).not.toHaveProperty('invitationSettings');
     expect(defaults).not.toHaveProperty('projectId');
     expect(read).not.toHaveBeenCalled();
   } finally {
@@ -62,18 +62,21 @@ it('skips loading prompt settings when the project only offers the default bug f
   }
 });
 
-it('omits empty settings, limits public prompt data and retains historical details on queue delivery', async () => {
-  expect(await config()).not.toHaveProperty('prompts');
-  const settings = { prompts: [prompt], timing: DEFAULT_PROMPT_TIMING };
-  expect((await promptsService.save(settings)).success).toBe(true);
+it('omits empty settings, limits public invitation data and retains historical details on queue delivery', async () => {
+  expect(await config()).not.toHaveProperty('invitationSettings');
+  const settings = { invitations: [invitation], timing: DEFAULT_INVITATION_TIMING };
+  expect((await widgetInvitationsService.save(settings)).success).toBe(true);
   const offered = await config();
   expect(offered).toMatchObject({
     projectId,
-    prompts: { prompts: [{ id: prompt.id, maybeLater: true, neverAsk: true }] },
+    invitationSettings: { invitations: [{ id: invitation.id, maybeLater: true, neverAsk: true }] },
   });
-  expect(JSON.stringify(offered)).not.toContain(prompt.name);
-  await promptsService.save({ prompts: [{ ...prompt, enabled: false }] }, projectId);
-  expect(await config()).not.toHaveProperty('prompts');
+  expect(JSON.stringify(offered)).not.toContain(invitation.name);
+  await widgetInvitationsService.save(
+    { invitations: [{ ...invitation, enabled: false }] },
+    projectId
+  );
+  expect(await config()).not.toHaveProperty('invitationSettings');
   const payload = { ...response, submissionId: 'delivery-1' };
   const delivery = await submit(payload);
   const result = (await delivery.json()) as { reportId: string };
@@ -84,9 +87,9 @@ it('omits empty settings, limits public prompt data and retains historical detai
     categoryId: 'rating',
   });
   expect(await (await submit(payload)).json()).toMatchObject({ reportId: result.reportId });
-  await promptsService.save({
+  await widgetInvitationsService.save({
     ...settings,
-    prompts: [{ ...prompt, question: { en: 'New question' } }],
+    invitations: [{ ...invitation, question: { en: 'New question' } }],
   });
   expect(
     (await submit({ ...original, categoryId: 'feedback', description: 'Nice checkout' })).status
@@ -98,8 +101,8 @@ it('applies current field, destination, visibility and rating constraints to que
     { ...response, rating: 6 },
     { ...response, rating: undefined },
     { ...response, expectedDestination: 'reports' },
-    { ...response, promptQuestion: 'a'.repeat(301) },
-    { ...response, promptId: 'bad id' },
+    { ...response, invitationQuestion: 'a'.repeat(301) },
+    { ...response, invitationId: 'bad id' },
     { ...original, categoryId: 'feedback' },
   ]) {
     expect((await submit(body)).status).toBe(400);
@@ -118,12 +121,12 @@ it('keeps legacy bug reports voluntary and rejects invitation details outside a 
   const { reportId } = (await accepted.json()) as { reportId: string };
   const report = await reportsRepo.findById(reportId);
   expect(report?.categoryId).toBe('bug-report');
-  expect(report?.promptId).toBeUndefined();
-  expect(report?.promptQuestion).toBeUndefined();
+  expect(report?.invitationId).toBeUndefined();
+  expect(report?.invitationQuestion).toBeUndefined();
   for (const categoryId of [undefined, 'bug-report', 'feature-request']) {
     const invalid = await submit({ ...legacy, ...original, categoryId });
     expect(invalid.status).toBe(400);
-    expect(await invalid.json()).toMatchObject({ error: 'INVALID_PROMPT' });
+    expect(await invalid.json()).toMatchObject({ error: 'INVALID_INVITATION' });
   }
 });
 
@@ -144,4 +147,18 @@ it('retains the invitation and strips page context when rating diagnostics are d
   expect(item).toMatchObject({ ...original, rating: 5 });
   expect(item?.metadata.url).toBeUndefined();
   expect(item?.metadata.browser).toBeUndefined();
+});
+
+it('accepts earlier queued invitation fields through the same submission validation', async () => {
+  const queued = {
+    categoryId: 'rating',
+    rating: 5,
+    promptId: original.invitationId,
+    promptQuestion: original.invitationQuestion,
+  };
+  const accepted = await submit(queued);
+  expect(accepted.status).toBe(201);
+  const { reportId } = (await accepted.json()) as { reportId: string };
+  expect(await reportsRepo.findById(reportId)).toMatchObject(original);
+  expect((await submit({ ...queued, promptId: 'bad id' })).status).toBe(400);
 });

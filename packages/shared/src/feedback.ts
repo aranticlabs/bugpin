@@ -6,9 +6,9 @@ export interface FeedbackFilters {
   projectId?: string;
   source?: ReportSource;
   categoryId?: string;
-  invitation?: 'prompted' | 'voluntary';
-  promptId?: string;
-  promptProjectId?: string;
+  invitation?: 'invited' | 'voluntary';
+  invitationId?: string;
+  invitationProjectId?: string;
 }
 
 export interface FeedbackEntry {
@@ -24,8 +24,8 @@ export interface FeedbackEntry {
   categoryId: string | null;
   originalCategoryId: string | null;
   originalCategoryLabel: string | null;
-  promptId: string | null;
-  promptQuestion: string | null;
+  invitationId: string | null;
+  invitationQuestion: string | null;
 }
 
 export interface FeedbackPage {
@@ -57,7 +57,7 @@ export interface FeedbackOverview {
   distribution: number[];
   categories: (FeedbackCategory & { count: number })[];
   categoryOptions: FeedbackCategory[];
-  prompts: { projectId: string; projectName: string; id: string }[];
+  invitations: { projectId: string; projectName: string; id: string }[];
   needsReview: FeedbackEntry[];
   outstanding: number;
   recent: FeedbackEntry[];

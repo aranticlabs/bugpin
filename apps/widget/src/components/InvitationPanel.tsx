@@ -1,12 +1,12 @@
 import { X } from 'lucide-preact';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { PublicPrompt } from '@shared/prompts';
+import type { PublicInvitation } from '@shared/widget-invitations';
 import { t } from '../i18n/index.js';
 import { Button } from './ui';
 
 interface Props {
-  prompt: PublicPrompt;
+  invitation: PublicInvitation;
   question: string;
   submitting: boolean;
   onInteract: () => void;
@@ -16,8 +16,8 @@ interface Props {
   children?: ComponentChildren;
 }
 
-export function PromptCard({
-  prompt,
+export function InvitationPanel({
+  invitation,
   question,
   submitting,
   onInteract,
@@ -66,10 +66,10 @@ export function PromptCard({
           <X size={18} />
         </Button>
       </div>
-      {onFeedback ? <Button onClick={onFeedback}>{t('prompt.giveFeedback')}</Button> : children}
-      {(prompt.maybeLater || prompt.neverAsk) && (
+      {onFeedback ? <Button onClick={onFeedback}>{t('invitation.giveFeedback')}</Button> : children}
+      {(invitation.maybeLater || invitation.neverAsk) && (
         <div class="flex flex-wrap justify-between gap-1">
-          {prompt.maybeLater && (
+          {invitation.maybeLater && (
             <Button
               size="sm"
               variant="ghost"
@@ -77,10 +77,10 @@ export function PromptCard({
               disabled={submitting}
               onClick={() => dismiss('later')}
             >
-              {t('prompt.later')}
+              {t('invitation.later')}
             </Button>
           )}
-          {prompt.neverAsk && (
+          {invitation.neverAsk && (
             <Button
               size="sm"
               variant="ghost"
@@ -88,7 +88,7 @@ export function PromptCard({
               disabled={submitting}
               onClick={() => dismiss('never')}
             >
-              {t('prompt.never')}
+              {t('invitation.never')}
             </Button>
           )}
         </div>

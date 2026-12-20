@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
-import { DEFAULT_PROMPT_TIMING, type PromptPreferences } from '@shared/prompts';
+import { DEFAULT_INVITATION_TIMING, type InvitationPreferences } from '@shared/widget-invitations';
 import { captureContext } from '../../src/capture/context';
-import { promptSession } from '../../src/lib/prompt-session';
-import { promptVisitor } from '../../src/storage/prompt-preferences';
+import { invitationSession } from '../../src/lib/invitation-session';
+import { invitationVisitor } from '../../src/storage/invitation-preferences';
 import { installDom } from '../helpers/dom';
 
 const config = {
   projectId: 'shop',
   apiKey: 'project-key',
   serverUrl: 'https://installation.example',
-  prompts: { timing: DEFAULT_PROMPT_TIMING, prompts: [] },
+  invitationSettings: { timing: DEFAULT_INVITATION_TIMING, invitations: [] },
 };
 const day = 86400000;
 let restore: () => void;
@@ -17,7 +17,7 @@ let now: number;
 let resetClock: () => void;
 const originalFetch = globalThis.fetch;
 let offline = false;
-const otherDevices = new Map<string, PromptPreferences>();
+const otherDevices = new Map<string, InvitationPreferences>();
 const sent: RequestInit[] = [];
 
 beforeEach(() => {
@@ -31,7 +31,7 @@ beforeEach(() => {
   globalThis.fetch = Object.assign(
     async (url: RequestInfo | URL, options?: RequestInit) => {
       if (offline) throw new Error('Offline');
-      if (url !== 'https://installation.example/api/v2/widget/prompt-preferences' || !options)
+      if (url !== 'https://installation.example/api/v2/widget/invitation-preferences' || !options)
         throw new Error('Unexpected request');
       sent.push(options);
       const { visitorKey, preferences } = JSON.parse(String(options.body));
@@ -49,32 +49,32 @@ afterEach(() => {
 });
 
 it('keeps anonymous visits local, isolated by project and absent from diagnostic keys', async () => {
-  const first = promptVisitor(config);
-  first.record({ type: 'later', promptId: 'checkout' });
+  const first = invitationVisitor(config);
+  first.record({ type: 'later', invitationId: 'checkout' });
   now += day;
-  expect(promptVisitor(config).current()).toMatchObject({
+  expect(invitationVisitor(config).current()).toMatchObject({
     firstVisit: day,
     pauses: [{ id: 'checkout', until: 15 * day, othersUntil: 31 * day }],
   });
-  expect(promptVisitor({ ...config, projectId: 'other' }).current()?.pauses).toEqual([]);
+  expect(invitationVisitor({ ...config, projectId: 'other' }).current()?.pauses).toEqual([]);
   expect(sent).toHaveLength(0);
   localStorage.setItem('test', 'data');
   expect(captureContext().storageKeys?.localStorage).toEqual(['test']);
   localStorage.clear();
-  expect(promptVisitor(config).current()?.firstVisit).toBe(now);
+  expect(invitationVisitor(config).current()?.firstVisit).toBe(now);
 });
 
 it('transfers once, separates identities and projects, and omits the opaque ID from local keys and requests', async () => {
-  const anon = promptVisitor(config);
-  anon.record({ type: 'never', promptId: 'checkout' });
-  const alice = promptVisitor(config, 'alice-opaque');
+  const anon = invitationVisitor(config);
+  anon.record({ type: 'never', invitationId: 'checkout' });
+  const alice = invitationVisitor(config, 'alice-opaque');
   expect(alice.current()).toBeUndefined();
-  const bob = promptVisitor(config, 'bob-opaque');
+  const bob = invitationVisitor(config, 'bob-opaque');
   await Promise.all([alice.initialized, bob.initialized]);
   expect(alice.current()?.never).toBe(true);
   expect(bob.current()?.never).toBeFalsy();
-  expect(promptVisitor(config).current()?.never).toBeFalsy();
-  const project = promptVisitor({ ...config, projectId: 'other' }, 'alice-opaque');
+  expect(invitationVisitor(config).current()?.never).toBeFalsy();
+  const project = invitationVisitor({ ...config, projectId: 'other' }, 'alice-opaque');
   await project.initialized;
   expect(project.current()?.never).toBeFalsy();
   expect(JSON.stringify(sent)).not.toContain('alice-opaque');
@@ -85,13 +85,13 @@ it('transfers once, separates identities and projects, and omits the opaque ID f
     headers: { 'X-API-Key': config.apiKey },
   });
   expect(new Set(sent.map((s) => JSON.parse(String(s.body)).visitorKey)).size).toBe(3);
-  const same = promptVisitor(config, 'alice-opaque');
+  const same = invitationVisitor(config, 'alice-opaque');
   await same.initialized;
   expect(same.current()?.never).toBe(true);
 });
 
 it('retains the longest local or remote restriction after clearing device data', async () => {
-  const first = promptVisitor(config, 'alice');
+  const first = invitationVisitor(config, 'alice');
   await first.initialized;
   const { visitorKey } = JSON.parse(String(sent[0].body));
   otherDevices.set(visitorKey, {
@@ -99,8 +99,8 @@ it('retains the longest local or remote restriction after clearing device data',
     pauses: [{ id: 'checkout', until: 200 * day, othersUntil: 2 * day }],
   });
   localStorage.clear();
-  promptVisitor(config).record({ type: 'close', promptId: 'checkout' });
-  const second = promptVisitor(config, 'alice');
+  invitationVisitor(config).record({ type: 'close', invitationId: 'checkout' });
+  const second = invitationVisitor(config, 'alice');
   await second.initialized;
   expect(second.current()).toMatchObject({
     firstVisit: 0,
@@ -110,8 +110,8 @@ it('retains the longest local or remote restriction after clearing device data',
 
 it('starts cooldown on local acceptance even while offline and keeps the original deadline on sync', async () => {
   offline = true;
-  const visitor = promptVisitor(config, 'alice');
-  visitor.record({ type: 'submitted', preset: 'rating', rating: 5, promptId: 'checkout' });
+  const visitor = invitationVisitor(config, 'alice');
+  visitor.record({ type: 'submitted', preset: 'rating', rating: 5, invitationId: 'checkout' });
   await visitor.initialized;
   expect(visitor.current()).toBeUndefined();
   now += 7 * day;
@@ -123,7 +123,7 @@ it('starts cooldown on local acceptance even while offline and keeps the origina
 });
 
 it('does not send an extra request for voluntary unrated bugs or feature requests', async () => {
-  const visitor = promptVisitor(config, 'alice');
+  const visitor = invitationVisitor(config, 'alice');
   await visitor.initialized;
   visitor.record({ type: 'submitted', preset: 'bug-report' });
   visitor.record({ type: 'submitted', preset: 'feature-request' });
@@ -131,7 +131,7 @@ it('does not send an extra request for voluntary unrated bugs or feature request
 });
 
 it('keeps in-flight completion with its visitor through account switching and sign-out', async () => {
-  const session = promptSession({ ...config, categories: [] }, () => {});
+  const session = invitationSession({ ...config, categories: [] }, () => {});
   try {
     await session.identify('alice');
     session.setBusy(true);
@@ -141,13 +141,22 @@ it('keeps in-flight completion with its visitor through account switching and si
     );
     session.setBusy(false);
     await session.identify();
-    expect(promptVisitor(config).current()?.ratingUntil).toBeFalsy();
-    const bob = promptVisitor(config, 'bob');
-    const alice = promptVisitor(config, 'alice');
+    expect(invitationVisitor(config).current()?.ratingUntil).toBeFalsy();
+    const bob = invitationVisitor(config, 'bob');
+    const alice = invitationVisitor(config, 'alice');
     await Promise.all([alice.initialized, bob.initialized]);
     expect(bob.current()?.ratingUntil).toBeFalsy();
     expect(alice.current()?.ratingUntil).toBe(181 * day);
   } finally {
     session.dispose();
   }
+});
+
+it('keeps earlier visitor opt-outs private when upgrading local preferences', () => {
+  const key = 'bugpin-prompts-https://installation.example/shop';
+  localStorage.setItem(key, JSON.stringify({ firstVisit: now, pauses: [], never: true }));
+  expect(captureContext().storageKeys?.localStorage).not.toContain(key);
+  expect(invitationVisitor(config).current()?.never).toBe(true);
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(invitationVisitor(config).current()?.never).toBe(true);
 });

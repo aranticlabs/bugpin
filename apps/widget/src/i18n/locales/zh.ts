@@ -5,9 +5,9 @@ const zh: WidgetCatalog = {
   ...dialogControls['zh'],
   'tooltip.launcher': '发现缺陷了？',
 
-  'prompt.giveFeedback': '提供反馈',
-  'prompt.later': '稍后再说',
-  'prompt.never': '不再询问',
+  'invitation.giveFeedback': '提供反馈',
+  'invitation.later': '稍后再说',
+  'invitation.never': '不再询问',
 
   'launcher.quickActions': '快捷操作',
   'launcher.closeMenu': '关闭菜单',

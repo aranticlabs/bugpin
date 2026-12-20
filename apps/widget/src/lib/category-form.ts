@@ -16,20 +16,24 @@ import {
 } from '../capture/context.js';
 import { getLocale, t } from '../i18n';
 
-export interface Invitation {
-  promptId?: string;
-  promptQuestion: string;
+export interface InvitationAttribution {
+  invitationId?: string;
+  invitationQuestion: string;
 }
 
 export interface Entry {
   category?: string;
-  invitation?: Invitation;
+  invitation?: InvitationAttribution;
   rating?: Rating;
   accepted?: boolean;
   invalid?: boolean;
 }
 
-export function openInvitation(category: string, invitation: Invitation, rating?: Rating): boolean {
+export function openInvitation(
+  category: string,
+  invitation: InvitationAttribution,
+  rating?: Rating
+): boolean {
   const detail: Entry = { category, invitation, rating };
   document.dispatchEvent(new CustomEvent('bugpin:open', { detail }));
   return !!detail.accepted;
@@ -38,7 +42,7 @@ export function openInvitation(category: string, invitation: Invitation, rating?
 export function completed(
   category: CategoryItem,
   rating: Rating | undefined,
-  invitation: Invitation | undefined,
+  invitation: InvitationAttribution | undefined,
   queued: boolean
 ) {
   document.dispatchEvent(
@@ -47,7 +51,7 @@ export function completed(
         categoryId: category.id,
         preset: category.preset,
         rating,
-        promptId: invitation?.promptId,
+        invitationId: invitation?.invitationId,
         queued,
       },
     })
@@ -119,7 +123,7 @@ export function categoryInput(
   config: WidgetConfig,
   category: CategoryItem | undefined,
   form: Partial<FormData>,
-  invitation?: Invitation,
+  invitation?: InvitationAttribution,
   capture: typeof captureContext | null = captureContext
 ): SubmitReportInput {
   return {
@@ -129,8 +133,8 @@ export function categoryInput(
     categoryId: category?.id,
     expectedDestination: category?.destination,
     locale: getLocale(),
-    promptId: invitation?.promptId,
-    promptQuestion: invitation?.promptQuestion,
+    invitationId: invitation?.invitationId,
+    invitationQuestion: invitation?.invitationQuestion,
     title: fieldRule(category, 'title') !== 'hidden' ? form.title?.trim() || undefined : undefined,
     description: fieldRule(category, 'description') !== 'hidden' ? form.description : undefined,
     reporterName:

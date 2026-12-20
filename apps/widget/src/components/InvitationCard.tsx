@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import type { CategoryItem } from '@shared/categories';
 import { categoryFormText } from '@shared/category-form-text';
 import { fieldRule } from '@shared/category-submission';
-import type { choosePrompt } from '@shared/prompts';
+import type { chooseInvitation } from '@shared/widget-invitations';
 import type { Rating } from '@shared/ratings';
 import type { WidgetConfig } from '../config';
 import type { SubmitReportInput } from '../api/submit';
@@ -11,14 +11,14 @@ import { categoryInput, openInvitation, validateFields } from '../lib/category-f
 import { t } from '../i18n';
 import { useLocale } from '../hooks/use-locale';
 import { StarRating } from './StarRating';
-import { PromptCard } from './PromptCard';
+import { InvitationPanel } from './InvitationPanel';
 import { Button, Input, Label, Textarea } from './ui';
 import type { FormData } from './WidgetDialog';
 
 interface Props {
   config: WidgetConfig;
   category: CategoryItem;
-  selection: NonNullable<ReturnType<typeof choosePrompt>>;
+  selection: NonNullable<ReturnType<typeof chooseInvitation>>;
   dismiss: (action: 'later' | 'close' | 'never') => void;
   interact: () => void;
   focusLauncher: () => void;
@@ -37,7 +37,7 @@ export function InvitationCard({
   interact,
 }: Props) {
   const text = categoryFormText[useLocale()];
-  const { prompt, invitation, kind } = selection;
+  const { invitation, attribution, kind } = selection;
   const [form, setForm] = useState<Partial<FormData>>({
     reporterName: config.reporterName,
     reporterEmail: config.reporterEmail,
@@ -51,7 +51,7 @@ export function InvitationCard({
     category.fields.title !== 'hidden';
 
   function open(rating?: Rating) {
-    openInvitation(category.id, invitation, rating);
+    openInvitation(category.id, attribution, rating);
   }
 
   async function submit() {
@@ -61,7 +61,7 @@ export function InvitationCard({
     if (Object.keys(invalid).length) return;
     setError('');
     try {
-      const data = categoryInput(config, category, form, invitation);
+      const data = categoryInput(config, category, form, attribution);
       submissionId.current ??= createSubmissionId();
       await send({ ...data, submissionId: submissionId.current }, form.rating);
     } catch (e) {
@@ -70,9 +70,9 @@ export function InvitationCard({
   }
 
   return (
-    <PromptCard
-      prompt={prompt}
-      question={invitation.promptQuestion}
+    <InvitationPanel
+      invitation={invitation}
+      question={attribution.invitationQuestion}
       submitting={submitting}
       onInteract={interact}
       onDismiss={dismiss}
@@ -103,7 +103,7 @@ export function InvitationCard({
                   : field === 'email'
                     ? 'reporterEmail'
                     : 'description';
-              const id = 'bugpin-prompt-' + field;
+              const id = 'bugpin-invitation-' + field;
               const props = {
                 id,
                 disabled: submitting,
@@ -145,6 +145,6 @@ export function InvitationCard({
           </>
         )}
       </div>
-    </PromptCard>
+    </InvitationPanel>
   );
 }

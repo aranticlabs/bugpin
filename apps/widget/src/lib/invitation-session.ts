@@ -1,41 +1,48 @@
 import {
-  choosePrompt,
-  type PromptAction,
-  type PromptCategory,
-  type PromptRequest,
-  type PublicPromptSettings,
-} from '@shared/prompts';
+  chooseInvitation,
+  type InvitationAction,
+  type InvitationCategory,
+  type InvitationRequest,
+  type PublicInvitationSettings,
+} from '@shared/widget-invitations';
 import { getLocale } from '../i18n/index.js';
-import { promptVisitor } from '../storage/prompt-preferences.js';
+import { invitationVisitor } from '../storage/invitation-preferences.js';
 
-type Selection = ReturnType<typeof choosePrompt>;
+type Selection = ReturnType<typeof chooseInvitation>;
 
 interface SessionConfig {
   serverUrl: string;
   apiKey: string;
   projectId: string;
-  prompts: PublicPromptSettings;
-  categories: PromptCategory[];
+  invitationSettings: PublicInvitationSettings;
+  categories: InvitationCategory[];
   userId?: string;
 }
 
-export function promptSession(config: SessionConfig, render: (selection: Selection) => void) {
+export function invitationSession(config: SessionConfig, render: (selection: Selection) => void) {
   let userId = config.userId;
-  let visitor = promptVisitor(config, userId);
-  let busyVisitor: ReturnType<typeof promptVisitor> | undefined;
-  let deferredPrompt: string | undefined;
+  let visitor = invitationVisitor(config, userId);
+  let busyVisitor: ReturnType<typeof invitationVisitor> | undefined;
+  let deferredInvitation: string | undefined;
   let automatic = true;
   let shown: Selection;
   let replaceable = false;
-  let pending: PromptRequest | undefined;
+  let pending: InvitationRequest | undefined;
   let disposed = false;
 
   function display() {
     if (disposed || busyVisitor || shown || (!pending && !automatic)) return;
     const state = visitor.current();
     if (!state) return;
-    const select = (request?: PromptRequest) =>
-      choosePrompt(config.prompts, config.categories, state, getLocale(), Date.now(), request);
+    const select = (request?: InvitationRequest) =>
+      chooseInvitation(
+        config.invitationSettings,
+        config.categories,
+        state,
+        getLocale(),
+        Date.now(),
+        request
+      );
     const requested = pending && select(pending);
     shown = requested ?? (automatic ? select() : undefined);
     replaceable = !requested;
@@ -53,20 +60,20 @@ export function promptSession(config: SessionConfig, render: (selection: Selecti
 
   // The untouched card is provisional until the visitor acts or leaves this page.
   function ignore() {
-    const promptId = shown?.prompt.id ?? deferredPrompt;
-    if (!promptId) return;
-    (busyVisitor ?? visitor).record({ type: 'ignored', promptId });
-    deferredPrompt = undefined;
+    const invitationId = shown?.invitation.id ?? deferredInvitation;
+    if (!invitationId) return;
+    (busyVisitor ?? visitor).record({ type: 'ignored', invitationId });
+    deferredInvitation = undefined;
     hide();
   }
 
   function submitted(event: Event) {
-    const detail = (event as CustomEvent<Extract<PromptAction, { type: 'submitted' }>>).detail;
+    const detail = (event as CustomEvent<Extract<InvitationAction, { type: 'submitted' }>>).detail;
     if (!detail) return;
-    if (deferredPrompt === detail.promptId) deferredPrompt = undefined;
+    if (deferredInvitation === detail.invitationId) deferredInvitation = undefined;
     (busyVisitor ?? visitor).record({
       type: 'submitted',
-      promptId: detail.promptId,
+      invitationId: detail.invitationId,
       preset: detail.preset,
       rating: detail.rating,
     });
@@ -90,18 +97,25 @@ export function promptSession(config: SessionConfig, render: (selection: Selecti
       userId = next;
       pending = undefined;
       automatic = true;
-      visitor = promptVisitor(config, userId);
+      visitor = invitationVisitor(config, userId);
       await visitor.initialized;
       display();
     },
-    request(request: PromptRequest) {
+    request(request: InvitationRequest) {
       if (busyVisitor || disposed) return;
       if (shown) {
         if (!replaceable) return;
         const state = visitor.current();
         const next =
           state &&
-          choosePrompt(config.prompts, config.categories, state, getLocale(), Date.now(), request);
+          chooseInvitation(
+            config.invitationSettings,
+            config.categories,
+            state,
+            getLocale(),
+            Date.now(),
+            request
+          );
         if (next) {
           replaceable = false;
           shown = next;
@@ -121,18 +135,18 @@ export function promptSession(config: SessionConfig, render: (selection: Selecti
         pending = undefined;
         // Wait for the full form to close before deciding which interval applies.
         if (!keepCard && shown) {
-          deferredPrompt = shown.prompt.id;
+          deferredInvitation = shown.invitation.id;
           hide();
         }
       } else if (busyVisitor) {
-        if (deferredPrompt) ignore();
+        if (deferredInvitation) ignore();
         busyVisitor = undefined;
         display();
       }
     },
     dismiss(type: 'close' | 'later' | 'never') {
       if (!shown) return;
-      visitor.record({ type, promptId: shown.prompt.id });
+      visitor.record({ type, invitationId: shown.invitation.id });
       hide();
     },
     dispose() {

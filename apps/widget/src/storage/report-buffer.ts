@@ -1,3 +1,4 @@
+import { upgradeInvitationAttribution } from '@shared/widget-invitations';
 import { withoutPageContext } from '@shared/page-marks';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import {
@@ -139,7 +140,9 @@ export async function bufferReport(
 export async function getPendingReports(): Promise<PendingReport[]> {
   try {
     const database = await initDB();
-    return await database.getAllFromIndex(STORE_NAME, 'by-created');
+    const reports = await database.getAllFromIndex(STORE_NAME, 'by-created');
+    for (const report of reports) upgradeInvitationAttribution(report);
+    return reports;
   } catch {
     return [];
   }

@@ -612,6 +612,7 @@ it('deduplicates offline ratings and retains a private, project-scoped recovery 
     categoryId: 'product',
     rating: 4,
     expectedDestination: 'feedback' as const,
+    promptId: 'checkout',
     promptQuestion: 'How was it?',
     description: 'Very good',
     metadata: { url: 'https://example.com/private' },
@@ -660,7 +661,8 @@ it('deduplicates offline ratings and retains a private, project-scoped recovery 
       categoryId: 'product',
       rating: 4,
       expectedDestination: 'feedback',
-      promptQuestion: 'How was it?',
+      invitationId: 'checkout',
+      invitationQuestion: 'How was it?',
     });
     expect(await nextRecovery('other', report.serverUrl)).toBeUndefined();
     expect(JSON.stringify(sent)).not.toContain('owner@example.net');

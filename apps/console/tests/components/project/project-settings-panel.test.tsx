@@ -1,3 +1,4 @@
+import { defaultCategorySettings } from '@shared/categories';
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
@@ -10,7 +11,7 @@ import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
 } from '../../../src/components/project/ProjectSettingsPanel';
-import { DEFAULT_PROMPT_TIMING } from '@shared/prompts';
+import { DEFAULT_INVITATION_TIMING } from '@shared/widget-invitations';
 import type { Project, ProjectNotificationDefaults } from '@shared/types';
 import { toast } from 'sonner';
 
@@ -190,7 +191,7 @@ const SECTIONS: ProjectSettingsSection[] = [
   'general',
   'launcher',
   'dialog',
-  'prompts',
+  'feedback-ratings',
   'language',
   'capture',
   'notifications',
@@ -367,27 +368,31 @@ describe('ProjectSettingsPanel', () => {
     });
   });
 
-  it('keeps unsaved project prompt intervals when switching tabs', async () => {
+  it('keeps unsaved project invitation intervals when switching tabs', async () => {
     setupMockResponses(notificationDefaults);
     const base = mockGet.getMockImplementation()!;
     mockGet.mockImplementation(async (url: string) => {
-      if (url === '/prompts/project-1')
+      if (url === '/widget-invitations/project-1')
         return {
           data: {
-            global: { prompts: [], timing: DEFAULT_PROMPT_TIMING },
-            project: { prompts: [] },
+            global: { invitations: [], timing: DEFAULT_INVITATION_TIMING },
+            project: { invitations: [] },
           },
         };
-      if (url === '/projects/project-1/categories')
-        return { data: { categories: { categories: [] } } };
+      if (url === '/projects/project-1/categories') {
+        const categories = defaultCategorySettings();
+        categories.categories[3].public = true;
+        return { data: { categories } };
+      }
       return base(url);
     });
     const user = userEvent.setup();
-    renderWithQuery(<Harness initial="prompts" />);
+    renderWithQuery(<Harness initial="feedback-ratings" />);
+    await user.click(await screen.findByText('Default invitation timing in days'));
     await user.type(await screen.findByLabelText('First invitation'), '27');
     await user.click(screen.getByRole('button', { name: 'Show general' }));
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Show prompts' }));
+    await user.click(screen.getByRole('button', { name: 'Show feedback-ratings' }));
     expect(screen.getByLabelText('First invitation')).toHaveValue(27);
   });
 

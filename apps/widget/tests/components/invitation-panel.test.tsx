@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import { render } from 'preact';
-import { DEFAULT_PROMPT_TIMING, type PromptCategory, type PublicPrompt } from '@shared/prompts';
+import {
+  DEFAULT_INVITATION_TIMING,
+  type InvitationCategory,
+  type PublicInvitation,
+} from '@shared/widget-invitations';
 import type { WidgetConfig } from '../../src/config';
-import { usePrompts } from '../../src/hooks/use-prompts';
-import { promptApi } from '../../src/lib/prompt-api';
+import { useInvitations } from '../../src/hooks/use-invitations';
+import { invitationApi } from '../../src/lib/invitation-api';
 import { installDom } from '../helpers/dom';
 
-const written: PublicPrompt = {
+const written: PublicInvitation = {
   id: 'dashboard',
   categoryId: 'feedback',
   enabled: true,
@@ -15,7 +19,7 @@ const written: PublicPrompt = {
   maybeLater: true,
   neverAsk: false,
 };
-const categories: PromptCategory[] = [{ id: 'feedback', preset: 'feedback', public: true }];
+const categories: InvitationCategory[] = [{ id: 'feedback', preset: 'feedback', public: true }];
 let restore: () => void;
 let root: HTMLElement;
 const originalFetch = globalThis.fetch;
@@ -32,24 +36,24 @@ afterEach(() => {
 });
 async function mount() {
   const { defaultConfig } = await import('../../src/config');
-  const { PromptCard } = await import('../../src/components/PromptCard');
+  const { InvitationPanel } = await import('../../src/components/InvitationPanel');
   const config: WidgetConfig = {
     ...defaultConfig,
     apiKey: 'project-key',
     projectId: 'shop',
     serverUrl: 'https://installation.example',
-    prompts: { timing: DEFAULT_PROMPT_TIMING, prompts: [written] },
+    invitationSettings: { timing: DEFAULT_INVITATION_TIMING, invitations: [written] },
   };
   const onFeedback = mock(() => {});
   function Launcher() {
-    const { selection, dismiss, interact } = usePrompts(config, categories, false, false);
+    const { selection, dismiss, interact } = useInvitations(config, categories, false, false);
     return (
       <>
         <button id="launcher">Open</button>
         {selection && (
-          <PromptCard
-            prompt={selection.prompt}
-            question={selection.invitation.promptQuestion}
+          <InvitationPanel
+            invitation={selection.invitation}
+            question={selection.attribution.invitationQuestion}
             submitting={false}
             onDismiss={dismiss}
             onInteract={interact}
@@ -66,7 +70,10 @@ async function mount() {
 }
 
 it('accepts a queued request, respects dismissal choices and closes on Escape without opening a form', async () => {
-  promptApi.showFeedbackPrompt({ category: 'feedback', question: 'Share your experience?' });
+  invitationApi.showFeedbackInvitation({
+    category: 'feedback',
+    question: 'Share your experience?',
+  });
   const open = await mount();
   expect(root.querySelector('section')?.getAttribute('aria-label')).toBe('Share your experience?');
   expect(root.textContent).toContain('Give feedback');
@@ -77,7 +84,7 @@ it('accepts a queued request, respects dismissal choices and closes on Escape wi
   await flush();
   expect(root.querySelector('section')).toBeNull();
   expect(open).not.toHaveBeenCalled();
-  promptApi.showFeedbackPrompt();
+  invitationApi.showFeedbackInvitation();
   await flush();
   expect(root.querySelector('section')).toBeNull();
 });
@@ -93,18 +100,18 @@ it('carries anonymous preferences to a runtime identity once and resets at sign-
   );
   await mount();
   expect(root.querySelector('section')).toBeNull();
-  expect(() => promptApi.identify('  ')).toThrow(TypeError);
-  promptApi.showFeedbackPrompt();
+  expect(() => invitationApi.identify('  ')).toThrow(TypeError);
+  invitationApi.showFeedbackInvitation();
   await flush();
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-  await promptApi.identify('visitor-a');
-  promptApi.showFeedbackPrompt();
+  await invitationApi.identify('visitor-a');
+  invitationApi.showFeedbackInvitation();
   await flush();
   expect(root.querySelector('section')).toBeNull();
   expect(requests).toHaveLength(1);
   expect(requests[0]).not.toContain('visitor-a');
-  await promptApi.resetIdentity();
-  promptApi.showFeedbackPrompt();
+  await invitationApi.resetIdentity();
+  invitationApi.showFeedbackInvitation();
   await flush();
   expect(root.textContent).toContain(written.question.en);
 });
