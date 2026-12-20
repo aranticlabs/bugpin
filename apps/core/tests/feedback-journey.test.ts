@@ -57,8 +57,7 @@ it('counts a retried invitation once through team review and promotion', async (
         await feedbackDashboardService.submissions({
           projectId,
           tab: 'ratings',
-          onlyNew: false,
-          includePromoted: true,
+          status: 'all',
           page: 1,
         })
       );
@@ -86,6 +85,44 @@ it('counts a retried invitation once through team review and promotion', async (
     });
     expect((await summary()).current).toEqual(metrics);
     expect((await summary()).outstanding).toBe(0);
+  } finally {
+    close();
+  }
+});
+
+it('reports collection status for the selected project before its first submission', async () => {
+  const close = await openPortalDatabase();
+  try {
+    const categories = defaultCategorySettings();
+    const rating = categories.categories[3];
+    rating.public = true;
+    rating.destination = 'reports';
+    categories.categories[2].public = true;
+    categories.categories[2].archived = true;
+    const project = await projectsRepo.create({ name: 'Reviews', settings: { categories } });
+    const other = await projectsRepo.create({ name: 'Default', settings: {} });
+    const empty = async (projectId: string) =>
+      Result.unwrap(
+        await feedbackDashboardService.submissions({
+          projectId,
+          tab: 'feedback',
+          status: 'all',
+          page: 1,
+        })
+      );
+    expect((await empty(project.id)).collection).toEqual({
+      hasProjects: true,
+      ratingsProjectId: project.id,
+      routedToReports: true,
+    });
+    expect((await empty(other.id)).collection).toEqual({
+      hasProjects: true,
+      routedToReports: false,
+    });
+    const summary = Result.unwrap(
+      await feedbackDashboardService.overview({ timeZone: 'UTC', range: 30, projectId: project.id })
+    );
+    expect(summary.collection).toEqual((await empty(project.id)).collection);
   } finally {
     close();
   }

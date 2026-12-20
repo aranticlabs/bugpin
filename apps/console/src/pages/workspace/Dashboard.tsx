@@ -15,7 +15,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../components/ui/select';
-import { FeedbackOverview } from '../../components/dashboard/FeedbackOverview';
+import { FeedbackFilters, FeedbackOverview } from '../../components/dashboard/FeedbackOverview';
+import {
+  DEFAULT_DASHBOARD_FILTERS,
+  DashboardFilters,
+  filterParams,
+} from '../../components/dashboard/DashboardFilters';
+import { categoryOptions, useReportCategories } from '../../hooks/useReportCategories';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { Input } from '../../components/ui/input';
 import { Spinner } from '../../components/ui/spinner';
@@ -98,6 +104,9 @@ export function Dashboard() {
   const reports = isSettled && view === 'reports';
   const [projectId, setProjectId] = useState<string>(ALL_PROJECTS);
   const [range, setRange] = useState<DashboardRange>(30);
+  const [reportFilters, setReportFilters] = useState(DEFAULT_DASHBOARD_FILTERS);
+  const [feedbackFilters, setFeedbackFilters] = useState(DEFAULT_DASHBOARD_FILTERS);
+  const categoryBundle = useReportCategories();
   const [start, setStart] = useState(() =>
     new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29).toLocaleDateString('en-CA')
   );
@@ -118,14 +127,20 @@ export function Dashboard() {
     range,
     ...(range === 'custom' ? { start, end } : {}),
   };
-  const overview = useDashboardOverview(selection, valid && reports);
+  const reportParams = filterParams(reportFilters);
+  const overview = useDashboardOverview({ ...selection, ...reportParams }, valid && reports);
   const personal = useDashboardPersonal(user?.id, canEdit && reports);
   const assigned = useDashboardReports({
     projectId: selectedProject,
     assignedToMe: true,
+    ...reportParams,
     enabled: canEdit && reports,
   });
-  const recent = useDashboardReports({ projectId: selectedProject, enabled: reports });
+  const recent = useDashboardReports({
+    projectId: selectedProject,
+    ...reportParams,
+    enabled: reports,
+  });
   const game = personal.data?.gamification;
   const { announcing, dismiss } = useAchievementAnnouncement(game);
 
@@ -162,7 +177,14 @@ export function Dashboard() {
               <TabsTrigger value="reports">Reports</TabsTrigger>
               <TabsTrigger value="feedback">Feedback</TabsTrigger>
             </TabsList>
-            <Select value={projectId} onValueChange={setProjectId}>
+            <Select
+              value={projectId}
+              onValueChange={(value) => {
+                setProjectId(value);
+                setReportFilters(DEFAULT_DASHBOARD_FILTERS);
+                setFeedbackFilters(DEFAULT_DASHBOARD_FILTERS);
+              }}
+            >
               <SelectTrigger className="min-w-0 sm:w-44" aria-label="Filter by project">
                 <SelectValue />
               </SelectTrigger>
@@ -214,12 +236,34 @@ export function Dashboard() {
                 />
               </>
             )}
+            {view === 'feedback' ? (
+              <FeedbackFilters
+                selection={selection}
+                filters={feedbackFilters}
+                onChange={setFeedbackFilters}
+                enabled={valid}
+              />
+            ) : (
+              <DashboardFilters
+                categoryLabel="Category"
+                filters={reportFilters}
+                onChange={setReportFilters}
+                categories={[
+                  ...categoryOptions(
+                    categoryBundle,
+                    selectedProject ?? '',
+                    projects.filter((project) => !project.licenseLocked)
+                  ).map((item): [string, string] => [item.id, item.label]),
+                  ['uncategorized', 'Uncategorized'],
+                ]}
+              />
+            )}
           </div>
         </div>
 
         <TabsContent value="feedback">
           {valid ? (
-            <FeedbackOverview key={projectId} selection={selection} />
+            <FeedbackOverview selection={selection} filters={feedbackFilters} />
           ) : (
             <p role="alert">Choose a start date on or before the end date.</p>
           )}

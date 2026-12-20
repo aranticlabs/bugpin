@@ -6,7 +6,7 @@ import { config } from '../src/config';
 import { closeDatabase, getDb, initDatabase } from '../src/database/database';
 import { feedbackDashboardRepo } from '../src/database/repositories/feedback-dashboard.repo';
 import { feedbackOverview } from '../src/services/feedback-analytics';
-import type { FeedbackFilters } from '@shared/feedback';
+import type { FeedbackFilters, FeedbackListFilters } from '@shared/feedback';
 
 const original = { ...config };
 const now = Date.parse('2026-03-30T12:00:00Z');
@@ -60,7 +60,7 @@ beforeEach(() => {
       original_destination TEXT DEFAULT 'feedback', original_category_preset TEXT DEFAULT 'rating',
       original_category_label TEXT DEFAULT 'Earlier label', original_category_id TEXT DEFAULT 'survey',
       category_id TEXT DEFAULT 'survey', original_description TEXT, created_at TEXT DEFAULT '2026-03-29T22:30:00Z',
-      rating INTEGER, reviewed_at TEXT, promoted_at TEXT,submission_id TEXT, UNIQUE(project_id,submission_id));`);
+      invitation_id TEXT, invitation_question TEXT, rating INTEGER, reviewed_at TEXT, promoted_at TEXT,submission_id TEXT, UNIQUE(project_id,submission_id));`);
 });
 
 describe('feedback analytics', () => {
@@ -77,16 +77,12 @@ describe('feedback analytics', () => {
       satisfaction: 200 / 3,
     });
     expect(data.distribution).toEqual([1, 0, 0, 1, 1]);
-    expect(data.trend.map((point) => point.satisfaction)).toEqual([
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      200 / 3,
-    ]);
-    expect(data.recent[0].message).toBe('Useful feedback');
+    expect(data.trend).toHaveLength(7);
+    expect(data.trend.slice(0, 6).every((point) => !point.ratings && !point.stars)).toBe(true);
+    expect(data.trend[6]).toMatchObject({ ratings: 3, stars: 10 });
+    expect(data.followUp.map((item) => item.id)).toEqual(['1']);
+    expect(data.praise).toEqual([]);
+    expect(data.sources).toEqual([{ source: 'widget', count: 4 }]);
     expect(data.categories).toEqual([
       { id: 'survey', label: 'Global survey', projectId: undefined, count: 4 },
     ]);
@@ -117,26 +113,48 @@ describe('feedback analytics', () => {
       ('blank','b','feedback','rating','survey','   ',5,'widget',NULL),
       ('ordinary','a','reports','bug-report','survey','Error',NULL,'manual',NULL);`);
     expect(overview().current).toMatchObject({ written: 3, requests: 1, ratings: 5 });
-    expect(overview().recent.map((item) => item.id)).toEqual([
-      'message',
-      'custom',
-      'comment',
-      'blank',
+    expect(overview().followUp.map((item) => item.id)).toEqual(['request', 'bug']);
+    expect(overview().praise.map((item) => item.id)).toEqual(['message']);
+    expect(overview().sources).toEqual([
+      { source: 'widget', count: 3 },
+      { source: 'manual', count: 2 },
+      { source: 'portal', count: 1 },
     ]);
-    expect(overview({ source: 'manual' }).recent.map((item) => item.id)).toEqual(['custom']);
+    expect(overview({ source: 'manual' }).followUp.map((item) => item.id)).toEqual(['bug']);
     expect(overview({ source: 'manual' }).current).toMatchObject({ ratings: 1, written: 1 });
     expect(overview({ source: 'portal' }).current.written).toBe(1);
-    const list = (tab: 'ratings' | 'features' | 'feedback', include = false) =>
-      feedbackDashboardRepo.list({ projectIds: ['a', 'b'] }, tab, 1, include, false, {
+    const list = (
+      tab: 'ratings' | 'features' | 'feedback',
+      filters: Partial<FeedbackListFilters> = {}
+    ) =>
+      feedbackDashboardRepo.list(['a', 'b'], tab, { status: 'all', ...filters }, 1, {
         a: ['feature'],
         b: [],
       });
     expect(list('features').entries.map((item) => item.id)).toEqual(['bug']);
     expect(list('ratings').total).toBe(5);
-    expect(list('feedback').total).toBe(2);
-    expect(list('feedback', true).entries.find((item) => item.id === 'request')?.review).toBe(
-      'promoted'
-    );
+    expect(list('feedback', { status: 'new' }).total).toBe(2);
+    expect(list('feedback').entries.find((item) => item.id === 'request')?.review).toBe('promoted');
+    expect(list('feedback', { status: 'new' }).facets).toEqual({
+      status: { all: 3, new: 2, reviewed: 0, promoted: 1 },
+      ratings: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 1, none: 1 },
+      categories: [
+        { id: 'question', projectId: 'b', count: 1 },
+        { id: 'survey', projectId: 'b', count: 1 },
+      ],
+      sources: [
+        { source: 'manual', count: 1 },
+        { source: 'widget', count: 1 },
+      ],
+    });
+    expect(list('feedback', { rating: '1' }).entries.map((item) => item.id)).toEqual(['request']);
+    expect(list('feedback', { rating: 'none' }).entries.map((item) => item.id)).toEqual(['custom']);
+    expect(list('feedback', { search: 'IDEA' }).entries.map((item) => item.id)).toEqual(['custom']);
+    expect(list('feedback', { categoryId: 'question' }).total).toBe(1);
+    expect(list('ratings', { source: 'portal' }).entries.map((item) => item.id)).toEqual([
+      'comment',
+    ]);
+    expect(list('ratings', { categoryId: 'uncategorized' }).total).toBe(0);
     expect(overview().outstanding).toBe(2);
   });
 
@@ -148,14 +166,13 @@ describe('feedback analytics', () => {
     const data = overview({ categoryId: 'a-only' });
     expect(data.current.written).toBe(0);
     expect(data.categories).toMatchObject([{ id: 'a-only', count: 1 }]);
-    expect(data.recent).toEqual([]);
+    expect(data.followUp).toEqual([]);
     expect(data.outstanding).toBe(2);
   });
 
   it('limits filters, records, counts and review links to accessible live projects at every age', () => {
-    getDb().exec(`ALTER TABLE reports ADD COLUMN invitation_id TEXT;
-      ALTER TABLE reports ADD COLUMN invitation_question TEXT;
-      INSERT INTO reports(id,project_id,original_category_id,rating,invitation_id,invitation_question) VALUES
+    getDb()
+      .exec(`INSERT INTO reports(id,project_id,original_category_id,rating,invitation_id,invitation_question) VALUES
       ('1','a','a-only',4,'shop','Shop?'),('2','a','a-only',5,'shop','Laden?'),
       ('3','b','b-only',2,'shop','Blog?'),('4','a','survey',1,NULL,'Anonymous?'),
       ('5','c','secret',5,'secret','Private?'),('6','d','deleted',4,'deleted','Deleted?');
@@ -184,26 +201,13 @@ describe('feedback analytics', () => {
       invitationProjectId: 'b',
     });
     expect(filtered.current.ratings).toBe(0);
-    const newItems = feedbackDashboardRepo.list(
-      { projectIds: ['b'] },
-      'feedback',
-      1,
-      false,
-      true,
-      {}
-    );
+    const newItems = feedbackDashboardRepo.list(['b'], 'feedback', { status: 'new' }, 1, {});
     expect(filtered.outstanding).toBe(newItems.total);
-    expect(filtered.needsReview).toEqual(newItems.entries);
-    expect(filtered.needsReview.map((item) => item.id)).toContain('old');
+    expect(newItems.entries.map((item) => item.id)).toContain('old');
     expect(feedbackOverview({ range: 'all' }, projects, now).previous).toBeNull();
-    expect(feedbackOverview({ range: 'all' }, [], now).recent).toEqual([]);
-    expect(
-      feedbackDashboardRepo.list({ projectIds: ['a', 'd'] }, 'ratings', 1, false, false, {}).total
-    ).toBe(3);
-    expect(
-      feedbackDashboardRepo
-        .list({ projectIds: ['b'] }, 'feedback', 1, false, true, {})
-        .entries.map((item) => item.id)
-    ).toContain('old');
+    expect(feedbackOverview({ range: 'all' }, [], now).followUp).toEqual([]);
+    expect(feedbackDashboardRepo.list(['a', 'd'], 'ratings', { status: 'all' }, 1, {}).total).toBe(
+      3
+    );
   });
 });

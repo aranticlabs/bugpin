@@ -137,8 +137,24 @@ describe('dashboard routes', () => {
   it('accepts viewer filters and rejects invalid workspace options', async () => {
     signedIn = userWithRole('viewer');
     feedbackDashboardService.submissions = async (query) => {
-      expect(query).toEqual({ tab: 'ratings', includePromoted: false, onlyNew: false, page: 1 });
-      return Result.ok({ entries: [], pageSize: 25, total: 0 });
+      expect(query).toEqual({
+        tab: 'ratings',
+        status: 'new',
+        rating: '4',
+        search: 'menu',
+        page: 1,
+      });
+      return Result.ok({
+        entries: [],
+        pageSize: 25,
+        total: 0,
+        facets: {
+          status: { all: 0, new: 0, reviewed: 0, promoted: 0 },
+          ratings: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, none: 0 },
+          categories: [],
+          sources: [],
+        },
+      });
     };
     feedbackDashboardService.overview = async (query) => {
       expect(query).toEqual({
@@ -150,10 +166,13 @@ describe('dashboard routes', () => {
       });
       return Result.fail('Project not found', 'NOT_FOUND');
     };
-    expect((await request('/dashboard/submissions?tab=ratings&includePromoted=false')).status).toBe(
-      200
-    );
+    expect(
+      (await request('/dashboard/submissions?tab=ratings&status=new&rating=4&search=%20menu%20'))
+        .status
+    ).toBe(200);
     expect((await request('/dashboard/submissions?tab=invalid')).status).toBe(400);
+    expect((await request('/dashboard/submissions?rating=6')).status).toBe(400);
+    expect((await request('/dashboard/submissions?status=archived')).status).toBe(400);
     expect((await request('/dashboard/feedback?range=custom')).status).toBe(400);
     expect((await request('/dashboard/feedback?invitationId=too%20long')).status).toBe(400);
     expect(
@@ -186,6 +205,13 @@ describe('dashboard routes', () => {
     );
     expect(res.status).toBe(200);
     expect(overviewQueries).toEqual([{ projectId: 'prj_1', range: 90, timeZone: 'Europe/Berlin' }]);
+  });
+
+  it('passes the category and source filters on and rejects unknown sources', async () => {
+    const res = await request('/dashboard/overview?categoryId=bug-report&source=widget');
+    expect(res.status).toBe(200);
+    expect(overviewQueries[0]).toMatchObject({ categoryId: 'bug-report', source: 'widget' });
+    expect((await request('/dashboard/overview?source=email')).status).toBe(400);
   });
 
   it('defaults to 30 days and rejects other ranges', async () => {

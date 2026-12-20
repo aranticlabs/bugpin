@@ -62,13 +62,11 @@ async function expectReviewQueue(expected: string[], projectId?: string) {
       projectId,
       tab: 'feedback',
       page: 1,
-      onlyNew: true,
-      includePromoted: false,
+      status: 'new',
     })
   );
   expect(overview.outstanding).toBe(Result.unwrap(feedbackReviewService.count(projectId)));
   expect(overview.outstanding).toBe(queue.total);
-  expect(overview.needsReview).toEqual(queue.entries);
   expect(queue.entries.map((entry) => entry.id).sort()).toEqual(expected);
 }
 
@@ -119,7 +117,7 @@ it('limits counts to accessible projects and validates the whole batch before re
       categoryOptions: [{ id: 'uncategorized', label: 'Uncategorized' }],
     },
   });
-  expect(await (await viewer.get('dashboard/submissions?onlyNew=true')).json()).toMatchObject({
+  expect(await (await viewer.get('dashboard/submissions?status=new')).json()).toMatchObject({
     submissions: { total: 2 },
   });
   expect((await viewer.get('reports/first')).status).toBe(200);

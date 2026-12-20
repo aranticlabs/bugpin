@@ -1,6 +1,25 @@
 import type { DashboardPeriod, ReportSource } from './types';
 
 export type FeedbackTab = 'feedback' | 'ratings' | 'features';
+export type FeedbackStatus = 'all' | 'new' | 'reviewed' | 'promoted';
+export type FeedbackRatingFilter = '1' | '2' | '3' | '4' | '5' | 'none';
+
+export interface FeedbackListFilters {
+  status: FeedbackStatus;
+  rating?: FeedbackRatingFilter;
+  /** Current category; `uncategorized` matches submissions without one */
+  categoryId?: string;
+  source?: ReportSource;
+  search?: string;
+}
+
+/** Counts per filter value, each computed with every other active filter applied */
+export interface FeedbackFacets {
+  status: Record<FeedbackStatus, number>;
+  ratings: Record<FeedbackRatingFilter, number>;
+  categories: { id: string; projectId: string; count: number }[];
+  sources: { source: ReportSource; count: number }[];
+}
 
 export interface FeedbackFilters {
   projectId?: string;
@@ -28,10 +47,19 @@ export interface FeedbackEntry {
   invitationQuestion: string | null;
 }
 
+export interface FeedbackCollection {
+  hasProjects: boolean;
+  feedbackProjectId?: string;
+  ratingsProjectId?: string;
+  routedToReports: boolean;
+}
+
 export interface FeedbackPage {
+  collection?: FeedbackCollection;
   entries: FeedbackEntry[];
   total: number;
   pageSize: number;
+  facets: FeedbackFacets;
 }
 
 export interface FeedbackMetrics {
@@ -50,15 +78,26 @@ export interface FeedbackCategory {
 }
 
 export interface FeedbackOverview {
+  collection?: FeedbackCollection;
   period: DashboardPeriod;
   current: FeedbackMetrics;
   previous: FeedbackMetrics | null;
-  trend: { date: string; satisfaction: number | null }[];
+  /** Number of ratings and their star total per period bucket */
+  trend: FeedbackTrendPoint[];
   distribution: number[];
   categories: (FeedbackCategory & { count: number })[];
   categoryOptions: FeedbackCategory[];
   invitations: { projectId: string; projectName: string; id: string }[];
-  needsReview: FeedbackEntry[];
+  sources: { source: ReportSource; count: number }[];
   outstanding: number;
-  recent: FeedbackEntry[];
+  /** Newest one- and two-star ratings in the period */
+  followUp: FeedbackEntry[];
+  /** Newest five-star ratings with a written message in the period */
+  praise: FeedbackEntry[];
+}
+
+export interface FeedbackTrendPoint {
+  date: string;
+  ratings: number;
+  stars: number;
 }

@@ -14,7 +14,9 @@ import type {
   FeedbackFilters,
   FeedbackMetrics,
   FeedbackOverview,
+  FeedbackTrendPoint,
 } from '@shared/feedback';
+import type { ReportSource } from '@shared/types';
 
 interface Totals {
   ratings: number;
@@ -120,31 +122,36 @@ export function feedbackOverview(
   );
   const current = totals();
   const prior = totals();
-  const series = dates.map(totals);
+  const trend: FeedbackTrendPoint[] = dates.map((date) => ({ date, ratings: 0, stars: 0 }));
   const distribution = [0, 0, 0, 0, 0];
   const counts = new Map<string, number>();
-  const recent: string[] = [];
+  const sources = new Map<ReportSource, number>();
+  const followUp: string[] = [];
+  const praise: string[] = [];
   for (const row of rows) {
     const day = key(row.createdAt);
     if (previous(day)) add(row, prior);
     const bucket = index(day);
     if (bucket < 0) continue;
     add(row, current);
-    add(row, series[bucket]);
-    if (row.rating !== null) distribution[row.rating - 1]++;
+    if (row.rating !== null) {
+      distribution[row.rating - 1]++;
+      trend[bucket].ratings++;
+      trend[bucket].stars += row.rating;
+      if (row.rating <= 2 && followUp.length < 5) followUp.push(row.id);
+      if (row.rating === 5 && row.hasMessage && praise.length < 3) praise.push(row.id);
+    }
     const id = row.originalCategoryId ?? 'uncategorized';
     counts.set(id, (counts.get(id) ?? 0) + 1);
-    if (recent.length < 5 && isFeedback(row) && (row.hasMessage || row.rating !== null))
-      recent.push(row.id);
+    sources.set(row.source, (sources.get(row.source) ?? 0) + 1);
   }
   const { byId, invitations } = categoryOptions(projects, query.projectId ? [] : globalCategories);
-  const review = feedbackDashboardRepo.needsReview(scope.projectIds);
   const categoryOptionsList = [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
   return {
     period,
     current: metrics(current),
     previous: period.previousStart ? metrics(prior) : null,
-    trend: dates.map((date, i) => ({ date, satisfaction: metrics(series[i]).satisfaction })),
+    trend,
     distribution,
     categories: categoryOptionsList
       .map((option) => ({ ...option, count: counts.get(option.id) ?? 0 }))
@@ -152,8 +159,11 @@ export function feedbackOverview(
       .sort((a, b) => b.count - a.count),
     categoryOptions: categoryOptionsList,
     invitations,
-    needsReview: review.entries,
-    outstanding: review.total,
-    recent: feedbackDashboardRepo.recent(scope, recent),
+    sources: [...sources]
+      .map(([source, count]) => ({ source, count }))
+      .sort((a, b) => b.count - a.count),
+    outstanding: feedbackDashboardRepo.outstanding(scope.projectIds),
+    followUp: feedbackDashboardRepo.recent(scope, followUp),
+    praise: feedbackDashboardRepo.recent(scope, praise),
   };
 }

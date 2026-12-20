@@ -40,6 +40,7 @@ import {
   type ReportHistoryAction,
   type ReportMetadata,
   type ReportPriority,
+  type ReportSource,
   type ReportStatus,
   type User,
   type UserRole,
@@ -405,7 +406,7 @@ describe('dashboardService.getOverview', () => {
     expect(history.categories).toEqual([
       { id: 'survey', projectId, label: 'Latest survey name', count: 1 },
     ]);
-    expect(history.recent[0]).toMatchObject({
+    expect(history.praise[0]).toMatchObject({
       id: item.id,
       message: 'Original text',
       review: 'promoted',
@@ -421,9 +422,11 @@ describe('dashboardService.getOverview', () => {
     expect(reports.kpis.created.value).toBe(1);
     expect(reports.kpis.resolved.value).toBe(1);
     expect(reports.kpis.resolveHours.value).toBe(48);
-    const list = { projectId, page: 1, onlyNew: false, includePromoted: false };
+    const list = { projectId, page: 1, status: 'all' as const };
     expect(
-      Result.unwrap(await feedbackDashboardService.submissions({ ...list, tab: 'feedback' })).total
+      Result.unwrap(
+        await feedbackDashboardService.submissions({ ...list, tab: 'feedback', status: 'new' })
+      ).total
     ).toBe(0);
     expect(
       Result.unwrap(await feedbackDashboardService.submissions({ ...list, tab: 'ratings' })).total
@@ -528,6 +531,48 @@ describe('dashboardService.getOverview', () => {
     if (!result.success) throw new Error(result.error);
     expect(result.value.needsAttention).toHaveLength(10);
     expect(result.value.needsAttentionTotal).toBe(13);
+  });
+
+  it('narrows every report figure to the selected category and source', async () => {
+    const editor = await createUser('Mina', 'editor');
+    const bug = await createReport({
+      title: 'Widget bug',
+      priority: 'highest',
+      createdAt: ago(DAY),
+    });
+    const idea = await createReport({ title: 'Manual idea', priority: 'low', createdAt: ago(DAY) });
+    const loose = await createReport({ title: 'No category', createdAt: ago(DAY) });
+    getDb().run("UPDATE reports SET category_id = 'bug-report', source = 'widget' WHERE id = ?", [
+      bug,
+    ]);
+    getDb().run(
+      "UPDATE reports SET category_id = 'feature-request', source = 'manual' WHERE id = ?",
+      [idea]
+    );
+    getDb().run('UPDATE reports SET category_id = NULL, source = ? WHERE id = ?', [
+      'widget',
+      loose,
+    ]);
+    addHistory(idea, editor.id, 'status_changed', 'resolved', 'open', ago(HOUR));
+    const overview = async (filters: { categoryId?: string; source?: ReportSource }) =>
+      Result.unwrap(await dashboardService.getOverview({ projectId, range: 30, ...filters }, NOW));
+
+    const bugs = await overview({ categoryId: 'bug-report' });
+    expect(bugs.kpis.created.value).toBe(1);
+    expect(bugs.kpis.backlog.value).toBe(1);
+    expect(bugs.backlogByPriority.highest).toBe(1);
+    expect(bugs.needsAttention.map((item) => item.title)).toEqual(['Widget bug']);
+    expect(bugs.activity).toEqual([]);
+
+    const manual = await overview({ source: 'manual' });
+    expect(manual.kpis.created.value).toBe(1);
+    expect(manual.activity.map((item) => item.reportTitle)).toEqual(['Manual idea']);
+
+    expect((await overview({ categoryId: 'uncategorized' })).kpis.created.value).toBe(1);
+    expect(
+      (await overview({ categoryId: 'bug-report', source: 'manual' })).kpis.created.value
+    ).toBe(0);
+    expect((await overview({})).kpis.created.value).toBe(3);
   });
 
   it('only counts the selected project', async () => {

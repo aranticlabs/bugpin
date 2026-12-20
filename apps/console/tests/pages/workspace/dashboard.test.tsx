@@ -309,6 +309,39 @@ describe('Dashboard Page', () => {
     await waitFor(() => expect(ranges).toContain('30'));
   });
 
+  it('filters the report figures and lists by category and source', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const overviews: URLSearchParams[] = [];
+    const lists: URLSearchParams[] = [];
+    server.use(
+      http.get('/api/v2/dashboard/overview', ({ request }) => {
+        overviews.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ success: true, overview: mockDashboardOverview });
+      }),
+      http.get('/api/v2/reports', ({ request }) => {
+        lists.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ success: true, data: [], total: 0 });
+      })
+    );
+    renderWithProviders(<Dashboard />);
+    await screen.findByText('Active reports');
+    await user.click(screen.getByLabelText('Category'));
+    await user.click(await screen.findByRole('option', { name: 'Bug Report' }));
+    await user.click(screen.getByLabelText('Submission source'));
+    await user.click(await screen.findByRole('option', { name: 'Widget' }));
+    await waitFor(() =>
+      expect(Object.fromEntries(overviews[overviews.length - 1]!)).toMatchObject({
+        categoryId: 'bug-report',
+        source: 'widget',
+      })
+    );
+    expect(
+      lists.some(
+        (params) => params.get('categoryId') === 'bug-report' && params.get('source') === 'widget'
+      )
+    ).toBe(true);
+  });
+
   it('announces achievements unlocked together one after another, saving each once dismissed', async () => {
     const user = userEvent.setup();
     const saved: UserPreferences[] = [];

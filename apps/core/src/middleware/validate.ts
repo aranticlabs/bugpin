@@ -1071,7 +1071,10 @@ export const schemas = {
 
   apiAccess: z.object({ enabled: z.boolean() }),
 
-  dashboardOverview: dashboardQuery,
+  dashboardOverview: dashboardQuery.safeExtend({
+    categoryId: z.string().min(1).max(100).optional(),
+    source: z.enum(['widget', 'manual', 'portal']).optional(),
+  }),
   feedbackOverview: dashboardQuery.safeExtend({
     categoryId: z.string().min(1).max(100).optional(),
     source: z.enum(['widget', 'manual', 'portal']).optional(),
@@ -1086,14 +1089,16 @@ export const schemas = {
     projectId: z.string().min(1).max(100).optional(),
     tab: z.enum(['feedback', 'ratings', 'features']).default('feedback'),
     page: z.coerce.number().int().min(1).max(10000000).default(1),
-    includePromoted: z
-      .enum(['true', 'false'])
-      .transform((v) => v === 'true')
-      .default(false),
-    onlyNew: z
-      .enum(['true', 'false'])
-      .transform((v) => v === 'true')
-      .default(false),
+    status: z.enum(['all', 'new', 'reviewed', 'promoted']).default('all'),
+    rating: z.enum(['1', '2', '3', '4', '5', 'none']).optional(),
+    categoryId: z.string().min(1).max(100).optional(),
+    source: z.enum(['widget', 'manual', 'portal']).optional(),
+    search: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .transform((value) => value || undefined),
   }),
 
   dashboardTeam: z.object({

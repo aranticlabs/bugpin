@@ -10,6 +10,7 @@ import {
   dashboardRepo,
   type ActivityRow,
   type AttentionRow,
+  type ReportScope,
   type ReportTimelineRow,
   type ResolutionRow,
 } from '../database/repositories/dashboard.repo.js';
@@ -35,10 +36,16 @@ import {
   type DashboardPersonal,
   type PrioritySettings,
   type ReportPriority,
+  type ReportSource,
   type ResolveTimeSummary,
   type User,
   getVisiblePriorities,
 } from '@shared/types';
+
+interface ReportFilters {
+  categoryId?: string;
+  source?: ReportSource;
+}
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -278,23 +285,30 @@ async function toActivityItem(row: ActivityRow): Promise<DashboardActivityItem> 
 }
 
 export const dashboardService = {
-  async getOverview(query: OverviewQuery, now = Date.now()): Promise<Result<DashboardOverview>> {
+  async getOverview(
+    query: OverviewQuery & ReportFilters,
+    now = Date.now()
+  ): Promise<Result<DashboardOverview>> {
     const key = dayKeyer(query.timeZone);
     const today = key(new Date(now));
     const since = timelineSince(query, today);
     const projects = await dashboardProjects(query.projectId);
     if (!projects.success) return projects;
-    const projectIds = query.projectId ?? projects.value.map((project) => project.id);
+    const reports: ReportScope = {
+      projectIds: query.projectId ?? projects.value.map((project) => project.id),
+      categoryId: query.categoryId,
+      source: query.source,
+    };
     const scopes = await dashboardScopes(query.projectId);
     const timeline = dateTimeline(
-      dashboardRepo.listTimeline(projectIds, since, scopes.workflows),
+      dashboardRepo.listTimeline(reports, since, scopes.workflows),
       key
     );
 
     const backlogByPriority: Record<ReportPriority, number> = Object.fromEntries(
       visiblePriorityIds(scopes.displayPriorities).map((priority) => [priority, 0])
     );
-    for (const row of dashboardRepo.countOpenByPriority(projectIds, scopes.workflows)) {
+    for (const row of dashboardRepo.countOpenByPriority(reports, scopes.workflows)) {
       backlogByPriority[row.priority] = row.count;
     }
 
@@ -305,20 +319,20 @@ export const dashboardService = {
     const perList = ATTENTION_LIMIT * ATTENTION_ORDER.length;
     const needsAttention = attentionItems({
       reopened: dashboardRepo.listReopened(
-        projectIds,
+        reports,
         reopenedSince,
         perList,
         scopes.workflows,
         scopes.priorities
       ),
       unassigned: dashboardRepo.listUnassignedUrgent(
-        projectIds,
+        reports,
         perList,
         scopes.workflows,
         scopes.priorities
       ),
       stale: dashboardRepo.listStale(
-        projectIds,
+        reports,
         staleBefore,
         perList,
         scopes.workflows,
@@ -326,7 +340,7 @@ export const dashboardService = {
       ),
     });
     const needsAttentionTotal = dashboardRepo.countNeedsAttention(
-      projectIds,
+      reports,
       reopenedSince,
       staleBefore,
       scopes.workflows,
@@ -334,16 +348,11 @@ export const dashboardService = {
     );
 
     const activity = await Promise.all(
-      dashboardRepo.listActivity(projectIds, ACTIVITY_LIMIT).map(toActivityItem)
+      dashboardRepo.listActivity(reports, ACTIVITY_LIMIT).map(toActivityItem)
     );
 
     return Result.ok({
-      ...reportTrends(
-        query,
-        today,
-        timeline,
-        dashboardRepo.countOpen(projectIds, scopes.workflows)
-      ),
+      ...reportTrends(query, today, timeline, dashboardRepo.countOpen(reports, scopes.workflows)),
       backlogByPriority,
       needsAttention,
       needsAttentionTotal,
