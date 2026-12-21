@@ -361,6 +361,23 @@ class Path extends FabricObject {
   }
 }
 class Ellipse extends FabricObject {}
+class Circle extends FabricObject {}
+class FabricText extends FabricObject {
+  constructor(
+    public text = '',
+    props?: Record<string, unknown>
+  ) {
+    super(props);
+  }
+}
+class Group extends FabricObject {
+  constructor(
+    public objects: FabricObject[] = [],
+    props?: Record<string, unknown>
+  ) {
+    super(props);
+  }
+}
 class Line extends FabricObject {
   x1: number;
   y1: number;
@@ -447,12 +464,20 @@ export function installFabricMock(): void {
       degreesToRadians: toRadians,
       composeMatrix,
       invertTransform,
+      enlivenObjects: async (objects: Record<string, unknown>[]) => {
+        // A test can hold the restore open to act while it is still loading.
+        await (globalThis as { __fabricEnlivenGate?: Promise<void> }).__fabricEnlivenGate;
+        return objects.map((object) => new FabricObject(object));
+      },
     },
     PencilBrush,
     Path,
     Rect,
     ActiveSelection,
     Ellipse,
+    Circle,
+    FabricText,
+    Group,
     Line,
     IText,
     Point,

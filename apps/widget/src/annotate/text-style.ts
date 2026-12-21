@@ -1,7 +1,7 @@
 import * as fabric from 'fabric';
 
 /** Same stack as the widget UI, so text annotations read as part of it. */
-const TEXT_FONT_FAMILY =
+export const TEXT_FONT_FAMILY =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif";
 const TEXT_FONT_SIZE = 20;
 const HALO_WIDTH = 4;
@@ -16,11 +16,14 @@ export function haloColorFor(color: string): string {
  * Text drawn over a halo in the contrasting color, painted before the fill, so it stays
  * readable on busy screenshots.
  */
-export function textAnnotationOptions(color: string): Partial<fabric.ITextProps> {
+export function textAnnotationOptions(
+  color: string,
+  fontSize: number = TEXT_FONT_SIZE
+): Partial<fabric.ITextProps> {
   return {
     fontFamily: TEXT_FONT_FAMILY,
     fontWeight: 600,
-    fontSize: TEXT_FONT_SIZE,
+    fontSize,
     fill: color,
     stroke: haloColorFor(color),
     strokeWidth: HALO_WIDTH,

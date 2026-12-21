@@ -455,6 +455,58 @@ describe('editing passes', () => {
       pageMarks: { page, marks: marks(2) },
     });
   });
+
+  it('reopens an edited screenshot from its clean image with the drawings as objects', async () => {
+    await seedDraft([capturedPass('a', 2)]);
+    await renderApp();
+    await openDialog();
+    dialog().onAnnotateMedia('a');
+    await settle();
+    expect(lastAnnotationProps?.initial).toBeUndefined();
+
+    const first = { objects: [{ type: 'Rect' }], sceneScale: 0.5 };
+    lastAnnotationProps?.onSave('data:image/png;base64,Zmlyc3Q=', first);
+    await settle();
+    dialog().onAnnotateMedia('a');
+    await settle();
+    expect(lastAnnotationProps?.screenshot).toBe(CLEAN);
+    expect(lastAnnotationProps?.initial).toEqual(first);
+
+    // A second save still starts from the clean image, not from the first export.
+    const second = { objects: [{ type: 'Rect' }, { type: 'Ellipse' }], sceneScale: 0.5 };
+    lastAnnotationProps?.onSave('data:image/png;base64,c2Vjb25k', second);
+    await settle();
+    expect(dialog().media[0].dataUrl).toBe('data:image/png;base64,c2Vjb25k');
+    dialog().onAnnotateMedia('a');
+    await settle();
+    expect(lastAnnotationProps?.screenshot).toBe(CLEAN);
+    expect(lastAnnotationProps?.initial).toEqual(second);
+  });
+});
+
+describe('leaving the page', () => {
+  function unload(): boolean {
+    const event = new window.Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it('asks before a reload only while a report with content is open', async () => {
+    await seedDraft([plainScreenshot('a')]);
+    await renderApp();
+    // The widget is closed and the draft is saved, so nothing would be lost.
+    expect(unload()).toBe(false);
+
+    await openDialog();
+    expect(dialog().media).toHaveLength(1);
+    expect(unload()).toBe(true);
+  });
+
+  it('does not ask for an open report that is still empty', async () => {
+    await renderApp();
+    await openDialog();
+    expect(unload()).toBe(false);
+  });
 });
 
 describe('submitting passes', () => {

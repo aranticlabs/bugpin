@@ -11,6 +11,7 @@ import {
   Circle,
   Type,
   HatGlasses,
+  ListOrdered,
   Undo2,
   Redo2,
   Trash2,
@@ -49,10 +50,27 @@ import {
 } from './selection-style';
 import { textAnnotationOptions } from './text-style';
 import { frostedBlurRadius, frostRegion } from './frosted-region';
+import { createStepMarker, nextStepNumber } from './step-marker';
 import type { PageMark } from '@shared/page-marks';
 
 export type AnnotationTool =
-  'select' | 'pan' | 'pen' | 'line' | 'arrow' | 'rectangle' | 'circle' | 'text' | 'pixelate';
+  | 'select'
+  | 'pan'
+  | 'pen'
+  | 'line'
+  | 'arrow'
+  | 'rectangle'
+  | 'circle'
+  | 'text'
+  | 'step'
+  | 'pixelate';
+
+/** What the editor hands back on save, and takes again to keep the drawings editable. */
+export interface EditorAnnotations {
+  objects: unknown[];
+  /** Scene units per screenshot pixel the objects were drawn in. */
+  sceneScale?: number;
+}
 
 interface Point {
   x: number;
@@ -102,6 +120,11 @@ interface AnnotationCanvasProps {
    * JSON: the marks are baked in at submit, on top of any redaction drawn here.
    */
   marks?: readonly PageMark[];
+  /**
+   * Drawings from an earlier edit of the same `screenshot`, which must then be the image without
+   * them. They are added back as objects, so they can still be moved, changed or deleted.
+   */
+  initial?: EditorAnnotations;
 }
 
 interface Scene {
@@ -170,8 +193,30 @@ const COLORS = [
   { value: '#3b82f6', labelKey: 'annotation.color.blue' },
   { value: '#8b5cf6', labelKey: 'annotation.color.purple' },
   { value: '#000000', labelKey: 'annotation.color.black' },
+  { value: '#ffffff', labelKey: 'annotation.color.white' },
 ] as const;
 const STROKE_WIDTHS = [2, 4, 6, 8];
+/** Text grows with the stroke width setting; the default width gives the default size. */
+const TEXT_SIZE_BASE = 12;
+const TEXT_SIZE_PER_WIDTH = 2;
+/** Undo steps kept. Older ones are dropped, oldest first. */
+const MAX_HISTORY = 100;
+
+const TOOL_SHORTCUTS: Partial<Record<AnnotationTool, string>> = {
+  select: 'V',
+  pan: 'H',
+  pen: 'P',
+  line: 'L',
+  arrow: 'A',
+  rectangle: 'R',
+  circle: 'O',
+  text: 'T',
+  step: 'N',
+  pixelate: 'B',
+};
+const TOOL_BY_KEY = new Map(
+  Object.entries(TOOL_SHORTCUTS).map(([tool, key]) => [key.toLowerCase(), tool as AnnotationTool])
+);
 
 /**
  * Output pixels per scene unit for drawing a redaction region on screen: sharp at the current
@@ -217,6 +262,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   onSave,
   onCancel,
   marks,
+  initial,
 }) => {
   useLocale();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -230,6 +276,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   const [strokeWidth, setStrokeWidth] = useState(4);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  /** Earlier drawings are still being added back, so saving now would drop them. */
+  const [isRestoringDrawings, setIsRestoringDrawings] = useState(false);
+  const isRestoringDrawingsRef = useRef(false);
   const [zoomState, setZoomState] = useState<ZoomState>({
     zoom: 1,
     limits: { min: 1, max: 1 },
@@ -256,6 +305,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   // Objects that existed before the first finger landed; anything newer is undone if
   // the touch turns into a pinch.
   const objectsBeforeTouchRef = useRef<Set<fabric.FabricObject> | null>(null);
+  // A step marker placed on pointer down; it joins the history only once the pointer is up,
+  // because a second finger can still turn the touch into a pinch that removes it.
+  const pendingStepRef = useRef<fabric.FabricObject | null>(null);
 
   /** Moves the mark overlay with the view: screenshot pixels to scene units to the viewport. */
   const syncMarkLayer = useCallback(() => {
@@ -356,7 +408,11 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       originalDimensionsRef.current = original;
       setImageSize(original);
 
-      const scale = sceneScaleFor(viewSizeRef.current, original);
+      // Earlier drawings are in the scene units of their own edit, so that scale is kept.
+      const scale =
+        initial?.sceneScale && initial.sceneScale > 0
+          ? initial.sceneScale
+          : sceneScaleFor(viewSizeRef.current, original);
       sceneRef.current = {
         size: { width: original.width * scale, height: original.height * scale },
         scale,
@@ -375,8 +431,32 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       });
       fitToView();
 
-      // Save initial state
-      saveToHistory();
+      const earlier = initial?.objects ?? [];
+      if (earlier.length === 0) {
+        // Save initial state
+        saveToHistory();
+        return;
+      }
+      isRestoringDrawingsRef.current = true;
+      setIsRestoringDrawings(true);
+      fabric.util
+        .enlivenObjects<fabric.FabricObject>(earlier as Record<string, unknown>[])
+        .then(
+          (objects) => {
+            if (fabricRef.current !== canvas) return;
+            canvas.add(...objects);
+            for (const obj of objects) obj.setCoords();
+            canvas.requestRenderAll();
+          },
+          // Drawings that cannot be read are left out; the screenshot stays editable.
+          () => undefined
+        )
+        .then(() => {
+          if (fabricRef.current !== canvas) return;
+          isRestoringDrawingsRef.current = false;
+          setIsRestoringDrawings(false);
+          saveToHistory();
+        });
     });
 
     // Ctrl/Cmd + wheel (and trackpad pinch, which browsers report the same way) zooms
@@ -525,6 +605,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       }
       drawingCanvas._drawingShape = undefined;
       isDrawingRef.current = false;
+      pendingStepRef.current = null;
 
       const before = objectsBeforeTouchRef.current;
       if (before) {
@@ -729,12 +810,19 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       return;
     }
 
-    const json = JSON.stringify(fabricRef.current.toJSON());
+    // The screenshot never changes, so it stays out of the history: with it, every step would
+    // hold a copy of the whole image.
+    const state = fabricRef.current.toJSON() as Record<string, unknown>;
+    delete state.backgroundImage;
+    const json = JSON.stringify(state);
 
     // Remove any future history if we're not at the end
     historyRef.current = historyRef.current.slice(0, historyIndexRef.current + 1);
 
     historyRef.current.push(json);
+    if (historyRef.current.length > MAX_HISTORY) {
+      historyRef.current.splice(0, historyRef.current.length - MAX_HISTORY);
+    }
     historyIndexRef.current = historyRef.current.length - 1;
     shownIndexRef.current = historyIndexRef.current;
 
@@ -750,6 +838,8 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   const loadHistoryEntry = useCallback(
     (canvas: fabric.Canvas, index: number) => {
       restoringRef.current = true;
+      // History entries hold no screenshot and loading one clears it, so it is put back after.
+      const background = canvas.backgroundImage;
       let loading: Promise<unknown>;
       try {
         loading = canvas.loadFromJSON(JSON.parse(historyRef.current[index]));
@@ -760,6 +850,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         .then(
           () => {
             if (fabricRef.current !== canvas) return;
+            canvas.backgroundImage = background;
             shownIndexRef.current = index;
             editedDuringRestoreRef.current = false;
             // loadFromJSON replaces canvas objects with new instances; rebase any active touch
@@ -907,7 +998,10 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
             return;
           }
           shape = new fabric.IText(t('annotation.defaultText'), {
-            ...textAnnotationOptions(activeColor),
+            ...textAnnotationOptions(
+              activeColor,
+              TEXT_SIZE_BASE + strokeWidth * TEXT_SIZE_PER_WIDTH
+            ),
             left: pointer.x,
             top: pointer.y,
             selectable: true,
@@ -917,6 +1011,26 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           canvas.setActiveObject(shape);
           (shape as fabric.IText).enterEditing();
           isDrawingRef.current = false;
+          return;
+        }
+
+        case 'step': {
+          const size = sceneRef.current?.size;
+          isDrawingRef.current = false;
+          if (
+            size &&
+            (pointer.x < 0 || pointer.y < 0 || pointer.x > size.width || pointer.y > size.height)
+          ) {
+            return;
+          }
+          const marker = createStepMarker(
+            nextStepNumber(canvas.getObjects()),
+            activeColor,
+            pointer
+          );
+          canvas.add(marker);
+          canvas.requestRenderAll();
+          pendingStepRef.current = marker;
           return;
         }
 
@@ -944,7 +1058,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         (canvas as unknown as { _drawingShape: fabric.FabricObject })._drawingShape = shape;
       }
     },
-    [activeTool, activeColor, strokeWidth]
+    [activeTool, activeColor, strokeWidth, saveToHistory]
   );
 
   const handleCanvasMouseMove = useCallback((e: fabric.TPointerEventInfo) => {
@@ -986,6 +1100,12 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   }, []);
 
   const handleCanvasMouseUp = useCallback(() => {
+    const step = pendingStepRef.current;
+    if (step) {
+      pendingStepRef.current = null;
+      if (fabricRef.current?.getObjects().includes(step)) saveToHistory();
+      return;
+    }
     if (isDrawingRef.current && fabricRef.current) {
       isDrawingRef.current = false;
       const canvas = fabricRef.current;
@@ -1081,6 +1201,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   }, [handleCanvasMouseDown, handleCanvasMouseMove, handleCanvasMouseUp]);
 
   const handleSave = useCallback(() => {
+    if (isRestoringDrawingsRef.current) return;
     if (!fabricRef.current) {
       onSave(screenshot, { objects: [] });
       return;
@@ -1191,7 +1312,8 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     }
     canvas.requestRenderAll();
 
-    onSave(dataUrl, { objects: annotations });
+    const saved: EditorAnnotations = { objects: annotations, sceneScale: scene?.scale };
+    onSave(dataUrl, saved);
   }, [onSave]);
 
   const deleteSelected = useCallback(() => {
@@ -1316,6 +1438,14 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           undo();
         }
       }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+        const tool = TOOL_BY_KEY.get(e.key.toLowerCase());
+        if (tool) setActiveTool(tool);
+      }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -1346,7 +1476,11 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     icon: JSX.Element;
     label: string;
   }) => (
-    <Tooltip content={label} side="bottom">
+    <Tooltip
+      // The pan label already names its own shortcut.
+      content={tool === 'pan' ? label : `${label} (${TOOL_SHORTCUTS[tool]})`}
+      side="bottom"
+    >
       <button
         class={cn(
           'flex items-center justify-center w-8 h-8 border-none rounded bg-transparent text-muted-foreground cursor-pointer transition-colors',
@@ -1357,6 +1491,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         onMouseDown={preventMouseFocus}
         onClick={() => setActiveTool(tool)}
         aria-label={label}
+        aria-keyshortcuts={TOOL_SHORTCUTS[tool]}
       >
         {icon}
       </button>
@@ -1385,6 +1520,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
             />
             <ToolButton tool="circle" label={t('annotation.toolbar.circle')} icon={<Circle />} />
             <ToolButton tool="text" label={t('annotation.toolbar.text')} icon={<Type />} />
+            <ToolButton tool="step" label={t('annotation.toolbar.step')} icon={<ListOrdered />} />
             <ToolButton
               tool="pixelate"
               label={t('annotation.toolbar.pixelate')}
@@ -1410,7 +1546,8 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
                       'block rounded-full transition-all',
                       activeColor === color
                         ? 'w-5 h-5 ring-2 ring-foreground ring-offset-1 ring-offset-muted'
-                        : 'w-6 h-6 group-hover:scale-110'
+                        : 'w-6 h-6 group-hover:scale-110',
+                      color === '#ffffff' && 'border border-solid border-border'
                     )}
                     style={{ backgroundColor: color }}
                   />
@@ -1587,6 +1724,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           class={cn('flex-1', isMaximized && 'sm:flex-none sm:w-30')}
           onMouseDown={preventMouseFocus}
           onClick={handleSave}
+          disabled={isRestoringDrawings}
         >
           {t('annotation.buttons.done')}
         </Button>

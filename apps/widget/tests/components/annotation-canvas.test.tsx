@@ -107,7 +107,10 @@ describe('AnnotationCanvas', () => {
     doneButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 
     expect(onCancel).toHaveBeenCalled();
-    expect(onSave).toHaveBeenCalledWith('data:image/png;base64,stub', { objects: [] });
+    expect(onSave).toHaveBeenCalledWith(
+      'data:image/png;base64,stub',
+      expect.objectContaining({ objects: [] })
+    );
 
     render(null, container);
     container.remove();
@@ -415,7 +418,8 @@ describe('AnnotationCanvas', () => {
 
     async function renderCanvas(
       onSave: (image: string, annotations: object) => void = () => {},
-      marks?: PageMark[]
+      marks?: PageMark[],
+      initial?: { objects: unknown[]; sceneScale?: number }
     ) {
       const { AnnotationCanvas } = await import('../../src/annotate/AnnotationCanvas');
       const container = document.createElement('div');
@@ -428,6 +432,7 @@ describe('AnnotationCanvas', () => {
           onSave={onSave}
           onCancel={() => undefined}
           marks={marks}
+          initial={initial}
         />,
         container
       );
@@ -610,7 +615,10 @@ describe('AnnotationCanvas', () => {
       );
       doneButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       // The export and the saved JSON hold only what was drawn in the editor.
-      expect(onSave).toHaveBeenCalledWith('data:image/png;base64,stub', { objects: [] });
+      expect(onSave).toHaveBeenCalledWith(
+        'data:image/png;base64,stub',
+        expect.objectContaining({ objects: [] })
+      );
       expect(canvas.lastExport).not.toBeNull();
 
       cleanup();
@@ -976,6 +984,149 @@ describe('AnnotationCanvas', () => {
         'Redo did not reach the last entry'
       );
       expect(loaded).toEqual([{ drawings: 1 }, {}, { drawings: 2 }]);
+      cleanup();
+    });
+
+    it('keeps the screenshot out of the undo history and on the canvas after an undo', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      const undo = container.querySelector(
+        'button[aria-label="Undo (Ctrl+Z)"]'
+      ) as HTMLButtonElement;
+      const screenshot = canvas.backgroundImage;
+      let drawings = 0;
+      canvas.toJSON = () => ({
+        backgroundImage: { src: 'data:whole-image' },
+        drawings: ++drawings,
+      });
+      canvas.trigger('path:created');
+      canvas.trigger('path:created');
+      await waitFor(() => undo.disabled === false, 'Drawings were not saved');
+
+      const loaded: unknown[] = [];
+      // Like Fabric, loading an entry without a background clears the one on the canvas.
+      canvas.loadFromJSON = (json: unknown) => {
+        loaded.push(json);
+        canvas.backgroundImage = undefined;
+        return Promise.resolve();
+      };
+      undo.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await waitFor(
+        () => loaded.length === 1 && Boolean(canvas.backgroundImage),
+        'Undo not loaded'
+      );
+
+      expect(loaded).toEqual([{ drawings: 1 }]);
+      expect(canvas.backgroundImage).toBe(screenshot);
+      cleanup();
+    });
+
+    it('selects tools with single keys, but not while a modifier is held', async () => {
+      const { container, cleanup } = await renderCanvas();
+      const isActive = (label: string) =>
+        container
+          .querySelector(`button[aria-label="${label}"]`)
+          ?.className.includes('text-primary');
+      const press = (key: string, init: KeyboardEventInit = {}) =>
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, ...init }));
+
+      press('a');
+      await waitFor(() => isActive('Arrow') === true, 'Arrow tool not selected');
+      press('n');
+      await waitFor(() => isActive('Numbered step') === true, 'Step tool not selected');
+      press('r', { ctrlKey: true });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(isActive('Rectangle')).toBe(false);
+      cleanup();
+    });
+
+    it('numbers step markers in order and saves each to the history', async () => {
+      const { container, canvas, cleanup } = await renderCanvas();
+      await selectTool(container, canvas, 'Numbered step');
+      const before = canvas.getObjects().length;
+      canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 20, y: 20 } });
+      canvas.trigger('mouse:up', { e: {} });
+      canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 60, y: 20 } });
+      canvas.trigger('mouse:up', { e: {} });
+
+      const steps = canvas.getObjects().slice(before) as Array<{ data?: unknown }>;
+      expect(steps.map((step) => step.data)).toEqual([
+        { type: 'step', number: 1 },
+        { type: 'step', number: 2 },
+      ]);
+      const undo = container.querySelector(
+        'button[aria-label="Undo (Ctrl+Z)"]'
+      ) as HTMLButtonElement;
+      await waitFor(() => undo.disabled === false, 'Step was not saved to history');
+      cleanup();
+    });
+
+    it('keeps a step marker out of the history when the touch becomes a pinch', async () => {
+      const { container, canvas, canvasEl, cleanup } = await renderCanvas();
+      await selectTool(container, canvas, 'Numbered step');
+      const before = canvas.getObjects().length;
+      const undo = container.querySelector(
+        'button[aria-label="Undo (Ctrl+Z)"]'
+      ) as HTMLButtonElement;
+      expect(undo.disabled).toBe(true);
+
+      const touch = touchDispatcher(canvasEl);
+      touch('touchstart', [[300, 300]]);
+      canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 20, y: 20 } });
+      expect(canvas.getObjects()).toHaveLength(before + 1);
+      touch('touchstart', [
+        [300, 300],
+        [500, 500],
+      ]);
+      expect(canvas.getObjects()).toHaveLength(before);
+      canvas.trigger('mouse:up', { e: {} });
+      touch('touchend', []);
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(undo.disabled).toBe(true);
+      cleanup();
+    });
+
+    it('keeps Done disabled until earlier drawings are back', async () => {
+      let open = () => undefined as void;
+      const gate = globalThis as { __fabricEnlivenGate?: Promise<void> };
+      gate.__fabricEnlivenGate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      try {
+        const onSave = mock((_image: string, _annotations: object) => undefined);
+        const initial = { objects: [{ type: 'Rect', left: 5, top: 6 }], sceneScale: 0.25 };
+        const { container, canvas, cleanup } = await renderCanvas(onSave, undefined, initial);
+        const done = Array.from(container.querySelectorAll('button')).find(
+          (btn) => btn.textContent?.trim() === 'Done'
+        ) as HTMLButtonElement;
+        await waitFor(() => done.disabled, 'Done was enabled while drawings loaded');
+        done.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        expect(onSave).not.toHaveBeenCalled();
+
+        open();
+        await waitFor(() => !done.disabled, 'Done stayed disabled');
+        expect(canvas.getObjects()).toHaveLength(1);
+        done.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        expect((onSave.mock.calls[0][1] as { objects: unknown[] }).objects).toHaveLength(1);
+        cleanup();
+      } finally {
+        delete gate.__fabricEnlivenGate;
+      }
+    });
+
+    it('adds earlier drawings back as objects, in the scale they were drawn in', async () => {
+      const onSave = mock((_image: string, _annotations: object) => undefined);
+      const initial = { objects: [{ type: 'Rect', left: 5, top: 6 }], sceneScale: 0.25 };
+      const { container, canvas, cleanup } = await renderCanvas(onSave, undefined, initial);
+      await waitFor(() => canvas.getObjects().length === 1, 'Earlier drawings not added');
+      expect(canvas.getObjects()[0]).toMatchObject({ left: 5, top: 6 });
+
+      const doneButton = Array.from(container.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Done'
+      ) as HTMLButtonElement;
+      await waitFor(() => !doneButton.disabled, 'Done stayed disabled');
+      doneButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      expect(onSave.mock.calls[0][1]).toMatchObject({ sceneScale: 0.25 });
       cleanup();
     });
 

@@ -940,6 +940,10 @@ const checks: Check[] = [
     passed: 'Arrow endpoints stayed editable through export, undo and redo.',
   },
   {
+    entry: 'annotation-reedit.tsx',
+    passed: 'Step markers, undo and a reopened edit kept the screenshot and the drawings editable.',
+  },
+  {
     entry: 'line-handles.ts',
     passed: 'Touch picked the nearest handle on a short line.',
   },

@@ -405,18 +405,43 @@ export function useLiveAnnotationPass({
       if (!isUnhandledAriaSpace(event) || isTextEntryTarget(event)) return;
       if (!isLiveAnnotationUiEvent(event)) block(event);
     };
+    // Dragging a scrollbar, find-in-page, autoscroll and the page's own scripts scroll without
+    // any event that can be canceled, so a window scroll is undone after the fact: Box marks have
+    // no element to follow and would stay behind on the wrong content. A scroller inside the page
+    // cannot be put back, so there the element marks at least follow their elements.
+    let remeasureFrame = 0;
+    const handleScroll = (event: Event) => {
+      if (isLiveAnnotationUiEvent(event)) return;
+      const { scrollX, scrollY } = passRef.current;
+      const moved =
+        Math.abs((window.scrollX || 0) - scrollX) >= 1 ||
+        Math.abs((window.scrollY || 0) - scrollY) >= 1;
+      if (moved && (event.target === document || event.target === document.documentElement)) {
+        window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
+        if (!isPlacingRef.current()) showHint('scrollLocked');
+        return;
+      }
+      if (remeasureFrame) return;
+      remeasureFrame = requestAnimationFrame(() => {
+        remeasureFrame = 0;
+        if (!suspendedRef.current) setMarks(measureMarks(marksRef.current));
+      });
+    };
     const options = { capture: true, passive: false };
+    window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('wheel', block, options);
     window.addEventListener('touchmove', blockPageTouch, options);
     window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('keydown', handleLateKeyDown);
     return () => {
+      if (remeasureFrame) cancelAnimationFrame(remeasureFrame);
+      window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('wheel', block, options);
       window.removeEventListener('touchmove', blockPageTouch, options);
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('keydown', handleLateKeyDown);
     };
-  }, [scrollLocked, showHint]);
+  }, [scrollLocked, showHint, setMarks]);
 
   const guardsLinks = mode === 'interact' && marks.length > 0 && !suspended && !paused;
   useEffect(() => {
