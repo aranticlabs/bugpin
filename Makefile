@@ -19,7 +19,8 @@ BUGPIN_TAG ?= latest
         seed-clean-all seed-clean-projects seed-clean-user seed-clean-reports seed-clean-feedback \
         clean clean-db clean-uploads clean-data clean-deps clean-all clean-purge \
         version-check bump-version bump-patch bump-minor bump-major \
-        release release-widget finalize-widget retag
+        release release-widget finalize-widget retag \
+        sonar-up sonar sonar-down
 
 # Colors
 GREEN := \033[0;32m
@@ -466,3 +467,20 @@ help:
 		'- The server is not published in local or production containers; use the frontends.'
 
 .DEFAULT_GOAL := help
+
+# ---------------------------------------------------------------------------
+# SonarQube (local only): http://localhost:9000
+# ---------------------------------------------------------------------------
+
+sonar-up: ## Start local SonarQube on http://localhost:9000
+	@$(LOCAL_COMPOSE) --profile sonar up -d sonarqube
+
+sonar: ## Scan the repo into local SonarQube (token in .env.sonar)
+	@test -f .env.sonar || (echo -e "$(RED)Missing .env.sonar with SONAR_TOKEN=...$(NC)"; exit 1)
+	@docker run --rm --network container:bugpin-sonarqube-local \
+		--env-file .env.sonar -e SONAR_HOST_URL=http://localhost:9000 \
+		-v "$(CURDIR):/usr/src" sonarsource/sonar-scanner-cli
+	@echo -e "$(GREEN)Results: http://localhost:9000/dashboard?id=bugpin$(NC)"
+
+sonar-down: ## Stop local SonarQube (keeps its data)
+	@$(LOCAL_COMPOSE) --profile sonar stop sonarqube
