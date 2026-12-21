@@ -1,9 +1,16 @@
+import { dialogControls } from '@shared/dialog-controls';
 import type { WidgetCatalog } from '../catalog.js';
 
 const it: WidgetCatalog = {
+  ...dialogControls['it'],
   'tooltip.launcher': 'Hai trovato un bug?',
 
-  'launcher.quickActions': 'Azioni rapide',
+  'invitation.giveFeedback': 'Invia feedback',
+  'invitation.later': 'Forse più tardi',
+  'invitation.never': 'Non chiedere più',
+
+  'launcher.choose': 'Come possiamo aiutarti?',
+  'launcher.feedback': 'Feedback e valutazioni',
   'launcher.closeMenu': 'Chiudi menu',
   'launcher.report': 'Segnala',
   'launcher.recording': 'Registrazione',
@@ -12,16 +19,10 @@ const it: WidgetCatalog = {
   'aria.close': 'Chiudi',
 
   'dialog.title': 'Segnala un bug',
-  'dialog.tabs.details': 'Dettagli',
-  'dialog.tabs.media': 'Screenshot',
   'dialog.tabs.liveAnnotation': 'Annotazione dal vivo',
-  'dialog.tabs.recording': 'Registrazioni',
 
-  'dialog.fields.title.label': 'Titolo',
   'dialog.fields.title.placeholder': 'Breve descrizione del problema',
-  'dialog.fields.description.label': 'Descrizione',
   'dialog.fields.description.placeholder': 'Passaggi per riprodurre, comportamento atteso, ecc.',
-  'dialog.fields.priority.label': 'Priorità',
   'dialog.fields.name.label': 'Nome (facoltativo)',
   'dialog.fields.name.placeholder': 'Il tuo nome',
   'dialog.fields.email.label': 'Email (facoltativa)',
@@ -29,13 +30,6 @@ const it: WidgetCatalog = {
   'dialog.fields.email.portalHint':
     'Con la tua email puoi seguire questa segnalazione nel Portale segnalazioni.',
 
-  'dialog.priority.highest': 'Massima',
-  'dialog.priority.high': 'Alta',
-  'dialog.priority.medium': 'Media',
-  'dialog.priority.low': 'Bassa',
-  'dialog.priority.lowest': 'Minima',
-
-  'dialog.buttons.cancel': 'Annulla',
   'dialog.buttons.submit': 'Invia segnalazione',
 
   'dialog.branding.poweredBy': 'Powered by',

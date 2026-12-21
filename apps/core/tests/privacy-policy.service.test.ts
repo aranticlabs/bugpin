@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test';
+import { DEFAULT_DIAGNOSTIC_SETTINGS as diagnostics } from '@shared/types';
 import { privacyPolicyService } from '../src/services/privacy-policy.service';
+import { pageMarkGroup } from './fixtures/page-marks';
 import type {
   PrivacySettings,
-  ProjectSettings,
   ReportMetadata,
   SubmittedReportAnnotations,
 } from '../../../packages/shared/src/types';
-import { pageMarkGroup } from './fixtures/page-marks';
 
 const standardPrivacy: PrivacySettings = { euPrivacyMode: false };
 const euPrivacy: PrivacySettings = { euPrivacyMode: true };
@@ -27,10 +27,6 @@ const metadata: ReportMetadata = {
   userActivity: [{ type: 'button', text: 'Save', timestamp: '2026-08-21T12:00:00.000Z' }],
   storageKeys: { cookies: ['session'], localStorage: ['theme'], sessionStorage: [] },
 };
-
-function projectSettings(overrides: ProjectSettings = {}): ProjectSettings {
-  return overrides;
-}
 
 describe('privacyPolicyService', () => {
   it.each([standardPrivacy, euPrivacy])(
@@ -60,7 +56,7 @@ describe('privacyPolicyService', () => {
 
       const result = privacyPolicyService.sanitizeAnnotations(annotations, privacy);
 
-      expect(result.pageMarks?.map((group) => group.page.url)).toEqual([
+      expect(result.pageMarks?.map((group) => group.page?.url)).toEqual([
         `https://example.com/customers/${redacted}${privacy.euPrivacyMode ? '' : '?tab=settings#profile'}`,
         `https://example.com/customers/${redacted}${privacy.euPrivacyMode ? '' : '#help'}`,
       ]);
@@ -78,36 +74,23 @@ describe('privacyPolicyService', () => {
     }
   );
 
-  it('keeps automatic activity capture as the default operating mode', () => {
-    expect(privacyPolicyService.resolveUserActivityPolicy(standardPrivacy, projectSettings())).toBe(
-      'automatic'
-    );
-    expect(privacyPolicyService.resolveUserActivityPolicy(undefined, projectSettings())).toBe(
-      'automatic'
-    );
-  });
-
-  it('always disables activity capture in EU Privacy Mode', () => {
-    expect(privacyPolicyService.resolveUserActivityPolicy(euPrivacy, projectSettings())).toBe(
+  it('enables activity only for an eligible Reports form when privacy permits it', () => {
+    const policy = privacyPolicyService.resolveDiagnosticPolicy;
+    expect(policy(standardPrivacy, diagnostics).userActivityCapture).toBe('automatic');
+    expect(policy(euPrivacy, diagnostics).userActivityCapture).toBe('disabled');
+    expect(policy(undefined, { ...diagnostics, activityCapture: false }).userActivityCapture).toBe(
       'disabled'
     );
-    expect(
-      privacyPolicyService.resolveUserActivityPolicy(euPrivacy, { activityCapture: true })
-    ).toBe('disabled');
-  });
-
-  it('allows project settings to make activity capture more restrictive', () => {
-    expect(
-      privacyPolicyService.resolveUserActivityPolicy(standardPrivacy, {
-        activityCapture: false,
-      })
-    ).toBe('disabled');
+    expect(policy(undefined, undefined)).toEqual({
+      consoleCapture: false,
+      networkCapture: false,
+      storageKeysCapture: false,
+      userActivityCapture: 'disabled',
+    });
   });
 
   it('removes activity in EU Privacy Mode', () => {
-    const filtered = privacyPolicyService.applySubmissionPolicy(metadata, euPrivacy, {
-      activityCapture: true,
-    });
+    const filtered = privacyPolicyService.applySubmissionPolicy(metadata, euPrivacy, diagnostics);
 
     expect(filtered.userActivity).toBeUndefined();
   });
@@ -137,7 +120,7 @@ describe('privacyPolicyService', () => {
         ],
       },
       euPrivacy,
-      projectSettings()
+      diagnostics
     );
 
     expect(filtered.url).toBe('https://example.com/app');
@@ -150,7 +133,7 @@ describe('privacyPolicyService', () => {
     const filtered = privacyPolicyService.applySubmissionPolicy(
       { ...metadata, url: 'https://example.com/app?session=abc123' },
       standardPrivacy,
-      projectSettings()
+      diagnostics
     );
 
     expect(filtered.url).toBe('https://example.com/app?session=abc123');
@@ -177,7 +160,7 @@ describe('privacyPolicyService', () => {
         ],
       },
       standardPrivacy,
-      projectSettings()
+      diagnostics
     );
 
     expect(filtered.consoleErrors?.[0]?.message).toContain('[bugpin:redacted-email]');
@@ -188,6 +171,7 @@ describe('privacyPolicyService', () => {
 
   it('keeps automatic activity and enforces diagnostic category restrictions', () => {
     const filtered = privacyPolicyService.applySubmissionPolicy(metadata, standardPrivacy, {
+      ...diagnostics,
       consoleCapture: false,
       networkCapture: false,
       storageKeysCapture: false,
@@ -199,63 +183,29 @@ describe('privacyPolicyService', () => {
     expect(filtered.storageKeys).toBeUndefined();
   });
 
-  it('falls back to the instance diagnostics defaults for unset project values', () => {
-    const instanceDefaults = {
-      activityCapture: false,
-      consoleCapture: true,
-      networkCapture: false,
-      storageKeysCapture: true,
-    };
-
-    expect(
-      privacyPolicyService.resolveDiagnosticPolicy(
-        standardPrivacy,
-        projectSettings({ networkCapture: true }),
-        instanceDefaults
-      )
-    ).toEqual({
-      consoleCapture: true,
+  it('applies Reports diagnostics to submitted metadata', () => {
+    const filtered = privacyPolicyService.applySubmissionPolicy(metadata, standardPrivacy, {
+      activityCapture: true,
+      consoleCapture: false,
       networkCapture: true,
-      storageKeysCapture: true,
-      userActivityCapture: 'disabled',
+      storageKeysCapture: false,
     });
-
-    expect(
-      privacyPolicyService.resolveUserActivityPolicy(
-        standardPrivacy,
-        projectSettings({ activityCapture: true }),
-        instanceDefaults
-      )
-    ).toBe('automatic');
-  });
-
-  it('applies instance diagnostics defaults to submitted metadata', () => {
-    const filtered = privacyPolicyService.applySubmissionPolicy(
-      metadata,
-      standardPrivacy,
-      projectSettings(),
-      {
-        activityCapture: true,
-        consoleCapture: false,
-        networkCapture: true,
-        storageKeysCapture: false,
-      }
-    );
 
     expect(filtered.consoleErrors).toBeUndefined();
     expect(filtered.networkErrors).toHaveLength(1);
     expect(filtered.storageKeys).toBeUndefined();
     expect(filtered.userActivity).toHaveLength(1);
   });
+});
 
-  it('keeps EU Privacy Mode above the instance diagnostics defaults', () => {
-    expect(
-      privacyPolicyService.resolveUserActivityPolicy(euPrivacy, projectSettings(), {
-        activityCapture: true,
-        consoleCapture: true,
-        networkCapture: true,
-        storageKeysCapture: false,
-      })
-    ).toBe('disabled');
-  });
+it('keeps numbered notes without recreating a page on a private annotation', () => {
+  const { filename, marks } = pageMarkGroup();
+  const { number, rect, note } = marks[0]!;
+  const reduced: SubmittedReportAnnotations = {
+    version: 1,
+    pageMarks: [{ filename, marks: [{ number, rect, note }] }],
+  };
+  expect(
+    JSON.parse(JSON.stringify(privacyPolicyService.sanitizeAnnotations(reduced, euPrivacy)))
+  ).toEqual(reduced);
 });

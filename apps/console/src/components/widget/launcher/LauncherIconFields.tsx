@@ -1,5 +1,6 @@
-import type { LocaleCode, LocalizedString } from '@shared/types';
-import { buildPerLocalePreview } from '../../../lib/localizedPreview';
+import type { CategoryItem } from '@shared/categories';
+import { edgeTabLabel } from '@shared/launcher-forms';
+import { SUPPORTED_LOCALES, type LocaleCode } from '@shared/types';
 import { LocalizedTextEditor } from '../../i18n/LocalizedTextEditor';
 import { Input } from '../../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
@@ -9,24 +10,15 @@ import { clampSizeOnBlur, type LauncherFieldsProps } from './fields';
 import { SIZE_RANGES, describeRange, parseSize } from './sizing';
 
 interface LauncherIconFieldsProps extends LauncherFieldsProps {
-  isProjectLayer: boolean;
-  globalButtonText: LocalizedString | null;
+  forms?: CategoryItem[];
   onPreviewLocaleChange?: (locale: LocaleCode) => void;
   buttonTextError?: string;
 }
 
 export function LauncherIconFields(props: LauncherIconFieldsProps) {
-  const {
-    value,
-    effective,
-    onChange,
-    disabled,
-    isProjectLayer,
-    globalButtonText,
-    onPreviewLocaleChange,
-    buttonTextError,
-  } = props;
-  const sizeUnit = effective.buttonSizeUnit;
+  const { value, onChange, disabled, onPreviewLocaleChange, buttonTextError } = props;
+  const edge = value.launcherStyle === 'edge';
+  const sizeUnit = value.buttonSizeUnit;
   const iconRange = SIZE_RANGES.icon[sizeUnit];
 
   return (
@@ -44,11 +36,11 @@ export function LauncherIconFields(props: LauncherIconFieldsProps) {
             min={iconRange.min}
             max={iconRange.max}
             step={iconRange.step}
-            value={effective.buttonIconSize}
+            value={value.buttonIconSize}
             onChange={(e) =>
               onChange({
                 ...value,
-                buttonIconSize: parseSize(e.target.value),
+                buttonIconSize: parseSize(e.target.value) ?? value.buttonIconSize,
               })
             }
             onBlur={() => clampSizeOnBlur(props, 'buttonIconSize', 'icon')}
@@ -67,9 +59,12 @@ export function LauncherIconFields(props: LauncherIconFieldsProps) {
             min="1"
             max="3"
             step="0.5"
-            value={effective.buttonIconStroke}
+            value={value.buttonIconStroke}
             onChange={(e) =>
-              onChange({ ...value, buttonIconStroke: parseFloat(e.target.value) || undefined })
+              onChange({
+                ...value,
+                buttonIconStroke: parseFloat(e.target.value) || value.buttonIconStroke,
+              })
             }
             disabled={disabled}
           />
@@ -83,7 +78,7 @@ export function LauncherIconFields(props: LauncherIconFieldsProps) {
         controlClassName="@sm:w-56"
       >
         <Select
-          value={effective.buttonIcon ?? 'none'}
+          value={value.buttonIcon ?? 'none'}
           onValueChange={(val) => onChange({ ...value, buttonIcon: val === 'none' ? null : val })}
           disabled={disabled}
         >
@@ -109,13 +104,26 @@ export function LauncherIconFields(props: LauncherIconFieldsProps) {
 
       <div className="py-3">
         <LocalizedTextEditor
-          layer={isProjectLayer ? 'project' : 'global'}
           value={value.buttonText}
-          onChange={(next) => onChange({ ...value, buttonText: next })}
-          label="Button Text"
-          helpText="Leave empty to show only an icon. Toggle the switch to add a text."
+          onChange={(next) =>
+            onChange({
+              ...value,
+              buttonText: next,
+              absentTexts: value.absentTexts?.filter((key) => key !== 'buttonText'),
+            })
+          }
+          label={edge ? 'Tab label' : 'Button Text'}
           builtInPreview={
-            isProjectLayer ? buildPerLocalePreview(globalButtonText, null) : undefined
+            edge
+              ? Object.fromEntries(
+                  SUPPORTED_LOCALES.map((locale) => [locale, edgeTabLabel(props.forms, locale)])
+                )
+              : undefined
+          }
+          helpText={
+            edge
+              ? 'The tab always displays a label. Keep custom labels short.'
+              : 'Leave empty to show only an icon. Toggle the switch to add a text.'
           }
           disabled={disabled}
           onActiveLocaleChange={onPreviewLocaleChange}

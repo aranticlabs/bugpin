@@ -1,3 +1,4 @@
+import type { ConfigResponse } from '../config';
 import widgetPackage from '../../package.json';
 
 export const WIDGET_PACKAGE_VERSION = widgetPackage.version;
@@ -15,4 +16,25 @@ export function buildWidgetConfigUrl(
     url.searchParams.set('integration', integration);
   }
   return url.toString();
+}
+
+/**
+ * Fetch widget configuration from the server
+ */
+export async function fetchWidgetConfig(
+  apiKey: string,
+  serverUrl: string,
+  signal?: AbortSignal
+): Promise<ConfigResponse> {
+  const response = await fetch(buildWidgetConfigUrl(apiKey, serverUrl), {
+    cache: 'no-store',
+    signal,
+  });
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || 'Failed to fetch widget configuration');
+  }
+
+  return result.config;
 }

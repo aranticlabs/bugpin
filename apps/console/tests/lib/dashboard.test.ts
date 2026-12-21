@@ -3,6 +3,8 @@ import {
   dayPartFor,
   formatHours,
   formatTimeAgo,
+  intervalLabel,
+  rangeLabel,
   levelProgressPercent,
   unlockedCount,
 } from '../../src/lib/dashboard';
@@ -78,4 +80,13 @@ describe('level progress', () => {
       )
     ).toBe(1);
   });
+});
+
+it('labels weeks by their first day and distinguishes calendar months and years', () => {
+  expect(intervalLabel('2025-12-29', 'week')).toBe('Dec 29');
+  expect(intervalLabel('2026-01-01', 'month')).toBe('Jan 2026');
+  expect(intervalLabel('2026-01-01', 'year')).toBe('2026');
+  expect(rangeLabel('12m')).toBe('Last 12 months');
+  expect(rangeLabel('all')).toBe('All time');
+  expect(rangeLabel('custom')).toBe('Custom dates');
 });

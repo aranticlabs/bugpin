@@ -51,6 +51,7 @@ export interface ChartSeries {
   values: (number | null)[];
   area?: boolean;
   dashed?: boolean;
+  dots?: boolean;
   format?: (value: number) => string;
 }
 
@@ -175,11 +176,13 @@ export function TrendChart({
   labels,
   series,
   size = 'default',
+  percentage = false,
 }: {
   title: string;
   labels: string[];
   series: ChartSeries[];
   size?: TrendChartSize;
+  percentage?: boolean;
 }) {
   const id = useId();
   const keys = series.map((_, index) => `s${index}`);
@@ -245,7 +248,15 @@ export function TrendChart({
         </defs>
         <CartesianGrid vertical={false} strokeDasharray="3 3" />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
-        <YAxis width={32} tickLine={false} axisLine={false} allowDecimals={false} tickCount={4} />
+        <YAxis
+          width={percentage ? 50 : 32}
+          domain={percentage ? [0, 100] : undefined}
+          tickFormatter={percentage ? (value) => value + '%' : undefined}
+          tickLine={false}
+          axisLine={false}
+          allowDecimals={false}
+          tickCount={4}
+        />
         <ChartTooltip
           isAnimationActive={false}
           cursor={{ strokeDasharray: '3 3' }}
@@ -265,7 +276,7 @@ export function TrendChart({
               strokeWidth={2}
               strokeDasharray={item.dashed ? '5 4' : undefined}
               fill={`url(#${gradientId(id, keys[index])})`}
-              dot={false}
+              dot={item.dots ? { r: 3 } : false}
               activeDot={{ r: 4 }}
               isAnimationActive={false}
             />
@@ -277,7 +288,7 @@ export function TrendChart({
               stroke={`var(--color-${keys[index]})`}
               strokeWidth={2}
               strokeDasharray={item.dashed ? '5 4' : undefined}
-              dot={false}
+              dot={item.dots ? { r: 3 } : false}
               activeDot={{ r: 4 }}
               isAnimationActive={false}
             />

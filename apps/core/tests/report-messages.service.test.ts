@@ -348,7 +348,7 @@ describe('message writes', () => {
   }
 
   it('uses project size limits', async () => {
-    projectSettings({ screenshot: { maxImageUploadSizeMb: 0.00001 } });
+    projectSettings({ uploadLimits: { maxImageUploadSizeMb: 0.00001 } });
     expect(
       await reportMessagesService.send('report', 'staff', 'Reply', false, [image()])
     ).toMatchObject({ success: false, code: 'INVALID_FILE' });
@@ -591,7 +591,7 @@ describe('reporter policy and quotas', () => {
   it('honors the project video budget with SQLite-formatted timestamps', async () => {
     projectSettings({
       reporterPortal: { enabled: true },
-      screenshot: { maxVideoUploadMbPerDay: 1 },
+      uploadLimits: { maxVideoUploadMbPerDay: 1 },
     });
     await filesRepo.create({
       reportId: 'second',
@@ -603,14 +603,17 @@ describe('reporter policy and quotas', () => {
     });
     getDb().exec("UPDATE files SET created_at = datetime('now')");
     const video = {
-      data: Buffer.from([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0]),
+      data: Buffer.from('00000010667479706d70343200000000', 'hex'),
       mimeType: 'video/mp4',
       filename: 'video.mp4',
     };
     expect(
       await reportMessagesService.sendReporter('report', 'reporter', 'Reply', [video])
     ).toMatchObject({ success: false, code: 'VIDEO_QUOTA_EXCEEDED' });
-    expect(counts()).toEqual({ messages: 0, files: 1 });
+    expect(
+      await reportMessagesService.send('report', 'staff', 'Video reply', false, [video])
+    ).toMatchObject({ success: true });
+    expect(counts()).toEqual({ messages: 1, files: 2 });
   });
 });
 
@@ -916,7 +919,7 @@ it('returns effective messaging and upload settings with the staff conversation'
   projectSettings({
     reporterPortal: { enabled: true },
     notifyReporter: false,
-    screenshot: { maxImageUploadSizeMb: 3, maxVideoUploadSizeMb: 4 },
+    uploadLimits: { maxImageUploadSizeMb: 3, maxVideoUploadSizeMb: 4 },
   });
   expect(await reportMessagesService.portalContext('report')).toMatchObject({
     success: true,
@@ -1013,4 +1016,24 @@ it('displays the reporter name and email in ownership history, falling back to t
   expect(history.value.find((entry) => entry.action === 'owner_removed')?.oldDisplay).toBe(
     'Reporter (reporter@example.com)'
   );
+});
+
+it('allows feedback correspondence while withholding workflow webhooks until promotion', async () => {
+  getDb()
+    .run(`INSERT INTO reports (id, project_id, title, metadata, status, priority, original_destination, reporter_email)
+    VALUES ('feedback', 'project', 'Feedback', '{}', NULL, NULL, 'feedback', 'reporter@example.com')`);
+  const hooks = createDefaultHooks();
+  const messages = spyOn(hooks, 'onReportMessageCreated');
+  const owners = spyOn(hooks, 'onReportOwnerChanged');
+  registerEEHooks(hooks);
+  const result = await reportMessagesService.sendInvitation(
+    'feedback',
+    'staff',
+    'reporter@example.com',
+    'Tell us more'
+  );
+  expect(result.success).toBe(true);
+  expect(counts()).toMatchObject({ messages: 1 });
+  expect(messages).not.toHaveBeenCalled();
+  expect(owners).not.toHaveBeenCalled();
 });

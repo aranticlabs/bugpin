@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { renderWithProviders } from '../../utils';
@@ -51,6 +51,25 @@ describe('Dashboard Page', () => {
       'href',
       '/reports/report-1'
     );
+  });
+
+  it('warns about reversed or missing custom dates and resumes on a valid date', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderWithProviders(<Dashboard />);
+    await screen.findByText('Active reports');
+    await user.click(screen.getByLabelText('Time range'));
+    await user.click(await screen.findByRole('option', { name: 'Custom dates' }));
+    const end = screen.getByLabelText('End date');
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-03-05' } });
+    fireEvent.change(end, { target: { value: '2026-03-04' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Choose a start date on or before the end date.'
+    );
+    fireEvent.change(end, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.change(end, { target: { value: '2026-03-05' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await screen.findByText('Active reports')).toBeInTheDocument();
   });
 
   it('lists the configured priorities present in the backlog, including custom ones', async () => {
@@ -288,6 +307,39 @@ describe('Dashboard Page', () => {
     );
     renderWithProviders(<Dashboard />);
     await waitFor(() => expect(ranges).toContain('30'));
+  });
+
+  it('filters the report figures and lists by category and source', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const overviews: URLSearchParams[] = [];
+    const lists: URLSearchParams[] = [];
+    server.use(
+      http.get('/api/v2/dashboard/overview', ({ request }) => {
+        overviews.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ success: true, overview: mockDashboardOverview });
+      }),
+      http.get('/api/v2/reports', ({ request }) => {
+        lists.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ success: true, data: [], total: 0 });
+      })
+    );
+    renderWithProviders(<Dashboard />);
+    await screen.findByText('Active reports');
+    await user.click(screen.getByLabelText('Category'));
+    await user.click(await screen.findByRole('option', { name: 'Bug Report' }));
+    await user.click(screen.getByLabelText('Submission source'));
+    await user.click(await screen.findByRole('option', { name: 'Widget' }));
+    await waitFor(() =>
+      expect(Object.fromEntries(overviews[overviews.length - 1]!)).toMatchObject({
+        categoryId: 'bug-report',
+        source: 'widget',
+      })
+    );
+    expect(
+      lists.some(
+        (params) => params.get('categoryId') === 'bug-report' && params.get('source') === 'widget'
+      )
+    ).toBe(true);
   });
 
   it('announces achievements unlocked together one after another, saving each once dismissed', async () => {

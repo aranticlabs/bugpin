@@ -16,6 +16,11 @@ import { Upload, HardDrive, Cloud, CloudOff } from 'lucide-react';
 import { Spinner } from '../../components/ui/spinner';
 import { Badge } from '../../components/ui/badge';
 import { cn } from '../../lib/utils';
+import { resolveUploadLimits } from '@shared/widget-profiles';
+import { UploadLimitsCard } from '../../components/settings/UploadLimitsCard';
+import { validUploadLimits } from '../../lib/uploadLimits';
+import { LoadError } from '../../components/dashboard/LoadError';
+import { SettingsLoadingCard } from '../../components/settings/ItemEditorControls';
 import type { AppSettings } from '@shared/types';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import {
@@ -46,6 +51,35 @@ interface MigrationProgress {
 }
 
 export function Storage() {
+  const { data: settings, isError, refetch } = useSettings();
+  const draft = useDraft(settings && resolveUploadLimits(undefined, settings.uploadLimits));
+  const mutation = useUpdateSettings({ successMessage: 'Upload limits saved' });
+
+  return (
+    <div className="space-y-6">
+      <UnsavedChangesGuard
+        isDirty={draft.isDirty}
+        onSave={async () => {
+          if (!validUploadLimits(draft.changes)) return false;
+          await mutation.mutateAsync({ uploadLimits: draft.changes });
+          draft.reset();
+          return true;
+        }}
+        onDiscard={draft.reset}
+      />
+      {draft.value ? (
+        <UploadLimitsCard limits={draft.value} onChange={draft.set} />
+      ) : isError ? (
+        <LoadError what="upload limits" onRetry={() => void refetch()} />
+      ) : (
+        <SettingsLoadingCard />
+      )}
+      <S3Storage />
+    </div>
+  );
+}
+
+function S3Storage() {
   const { data: featureStatus, isLoading } = useQuery({
     queryKey: ['license-features'],
     queryFn: licenseApi.getFeatures,

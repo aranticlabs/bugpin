@@ -1,11 +1,12 @@
+import { readProjectSettings } from './categories.repo.js';
 import { getDb, transaction } from '../database.js';
 import type {
+  CategoryCatalog,
   FileType,
   MessageAuthorKind,
   ReportAnnotations,
-  ReportPriority,
+  Report,
   ReportStatus,
-  ProjectSettings,
 } from '@shared/types';
 import type { PortalReportSort } from '@shared/portal-types';
 import type { PortalReportCursor } from '../../utils/portal-schemas.js';
@@ -33,7 +34,7 @@ function scoped(scope: PortalScope): { where: string; params: string[] } {
 
 // The team view has no reader of its own, so it never reports or clears unread state.
 function summaryColumns(scope: PortalScope): string {
-  return `r.id, r.title, r.status, p.id AS projectId, p.name AS projectName,
+  return `r.id, r.title, r.rating, r.status, r.category_id AS categoryId, p.id AS projectId, p.name AS projectName,
   r.created_at AS createdAt, r.updated_at AS updatedAt, r.reporter_id AS ownerId,
   ${scope.kind === 'reporter' ? unread : '0'} AS unread`;
 }
@@ -68,6 +69,8 @@ function containsPattern(term: string): string {
 }
 
 interface SummaryRow {
+  categoryId: string | null;
+  rating: Report['rating'] | null;
   id: string;
   title: string;
   status: ReportStatus;
@@ -89,7 +92,9 @@ export interface ListRow extends SummaryRow {
   latestFileCount: number;
 }
 
-interface DetailRow extends SummaryRow {
+interface DetailRow extends Omit<SummaryRow, 'status'> {
+  status: string | null;
+  categories: CategoryCatalog | null;
   description: string | null;
   metadata: string | null;
   annotations?: ReportAnnotations;
@@ -101,6 +106,8 @@ interface DetailRow extends SummaryRow {
 }
 
 interface ProjectRow {
+  categories: CategoryCatalog | null;
+  priorities: string | null;
   id: string;
   name: string;
   allowNewReports: number | null;
@@ -135,7 +142,7 @@ function listFilter(
   input: { projectId?: string; q?: string }
 ): { where: string[]; params: (string | number)[] } {
   const visible = scoped(scope);
-  const where = [visible.where];
+  const where = [visible.where, 'r.intake_at IS NOT NULL'];
   const params: (string | number)[] = [...visible.params];
   if (input.projectId) {
     where.push('p.id = ?');
@@ -149,6 +156,12 @@ function listFilter(
     params.push(pattern, pattern);
   }
   return { where, params };
+}
+
+type StoredCatalog<T> = Omit<T, 'categories'> & { categories: string | null };
+
+function portalCatalog(json: string | null): CategoryCatalog | null {
+  return json ? (JSON.parse(json) as CategoryCatalog) : null;
 }
 
 export const portalReportsRepo = {
@@ -189,63 +202,47 @@ export const portalReportsRepo = {
       AND EXISTS (SELECT 1 FROM reports r WHERE r.project_id = p.id AND r.reporter_id = a.id)`
       )
       .get(reporterId, projectId);
-    return row ? { ...row, settings: JSON.parse(row.settings) as ProjectSettings } : null;
-  },
-
-  insertSubmission(input: {
-    id: string;
-    projectId: string;
-    reporterId: string;
-    title: string;
-    description?: string;
-    email: string;
-    displayName: string;
-    locale: string;
-    assignedTo: string | null;
-    status: ReportStatus;
-    priority: ReportPriority;
-    now: string;
-  }): void {
-    getDb().run(
-      `INSERT INTO reports (id, project_id, source, status, priority, title, description,
-      original_description, reporter_id, reporter_email, reporter_name, reporter_locale, assigned_to,
-      metadata, created_at, updated_at, last_reporter_activity_at, owner_seen_at, board_position)
-      VALUES (?, ?, 'portal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        (SELECT COALESCE(MIN(board_position), 0) - 1 FROM reports WHERE status = ?))`,
-      [
-        input.id,
-        input.projectId,
-        input.status,
-        input.priority,
-        input.title,
-        input.description ?? null,
-        input.description ?? null,
-        input.reporterId,
-        input.email,
-        input.displayName,
-        input.locale,
-        input.assignedTo,
-        JSON.stringify({ timestamp: input.now, portal: true }),
-        input.now,
-        input.now,
-        input.now,
-        input.now,
-        input.status,
-      ]
-    );
+    return row ? { ...row, settings: readProjectSettings(row.settings) } : null;
   },
 
   projects(scope: PortalScope): ProjectRow[] {
     const { where, params } = scoped(scope);
     return getDb()
-      .query<ProjectRow, string[]>(
+      .query<StoredCatalog<ProjectRow>, string[]>(
         `SELECT DISTINCT p.id, p.name,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
-      json_extract(p.settings, '$.screenshot.maxImageUploadSizeMb') AS maxImageMb,
-      json_extract(p.settings, '$.screenshot.maxVideoUploadSizeMb') AS maxVideoMb
+      json_extract(p.settings, '$.categories') AS categories,
+      json_extract(p.settings, '$.priorities') AS priorities,
+      json_extract(p.settings, '$.uploadLimits.maxImageUploadSizeMb') AS maxImageMb,
+      json_extract(p.settings, '$.uploadLimits.maxVideoUploadSizeMb') AS maxVideoMb
       FROM ${reportTables} WHERE ${where} ORDER BY p.name, p.id`
       )
-      .all(...params);
+      .all(...params)
+      .map((row) => ({ ...row, categories: portalCatalog(row.categories) }));
+  },
+
+  feedback(reporterId: string, limit: number, cursor?: PortalReportCursor) {
+    return getDb()
+      .query<
+        {
+          id: string;
+          projectName: string;
+          createdAt: string;
+          message: string | null;
+          rating: number | null;
+          promoted: number;
+          unread: number;
+        },
+        (string | number)[]
+      >(
+        `SELECT r.id, p.name AS projectName, r.created_at AS createdAt,
+        r.original_description AS message, r.rating, r.promoted_at IS NOT NULL AS promoted,
+        ${unread} AS unread FROM ${reportTables}
+       WHERE ${visibleReport} AND r.original_destination = 'feedback'
+       ${cursor ? 'AND (julianday(r.created_at), r.id) < (julianday(?), ?)' : ''}
+       ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT ?`
+      )
+      .all(reporterId, ...(cursor ? [cursor.at, cursor.id] : []), limit + 1);
   },
 
   list(
@@ -304,8 +301,12 @@ export const portalReportsRepo = {
   detail(reportId: string, scope: PortalScope): DetailRow | null {
     const { where, params } = scoped(scope);
     const row = getDb()
-      .query<Omit<DetailRow, 'annotations'> & { annotations: string | null }, string[]>(
+      .query<
+        Omit<StoredCatalog<DetailRow>, 'annotations'> & { annotations: string | null },
+        string[]
+      >(
         `SELECT ${summaryColumns(scope)},
+      json_extract(p.settings, '$.categories') AS categories,
       r.original_description AS description, r.metadata, r.annotations, ${handedOver} AS handedOver,
       u.name AS assigneeName,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
@@ -316,7 +317,13 @@ export const portalReportsRepo = {
       WHERE ${where} AND r.id = ?`
       )
       .get(...params, reportId);
-    return row && { ...row, annotations: readReportAnnotations(row.annotations) };
+    return (
+      row && {
+        ...row,
+        categories: portalCatalog(row.categories),
+        annotations: readReportAnnotations(row.annotations),
+      }
+    );
   },
 
   messages(reportId: string): MessageRow[] {

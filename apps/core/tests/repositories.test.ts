@@ -124,22 +124,22 @@ describe('projectsRepo', () => {
     expect(all).toHaveLength(1);
   });
 
-  it('leaves language unset when the project has no override', async () => {
+  it('leaves correspondence language unset when the project has no override', async () => {
     const project = await projectsRepo.create({ name: 'NoLanguage' });
-    expect(project.settings.language).toBeUndefined();
+    expect(project.settings.correspondenceLanguage).toBeUndefined();
 
     const fetched = await projectsRepo.findById(project.id);
-    expect(fetched?.settings.language).toBeUndefined();
+    expect(fetched?.settings.correspondenceLanguage).toBeUndefined();
   });
 
-  it('preserves stored language settings on read when present', async () => {
+  it('preserves the stored correspondence language on read when present', async () => {
     const project = await projectsRepo.create({
       name: 'WithLanguage',
-      settings: { language: { mode: 'manual', defaultLanguage: 'de' } },
+      settings: { correspondenceLanguage: 'de' },
     });
 
     const fetched = await projectsRepo.findById(project.id);
-    expect(fetched?.settings.language).toEqual({ mode: 'manual', defaultLanguage: 'de' });
+    expect(fetched?.settings.correspondenceLanguage).toBe('de');
   });
 });
 
@@ -421,10 +421,23 @@ describe('settingsRepo', () => {
     expect(settings.appName).toBe('BugPin');
     expect(settings.notifications.notifyOnNewReport).toBe(true);
     expect(settings.privacy).toEqual({ euPrivacyMode: false });
-    expect(settings.screenshot.maxVideoUploadMbPerDay).toBe(2048);
-    expect(settings.screenshot.enableScreenRecording).toBe(false);
-    expect(settings.screenshot.allowRecordingMicrophone).toBe(false);
-    expect(settings.screenshot.maxRecordingDurationSeconds).toBe(180);
+    expect(settings.uploadLimits).toEqual({
+      maxImageUploadSizeMb: 10,
+      maxVideoUploadSizeMb: 50,
+      maxVideoUploadMbPerDay: 2048,
+    });
+    expect(settings.correspondenceLanguage).toBe('en');
+  });
+
+  it('ignores obsolete widget rows on settings reads and updates', async () => {
+    await settingsRepo.set('widget_launcher_button', { buttonText: 'Old' });
+    await settingsRepo.set('widget_invitations', { invitations: [] });
+    const input = { retentionDays: 60, widgetLauncherButton: { buttonText: 'New' } };
+    const settings = await settingsRepo.updateAll(input);
+    expect(settings.retentionDays).toBe(60);
+    expect(settings).not.toHaveProperty('widgetLauncherButton');
+    expect(settings).not.toHaveProperty('widgetInvitations');
+    expect(await settingsRepo.get('widget_launcher_button')).toEqual({ buttonText: 'Old' });
   });
 
   it('updates and reads settings', async () => {
@@ -462,89 +475,27 @@ describe('settingsRepo', () => {
   });
 
   it('merges updateNested into the stored value', async () => {
-    await settingsRepo.updateNested('widgetDialog', { lightButtonColor: '#111111' });
-    const settings = await settingsRepo.updateNested('widgetDialog', {
+    await settingsRepo.updateNested('consoleButton', { lightButtonColor: '#111111' });
+    const settings = await settingsRepo.updateNested('consoleButton', {
       darkButtonColor: '#222222',
     });
-    expect(settings.widgetDialog.lightButtonColor).toBe('#111111');
-    expect(settings.widgetDialog.darkButtonColor).toBe('#222222');
+    expect(settings.consoleButton.lightButtonColor).toBe('#111111');
+    expect(settings.consoleButton.darkButtonColor).toBe('#222222');
   });
 
-  it('clamps legacy video upload limits on read', async () => {
-    await settingsRepo.set('screenshot', { maxVideoUploadSizeMb: 500 });
-    const settings = await settingsRepo.getAll();
-    expect(settings.screenshot.maxVideoUploadSizeMb).toBe(100);
-
+  it('caps stored video limits independently of screenshot settings', async () => {
+    await settingsRepo.set('screenshot', { maxImageUploadSizeMb: 3 });
+    await settingsRepo.set('upload_limits', { maxVideoUploadSizeMb: 500 });
+    expect((await settingsRepo.getAll()).uploadLimits).toEqual({
+      maxImageUploadSizeMb: 10,
+      maxVideoUploadSizeMb: 100,
+      maxVideoUploadMbPerDay: 2048,
+    });
     const project = await projectsRepo.create({
-      name: 'Legacy video limit',
-      settings: { screenshot: { maxVideoUploadSizeMb: 500 } },
+      name: 'Video limit',
+      settings: { uploadLimits: { maxVideoUploadSizeMb: 500 } },
     });
-    expect(project.settings.screenshot?.maxVideoUploadSizeMb).toBe(100);
-  });
-
-  it('replaces legacy "Found a bug?" tooltip with null at the global layer', async () => {
-    await settingsRepo.set('widget_launcher_button', {
-      buttonText: null,
-      tooltipText: 'Found a bug?',
-    });
-    const settings = await settingsRepo.getAll();
-    expect(settings.widgetLauncherButton.tooltipText).toBeNull();
-  });
-
-  it('wraps a legacy customized tooltip string into { en }', async () => {
-    await settingsRepo.set('widget_launcher_button', {
-      tooltipText: 'Custom!',
-    });
-    const settings = await settingsRepo.getAll();
-    expect(settings.widgetLauncherButton.tooltipText).toEqual({ en: 'Custom!' });
-  });
-
-  it('wraps a legacy buttonText string into { en } at the global layer', async () => {
-    await settingsRepo.set('widget_launcher_button', {
-      buttonText: 'Report',
-    });
-    const settings = await settingsRepo.getAll();
-    expect(settings.widgetLauncherButton.buttonText).toEqual({ en: 'Report' });
-  });
-
-  it('preserves null buttonText at the global layer', async () => {
-    await settingsRepo.set('widget_launcher_button', {
-      buttonText: null,
-    });
-    const settings = await settingsRepo.getAll();
-    expect(settings.widgetLauncherButton.buttonText).toBeNull();
-  });
-});
-
-describe('projectsRepo backwards-compat', () => {
-  it('wraps legacy buttonText/tooltipText strings on read', async () => {
-    const project = await projectsRepo.create({
-      name: 'Legacy',
-      settings: {
-        widgetLauncherButton: {
-          buttonText: 'Report',
-          tooltipText: 'Custom tooltip',
-        } as never,
-      },
-    });
-    const fetched = await projectsRepo.findById(project.id);
-    expect(fetched?.settings.widgetLauncherButton?.buttonText).toEqual({ en: 'Report' });
-    expect(fetched?.settings.widgetLauncherButton?.tooltipText).toEqual({ en: 'Custom tooltip' });
-  });
-
-  it('preserves explicit nulls on the project layer', async () => {
-    const project = await projectsRepo.create({
-      name: 'Nulls',
-      settings: {
-        widgetLauncherButton: {
-          buttonText: null,
-          tooltipText: null,
-        },
-      },
-    });
-    const fetched = await projectsRepo.findById(project.id);
-    expect(fetched?.settings.widgetLauncherButton?.buttonText).toBeNull();
-    expect(fetched?.settings.widgetLauncherButton?.tooltipText).toBeNull();
+    expect(project.settings.uploadLimits).toEqual({ maxVideoUploadSizeMb: 100 });
   });
 });
 
@@ -1021,6 +972,7 @@ describe('notificationPreferencesRepo', () => {
     notifyOnPriorityChange: true,
     notifyOnAssignment: true,
     notifyOnDeletion: true,
+    notifyOnNewFeedback: false,
     notifyOnReporterReply: true,
   };
 

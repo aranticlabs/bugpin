@@ -26,7 +26,7 @@ export const SETTINGS_SECTIONS = {
   },
   language: {
     title: 'Language',
-    description: 'Language of the widget and of the emails reporters receive.',
+    description: 'Language of the widget.',
   },
   screenshot: {
     title: 'Screenshot',
@@ -34,11 +34,11 @@ export const SETTINGS_SECTIONS = {
   },
   recording: {
     title: 'Recording',
-    description: 'Screen recordings and video uploads.',
+    description: 'Recording quality, duration and microphone access.',
   },
   diagnostics: {
     title: 'Diagnostics',
-    description: 'Technical context attached to every report.',
+    description: 'Technical context for eligible reports, subject to privacy settings.',
   },
   liveAnnotation: {
     title: 'Live annotation',

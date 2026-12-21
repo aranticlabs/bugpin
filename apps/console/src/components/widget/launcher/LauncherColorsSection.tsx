@@ -8,7 +8,6 @@ interface LauncherColorsSectionProps extends LauncherFieldsProps {
 
 export function LauncherColorsSection({
   value,
-  effective,
   onChange,
   disabled,
   colorMode,
@@ -17,14 +16,14 @@ export function LauncherColorsSection({
   return (
     <ThemeColorPicker
       value={{
-        lightButtonColor: effective.lightButtonColor,
-        lightTextColor: effective.lightTextColor,
-        lightButtonHoverColor: effective.lightButtonHoverColor,
-        lightTextHoverColor: effective.lightTextHoverColor,
-        darkButtonColor: effective.darkButtonColor,
-        darkTextColor: effective.darkTextColor,
-        darkButtonHoverColor: effective.darkButtonHoverColor,
-        darkTextHoverColor: effective.darkTextHoverColor,
+        lightButtonColor: value.lightButtonColor,
+        lightTextColor: value.lightTextColor,
+        lightButtonHoverColor: value.lightButtonHoverColor,
+        lightTextHoverColor: value.lightTextHoverColor,
+        darkButtonColor: value.darkButtonColor,
+        darkTextColor: value.darkTextColor,
+        darkButtonHoverColor: value.darkButtonHoverColor,
+        darkTextHoverColor: value.darkTextHoverColor,
       }}
       onChange={(colors) => onChange({ ...value, ...colors })}
       disabled={disabled}

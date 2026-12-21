@@ -61,17 +61,14 @@ const NetworkSettings = lazyWithRetry(() =>
 const ProxyToken = lazyWithRetry(() =>
   import('./Security').then((m) => ({ default: m.ProxyTokenCard }))
 );
-const WidgetButton = lazyWithRetry(() =>
-  import('../widget/Button').then((m) => ({ default: m.Button }))
+const ProfilesLibrary = lazyWithRetry(() =>
+  import('../widget/profiles/ProfilesLibrary').then((m) => ({ default: m.ProfilesLibrary }))
 );
-const WidgetDialog = lazyWithRetry(() =>
-  import('../widget/Dialog').then((m) => ({ default: m.Dialog }))
+const ProfileEditor = lazyWithRetry(() =>
+  import('../widget/profiles/ProfileEditor').then((m) => ({ default: m.ProfileEditor }))
 );
-const WidgetLanguage = lazyWithRetry(() =>
-  import('../widget/Language').then((m) => ({ default: m.Language }))
-);
-const Capture = lazyWithRetry(() =>
-  import('../widget/Capture').then((m) => ({ default: m.Capture }))
+const DefaultProfileRedirect = lazyWithRetry(() =>
+  import('../widget/profiles/ProfileEditor').then((m) => ({ default: m.DefaultProfileRedirect }))
 );
 const NotificationDefaults = lazyWithRetry(() =>
   import('./NotificationDefaults').then((m) => ({ default: m.NotificationDefaults }))
@@ -272,34 +269,26 @@ export function SettingsRouter() {
         }
       />
       <Route
-        path="widget-defaults/launcher-button"
+        path="widget/profiles"
         element={
           <SettingsPage adminOnly wide>
-            <WidgetButton />
+            <ProfilesLibrary />
           </SettingsPage>
         }
       />
       <Route
-        path="widget-defaults/dialog"
+        path="widget/profiles/:profileId/:tab?"
         element={
-          <SettingsPage adminOnly wide>
-            <WidgetDialog />
+          <SettingsPage adminOnly wide header={false}>
+            <ProfileEditor />
           </SettingsPage>
         }
       />
       <Route
-        path="widget-defaults/language"
+        path="widget-defaults/:tab"
         element={
-          <SettingsPage adminOnly>
-            <WidgetLanguage />
-          </SettingsPage>
-        }
-      />
-      <Route
-        path="widget-defaults/capture"
-        element={
-          <SettingsPage adminOnly>
-            <Capture />
+          <SettingsPage adminOnly header={false}>
+            <DefaultProfileRedirect />
           </SettingsPage>
         }
       />

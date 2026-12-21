@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
+import { fireEvent, renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
 import { Storage } from '../../../src/pages/settings/Storage';
 import { server } from '../../mocks/server';
 import { http, HttpResponse } from 'msw';
@@ -110,6 +110,71 @@ describe('Storage', () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
     global.EventSource = originalEventSource;
+  });
+
+  it('saves only edited upload limits in CE and keeps S3 configuration gated', async () => {
+    licenseApiMocks.getFeatures.mockResolvedValue({ features: { 's3-storage': false } });
+    const settings = mockSettingsServer({
+      uploadLimits: {
+        maxImageUploadSizeMb: 14,
+        maxVideoUploadSizeMb: 80,
+        maxVideoUploadMbPerDay: 500,
+      },
+    });
+    const user = userEvent.setup();
+    renderWithQueryAndRouter(<Storage />);
+    const image = await screen.findByLabelText('Maximum image size (MB)');
+    const video = screen.getByLabelText('Maximum video size (MB)');
+    const quota = screen.getByLabelText('Daily video upload quota (MB)');
+    expect(image).toHaveValue(14);
+    expect(video).toHaveValue(80);
+    expect(quota).toHaveValue(500);
+    expect(screen.queryByLabelText('Enable S3 Storage')).not.toBeInTheDocument();
+    fireEvent.change(image, { target: { value: '50' } });
+    fireEvent.change(quota, { target: { value: '0' } });
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(settings.puts).toEqual([
+        { uploadLimits: { maxImageUploadSizeMb: 50, maxVideoUploadMbPerDay: 0 } },
+      ])
+    );
+    expect(video).toHaveValue(80);
+    expect(quota).toHaveValue(0);
+  });
+
+  it('rejects empty, fractional and out-of-range upload limits and allows the boundaries', async () => {
+    const settings = mockSettingsServer();
+    const user = userEvent.setup();
+    renderWithQueryAndRouter(<Storage />);
+    for (const [label, min, max] of [
+      ['Maximum image size (MB)', 1, 50],
+      ['Maximum video size (MB)', 1, 100],
+      ['Daily video upload quota (MB)', 0, 1048576],
+    ] as const) {
+      const field = await screen.findByLabelText(label);
+      for (const invalid of ['', min - 1, 1.5, max + 1]) {
+        fireEvent.change(field, { target: { value: String(invalid) } });
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+      }
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      expect(settings.puts).toHaveLength(0);
+      for (const valid of [min, max]) {
+        fireEvent.change(field, { target: { value: String(valid) } });
+        expect(field).toHaveAttribute('aria-invalid', 'false');
+      }
+    }
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(settings.puts).toEqual([
+        {
+          uploadLimits: {
+            maxImageUploadSizeMb: 50,
+            maxVideoUploadSizeMb: 100,
+            maxVideoUploadMbPerDay: 1048576,
+          },
+        },
+      ])
+    );
   });
 
   it('tests connection and shows storage stats', async () => {

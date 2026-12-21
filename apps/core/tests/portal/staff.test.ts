@@ -687,7 +687,7 @@ for (const changes of [
     expect(
       (
         await request(`/api/projects/${project.id}`, 'PATCH', {
-          settings: { widgetLauncherButton: { position: 'bottom-left' } },
+          settings: { correspondenceLanguage: 'de' },
         })
       ).status
     ).toBe(200);

@@ -1,3 +1,5 @@
+import { upgradeInvitationAttribution } from '@shared/widget-invitations';
+import { privateMedia } from '../api/submit-form';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import { FormData } from '../components/WidgetDialog.js';
 import { CapturedMedia } from '../components/ScreenshotManager.js';
@@ -105,7 +107,9 @@ function loadFormDraft(apiKey: string, strict = false): DraftFormData | null {
   try {
     const data = localStorage.getItem(getFormDraftKey(apiKey));
     if (!data) return null;
-    return JSON.parse(data) as DraftFormData;
+    const draft = JSON.parse(data) as DraftFormData;
+    if (draft.formData?.invitation) upgradeInvitationAttribution(draft.formData.invitation);
+    return draft;
   } catch (error) {
     if (strict) throw error;
     console.error('[BugPin] Failed to load form draft:', error);
@@ -258,11 +262,13 @@ async function loadDraft(
   }
 
   const media = formDraft.hasMedia === false ? [] : await loadMediaDraft(apiKey);
+  const fields: FormData & { metadata?: unknown } = formDraft.formData;
+  delete fields.metadata;
 
   return {
     formData: formDraft.formData,
     activeTab: formDraft.activeTab,
-    media: media ?? [],
+    media: media && fields.expectedDestination === 'feedback' ? privateMedia(media) : (media ?? []),
     ...(media === null && { mediaUnavailable: true }),
   };
 }

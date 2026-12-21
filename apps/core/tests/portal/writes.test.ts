@@ -1,3 +1,4 @@
+import { categoriesRepo } from '../../src/database/repositories/categories.repo';
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { getDb } from '../../src/database/database';
@@ -18,6 +19,7 @@ import { clearAllRateLimits } from '../../src/middleware/rate-limit';
 import { acquireUploadSlot, resetUploadSlots } from '../../src/utils/upload-concurrency';
 import { getEEHooks } from '../../src/utils/ee-hooks';
 import { config } from '../../src/config';
+import { portalReportsService } from '../../src/services/portal-reports.service';
 import { Result } from '../../src/utils/result';
 import type {
   PortalMessage,
@@ -152,6 +154,8 @@ it('creates owner-attributed feedback with original content, safe metadata, defa
   const saved = (await reportsRepo.findById(dto.id))!;
   expect(saved).toMatchObject({
     source: 'portal',
+    categoryId: 'bug-report',
+    originalCategoryLabel: 'Bug Report',
     reporterId,
     reporterEmail: 'owner@example.com',
     reporterName: 'Owner display',
@@ -438,7 +442,7 @@ it('rechecks access and size limits after file staging and leaves no partial rep
       if (change === 'size')
         await project({
           reporterPortal: { enabled: true, allowNewReports: true },
-          screenshot: { maxImageUploadSizeMb: 0.000001 },
+          uploadLimits: { maxImageUploadSizeMb: 0.000001 },
         });
       return png.buffer.slice(0) as ArrayBuffer;
     });
@@ -483,7 +487,7 @@ it('keeps the reporter daily upload cap atomic across concurrent new feedback an
 it('enforces the shared project video budget across feedback and replies', async () => {
   await project({
     reporterPortal: { enabled: true, allowNewReports: true },
-    screenshot: { maxVideoUploadMbPerDay: 1 },
+    uploadLimits: { maxVideoUploadMbPerDay: 1 },
   });
   const bytes = new Uint8Array(600 * 1024);
   bytes.set([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50]);
@@ -570,7 +574,7 @@ for (const usedBytes of [1024 * 1024, 768 * 1024]) {
     await limits({ uploadMbPerReporterPerDay: 1 });
     await project({
       reporterPortal: { enabled: true, allowNewReports: true },
-      screenshot: { maxImageUploadSizeMb: 50, maxVideoUploadSizeMb: 100 },
+      uploadLimits: { maxImageUploadSizeMb: 50, maxVideoUploadSizeMb: 100 },
     });
     await filesRepo.create({
       reportId,
@@ -648,7 +652,7 @@ it.each([
     await limits({ uploadMbPerReporterPerDay: quota });
     await project({
       reporterPortal: { enabled: true, allowNewReports: true },
-      screenshot: { maxImageUploadSizeMb: 1, maxVideoUploadSizeMb: 1 },
+      uploadLimits: { maxImageUploadSizeMb: 1, maxVideoUploadSizeMb: 1 },
     });
     const limit = Result.unwrap(await reportMessagesService.uploadBodyLimit(reportId, reporterId));
     expect(limit).toEqual({
@@ -877,4 +881,113 @@ it('refuses a third concurrent upload from one reporter and frees slots when upl
   }
   for (const upload of held) expect((await upload.response).status).toBe(400);
   expect((await submit()).status).toBe(201);
+});
+
+it('accepts a localized star-only portal submission once, outside the report workflow', async () => {
+  const { categories } = await settingsRepo.getAll();
+  categories.categories.find((item) => item.id === 'rating')!.portalVisible = true;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  function rate(rating: string) {
+    const form = new FormData();
+    form.set('projectId', projectId);
+    form.set('categoryId', 'rating');
+    form.set('rating', rating);
+    form.set('submissionId', 'portal_01');
+    return multipart('/reports', form);
+  }
+  expect((await rate('3.5')).status).toBe(400);
+  const responses = await Promise.all([rate('4'), rate('4')]);
+  const ids = new Set<string>();
+  for (const response of responses) {
+    expect(response.status).toBe(201);
+    const { report } = (await response.json()) as { report: PortalReportDetail };
+    expect(report).toMatchObject({
+      title: 'Produktbewertung — 4/5',
+      statusInfo: { label: 'Eingegangen' },
+      rating: 4,
+      status: 'received',
+    });
+    ids.add(report.id);
+    expect(await reportsRepo.findById(report.id)).toMatchObject({
+      status: null,
+      priority: null,
+      rating: 4,
+      reporterId,
+    });
+  }
+  getDb().run("UPDATE reporters SET locale = 'en' WHERE id = ?", [reporterId]);
+  const detail = Result.unwrap(
+    await portalReportsService.detail([...ids][0]!, { kind: 'reporter', reporterId })
+  );
+  expect(detail.statusInfo.label).toBe('Received');
+  expect(categoriesRepo.lockedPreset('rating')).toBe('rating');
+  expect(ids.size).toBe(1);
+  expect(count('reports')).toBe(2);
+  expect(await reportsRepo.countByProject(projectId)).toBe(1);
+  expect(githubSyncService.getAutoSyncIntegration).not.toHaveBeenCalled();
+  expect(notificationsService.notifyReporterActivity).not.toHaveBeenCalled();
+});
+
+it('lists portal-visible forms in default-first order independently of widget selection', async () => {
+  const { categories } = await settingsRepo.getAll();
+  categories.defaultCategoryId = 'rating';
+  categories.categories.find((item) => item.id === 'rating')!.portalVisible = true;
+  categories.categories.find((item) => item.id === 'bug-report')!.portalVisible = false;
+  categories.categories.find((item) => item.id === 'feature-request')!.portalVisible = true;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  const projects = Result.unwrap(
+    await portalReportsService.projects({ kind: 'reporter', reporterId })
+  );
+  const forms = projects.find((item) => item.id === projectId)?.categories;
+  expect(forms?.map((item) => item.id)).toEqual(['rating', 'feature-request']);
+  expect(forms?.every((item) => item.public && !('portalVisible' in item))).toBe(true);
+  expect((await submit({ categoryId: 'bug-report' })).status).toBe(400);
+});
+
+it('rejects explicit internal, archived and unknown categories in the portal', async () => {
+  const { categories } = await settingsRepo.getAll();
+  categories.categories[1]!.portalVisible = true;
+  categories.categories[1]!.archived = true;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  for (const categoryId of ['rating', 'feature-request', 'unknown']) {
+    const response = await submit({ categoryId });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'INVALID_CATEGORY' });
+  }
+  expect((await submit({ categoryId: 'bug-report' })).status).toBe(201);
+});
+
+it('applies public field rules and project priority defaults without exposing internal labels', async () => {
+  const { categories } = await settingsRepo.getAll();
+  const feature = categories.categories.find((item) => item.id === 'feature-request')!;
+  feature.portalVisible = true;
+  feature.fields.media = 'required';
+  feature.fields.priority = 'hidden';
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  const data = { categoryId: feature.id };
+  expect((await submit(data)).status).toBe(400);
+  expect((await submit({ ...data, priority: 'high' }, [image()])).status).toBe(400);
+  const response = await submit(data, [image()]);
+  expect(response.status).toBe(201);
+  const { report } = (await response.json()) as { report: PortalReportDetail };
+  expect(report.category?.label).toBe('Funktionswunsch');
+  const projects = Result.unwrap(
+    await portalReportsService.projects({ kind: 'reporter', reporterId })
+  );
+  expect(projects.find((p) => p.id === projectId)?.priorities).toContainEqual({
+    id: 'high',
+    label: 'Hoch',
+  });
+  expect(await reportsRepo.findById(report.id)).toMatchObject({
+    categoryId: feature.id,
+    priority: 'medium',
+    reporterId,
+  });
+  feature.portalVisible = false;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  const detail = Result.unwrap(
+    await portalReportsService.detail(report.id, { kind: 'reporter', reporterId })
+  );
+  expect(detail.category).toBeUndefined();
+  expect(JSON.stringify(detail)).not.toContain(feature.label);
 });

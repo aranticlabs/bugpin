@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 import { AnnotationLine } from '../../src/annotate/line-shapes';
 import { applySelectionStyle } from '../../src/annotate/selection-style';
 

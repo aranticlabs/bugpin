@@ -123,7 +123,8 @@ export function reducedPixelRatios(current: number): number[] {
  * The pixel ratio of a pass image without a stored one: a DOM capture renders at the window's
  * ratio, but never below 1 or above the capture's maximum.
  */
-export function pagePixelRatio({ devicePixelRatio }: PageMarkPage): number {
+export function pagePixelRatio(page?: PageMarkPage): number {
+  const devicePixelRatio = page?.devicePixelRatio ?? 1;
   return Math.min(MAX_PIXEL_RATIO, Math.max(1, devicePixelRatio));
 }
 

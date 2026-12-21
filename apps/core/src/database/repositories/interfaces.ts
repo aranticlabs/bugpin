@@ -1,5 +1,6 @@
 import type {
   Report,
+  Submission,
   ReportAnnotations,
   ReportFilter,
   ReportStatus,
@@ -30,9 +31,55 @@ import type {
   LocaleCode,
 } from '@shared/types';
 
+import type { CategoryCatalog } from '@shared/categories';
+import type {
+  WidgetProfile,
+  UpdateWidgetProfile,
+  WidgetProfileUsage,
+  WidgetProfileSummary,
+} from '@shared/widget-profiles';
+
+export interface CreateWidgetProfileData extends Pick<WidgetProfile, 'name' | 'config'> {
+  createdFromProjectId?: string;
+  assignToProjectId?: string;
+}
+
+export interface WidgetProjectCatalog {
+  projectId: string;
+  projectName: string;
+  widgetProfileId: string | null;
+  deletedAt: string | null;
+  catalog: CategoryCatalog;
+  inheritsCatalog: boolean;
+}
+
+export interface IWidgetProfilesRepository {
+  transaction<T>(work: () => T extends PromiseLike<unknown> ? never : T): T;
+  findAll(): WidgetProfile[];
+  summaries(): WidgetProfileSummary[];
+  findById(id: string): WidgetProfile | null;
+  findDefault(): WidgetProfile;
+  catalogs(): { global: CategoryCatalog; projects: WidgetProjectCatalog[] };
+  usage(id: string, includeDeleted?: boolean): WidgetProfileUsage[];
+  create(data: CreateWidgetProfileData): WidgetProfile;
+  update(id: string, data: UpdateWidgetProfile): WidgetProfile | null;
+  setDefault(id: string): WidgetProfile;
+  assign(projectId: string, profileId: string | null): boolean;
+  delete(id: string, reassignTo?: string | null): boolean;
+}
+
 // Report Repository Interface
 
-export interface CreateReportData {
+export interface CreateReportData extends Pick<
+  Report,
+  | 'categoryId'
+  | 'originalCategoryId'
+  | 'originalCategoryLabel'
+  | 'originalCategoryPreset'
+  | 'rating'
+  | 'originalDestination'
+  | 'reviewedAt'
+> {
   projectId: string;
   source?: ReportSource;
   title: string;
@@ -45,15 +92,18 @@ export interface CreateReportData {
   reporterEmail?: string;
   reporterName?: string;
   reporterLocale?: LocaleCode;
+  reporterId?: string;
   claimableEmail?: string;
   submissionId?: string;
+  invitationId?: string;
+  invitationQuestion?: string;
 }
 
 export interface IReportsRepository {
-  create(data: CreateReportData): Promise<Report>;
-  findById(id: string): Promise<Report | null>;
+  create(data: CreateReportData): Promise<Submission>;
+  findById(id: string): Promise<Submission | null>;
   find(filter: ReportFilter): Promise<{ data: Report[]; total: number }>;
-  update(id: string, updates: Partial<Report>): Promise<Report | null>;
+  update(id: string, updates: Partial<Report>): Promise<Submission | null>;
   delete(id: string): Promise<boolean>;
   bulkUpdate(ids: string[], updates: Partial<Report>): Promise<number>;
   countByProject(projectId: string): Promise<number>;
@@ -83,7 +133,9 @@ export interface CreateProjectData {
 }
 
 export interface IProjectsRepository {
-  create(data: CreateProjectData): Promise<Project>;
+  create(data: CreateProjectData, id?: string): Promise<Project>;
+  findDeleted(id: string): Project | null;
+  restore(id: string): Project | null;
   findById(id: string): Promise<Project | null>;
   findByApiKey(apiKey: string): Promise<Project | null>;
   findAll(): Promise<Project[]>;
@@ -296,6 +348,7 @@ export interface CreateNotificationPreferencesData {
   notifyOnPriorityChange?: boolean;
   notifyOnAssignment?: boolean;
   notifyOnDeletion?: boolean;
+  notifyOnNewFeedback?: boolean;
   notifyOnReporterReply?: boolean;
   emailEnabled?: boolean;
 }
@@ -347,7 +400,7 @@ export type MessageAuthor =
 export interface MessageWriteContext {
   claimableEmail: string | null;
   projectId: string;
-  status: ReportStatus;
+  status: ReportStatus | null;
   reporterId: string | null;
   reporterEmail: string | null;
   settings: ProjectSettings;

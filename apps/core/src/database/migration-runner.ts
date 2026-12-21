@@ -13,6 +13,7 @@ import {
   REPORT_MESSAGES_SCHEMA,
   FILE_MESSAGE_INDEXES,
 } from './portal-schema.js';
+import { migrateWidgetProfiles, widgetProfilesSatisfied } from './widget-profiles-migration.js';
 import { rebuildTable } from './table-rebuild.js';
 
 // SQLite retains this formatting in sqlite_schema, so keep it stable across upgrades.
@@ -38,12 +39,11 @@ function hasObjects(db: Database, names: string[]): boolean {
 }
 
 function addMissingColumns(db: Database, sql: string): void {
-  db.exec(
-    sql.replace(
-      /ALTER TABLE (\w+) ADD COLUMN (\w+) [^;]+;/g,
-      (statement, table: string, column: string) => (hasColumn(db, table, column) ? '' : statement)
-    )
+  const statements = sql.replace(
+    /ALTER TABLE (\w+) ADD COLUMN (\w+) [^;]+;/g,
+    (statement, table: string, column: string) => (hasColumn(db, table, column) ? '' : statement)
   );
+  if (statements.trim()) db.exec(statements);
 }
 
 function schemaMatches(db: Database, sql: string): boolean {
@@ -60,6 +60,56 @@ function schemaMatches(db: Database, sql: string): boolean {
           .get(name)?.sql === canonical
       );
     });
+}
+
+const CATEGORY_COLUMNS = [
+  'category_id',
+  'original_category_id',
+  'original_category_label',
+  'original_category_preset',
+];
+
+// SQLite appends ALTER TABLE additions immediately before the closing parenthesis.
+const REPORTS_CATEGORY_SCHEMA = REPORTS_SCHEMA.trim().replace(
+  /\);$/,
+  `, ${CATEGORY_COLUMNS.map((column) => column + ' TEXT').join(', ')});`
+);
+
+function hasCategorySchema(db: Database): boolean {
+  const locks = db
+    .query<{ matched: number }, []>(
+      `SELECT count(*) AS matched FROM pragma_table_info('category_preset_locks')
+     WHERE type = 'TEXT' AND "notnull" = 1
+       AND ((name = 'id' AND pk = 1) OR (name = 'preset' AND pk = 0))`
+    )
+    .get();
+  return (
+    locks?.matched === 2 &&
+    CATEGORY_COLUMNS.every((column) =>
+      db
+        .query(
+          `SELECT 1 FROM pragma_table_info('reports')
+        WHERE name = ? AND type = 'TEXT' AND "notnull" = 0 AND dflt_value IS NULL`
+        )
+        .get(column)
+    )
+  );
+}
+
+function hasWorkflowSchema(db: Database): boolean {
+  return (
+    schemaMatches(db, REPORTS_SCHEMA) ||
+    schemaMatches(db, REPORTS_CATEGORY_SCHEMA) ||
+    (hasCategorySchema(db) &&
+      hasColumn(db, 'reports', 'original_destination') &&
+      db
+        .query<{ matched: number }, []>(
+          `SELECT count(*) AS matched FROM pragma_table_xinfo('reports')
+        WHERE (name = 'intake_at' AND hidden = 2)
+          OR (name IN ('priority', 'status') AND type = 'TEXT' AND "notnull" = 0)`
+        )
+        .get()?.matched === 3)
+  );
 }
 
 function copyColumns(db: Database, table: string): Record<string, string> {
@@ -159,10 +209,10 @@ const migrations: Record<string, Migration> = {
   },
   '015_rebuild_reports_for_portal.sql': {
     isSatisfied: (db) =>
-      (schemaMatches(db, REPORTS_PORTAL_SCHEMA) || schemaMatches(db, REPORTS_SCHEMA)) &&
+      (schemaMatches(db, REPORTS_PORTAL_SCHEMA) || hasWorkflowSchema(db)) &&
       schemaMatches(db, REPORT_PORTAL_INDEXES),
     apply: (db, sql) => {
-      if (!schemaMatches(db, REPORTS_PORTAL_SCHEMA) && !schemaMatches(db, REPORTS_SCHEMA)) {
+      if (!schemaMatches(db, REPORTS_PORTAL_SCHEMA) && !hasWorkflowSchema(db)) {
         rebuildTable(
           db,
           'reports',
@@ -236,12 +286,64 @@ const migrations: Record<string, Migration> = {
     apply: (db) => rewriteRelativePaths(db, false),
   },
   '022_custom_workflow_fields.sql': {
-    isSatisfied: (db) => schemaMatches(db, REPORTS_SCHEMA),
+    isSatisfied: hasWorkflowSchema,
     apply: (db, sql) => {
-      if (!schemaMatches(db, REPORTS_SCHEMA)) {
+      if (!hasWorkflowSchema(db)) {
         rebuildTable(db, 'reports', sql, copyColumns(db, 'reports'), 'reports_fts');
       }
     },
+  },
+  '026_report_categories.sql': {
+    isSatisfied: hasCategorySchema,
+    apply: addMissingColumns,
+  },
+  '027_submission_lifecycle.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'reports', 'rating') &&
+      hasObjects(db, [
+        'actionable_reports',
+        'reports_preserve_submission',
+        'reports_count_promotion',
+      ]),
+    apply: (db, sql) => {
+      const end = sql.indexOf(';') + 1;
+      rebuildTable(db, 'reports', sql.slice(0, end), copyColumns(db, 'reports'), 'reports_fts');
+      db.exec(sql.slice(end));
+    },
+  },
+  '028_feedback_review.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'notification_preferences', 'notify_on_new_feedback') &&
+      hasColumn(db, 'project_notification_defaults', 'default_notify_on_new_feedback') &&
+      !!db
+        .query(
+          "SELECT 1 FROM sqlite_schema WHERE name = 'report_history' AND sql LIKE '%feedback_promoted%'"
+        )
+        .get(),
+    apply: (db, sql) => {
+      const split = sql.indexOf('ALTER TABLE');
+      rebuildTable(db, 'report_history', sql.slice(0, split), copyColumns(db, 'report_history'));
+      addMissingColumns(db, sql.slice(split));
+    },
+  },
+  '029_widget_invitations.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'reports', 'invitation_id') &&
+      hasColumn(db, 'reports', 'invitation_question') &&
+      hasObjects(db, ['widget_invitation_preferences']),
+    apply: addMissingColumns,
+  },
+  '030_widget_profiles.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'projects', 'widget_profile_id') &&
+      hasObjects(db, [
+        'widget_profiles',
+        'category_destination_locks',
+        'widget_profiles_single_default',
+        'projects_widget_profile',
+      ]) &&
+      widgetProfilesSatisfied(db),
+    apply: migrateWidgetProfiles,
   },
 };
 

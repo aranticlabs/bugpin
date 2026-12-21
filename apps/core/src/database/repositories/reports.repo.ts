@@ -1,3 +1,6 @@
+import { resolveCorrespondenceLanguage } from '@shared/widget-profiles';
+import type { CategoryPreset } from '@shared/categories';
+import { categoriesRepo } from './categories.repo.js';
 import { getDb, transaction } from '../database.js';
 import { readReportAnnotations } from '../report-annotations.js';
 import { DEFAULT_WORKFLOW_SCOPE, statusInCategories, type WorkflowScope } from '../workflow-sql.js';
@@ -5,6 +8,7 @@ import { generateReportId } from '../../utils/id.js';
 import type { CreateReportData } from './interfaces.js';
 import type {
   Report,
+  Submission,
   ReportSource,
   ReportAssignee,
   ReportBoardScope,
@@ -74,7 +78,7 @@ function reportSortTerms(
   const primary: SortTerm[] = (() => {
     switch (key) {
       case 'createdAt':
-        return [{ expression: 'reports.created_at', direction }];
+        return [{ expression: 'reports.intake_at', direction }];
       case 'updatedAt':
         return [{ expression: 'reports.updated_at', direction }];
       case 'title':
@@ -109,7 +113,7 @@ function reportSortTerms(
   })();
   return [
     ...primary,
-    { expression: 'reports.created_at', direction: 'DESC' },
+    { expression: 'reports.intake_at', direction: 'DESC' },
     { expression: 'reports.id', direction: 'ASC' },
   ];
 }
@@ -187,8 +191,10 @@ const NEW_REPORTER_ACTIVITY =
 type ReportConditionFilter = Pick<
   ReportFilter,
   | 'projectId'
+  | 'categoryId'
   | 'reporterId'
   | 'reporterActivity'
+  | 'channel'
   | 'source'
   | 'status'
   | 'statusCategory'
@@ -216,9 +222,21 @@ function reportConditions(
     conditions.push('reports.project_id = ?');
     params.push(filter.projectId);
   }
+  if (filter.categoryId === 'uncategorized') conditions.push('reports.category_id IS NULL');
+  else if (filter.categoryId) {
+    conditions.push('reports.category_id = ?');
+    params.push(filter.categoryId);
+  }
   if (filter.reporterId) {
     conditions.push('reports.reporter_id = ?');
     params.push(filter.reporterId);
+  }
+
+  if (filter.channel) {
+    conditions.push(
+      "reports.source = 'manual' AND json_extract(reports.metadata, '$.manualContext.channel') = ?"
+    );
+    params.push(filter.channel);
   }
 
   if (filter.source) {
@@ -252,12 +270,12 @@ function reportConditions(
   }
 
   if (filter.createdAfter) {
-    conditions.push('reports.created_at >= ?');
+    conditions.push('reports.intake_at >= ?');
     params.push(filter.createdAfter);
   }
 
   if (filter.createdBefore) {
-    conditions.push('reports.created_at <= ?');
+    conditions.push('reports.intake_at <= ?');
     params.push(filter.createdBefore);
   }
 
@@ -286,15 +304,29 @@ interface ReportRow {
   source: ReportSource;
   title: string;
   description: string | null;
-  status: ReportStatus;
-  priority: ReportPriority;
+  status: ReportStatus | null;
+  priority: ReportPriority | null;
+  category_id: string | null;
+  original_category_id: string | null;
+  original_category_label: string | null;
+  original_category_preset: Report['originalCategoryPreset'] | null;
+  original_destination: 'reports' | 'feedback';
+  rating: Report['rating'] | null;
+  intake_at: string | null;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  promoted_at: string | null;
+  promoted_by: string | null;
   annotations: string | null;
   metadata: string;
   reporter_email: string | null;
   reporter_name: string | null;
   reporter_locale: string;
+  invitation_id: string | null;
+  invitation_question: string | null;
   reporter_id: string | null;
   claimable_email: string | null;
+  original_title: string | null;
   original_description: string | null;
   original_description_backfilled: number;
   owner_seen_at: string | null;
@@ -322,11 +354,26 @@ interface ReportRow {
 
 // Row to Entity Mapping
 
-function mapRowLocale(value: string | null | undefined): LocaleCode {
-  return normalizeLocale(value) ?? 'en';
+function mapRowLocale(row: ReportRow): LocaleCode {
+  const submission = normalizeLocale(row.reporter_locale);
+  if (submission) return submission;
+  const defaults = getDb()
+    .query<{ project: string | null; global: string | null }, [string]>(
+      `SELECT json_extract(settings, '$.correspondenceLanguage') AS project,
+        (SELECT json_extract(value, '$') FROM settings WHERE key = 'correspondence_language') AS global
+       FROM projects WHERE id = ?`
+    )
+    .get(row.project_id);
+  return resolveCorrespondenceLanguage(defaults ?? {});
 }
 
 function mapRowToReport(row: ReportRow & { project_name?: string }): Report {
+  const report = mapRowToSubmission(row);
+  if (report.status === null) throw new Error('Expected an actionable report');
+  return report;
+}
+
+function mapRowToSubmission(row: ReportRow & { project_name?: string }): Submission {
   const assignee: ReportAssignee | undefined = row.assignee_id
     ? {
         id: row.assignee_id,
@@ -336,22 +383,34 @@ function mapRowToReport(row: ReportRow & { project_name?: string }): Report {
       }
     : undefined;
 
-  return {
+  const submission = {
+    categoryId: row.category_id ?? undefined,
+    originalCategoryId: row.original_category_id ?? undefined,
+    originalCategoryLabel: row.original_category_label ?? undefined,
+    originalCategoryPreset: row.original_category_preset ?? undefined,
+    originalDestination: row.original_destination,
+    rating: row.rating ?? undefined,
+    intakeAt: row.intake_at ?? undefined,
+    reviewedAt: row.reviewed_at ?? undefined,
+    reviewedBy: row.reviewed_by ?? undefined,
+    promotedAt: row.promoted_at ?? undefined,
+    promotedBy: row.promoted_by ?? undefined,
     id: row.id,
     projectId: row.project_id,
     projectName: row.project_name ?? undefined,
     source: row.source ?? 'widget',
     title: row.title,
     description: row.description ?? undefined,
-    status: row.status,
-    priority: row.priority,
     annotations: readReportAnnotations(row.annotations),
     metadata: JSON.parse(row.metadata) as ReportMetadata,
     reporterEmail: row.reporter_email ?? undefined,
     reporterName: row.reporter_name ?? undefined,
-    reporterLocale: mapRowLocale(row.reporter_locale),
+    reporterLocale: mapRowLocale(row),
+    invitationId: row.invitation_id ?? undefined,
+    invitationQuestion: row.invitation_question ?? undefined,
     reporterId: row.reporter_id ?? undefined,
     claimableEmail: row.claimable_email ?? undefined,
+    originalTitle: row.original_title ?? undefined,
     originalDescription: row.original_description ?? undefined,
     originalDescriptionBackfilled: row.original_description_backfilled === 1,
     ownerSeenAt: row.owner_seen_at ?? undefined,
@@ -378,6 +437,10 @@ function mapRowToReport(row: ReportRow & { project_name?: string }): Report {
     githubIssueUrl: row.github_issue_url ?? undefined,
     githubSyncedAt: row.github_synced_at ?? undefined,
   };
+  if (row.status === null)
+    return { ...submission, originalDestination: 'feedback', status: null, priority: row.priority };
+  if (row.priority === null) throw new Error('Missing workflow priority');
+  return { ...submission, status: row.status, priority: row.priority };
 }
 
 // Repository
@@ -389,18 +452,35 @@ export const reportsRepo = {
    * Create a new report
    * Note: reports_count is automatically updated via database trigger
    */
-  async create(data: CreateReportData): Promise<Report> {
-    const db = getDb();
+  async create(data: CreateReportData): Promise<Submission> {
     const id = generateReportId();
-    const now = new Date().toISOString();
-    const status: ReportStatus = data.status ?? 'open';
+    transaction(() => this.insert(id, data));
+    const report = await this.findById(id);
+    if (!report) throw new Error('Failed to create report');
+    return report;
+  },
+
+  insert(id: string, data: CreateReportData, now = new Date().toISOString()): void {
+    const db = getDb();
+    const feedback = data.originalDestination === 'feedback';
+    const status = feedback ? null : (data.status ?? 'open');
 
     db.run(
       `INSERT INTO reports (
         id, project_id, source, title, description, status, priority,
         annotations, metadata, reporter_email, reporter_name, reporter_locale, assigned_to,
-        submission_id, created_at, updated_at, original_description, claimable_email, board_position
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${TOP_OF_COLUMN})`,
+        submission_id, created_at, updated_at, original_title, original_description, claimable_email,
+        category_id, original_category_id, original_category_label, original_category_preset,
+        original_destination, rating, reviewed_at, reporter_id, owner_seen_at,
+        last_reporter_activity_at, invitation_id, invitation_question, board_position
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?,
+        ?, ?, ?, ?, ?,
+        ?, ?, ?, ${TOP_OF_COLUMN}
+      )`,
       [
         id,
         data.projectId,
@@ -408,41 +488,104 @@ export const reportsRepo = {
         data.title,
         data.description ?? null,
         status,
-        data.priority ?? 'medium',
+        data.priority ?? (feedback ? null : 'medium'),
         data.annotations ? JSON.stringify(data.annotations) : null,
         JSON.stringify(data.metadata),
         data.reporterEmail ?? null,
         data.reporterName ?? null,
         data.reporterLocale ?? 'en',
-        data.assignedTo ?? null,
+        feedback ? null : (data.assignedTo ?? null),
         data.submissionId ?? null,
         now,
         now,
+        data.title,
         data.description ?? null,
         data.claimableEmail ?? null,
+        data.categoryId ?? null,
+        data.originalCategoryId ?? null,
+        data.originalCategoryLabel ?? null,
+        data.originalCategoryPreset ?? null,
+        data.originalDestination ?? 'reports',
+        data.rating ?? null,
+        data.reviewedAt ?? null,
+        data.reporterId ?? null,
+        data.source === 'portal' ? now : null,
+        data.source === 'portal' ? now : null,
+        data.invitationId ?? null,
+        data.invitationQuestion ?? null,
         status,
       ]
     );
-
-    const report = await this.findById(id);
-    if (!report) {
-      throw new Error('Failed to create report');
-    }
-    return report;
+    categoriesRepo.lockPreset(data.originalCategoryId, data.originalCategoryPreset);
   },
 
-  /** The report a widget submission created, used to answer retries of the same submission */
-  findIdBySubmission(projectId: string, submissionId: string): string | null {
+  reclassify(id: string, categoryId: string, preset: CategoryPreset): void {
+    getDb().run('UPDATE reports SET category_id = ?, updated_at = ? WHERE id = ?', [
+      categoryId,
+      new Date().toISOString(),
+      id,
+    ]);
+    categoriesRepo.lockPreset(categoryId, preset);
+  },
+
+  promote(
+    id: string,
+    input: {
+      promotedBy: string;
+      status: ReportStatus;
+      priority: ReportPriority;
+      assignedTo?: string;
+      title: string;
+      description?: string;
+      categoryId?: string;
+    }
+  ): boolean {
+    const now = new Date().toISOString();
+    return (
+      getDb().run(
+        `UPDATE reports SET promoted_by = ?, promoted_at = ?, updated_at = ?, status = ?, priority = ?,
+        assigned_to = ?, title = ?, description = COALESCE(?, description),
+        category_id = COALESCE(?, category_id), board_position = ${TOP_OF_COLUMN}
+       WHERE id = ? AND original_destination = 'feedback' AND promoted_at IS NULL`,
+        [
+          input.promotedBy,
+          now,
+          now,
+          input.status,
+          input.priority,
+          input.assignedTo ?? null,
+          input.title,
+          input.description ?? null,
+          input.categoryId ?? null,
+          input.status,
+          id,
+        ]
+      ).changes === 1
+    );
+  },
+
+  isActionable(id: string): boolean {
+    return getDb().query('SELECT 1 FROM actionable_reports WHERE id = ?').get(id) !== null;
+  },
+
+  /** A submission ID is unique within its project, across all sources. */
+  findIdBySubmission(
+    projectId: string,
+    submissionId: string,
+    source?: ReportSource
+  ): string | null {
     const row = getDb()
-      .query('SELECT id FROM reports WHERE project_id = ? AND submission_id = ?')
-      .get(projectId, submissionId) as { id: string } | null;
+      .query(
+        'SELECT id FROM reports WHERE project_id = ? AND submission_id = ? AND (? IS NULL OR source = ?)'
+      )
+      .get(projectId, submissionId, source ?? null, source ?? null) as { id: string } | null;
     return row?.id ?? null;
   },
 
   /**
    * Find a report by ID synchronously (for use inside SQLite transactions)
    */
-  findByIdSync(id: string): Report | null {
+  findByIdSync(id: string): Submission | null {
     const db = getDb();
     const row = db
       .query(
@@ -456,13 +599,13 @@ export const reportsRepo = {
          WHERE reports.id = ?`
       )
       .get(id) as ReportRow | null;
-    return row ? mapRowToReport(row) : null;
+    return row ? mapRowToSubmission(row) : null;
   },
 
   /**
    * Find a report by ID
    */
-  async findById(id: string): Promise<Report | null> {
+  async findById(id: string): Promise<Submission | null> {
     return this.findByIdSync(id);
   },
 
@@ -471,14 +614,18 @@ export const reportsRepo = {
    * of an earlier page, so pages stay consistent while reports move between requests.
    */
   async find(
-    filter: ReportFilter,
+    filter: ReportFilter & { projectIds?: string[] },
     workflowOrder?: WorkflowSortOrder,
     workflows?: WorkflowScope
   ): Promise<{ data: Report[]; total: number; nextCursor: string | null }> {
     const db = getDb();
     const { join, conditions, params } = reportConditions(filter, workflows);
+    if (filter.projectIds) {
+      conditions.push('reports.project_id IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(filter.projectIds));
+    }
 
-    const countQuery = `SELECT COUNT(*) as count FROM reports ${join} ${whereClause(conditions)}`;
+    const countQuery = `SELECT COUNT(*) as count FROM actionable_reports reports ${join} ${whereClause(conditions)}`;
     const countResult = db.query(countQuery).get(...params) as { count: number };
     const total = countResult.count;
 
@@ -512,7 +659,7 @@ export const reportsRepo = {
              users.email as assignee_email,
              users.avatar_url as assignee_avatar_url,
              ${sortKeyColumns}
-      FROM reports
+      FROM actionable_reports reports
       LEFT JOIN projects ON reports.project_id = projects.id
       LEFT JOIN users ON users.id = reports.assigned_to
       ${join}
@@ -550,7 +697,7 @@ export const reportsRepo = {
     id: string,
     updates: Partial<Report>,
     acknowledgeActivity = false
-  ): Promise<Report | null> {
+  ): Promise<Submission | null> {
     this.applyUpdate(id, updates, acknowledgeActivity);
     return this.findById(id);
   },
@@ -663,7 +810,7 @@ export const reportsRepo = {
     if (ids.length === 0) return new Map();
     const rows = getDb()
       .query(
-        `SELECT id, status, board_position FROM reports WHERE id IN (${ids.map(() => '?').join(', ')})`
+        `SELECT id, status, board_position FROM actionable_reports WHERE id IN (${ids.map(() => '?').join(', ')})`
       )
       .all(...ids) as { id: string; status: ReportStatus; board_position: number }[];
     return new Map(
@@ -690,7 +837,7 @@ export const reportsRepo = {
             : ['AND board_position < ?', 'DESC', [bound.before]];
     const row = getDb()
       .query(
-        `SELECT board_position FROM reports WHERE status = ? AND id != ? ${condition}
+        `SELECT board_position FROM actionable_reports WHERE status = ? AND id != ? ${condition}
          ORDER BY board_position ${order} LIMIT 1`
       )
       .get(status, excludeId, ...params) as { board_position: number } | null;
@@ -707,8 +854,8 @@ export const reportsRepo = {
       `UPDATE reports
        SET board_position = ranked.position
        FROM (
-         SELECT id, ROW_NUMBER() OVER (ORDER BY board_position, created_at DESC, id) - 1 AS position
-         FROM reports
+         SELECT id, ROW_NUMBER() OVER (ORDER BY board_position, intake_at DESC, id) - 1 AS position
+         FROM actionable_reports
          WHERE status = ?
        ) AS ranked
        WHERE reports.id = ranked.id AND reports.board_position <> ranked.position`,
@@ -740,9 +887,9 @@ export const reportsRepo = {
                 ROW_NUMBER() OVER (PARTITION BY reports.status ORDER BY ${orderBy}) AS sorted_rank,
                 ROW_NUMBER() OVER (
                   PARTITION BY reports.status
-                  ORDER BY reports.board_position, reports.created_at DESC, reports.id
+                  ORDER BY reports.board_position, reports.intake_at DESC, reports.id
                 ) AS slot_rank
-         FROM reports
+         FROM actionable_reports reports
          LEFT JOIN projects ON reports.project_id = projects.id
          LEFT JOIN users ON users.id = reports.assigned_to
          ${join}
@@ -795,7 +942,7 @@ export const reportsRepo = {
   countReporterActivity(): number {
     return getDb()
       .query<{ count: number }, []>(
-        `SELECT COUNT(*) AS count FROM reports WHERE ${NEW_REPORTER_ACTIVITY}`
+        `SELECT COUNT(*) AS count FROM actionable_reports reports WHERE ${NEW_REPORTER_ACTIVITY}`
       )
       .get()!.count;
   },
@@ -815,7 +962,7 @@ export const reportsRepo = {
   async countByProject(projectId: string): Promise<number> {
     const db = getDb();
     const result = db
-      .query('SELECT COUNT(*) as count FROM reports WHERE project_id = ?')
+      .query('SELECT COUNT(*) as count FROM actionable_reports WHERE project_id = ?')
       .get(projectId) as { count: number };
     return result.count;
   },
@@ -823,14 +970,16 @@ export const reportsRepo = {
   countByProjectAndStatus(): { projectId: string; status: ReportStatus; count: number }[] {
     return getDb()
       .query(
-        'SELECT project_id AS projectId, status, COUNT(*) AS count FROM reports GROUP BY project_id, status'
+        'SELECT project_id AS projectId, status, COUNT(*) AS count FROM actionable_reports GROUP BY project_id, status'
       )
       .all() as { projectId: string; status: ReportStatus; count: number }[];
   },
 
   async latestCreatedAtPerProject(): Promise<Record<string, string>> {
     const rows = getDb()
-      .query('SELECT project_id, MAX(created_at) as latest FROM reports GROUP BY project_id')
+      .query(
+        'SELECT project_id, MAX(intake_at) as latest FROM actionable_reports GROUP BY project_id'
+      )
       .all() as { project_id: string; latest: string }[];
     return Object.fromEntries(rows.map((row) => [row.project_id, row.latest]));
   },
@@ -848,7 +997,9 @@ export const reportsRepo = {
     const params = projectId ? [projectId] : [];
 
     const total = (
-      db.query(`SELECT COUNT(*) as count FROM reports ${whereClause}`).get(...params) as {
+      db
+        .query(`SELECT COUNT(*) as count FROM actionable_reports ${whereClause}`)
+        .get(...params) as {
         count: number;
       }
     ).count;
@@ -856,7 +1007,7 @@ export const reportsRepo = {
     const statusRows = db
       .query(
         `
-      SELECT status, COUNT(*) as count FROM reports ${whereClause} GROUP BY status
+      SELECT status, COUNT(*) as count FROM actionable_reports ${whereClause} GROUP BY status
     `
       )
       .all(...params) as { status: ReportStatus; count: number }[];
@@ -864,7 +1015,7 @@ export const reportsRepo = {
     const priorityRows = db
       .query(
         `
-      SELECT priority, COUNT(*) as count FROM reports ${whereClause} GROUP BY priority
+      SELECT priority, COUNT(*) as count FROM actionable_reports ${whereClause} GROUP BY priority
     `
       )
       .all(...params) as { priority: ReportPriority; count: number }[];
@@ -920,7 +1071,9 @@ export const reportsRepo = {
     }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const statusRows = db
-      .query(`SELECT status AS id, COUNT(*) AS count FROM reports ${where} GROUP BY status`)
+      .query(
+        `SELECT status AS id, COUNT(*) AS count FROM actionable_reports ${where} GROUP BY status`
+      )
       .all(...params) as { id: string; count: number }[];
     const statuses: Record<string, number> = {};
     for (const row of statusRows) statuses[row.id] = row.count;
@@ -945,7 +1098,9 @@ export const reportsRepo = {
     }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const priorityRows = db
-      .query(`SELECT priority AS id, COUNT(*) AS count FROM reports ${where} GROUP BY priority`)
+      .query(
+        `SELECT priority AS id, COUNT(*) AS count FROM reports ${where} GROUP BY priority HAVING priority IS NOT NULL`
+      )
       .all(...params) as { id: string; count: number }[];
     const priorities: Record<string, number> = {};
     for (const row of priorityRows) priorities[row.id] = row.count;
@@ -1039,7 +1194,8 @@ export const reportsRepo = {
       ]
     );
 
-    return this.findById(id);
+    const updated = this.findByIdSync(id);
+    return updated?.status === null ? null : updated;
   },
 
   /**
@@ -1048,7 +1204,7 @@ export const reportsRepo = {
   async findByGitHubSyncStatus(status: GitHubSyncStatus, projectId?: string): Promise<Report[]> {
     const db = getDb();
 
-    let query = 'SELECT * FROM reports WHERE github_sync_status = ?';
+    let query = 'SELECT * FROM actionable_reports WHERE github_sync_status = ?';
     const params: (string | GitHubSyncStatus)[] = [status];
 
     if (projectId) {
@@ -1067,7 +1223,7 @@ export const reportsRepo = {
     const db = getDb();
 
     const rows = db
-      .query('SELECT * FROM reports WHERE project_id = ? AND github_sync_status IS NULL')
+      .query('SELECT * FROM actionable_reports WHERE project_id = ? AND github_sync_status IS NULL')
       .all(projectId) as ReportRow[];
 
     return rows.map(mapRowToReport);
@@ -1081,7 +1237,7 @@ export const reportsRepo = {
 
     const rows = db
       .query(
-        'SELECT * FROM reports WHERE project_id = ? AND github_issue_number IS NOT NULL ORDER BY created_at DESC'
+        'SELECT * FROM actionable_reports WHERE project_id = ? AND github_issue_number IS NOT NULL ORDER BY intake_at DESC'
       )
       .all(projectId) as ReportRow[];
 
@@ -1095,7 +1251,7 @@ export const reportsRepo = {
     const db = getDb();
 
     const row = db
-      .query('SELECT * FROM reports WHERE project_id = ? AND github_issue_number = ?')
+      .query('SELECT * FROM actionable_reports WHERE project_id = ? AND github_issue_number = ?')
       .get(projectId, issueNumber) as ReportRow | null;
 
     return row ? mapRowToReport(row) : null;

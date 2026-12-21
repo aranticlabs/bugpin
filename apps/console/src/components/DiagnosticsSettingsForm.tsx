@@ -1,39 +1,23 @@
 import { Lock } from 'lucide-react';
-import { DEFAULT_DIAGNOSTIC_SETTINGS, type DiagnosticSettings } from '@shared/types';
+import { type DiagnosticSettings } from '@shared/types';
 import { Switch } from './ui/switch';
 import { SettingRow, SettingRows } from './ui/setting-row';
 
 type DiagnosticKey = keyof DiagnosticSettings;
 
 interface DiagnosticsSettingsFormProps {
-  value: Partial<DiagnosticSettings>;
-  onChange: (value: Partial<DiagnosticSettings>) => void;
-  /** Values used for settings the form value leaves unset. */
-  defaults?: DiagnosticSettings;
+  value: DiagnosticSettings;
+  onChange: (value: DiagnosticSettings) => void;
   euPrivacyMode?: boolean;
   disabled?: boolean;
-}
-
-export function resolveDiagnosticSettings(
-  value: Partial<DiagnosticSettings>,
-  defaults: DiagnosticSettings = DEFAULT_DIAGNOSTIC_SETTINGS
-): DiagnosticSettings {
-  return {
-    activityCapture: value.activityCapture ?? defaults.activityCapture,
-    consoleCapture: value.consoleCapture ?? defaults.consoleCapture,
-    networkCapture: value.networkCapture ?? defaults.networkCapture,
-    storageKeysCapture: value.storageKeysCapture ?? defaults.storageKeysCapture,
-  };
 }
 
 export function DiagnosticsSettingsForm({
   value,
   onChange,
-  defaults,
   euPrivacyMode = false,
   disabled = false,
 }: DiagnosticsSettingsFormProps) {
-  const effective = resolveDiagnosticSettings(value, defaults);
   const options: { key: DiagnosticKey; label: string; description: string }[] = [
     {
       key: 'activityCapture',
@@ -81,7 +65,7 @@ export function DiagnosticsSettingsForm({
           >
             <Switch
               id={`diagnostic-${option.key}`}
-              checked={lockedByPrivacy ? false : effective[option.key]}
+              checked={lockedByPrivacy ? false : value[option.key]}
               disabled={disabled || lockedByPrivacy}
               onCheckedChange={(checked) => onChange({ ...value, [option.key]: checked })}
             />

@@ -1,3 +1,7 @@
+import { resolveCorrespondenceLanguage } from '@shared/widget-profiles';
+import { projectsRepo } from '../database/repositories/projects.repo.js';
+import { reportersRepo } from '../database/repositories/reporters.repo.js';
+import { normalizeLocale } from '../utils/locale.js';
 import { withEffectiveBranding } from '../utils/effective-branding.js';
 import nodemailer from 'nodemailer';
 import { settingsCacheService } from './settings-cache.service.js';
@@ -30,6 +34,7 @@ import {
   DEFAULT_WORKFLOW_SETTINGS,
   isClosedStatus,
   type Report,
+  type Submission,
   type EmailTemplate,
   type EmailTemplateType,
   type LocaleCode,
@@ -133,7 +138,7 @@ export interface ReportEmailData {
 }
 
 export interface ReporterMessageData {
-  report: Report;
+  report: Submission;
   projectName: string;
   appName: string;
   appUrl: string;
@@ -177,6 +182,7 @@ export interface EmailFrameOptions {
 }
 
 const TEAM_NOTIFICATION_TYPES: ReadonlySet<EmailTemplateType> = new Set<EmailTemplateType>([
+  'newFeedback',
   'reporterActivity',
   'newReport',
   'statusChange',
@@ -251,11 +257,29 @@ function priorityMark(
   return markHtml('priority', item, getPriorityLabel(priority, locale, priorities), baseUrl);
 }
 
+async function reporterEmailLocale(
+  report: Submission,
+  settings: AppSettings,
+  correspondence?: ReporterEmailOptions
+): Promise<LocaleCode> {
+  const prepared = normalizeLocale(correspondence?.locale);
+  if (prepared) return prepared;
+  const reporter = report.reporterId ? reportersRepo.findById(report.reporterId) : null;
+  const submission = normalizeLocale(report.reporterLocale);
+  const project = submission ? null : await projectsRepo.findById(report.projectId);
+  return resolveCorrespondenceLanguage({
+    reporter: normalizeLocale(reporter?.locale),
+    submission,
+    project: project?.settings.correspondenceLanguage,
+    global: settings.correspondenceLanguage,
+  });
+}
+
 async function reporterMessageVariables(data: ReporterMessageData) {
   const settings = withEffectiveBranding(await settingsCacheService.getAll());
   const { report, projectName, appName, appUrl, senderName, message, files = [] } = data;
   const workflow = await reportWorkflow(report);
-  const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
+  const locale = await reporterEmailLocale(report, settings, data.correspondence);
   const copy = reporterCopy[locale];
   const baseUrl = emailAssetBaseUrl('reporterMessage', settings);
 
@@ -263,7 +287,7 @@ async function reporterMessageVariables(data: ReporterMessageData) {
     ...reporterTemplateData(
       data.correspondence,
       locale,
-      isClosedStatus(workflow, report.status) ? copy.view : copy.reply
+      report.status !== null && isClosedStatus(workflow, report.status) ? copy.view : copy.reply
     ),
     app: {
       name: appName,
@@ -276,8 +300,9 @@ async function reporterMessageVariables(data: ReporterMessageData) {
       portalUrl: data.correspondence?.reportPortalUrl ?? '',
       title: report.title,
       description: report.description || '',
-      status: report.status,
-      statusFormatted: getStatusLabel(report.status, locale, workflow),
+      status: report.status ?? 'received',
+      statusFormatted:
+        report.status === null ? copy.received : getStatusLabel(report.status, locale, workflow),
     },
     sender: {
       name: senderName,
@@ -297,7 +322,8 @@ async function reporterMessageVariables(data: ReporterMessageData) {
       locale,
       unsubscribeUrl: data.correspondence?.unsubscribeUrl,
       markup: {
-        'report.statusMark': statusMark(workflow, report.status, locale, baseUrl),
+        'report.statusMark':
+          report.status === null ? '' : statusMark(workflow, report.status, locale, baseUrl),
         messageFiles: fileRowsHtml(
           files.map((file) => file.filename),
           baseUrl
@@ -734,8 +760,9 @@ export const emailService = {
 
   async sendReporterActivityEmail(
     recipients: EmailRecipient[],
-    report: Report,
-    projectName: string
+    report: Submission,
+    projectName: string,
+    template: 'reporterActivity' | 'newFeedback' = 'reporterActivity'
   ): Promise<{ success: boolean; error?: string }> {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const variables = {
@@ -749,7 +776,7 @@ export const emailService = {
         ).href,
       },
     };
-    const { subject, html } = await this.renderTemplate('reporterActivity', variables);
+    const { subject, html } = await this.renderTemplate(template, variables);
     return this.sendEmail({ to: recipients, subject, html });
   },
 
@@ -794,7 +821,7 @@ export const emailService = {
       reportWorkflow(report),
       reportPriorities(report),
     ]);
-    const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
+    const locale = await reporterEmailLocale(report, settings, data.correspondence);
 
     const templateData = {
       ...reporterTemplateData(data.correspondence, locale, reporterCopy[locale].track),
@@ -853,7 +880,7 @@ export const emailService = {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, oldStatus, newStatus } = data;
     const workflow = await reportWorkflow(report);
-    const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
+    const locale = await reporterEmailLocale(report, settings, data.correspondence);
 
     const templateData = {
       ...reporterTemplateData(data.correspondence, locale, reporterCopy[locale].view),
@@ -914,7 +941,7 @@ export const emailService = {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, oldPriority, newPriority } = data;
     const priorities = await reportPriorities(report);
-    const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
+    const locale = await reporterEmailLocale(report, settings, data.correspondence);
 
     const templateData = {
       ...reporterTemplateData(data.correspondence, locale, reporterCopy[locale].view),
@@ -975,7 +1002,7 @@ export const emailService = {
     const settings = withEffectiveBranding(await settingsCacheService.getAll());
     const { report, projectName, appName, appUrl, assigneeName, previousAssigneeName } = data;
     const workflow = await reportWorkflow(report);
-    const locale = data.correspondence?.locale ?? report.reporterLocale ?? 'en';
+    const locale = await reporterEmailLocale(report, settings, data.correspondence);
 
     const templateData = {
       ...reporterTemplateData(data.correspondence, locale, reporterCopy[locale].view),

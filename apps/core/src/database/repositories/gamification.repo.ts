@@ -72,7 +72,7 @@ export const gamificationRepo = {
     return getDb()
       .query(
         `SELECT first.user_id AS userId, first.report_id AS reportId, r.project_id AS projectId,
-           r.priority AS priority, r.created_at AS createdAt, first.resolved_at AS resolvedAt,
+           r.priority AS priority, r.intake_at AS createdAt, first.resolved_at AS resolvedAt,
            (SELECT MAX(a.created_at) FROM report_history a
             WHERE a.report_id = first.report_id AND a.action = 'assignee_changed'
               AND a.new_value = first.user_id AND a.created_at <= first.resolved_at) AS assignedAt,
@@ -80,12 +80,12 @@ export const gamificationRepo = {
          FROM (
            SELECT h.user_id, h.report_id, MIN(h.created_at) AS resolved_at
            FROM report_history h
-           JOIN reports hr ON hr.id = h.report_id
+           JOIN actionable_reports hr ON hr.id = h.report_id
            WHERE h.user_id IN (${ids}) AND h.action = 'status_changed' AND ${resolvedChange.sql}
            GROUP BY h.user_id, h.report_id
            UNION ALL
            SELECT legacy.resolved_by, legacy.id, legacy.resolved_at
-           FROM reports legacy
+           FROM actionable_reports legacy
            WHERE legacy.resolved_by IN (${ids}) AND legacy.resolved_at IS NOT NULL
              AND NOT EXISTS (
                SELECT 1 FROM report_history recorded
@@ -93,7 +93,7 @@ export const gamificationRepo = {
                  AND ${recordedChange.sql}
              )
          ) AS first
-         JOIN reports r ON r.id = first.report_id
+         JOIN actionable_reports r ON r.id = first.report_id
          ORDER BY first.resolved_at ASC`
       )
       .all(
@@ -108,9 +108,11 @@ export const gamificationRepo = {
     if (userIds.length === 0) return [];
     return getDb()
       .query(
-        `SELECT user_id AS userId, report_id AS reportId, created_at AS at FROM report_messages
-         WHERE author_kind = 'staff' AND user_id IN (${placeholders(userIds)})
-         ORDER BY created_at ASC`
+        `SELECT m.user_id AS userId, m.report_id AS reportId, m.created_at AS at
+         FROM report_messages m JOIN actionable_reports r ON r.id = m.report_id
+         WHERE (r.promoted_at IS NULL OR m.created_at >= r.promoted_at)
+           AND m.author_kind = 'staff' AND m.user_id IN (${placeholders(userIds)})
+         ORDER BY m.created_at ASC`
       )
       .all(...userIds) as ReporterMessageRow[];
   },
@@ -128,14 +130,14 @@ export const gamificationRepo = {
     const rows = getDb()
       .query(
         `SELECT r.id AS reportId, r.project_id AS projectId, r.priority AS priority,
-           r.created_at AS createdAt,
+           r.intake_at AS createdAt,
            ${FIRST_ASSIGNED_AT('r.id', '?')} AS firstAssignedAt,
            EXISTS (
              SELECT 1 FROM report_history h
              WHERE h.report_id = r.id AND h.user_id = ? AND h.action = 'status_changed'
                AND ${resolvedChange.sql}
            ) AS resolvedBefore
-         FROM reports r
+         FROM actionable_reports r
          WHERE ${isOpen.sql} AND r.assigned_to = ?`
       )
       .all(now, userId, ...resolvedChange.params, ...isOpen.params, userId) as (Omit<

@@ -18,7 +18,7 @@ export interface LiveAnnotationCaptureOptions {
 }
 
 interface LiveAnnotationPassProps {
-  apiKey: string;
+  apiKey?: string;
   preferredAttributes: readonly string[];
   /** Most marks this pass may hold. Defaults to the per-pass limit. */
   maxMarks?: number;

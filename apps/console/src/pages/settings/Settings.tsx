@@ -3,6 +3,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { SUPPORTED_LOCALES } from '@shared/types';
+import { resolveCorrespondenceLanguage } from '@shared/widget-profiles';
+import { CorrespondenceLanguage } from '../../components/settings/CorrespondenceLanguage';
 import { Card, CardContent } from '../../components/ui/card';
 import { SettingsCard } from '../../components/ui/settings-card';
 import { Input } from '../../components/ui/input';
@@ -23,6 +26,7 @@ function settingsSchema(portalBaseUrl: string) {
         .min(1, 'Application name is required')
         .max(100, 'Application name must be 100 characters or less'),
       appUrl: z.string().trim().url('Please enter a valid URL').or(z.literal('')),
+      correspondenceLanguage: z.enum(SUPPORTED_LOCALES),
       updateCheckEnabled: z.boolean(),
     })
     .superRefine((values, context) => {
@@ -65,6 +69,9 @@ export function Settings() {
       settings && {
         appName: settings.appName || '',
         appUrl: settings.appUrl || '',
+        correspondenceLanguage: resolveCorrespondenceLanguage({
+          global: settings.correspondenceLanguage,
+        }),
         updateCheckEnabled: settings.updateCheckEnabled ?? true,
       },
     [settings]
@@ -80,6 +87,7 @@ export function Settings() {
     defaultValues: {
       appName: '',
       appUrl: '',
+      correspondenceLanguage: 'en',
       updateCheckEnabled: true,
     },
     // Reloaded settings replace only the fields the user has not edited.
@@ -141,6 +149,13 @@ export function Settings() {
             />
             {errors.appUrl && <p className="text-xs text-destructive">{errors.appUrl.message}</p>}
           </SettingRow>
+          <Controller
+            control={control}
+            name="correspondenceLanguage"
+            render={({ field }) => (
+              <CorrespondenceLanguage value={field.value} onChange={field.onChange} />
+            )}
+          />
           <SettingRow
             label="Check for Updates"
             htmlFor="update-check"

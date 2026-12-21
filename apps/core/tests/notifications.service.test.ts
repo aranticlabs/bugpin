@@ -62,6 +62,7 @@ const basePreferences: NotificationPreferences = {
   notifyOnPriorityChange: true,
   notifyOnAssignment: true,
   notifyOnDeletion: true,
+  notifyOnNewFeedback: false,
   notifyOnReporterReply: true,
   emailEnabled: true,
   createdAt: new Date().toISOString(),
@@ -76,6 +77,7 @@ const baseDefaults: ProjectNotificationDefaults = {
   defaultNotifyOnPriorityChange: true,
   defaultNotifyOnAssignment: true,
   defaultNotifyOnDeletion: true,
+  defaultNotifyOnNewFeedback: false,
   defaultNotifyOnReporterReply: true,
   defaultEmailEnabled: true,
   createdAt: new Date().toISOString(),
@@ -108,6 +110,7 @@ const globalNotifications: NotificationDefaultSettings = {
   notifyOnPriorityChange: true,
   notifyOnAssignment: true,
   notifyOnDeletion: true,
+  notifyOnNewFeedback: false,
   notifyOnReporterReply: true,
 };
 

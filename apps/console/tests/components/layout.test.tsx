@@ -126,7 +126,7 @@ describe('Layout', () => {
     ['/settings/authentication', 'Security & Privacy', 'Authentication'],
     ['/settings/data-privacy', 'Security & Privacy', 'Privacy & Data'],
     ['/settings/account/profile', 'Account', 'Profile'],
-    ['/settings/widget-defaults/dialog', 'Widget Defaults', 'Dialog'],
+    ['/settings/widget/profiles', 'Widget', 'Profiles'],
   ])('renders the settings breadcrumb on %s', async (path, group, page) => {
     renderWithProviders(
       <BrandingProvider>

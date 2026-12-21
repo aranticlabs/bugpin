@@ -1,4 +1,4 @@
-import * as fabric from 'fabric';
+import * as fabric from 'fabric/es';
 import { haloColorFor, TEXT_FONT_FAMILY } from './text-style';
 
 /** Radius of a step marker in scene units, about the size of a line of annotation text. */

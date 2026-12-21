@@ -14,11 +14,7 @@ describe('project portal settings updates', () => {
     { reporterPortal: { enabled: true, allowNewReports: true } },
   ])('omits an unchanged normalized portal while saving unrelated settings: %j', (saved) => {
     const form = projectSettingsToForm(saved, null);
-    const update = buildProjectSettingsUpdate(
-      saved,
-      { ...form, defaultAssigneeUserId: 'user-2' },
-      undefined
-    );
+    const update = buildProjectSettingsUpdate(saved, { ...form, defaultAssigneeUserId: 'user-2' });
     expect(update).not.toHaveProperty('reporterPortal');
     expect(update.defaultAssigneeUserId).toBe('user-2');
   });
@@ -30,24 +26,18 @@ describe('project portal settings updates', () => {
       { enabled: true, allowNewReports: false },
       { enabled: false, allowNewReports: false },
     ])
-      expect(
-        buildProjectSettingsUpdate(saved, { ...form, reporterPortal }, undefined).reporterPortal
-      ).toEqual(reporterPortal);
+      expect(buildProjectSettingsUpdate(saved, { ...form, reporterPortal }).reporterPortal).toEqual(
+        reporterPortal
+      );
     const inherited = projectSettingsToForm(undefined, null);
     expect(inherited.useCustomReporterPortal).toBe(false);
-    expect(buildProjectSettingsUpdate(undefined, inherited, undefined)).not.toHaveProperty(
-      'reporterPortal'
-    );
+    expect(buildProjectSettingsUpdate(undefined, inherited)).not.toHaveProperty('reporterPortal');
     expect(
-      buildProjectSettingsUpdate(
-        undefined,
-        {
-          ...inherited,
-          useCustomReporterPortal: true,
-          reporterPortal: { enabled: true, allowNewReports: false },
-        },
-        undefined
-      ).reporterPortal
+      buildProjectSettingsUpdate(undefined, {
+        ...inherited,
+        useCustomReporterPortal: true,
+        reporterPortal: { enabled: true, allowNewReports: false },
+      }).reporterPortal
     ).toEqual({ enabled: true, allowNewReports: false });
   });
 
@@ -56,52 +46,7 @@ describe('project portal settings updates', () => {
     const form = projectSettingsToForm(saved, null);
     expect(form.useCustomReporterPortal).toBe(true);
     expect(
-      buildProjectSettingsUpdate(saved, { ...form, useCustomReporterPortal: false }, undefined)
-        .reporterPortal
+      buildProjectSettingsUpdate(saved, { ...form, useCustomReporterPortal: false }).reporterPortal
     ).toBeNull();
-  });
-});
-
-describe('project Live annotation overrides', () => {
-  it('round-trips the switch and an empty, inherited selector list', () => {
-    const saved: ProjectSettings = {
-      screenshot: {
-        maxScreenshotSize: 5,
-        enableLiveAnnotation: false,
-        liveAnnotationSelectorAttributes: [],
-      },
-    };
-    const form = projectSettingsToForm(saved, null);
-    expect(form.useCustomLiveAnnotation).toBe(true);
-    expect(form.liveAnnotationSettings).toEqual({
-      enableLiveAnnotation: false,
-      liveAnnotationSelectorAttributes: [],
-    });
-    expect(buildProjectSettingsUpdate(saved, form, undefined).screenshot).toEqual({
-      maxScreenshotSize: 5,
-      enableLiveAnnotation: false,
-      liveAnnotationSelectorAttributes: [],
-    });
-
-    const changed = {
-      ...form,
-      liveAnnotationSettings: {
-        enableLiveAnnotation: true,
-        liveAnnotationSelectorAttributes: ['data-cy'],
-      },
-    };
-    expect(buildProjectSettingsUpdate(saved, changed, undefined).screenshot).toEqual({
-      maxScreenshotSize: 5,
-      enableLiveAnnotation: true,
-      liveAnnotationSelectorAttributes: ['data-cy'],
-    });
-  });
-
-  it('drops the Live annotation fields when the project inherits them', () => {
-    const saved: ProjectSettings = { screenshot: { enableLiveAnnotation: false } };
-    const form = projectSettingsToForm(saved, null);
-    const inherited = { ...form, useCustomLiveAnnotation: false, liveAnnotationSettings: {} };
-    expect(buildProjectSettingsUpdate(saved, inherited, undefined).screenshot).toBeNull();
-    expect(projectSettingsToForm(undefined, null).useCustomLiveAnnotation).toBe(false);
   });
 });

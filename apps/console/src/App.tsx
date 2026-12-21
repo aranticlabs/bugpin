@@ -14,6 +14,9 @@ const Login = lazyWithRetry(() => import('./pages/Login').then((m) => ({ default
 const Dashboard = lazyWithRetry(() =>
   import('./pages/workspace/Dashboard').then((m) => ({ default: m.Dashboard }))
 );
+const FeedbackPage = lazyWithRetry(() =>
+  import('./pages/workspace/Feedback').then((m) => ({ default: m.FeedbackPage }))
+);
 const Reports = lazyWithRetry(() =>
   import('./pages/workspace/Reports').then((m) => ({ default: m.Reports }))
 );
@@ -114,6 +117,7 @@ export function App() {
           >
             <Route index element={<Dashboard />} />
             <Route path="reports" element={<Reports />} />
+            <Route path="feedback" element={<FeedbackPage />} />
             <Route path="reports/:id" element={<ReportDetail />} />
             <Route path="projects" element={<ProjectsPage />} />
             <Route path="projects/:id" element={<ProjectDetail />} />

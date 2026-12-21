@@ -1,6 +1,9 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { z, ZodSchema } from 'zod';
+import { uploadLimitsSchema } from '../utils/upload-limits.js';
+import { submissionFields } from '../utils/submission-schema.js';
 import { isValidHexColor, isValidUrl, normalizeUrl } from '../utils/validators.js';
+import { categorySettingsSchema } from '../utils/category-schema.js';
 import { RECORDING_QUALITIES } from '@shared/recording-quality';
 import { EMAIL_LEGAL_FOOTER_MAX_LENGTH } from '@shared/email-content';
 import { reporterPortalLimitsSchema } from '../utils/reporter-portal-limits.js';
@@ -117,6 +120,7 @@ const channelSettingsSchema = z
   .strict();
 
 const webhookEventSchema = z.enum([
+  'feedback.created',
   'report.created',
   'report.updated',
   'report.status_changed',
@@ -130,7 +134,7 @@ const webhookEventSchema = z.enum([
 
 const localeEnumValues = SUPPORTED_LOCALES as readonly [LocaleCode, ...LocaleCode[]];
 
-const projectLanguageSchema = z.object({
+export const projectLanguageSchema = z.object({
   mode: z.enum(['auto', 'manual'], {
     error: 'language.mode must be "auto" or "manual"',
   }),
@@ -159,8 +163,6 @@ const localizedStringSchema = z
     ...localizedStringShape,
   })
   .strict();
-
-const projectLocalizedTextField = z.union([z.null(), localizedStringSchema]).optional();
 
 // A WebAuthn credential as serialized by the browser; SimpleWebAuthn checks the details
 const webAuthnCredentialSchema = z.looseObject({
@@ -192,7 +194,7 @@ const launcherButtonCommonFields = {
   buttonSizeUnit: z.enum(['px', 'rem']).optional(),
   theme: themeEnum.optional(),
   enableHoverScaleEffect: z.boolean().optional(),
-  enableQuickActions: z.boolean().optional(),
+  showCaptureItems: z.boolean().optional(),
   tooltipEnabled: z.boolean().optional(),
   lightButtonColor: hexColor.optional(),
   lightTextColor: hexColor.optional(),
@@ -204,15 +206,7 @@ const launcherButtonCommonFields = {
   darkTextHoverColor: hexColor.optional(),
 };
 
-const widgetLauncherButtonProjectSchema = z
-  .object({
-    ...launcherButtonCommonFields,
-    buttonText: projectLocalizedTextField,
-    tooltipText: projectLocalizedTextField,
-  })
-  .strict();
-
-const widgetDialogColorsSchema = z
+export const widgetDialogColorsSchema = z
   .object({
     lightButtonColor: hexColor.optional(),
     lightTextColor: hexColor.optional(),
@@ -256,13 +250,10 @@ const liveAnnotationScreenshotFields = {
   liveAnnotationSelectorAttributes: liveAnnotationSelectorAttributesSchema.optional(),
 };
 
-const projectScreenshotSchema = z
+export const widgetCaptureSchema = z
   .object({
     useScreenCaptureAPI: z.boolean().optional(),
     maxScreenshotSize: z.number().int().min(1).max(50).optional(),
-    maxImageUploadSizeMb: z.number().int().min(1).max(50).optional(),
-    maxVideoUploadSizeMb: z.number().int().min(1).max(100).optional(),
-    maxVideoUploadMbPerDay: z.number().int().min(0).max(1048576).optional(),
     enableScreenRecording: z.boolean().optional(),
     ...liveAnnotationScreenshotFields,
     allowRecordingMicrophone: z.boolean().optional(),
@@ -322,25 +313,6 @@ const projectReporterNotificationsSchema = z
   })
   .strict();
 
-const projectLegacyWidgetSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    showOnMobile: z.boolean().optional(),
-    captureMethod: z.enum(['visible', 'fullpage', 'element']).optional(),
-    rateLimit: z.number().optional(),
-  })
-  .strict();
-
-const widgetDialogContentProjectSchema = z
-  .object({
-    title: projectLocalizedTextField,
-    titlePlaceholder: projectLocalizedTextField,
-    descriptionPlaceholder: projectLocalizedTextField,
-    submitButtonText: projectLocalizedTextField,
-    showPriority: z.boolean().optional(),
-  })
-  .strict();
-
 const projectSettingsSchema = z
   .object({
     reporterPortal: z
@@ -349,27 +321,19 @@ const projectSettingsSchema = z
       .nullable()
       .optional(),
     defaultAssigneeUserId: z.string().nullable().optional(),
-    language: projectLanguageSchema.nullable().optional(),
-    widgetLauncherButton: widgetLauncherButtonProjectSchema.nullable().optional(),
-    widgetDialog: widgetDialogColorsSchema.nullable().optional(),
-    widgetDialogContent: widgetDialogContentProjectSchema.nullable().optional(),
-    screenshot: projectScreenshotSchema.nullable().optional(),
-    activityCapture: z.boolean().nullable().optional(),
-    consoleCapture: z.boolean().nullable().optional(),
-    networkCapture: z.boolean().nullable().optional(),
-    storageKeysCapture: z.boolean().nullable().optional(),
+    uploadLimits: uploadLimitsSchema.nullable().optional(),
+    correspondenceLanguage: z.enum(SUPPORTED_LOCALES).nullable().optional(),
     security: projectSecuritySchema.nullable().optional(),
     branding: projectBrandingSchema.optional(),
     fields: projectFieldsSchema.optional(),
     notifyReporter: z.boolean().optional(),
     reporterNotifications: projectReporterNotificationsSchema.nullable().optional(),
-    widget: projectLegacyWidgetSchema.optional(),
   })
   .strict();
 
 const globalLocalizedTextField = z.union([z.null(), localizedStringSchema]);
 
-const widgetDialogContentGlobalSchema = z
+export const widgetDialogContentGlobalSchema = z
   .object({
     title: globalLocalizedTextField.optional(),
     titlePlaceholder: globalLocalizedTextField.optional(),
@@ -379,11 +343,20 @@ const widgetDialogContentGlobalSchema = z
   })
   .strict();
 
-const widgetLauncherButtonGlobalSchema = z
+export const widgetLauncherButtonGlobalSchema = z
   .object({
     ...launcherButtonCommonFields,
     buttonText: globalLocalizedTextField.optional(),
     tooltipText: globalLocalizedTextField.optional(),
+  })
+  .strict();
+
+export const widgetDiagnosticsSchema = z
+  .object({
+    activityCapture: z.boolean().optional(),
+    consoleCapture: z.boolean().optional(),
+    networkCapture: z.boolean().optional(),
+    storageKeysCapture: z.boolean().optional(),
   })
   .strict();
 
@@ -530,7 +503,9 @@ const boardMoveShape = {
         .object({
           projectId: z.string().min(1).max(64).optional(),
           reporterId: z.string().min(1).max(64).optional(),
+          categoryId: submissionFields.categoryId,
           reporterActivity: z.literal('new').optional(),
+          channel: workflowIdSchema.optional(),
           status: z.array(workflowIdSchema).max(50).optional(),
           statusCategory: z.enum(STATUS_CATEGORIES).optional(),
           priority: z.array(workflowIdSchema).max(50).optional(),
@@ -544,6 +519,23 @@ const boardMoveShape = {
     .optional(),
 };
 
+const dashboardQuery = z
+  .object({
+    projectId: z.string().min(1).max(100).optional(),
+    range: z
+      .union([z.enum(['12m', 'all', 'custom']), z.coerce.number()])
+      .pipe(z.literal(DASHBOARD_RANGES))
+      .default(30),
+    timeZone: z.string().max(100).optional(),
+    start: z.iso.date().optional(),
+    end: z.iso.date().optional(),
+  })
+  .refine(
+    ({ range, start, end }) =>
+      range !== 'custom' || (!!start && !!end && start <= end && start >= '0001-01-01'),
+    'Select a valid date range'
+  );
+
 export const schemas = {
   updateWorkflowLayout: z
     .object({
@@ -555,6 +547,7 @@ export const schemas = {
   updateProjectWorkflow: workflowSettingsSchema,
   updateProjectPriorities: prioritySettingsSchema,
   updateProjectChannels: channelSettingsSchema,
+  updateProjectCategories: categorySettingsSchema,
   reporterActivitySeen: z
     .object({ lastReporterActivityAt: z.string().datetime({ offset: true }) })
     .strict(),
@@ -576,7 +569,10 @@ export const schemas = {
 
   // Report filter query
   reportFilter: z.object({
+    dashboard: z.literal('true').optional(),
+    categoryId: submissionFields.categoryId,
     reporterActivity: z.literal('new').optional(),
+    channel: workflowIdSchema.optional(),
     projectId: z.string().optional(),
     reporterId: z.string().min(1).max(64).optional(),
     source: z.enum(['widget', 'manual', 'portal']).optional(),
@@ -630,25 +626,7 @@ export const schemas = {
   // Create project request
   createProject: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-    // Custom workflow, priorities, and channels go through their dedicated endpoints.
-    settings: z
-      .looseObject({
-        screenshot: z.looseObject(liveAnnotationScreenshotFields).nullish(),
-        widgetLauncherButton: z
-          .looseObject({ enableQuickActions: launcherButtonCommonFields.enableQuickActions })
-          .nullish(),
-      })
-      .refine(
-        (settings) =>
-          !('workflow' in settings) &&
-          !('workflowLayout' in settings) &&
-          !('priorities' in settings) &&
-          !('channels' in settings),
-        {
-          message: 'Set custom workflow, priorities, or channels after creating the project',
-        }
-      )
-      .optional(),
+    settings: projectSettingsSchema.optional(),
   }),
 
   // Update project request
@@ -660,6 +638,7 @@ export const schemas = {
 
   // Update report request
   updateReport: z.object({
+    rating: z.never().optional(),
     title: z.string().min(4).max(500).optional(),
     description: z.string().optional(),
     status: workflowIdSchema.optional(),
@@ -680,6 +659,7 @@ export const schemas = {
   bulkUpdateReports: z.object({
     ids: z.array(z.string()).min(1).max(100),
     updates: z.object({
+      rating: z.never().optional(),
       status: workflowIdSchema.optional(),
       priority: workflowIdSchema.optional(),
       assignedTo: z.string().nullable().optional(),
@@ -687,12 +667,14 @@ export const schemas = {
   }),
 
   createManualReport: z.object({
+    ...submissionFields,
     projectId: z.string().min(1, 'Project ID is required'),
-    title: z.string().min(4, 'Title must be at least 4 characters').max(200),
+    title: z.string().min(4, 'Title must be at least 4 characters').max(200).optional(),
     description: z.string().optional(),
     priority: workflowIdSchema.optional(),
     assignedTo: z.string().nullable().optional(),
     reporterName: z.string().optional(),
+    reporterLocale: z.enum(SUPPORTED_LOCALES).optional(),
     reporterEmail: z
       .string()
       .trim()
@@ -778,19 +760,15 @@ export const schemas = {
       editorLocale: z.enum(localeEnumValues).optional(),
       dismissedUpdateVersion: z.string().max(100).nullable().optional(),
       dismissedWidgetWarningId: z.string().max(200).nullable().optional(),
+      dashboardView: z.enum(['reports', 'feedback']).optional(),
       seenAchievements: z.array(z.enum(ACHIEVEMENT_IDS)).max(ACHIEVEMENT_IDS.length).optional(),
     })
     .strict(),
-
-  // Widget dialog colors; unknown keys, null and empty values are rejected
-  widgetDialogColors: widgetDialogColorsSchema,
 
   // Update settings request
   updateSettings: z
     .object({
       invitationExpirationDays: z.number().int().min(1).max(365).optional(),
-      widgetDialog: widgetDialogColorsSchema.optional(),
-      widgetDialogContent: widgetDialogContentGlobalSchema.optional(),
       enforceHttps: z.boolean().optional(),
       twoFactorPolicy: z.enum(['off', 'admins', 'everyone']).optional(),
       passwordPolicy: z
@@ -876,19 +854,10 @@ export const schemas = {
         })
         .strict()
         .optional(),
-      diagnostics: z
-        .object({
-          activityCapture: z.boolean().optional(),
-          consoleCapture: z.boolean().optional(),
-          networkCapture: z.boolean().optional(),
-          storageKeysCapture: z.boolean().optional(),
-        })
-        .strict()
-        .optional(),
       workflow: workflowSettingsSchema.optional(),
       priorities: prioritySettingsSchema.optional(),
       channels: channelSettingsSchema.optional(),
-      widgetLauncherButton: widgetLauncherButtonGlobalSchema.optional(),
+      categories: categorySettingsSchema.optional(),
       smtpEnabled: z.boolean().optional(),
       smtpConfig: z
         .object({
@@ -908,6 +877,7 @@ export const schemas = {
           notifyOnPriorityChange: z.boolean().optional(),
           notifyOnAssignment: z.boolean().optional(),
           notifyOnDeletion: z.boolean().optional(),
+          notifyOnNewFeedback: z.boolean().optional(),
           notifyOnReporterReply: z.boolean().optional(),
         })
         .optional(),
@@ -922,24 +892,11 @@ export const schemas = {
         })
         .optional(),
       retentionDays: z.number().int().min(0).max(3650).optional(),
-      screenshot: z
-        .object({
-          useScreenCaptureAPI: z.boolean().optional(),
-          maxScreenshotSize: z.number().int().min(1).max(50).optional(),
-          maxImageUploadSizeMb: z.number().int().min(1).max(50).optional(),
-          maxVideoUploadSizeMb: z.number().int().min(1).max(100).optional(),
-          maxVideoUploadMbPerDay: z.number().int().min(0).max(1048576).optional(),
-          enableScreenRecording: z.boolean().optional(),
-          ...liveAnnotationScreenshotFields,
-          allowRecordingMicrophone: z.boolean().optional(),
-          maxRecordingDurationSeconds: z.number().int().min(10).max(600).optional(),
-          recordingQuality: z.enum(RECORDING_QUALITIES).optional(),
-        })
-        .optional(),
       rateLimitPerMinute: z.number().int().min(1).max(1000).optional(),
       sessionMaxAgeDays: z.number().int().min(1).max(365).optional(),
       updateCheckEnabled: z.boolean().optional(),
-      language: projectLanguageSchema.optional(),
+      uploadLimits: uploadLimitsSchema.optional(),
+      correspondenceLanguage: z.enum(SUPPORTED_LOCALES).optional(),
     })
     .strict(),
 
@@ -976,6 +933,7 @@ export const schemas = {
     notifyOnPriorityChange: z.boolean().optional(),
     notifyOnAssignment: z.boolean().optional(),
     notifyOnDeletion: z.boolean().optional(),
+    notifyOnNewFeedback: z.boolean().optional(),
     notifyOnReporterReply: z.boolean().optional(),
     emailEnabled: z.boolean().optional(),
   }),
@@ -987,6 +945,7 @@ export const schemas = {
     defaultNotifyOnPriorityChange: z.boolean().optional(),
     defaultNotifyOnAssignment: z.boolean().optional(),
     defaultNotifyOnDeletion: z.boolean().optional(),
+    defaultNotifyOnNewFeedback: z.boolean().optional(),
     defaultNotifyOnReporterReply: z.boolean().optional(),
     defaultEmailEnabled: z.boolean().optional(),
   }),
@@ -1033,10 +992,33 @@ export const schemas = {
 
   apiAccess: z.object({ enabled: z.boolean() }),
 
-  dashboardOverview: z.object({
+  dashboardOverview: dashboardQuery.safeExtend({
+    categoryId: z.string().min(1).max(100).optional(),
+    source: z.enum(['widget', 'manual', 'portal']).optional(),
+  }),
+  feedbackOverview: dashboardQuery.safeExtend({
+    categoryId: z.string().min(1).max(100).optional(),
+    source: z.enum(['widget', 'manual', 'portal']).optional(),
+    invitation: z.enum(['invited', 'voluntary']).optional(),
+    invitationId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
+    invitationProjectId: z.string().min(1).max(100).optional(),
+  }),
+  feedbackSubmissions: z.object({
     projectId: z.string().min(1).max(100).optional(),
-    range: z.coerce.number().pipe(z.literal(DASHBOARD_RANGES)).optional().default(30),
-    timeZone: z.string().max(100).optional(),
+    page: z.coerce.number().int().min(1).max(10000000).default(1),
+    status: z.enum(['all', 'new', 'reviewed']).default('all'),
+    rating: z.enum(['1', '2', '3', '4', '5', 'none']).optional(),
+    categoryId: z.string().min(1).max(100).optional(),
+    source: z.enum(['widget', 'manual', 'portal']).optional(),
+    search: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .transform((value) => value || undefined),
   }),
 
   dashboardTeam: z.object({

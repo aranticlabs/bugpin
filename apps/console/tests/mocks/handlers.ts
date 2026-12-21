@@ -1,3 +1,4 @@
+import { defaultCategorySettings } from '@shared/categories';
 import { http, HttpResponse } from 'msw';
 import { DEFAULT_CHANNEL_SETTINGS } from '@shared/channels';
 import { DEFAULT_PRIORITY_SETTINGS } from '@shared/priorities';
@@ -184,25 +185,16 @@ export const mockBrandingConfig = {
     darkButtonHoverColor: '#0ea5e9',
     darkTextHoverColor: '#0f172a',
   },
-  widgetPrimaryColors: {
-    lightButtonColor: '#10b981',
-    lightTextColor: '#ffffff',
-    lightButtonHoverColor: '#059669',
-    lightTextHoverColor: '#ffffff',
-    darkButtonColor: '#34d399',
-    darkTextColor: '#0f172a',
-    darkButtonHoverColor: '#10b981',
-    darkTextHoverColor: '#0f172a',
-  },
 };
 
 const mockKpi = (value: number, previous: number) => ({
   value,
   previous,
-  series: Array.from({ length: 14 }, (_, index) => value - 13 + index),
+  series: Array.from({ length: 30 }, (_, index) => Math.max(0, value - 29 + index)),
 });
 
 export const mockDashboardOverview: DashboardOverview = {
+  period: { start: '2026-10-01', end: '2026-10-30', previousStart: '2026-09-01', interval: 'day' },
   kpis: {
     backlog: mockKpi(12, 15),
     created: mockKpi(9, 6),
@@ -322,6 +314,7 @@ export const handlers = [
   http.get('/api/v2/templates/:type/defaults', () =>
     HttpResponse.json({ success: true, templates: {} })
   ),
+  http.get('/api/v2/reports/feedback/count', () => HttpResponse.json({ success: true, count: 0 })),
   http.get('/api/v2/reports/reporter-activity/count', () =>
     HttpResponse.json({ success: true, count: 0 })
   ),
@@ -758,6 +751,14 @@ export const handlers = [
     });
   }),
 
+  http.get('/api/v2/settings/categories', () =>
+    HttpResponse.json({
+      success: true,
+      categories: defaultCategorySettings(),
+      projectCategories: {},
+    })
+  ),
+
   http.get('/api/v2/settings/channels', () => {
     return HttpResponse.json({
       success: true,
@@ -795,12 +796,6 @@ export const handlers = [
         invitationExpirationDays: 7,
         updateCheckEnabled: true,
         privacy: { euPrivacyMode: false },
-        diagnostics: {
-          activityCapture: true,
-          consoleCapture: true,
-          networkCapture: true,
-          storageKeysCapture: false,
-        },
         smtpEnabled: false,
         smtpConfig: {
           host: '',
@@ -816,59 +811,11 @@ export const handlers = [
           secretAccessKey: '',
           endpoint: '',
         },
-        widgetLauncherButton: {
-          position: 'bottom-right' as const,
-          buttonText: null,
-          buttonShape: 'round' as const,
-          buttonIcon: null,
-          buttonIconSize: 24,
-          buttonIconStroke: 2,
-          buttonOffsetX: 20,
-          buttonOffsetY: 20,
-          buttonSizeUnit: 'px',
-          theme: 'auto' as const,
-          enableHoverScaleEffect: true,
-          enableQuickActions: false,
-          tooltipEnabled: false,
-          tooltipText: null,
-          lightButtonColor: '#02658D',
-          lightTextColor: '#FFFFFF',
-          lightButtonHoverColor: '#014A6B',
-          lightTextHoverColor: '#FFFFFF',
-          darkButtonColor: '#02658D',
-          darkTextColor: '#FFFFFF',
-          darkButtonHoverColor: '#03789E',
-          darkTextHoverColor: '#FFFFFF',
-        },
-        widgetDialog: {
-          lightButtonColor: '#02658D',
-          lightTextColor: '#FFFFFF',
-          lightButtonHoverColor: '#014A6B',
-          lightTextHoverColor: '#FFFFFF',
-          darkButtonColor: '#02658D',
-          darkTextColor: '#FFFFFF',
-          darkButtonHoverColor: '#03789E',
-          darkTextHoverColor: '#FFFFFF',
-        },
-        widgetDialogContent: {
-          title: null,
-          titlePlaceholder: null,
-          descriptionPlaceholder: null,
-          submitButtonText: null,
-          showPriority: true,
-        },
-        screenshot: {
-          useScreenCaptureAPI: false,
-          maxScreenshotSize: 5,
+        correspondenceLanguage: 'en',
+        uploadLimits: {
           maxImageUploadSizeMb: 10,
           maxVideoUploadSizeMb: 50,
           maxVideoUploadMbPerDay: 2048,
-          enableScreenRecording: false,
-          enableLiveAnnotation: true,
-          liveAnnotationSelectorAttributes: ['data-testid', 'data-cy', 'data-test', 'data-qa'],
-          allowRecordingMicrophone: false,
-          maxRecordingDurationSeconds: 180,
-          recordingQuality: 'standard',
         },
         notifications: {
           emailEnabled: false,
@@ -877,6 +824,7 @@ export const handlers = [
           notifyOnPriorityChange: false,
           notifyOnAssignment: true,
           notifyOnDeletion: true,
+          notifyOnNewFeedback: false,
           notifyOnReporterReply: true,
         },
         branding: {

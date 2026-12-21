@@ -1,9 +1,16 @@
+import { dialogControls } from '@shared/dialog-controls';
 import type { WidgetCatalog } from '../catalog.js';
 
 const ptBR: WidgetCatalog = {
+  ...dialogControls['pt-BR'],
   'tooltip.launcher': 'Encontrou um problema?',
 
-  'launcher.quickActions': 'Ações rápidas',
+  'invitation.giveFeedback': 'Dar feedback',
+  'invitation.later': 'Talvez mais tarde',
+  'invitation.never': 'Não perguntar novamente',
+
+  'launcher.choose': 'Como podemos ajudar?',
+  'launcher.feedback': 'Feedback e avaliações',
   'launcher.closeMenu': 'Fechar menu',
   'launcher.report': 'Relatar',
   'launcher.recording': 'Gravação',
@@ -12,16 +19,10 @@ const ptBR: WidgetCatalog = {
   'aria.close': 'Fechar',
 
   'dialog.title': 'Relatar um problema',
-  'dialog.tabs.details': 'Detalhes',
-  'dialog.tabs.media': 'Capturas de tela',
   'dialog.tabs.liveAnnotation': 'Anotação ao vivo',
-  'dialog.tabs.recording': 'Gravações',
 
-  'dialog.fields.title.label': 'Título',
   'dialog.fields.title.placeholder': 'Descrição breve do problema',
-  'dialog.fields.description.label': 'Descrição',
   'dialog.fields.description.placeholder': 'Passos para reproduzir, comportamento esperado etc.',
-  'dialog.fields.priority.label': 'Prioridade',
   'dialog.fields.name.label': 'Nome (opcional)',
   'dialog.fields.name.placeholder': 'Seu nome',
   'dialog.fields.email.label': 'E-mail (opcional)',
@@ -29,13 +30,6 @@ const ptBR: WidgetCatalog = {
   'dialog.fields.email.portalHint':
     'Informe o seu e-mail para acompanhar este relato no Portal de relatos.',
 
-  'dialog.priority.highest': 'Máxima',
-  'dialog.priority.high': 'Alta',
-  'dialog.priority.medium': 'Média',
-  'dialog.priority.low': 'Baixa',
-  'dialog.priority.lowest': 'Mínima',
-
-  'dialog.buttons.cancel': 'Cancelar',
   'dialog.buttons.submit': 'Enviar relato',
 
   'dialog.branding.poweredBy': 'Powered by',

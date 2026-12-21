@@ -1,13 +1,5 @@
 import { redactSensitiveText } from '@shared/privacy';
 
-// Extend XMLHttpRequest for tracking
-declare global {
-  interface XMLHttpRequest {
-    _bugpinMethod?: string;
-    _bugpinUrl?: string;
-  }
-}
-
 export interface BrowserInfo {
   name: string;
   version: string;
@@ -82,7 +74,11 @@ const MAX_CONSOLE_ITEMS = 50;
 const MAX_NETWORK_ITEMS = 50;
 const MAX_MESSAGE_LENGTH = 2048;
 
-let isDiagnosticCaptureActive = false;
+let consoleInstalled = false;
+let networkInstalled = false;
+let consoleEnabled = false;
+// A new map on resume isolates both fetch and XHR completions from earlier requests.
+let networkRequests: WeakMap<XMLHttpRequest, { method: string; url: string }> | undefined;
 let userActivityListener: ((event: Event) => void) | null = null;
 
 export interface ErrorCaptureOptions {
@@ -126,58 +122,86 @@ function getUnhandledReason(event: PromiseRejectionEvent | Event): unknown {
   return (event as CustomEvent<{ reason?: unknown }>).detail?.reason;
 }
 
+function recordNetworkError(url: string, method: string, status: number, statusText: string) {
+  pushBounded(
+    capturedNetworkErrors,
+    {
+      url: truncateMessage(redactSensitiveText(url)),
+      method,
+      status,
+      statusText: truncateMessage(redactSensitiveText(statusText)),
+      timestamp: new Date().toISOString(),
+    },
+    MAX_NETWORK_ITEMS
+  );
+}
+
+function captureXHRLoad(this: XMLHttpRequest) {
+  const request = networkRequests?.get(this);
+  if (request && this.status >= 300) {
+    recordNetworkError(request.url, request.method, this.status, this.statusText);
+  }
+}
+
 /**
  * Start bounded console and network diagnostic capture.
  */
 export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
-  if (isDiagnosticCaptureActive) return;
-  isDiagnosticCaptureActive = true;
+  consoleEnabled = options.consoleCapture ?? true;
+  if (!consoleEnabled) capturedErrors.length = 0;
+  if (options.networkCapture ?? true) {
+    networkRequests ??= new WeakMap();
+  } else {
+    networkRequests = undefined;
+    capturedNetworkErrors.length = 0;
+  }
 
-  const consoleCapture = options.consoleCapture ?? true;
-  const networkCapture = options.networkCapture ?? true;
-
-  if (consoleCapture) {
+  if (consoleEnabled && !consoleInstalled) {
+    consoleInstalled = true;
     const originalError = console.error;
     console.error = (...args) => {
-      pushBounded(
-        capturedErrors,
-        {
-          type: 'error',
-          message: truncateMessage(redactSensitiveText(args.map((arg) => String(arg)).join(' '))),
-          timestamp: new Date().toISOString(),
-        },
-        MAX_CONSOLE_ITEMS
-      );
+      if (consoleEnabled)
+        pushBounded(
+          capturedErrors,
+          {
+            type: 'error',
+            message: truncateMessage(redactSensitiveText(args.map((arg) => String(arg)).join(' '))),
+            timestamp: new Date().toISOString(),
+          },
+          MAX_CONSOLE_ITEMS
+        );
       originalError.apply(console, args);
     };
 
     const originalWarn = console.warn;
     console.warn = (...args) => {
-      pushBounded(
-        capturedErrors,
-        {
-          type: 'warn',
-          message: truncateMessage(redactSensitiveText(args.map((arg) => String(arg)).join(' '))),
-          timestamp: new Date().toISOString(),
-        },
-        MAX_CONSOLE_ITEMS
-      );
+      if (consoleEnabled)
+        pushBounded(
+          capturedErrors,
+          {
+            type: 'warn',
+            message: truncateMessage(redactSensitiveText(args.map((arg) => String(arg)).join(' '))),
+            timestamp: new Date().toISOString(),
+          },
+          MAX_CONSOLE_ITEMS
+        );
       originalWarn.apply(console, args);
     };
 
     const originalOnError = window.onerror;
     window.onerror = (message, source, line, column, error) => {
-      pushBounded(
-        capturedErrors,
-        {
-          type: 'error',
-          message: truncateMessage(redactSensitiveText(String(message))),
-          source: source ? redactSensitiveText(source) : undefined,
-          line: line || undefined,
-          timestamp: new Date().toISOString(),
-        },
-        MAX_CONSOLE_ITEMS
-      );
+      if (consoleEnabled)
+        pushBounded(
+          capturedErrors,
+          {
+            type: 'error',
+            message: truncateMessage(redactSensitiveText(String(message))),
+            source: source ? redactSensitiveText(source) : undefined,
+            line: line || undefined,
+            timestamp: new Date().toISOString(),
+          },
+          MAX_CONSOLE_ITEMS
+        );
       if (originalOnError) {
         return originalOnError.apply(window, [message, source, line, column, error]);
       }
@@ -185,27 +209,33 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
     };
 
     window.addEventListener('unhandledrejection', (event) => {
-      pushBounded(
-        capturedErrors,
-        {
-          type: 'error',
-          message: truncateMessage(
-            redactSensitiveText(`Unhandled Promise Rejection: ${String(getUnhandledReason(event))}`)
-          ),
-          timestamp: new Date().toISOString(),
-        },
-        MAX_CONSOLE_ITEMS
-      );
+      if (consoleEnabled)
+        pushBounded(
+          capturedErrors,
+          {
+            type: 'error',
+            message: truncateMessage(
+              redactSensitiveText(
+                `Unhandled Promise Rejection: ${String(getUnhandledReason(event))}`
+              )
+            ),
+            timestamp: new Date().toISOString(),
+          },
+          MAX_CONSOLE_ITEMS
+        );
     });
   }
 
-  if (networkCapture) {
+  if (networkRequests && !networkInstalled) {
+    networkInstalled = true;
     const originalFetch = window.fetch.bind(window);
     (
       window as unknown as {
         fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
       }
     ).fetch = async function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+      const requests = networkRequests;
+      if (!requests) return originalFetch(input, init);
       const url =
         typeof input === 'string'
           ? input
@@ -216,69 +246,32 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
 
       try {
         const response = await originalFetch(input, init);
-        if (response.status >= 300) {
-          pushBounded(
-            capturedNetworkErrors,
-            {
-              url: truncateMessage(redactSensitiveText(url)),
-              method,
-              status: response.status,
-              statusText: truncateMessage(redactSensitiveText(response.statusText)),
-              timestamp: new Date().toISOString(),
-            },
-            MAX_NETWORK_ITEMS
-          );
+        if (requests === networkRequests && response.status >= 300) {
+          recordNetworkError(url, method, response.status, response.statusText);
         }
         return response;
       } catch (error) {
-        pushBounded(
-          capturedNetworkErrors,
-          {
-            url: truncateMessage(redactSensitiveText(url)),
+        if (requests === networkRequests) {
+          recordNetworkError(
+            url,
             method,
-            status: 0,
-            statusText: truncateMessage(
-              redactSensitiveText(error instanceof Error ? error.message : 'Network Error')
-            ),
-            timestamp: new Date().toISOString(),
-          },
-          MAX_NETWORK_ITEMS
-        );
+            0,
+            error instanceof Error ? error.message : 'Network Error'
+          );
+        }
         throw error;
       }
     };
 
     const originalXHROpen = XMLHttpRequest.prototype.open;
-    const originalXHRSend = XMLHttpRequest.prototype.send;
-
     XMLHttpRequest.prototype.open = function (method: string, url: string | URL) {
-      this._bugpinMethod = method;
-      this._bugpinUrl = typeof url === 'string' ? url : url.href;
+      if (networkRequests) {
+        networkRequests.set(this, { method, url: String(url) });
+        this.addEventListener('load', captureXHRLoad, { once: true });
+      }
       return originalXHROpen.apply(
         this,
         arguments as unknown as Parameters<typeof originalXHROpen>
-      );
-    };
-
-    XMLHttpRequest.prototype.send = function () {
-      this.addEventListener('load', function () {
-        if (this.status >= 300) {
-          pushBounded(
-            capturedNetworkErrors,
-            {
-              url: truncateMessage(redactSensitiveText(this._bugpinUrl || '')),
-              method: this._bugpinMethod || 'GET',
-              status: this.status,
-              statusText: truncateMessage(redactSensitiveText(this.statusText)),
-              timestamp: new Date().toISOString(),
-            },
-            MAX_NETWORK_ITEMS
-          );
-        }
-      });
-      return originalXHRSend.apply(
-        this,
-        arguments as unknown as Parameters<typeof originalXHRSend>
       );
     };
   }
@@ -495,7 +488,8 @@ function getStorageKeys(): StorageKeys {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key) result.localStorage.push(key);
+      if (key && !key.startsWith('bugpin-invitations-') && !key.startsWith('bugpin-prompts-'))
+        result.localStorage.push(key);
     }
   } catch {
     // localStorage not accessible

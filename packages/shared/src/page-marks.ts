@@ -39,7 +39,7 @@ export interface StoredPageMarkGroup {
   fileId: string;
   /** Submitted filename used to correlate uploads before file IDs exist */
   filename: string;
-  page: PageMarkPage;
+  page?: PageMarkPage;
   marks: PageMark[];
 }
 
@@ -63,8 +63,7 @@ export function storedPageMarkGroups(
       group !== null &&
       Array.isArray(group.marks) &&
       group.marks.length > 0 &&
-      typeof group.page === 'object' &&
-      group.page !== null
+      (group.page === undefined || (typeof group.page === 'object' && group.page !== null))
   );
 }
 
@@ -123,3 +122,7 @@ export const DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES = [
 ] as const;
 
 export const DATA_ATTRIBUTE_NAME_PATTERN = /^data-[a-z0-9][a-z0-9_.-]*$/;
+
+export function withoutPageContext({ marks }: { marks: PageMark[] }): { marks: PageMark[] } {
+  return { marks: marks.map(({ number, rect, note }) => ({ number, rect, note })) };
+}

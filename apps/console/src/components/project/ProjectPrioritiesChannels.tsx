@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
 import { toast } from 'sonner';
@@ -9,6 +9,7 @@ import { api } from '../../api/client';
 import { channelsKeys } from '../../hooks/useChannels';
 import { prioritiesKeys } from '../../hooks/usePriorities';
 import { apiErrorMessage } from '../../lib/apiError';
+import { CategoriesTab } from '../categories/CategoriesTab';
 import { ChannelsEditor } from '../channels/ChannelsEditor';
 import { LoadError } from '../dashboard/LoadError';
 import { PrioritiesEditor } from '../priorities/PrioritiesEditor';
@@ -124,7 +125,7 @@ function ProjectPrioritiesTab({ projectId }: { projectId: string }) {
             Inherits the global priorities. Turn on Custom to change them for this project. Edit the
             global{' '}
             <Link to="/settings/priorities-channels" className="underline">
-              priorities and channels
+              Report Settings
             </Link>
             .
           </AlertDescription>
@@ -248,7 +249,7 @@ function ProjectChannelsTab({ projectId }: { projectId: string }) {
             Inherits the global channels. Turn on Custom to change them for this project. Edit the
             global{' '}
             <Link to="/settings/priorities-channels?tab=channels" className="underline">
-              priorities and channels
+              Report Settings
             </Link>
             .
           </AlertDescription>
@@ -295,12 +296,23 @@ function ProjectChannelsTab({ projectId }: { projectId: string }) {
 }
 
 export function ProjectPrioritiesChannels({ projectId }: { projectId: string }) {
+  const [params, setParams] = useSearchParams();
+  const section = params.get('section');
   return (
-    <Tabs defaultValue="priorities" className="flex flex-col gap-4">
+    <Tabs
+      value={section === 'categories' || section === 'channels' ? section : 'priorities'}
+      onValueChange={(value) => {
+        const next = new URLSearchParams(params);
+        next.set('section', value);
+        setParams(next, { replace: true });
+      }}
+      className="flex flex-col gap-4"
+    >
       <div className="max-w-full overflow-x-auto">
         <TabsList>
           <TabsTrigger value="priorities">Priorities</TabsTrigger>
           <TabsTrigger value="channels">Channels</TabsTrigger>
+          <TabsTrigger value="categories">Categories</TabsTrigger>
         </TabsList>
       </div>
       <TabsContent value="priorities" forceMount className="mt-0">
@@ -308,6 +320,9 @@ export function ProjectPrioritiesChannels({ projectId }: { projectId: string }) 
       </TabsContent>
       <TabsContent value="channels" forceMount className="mt-0">
         <ProjectChannelsTab projectId={projectId} />
+      </TabsContent>
+      <TabsContent value="categories" forceMount className="mt-0">
+        <CategoriesTab projectId={projectId} />
       </TabsContent>
     </Tabs>
   );

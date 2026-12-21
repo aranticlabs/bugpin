@@ -49,8 +49,10 @@ describe('settings navigation', () => {
     ['smtp', ['Email']],
     ['white-label', ['Branding']],
     ['rate limits', ['Reporter Portal']],
-    ['  PRIORIT ', ['Priorities & Channels']],
-    ['widget defaults', ['Launcher Button', 'Dialog', 'Capture', 'Language']],
+    ['  PRIORIT ', ['Report Settings']],
+    ['widget defaults', ['Profiles']],
+    ['invitations', ['Profiles', 'Users']],
+    ['feedback & ratings', ['Profiles']],
     ['nothing like this', []],
   ])('finds pages by their content when searching for %s', (query, titles) => {
     const found = searchSettingsNavigation(SETTINGS_NAVIGATION, query);

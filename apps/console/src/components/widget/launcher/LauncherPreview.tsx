@@ -1,3 +1,14 @@
+import { localizeCategory, type CategoryItem } from '@shared/categories';
+import {
+  availableCaptureItems,
+  edgeTabLabel,
+  edgeTabPosition,
+  launcherColorVars,
+  launcherFormDisplay,
+  launcherFormLabel,
+  launcherSide,
+  type LauncherCaptureItem,
+} from '@shared/launcher-forms';
 import {
   useCallback,
   useId,
@@ -6,36 +17,50 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
+  type RefObject,
 } from 'react';
-import { X } from 'lucide-react';
+import { FileText, Image, MousePointerClick, Video, X } from 'lucide-react';
+import { categoryIcons } from '../../categories/CategoryDialog';
 import { cn } from '../../../lib/utils';
 import { resolveForPreview } from '../../../lib/localizedPreview';
 import { computeTooltipShift, LAUNCHER_TOOLTIP_DELAY_MS } from '@shared/tooltip-position';
-import type {
-  GlobalWidgetLauncherButtonSettings,
-  LocaleCode,
-  WidgetLauncherButtonSettings,
-} from '@shared/types';
-import { QuickActionsPreview, type PreviewCapture } from './QuickActionsPreview';
-import { AVAILABLE_ICONS, QUICK_ACTION_LABELS, TOOLTIP_BUILTIN_PREVIEW } from './constants';
+import type { GlobalScreenshotSettings, LocaleCode } from '@shared/types';
+import { LauncherMenuPreview, type PreviewAction } from './LauncherMenuPreview';
+import { AVAILABLE_ICONS, LAUNCHER_MENU_LABELS, TOOLTIP_BUILTIN_PREVIEW } from './constants';
 import { splitPosition, toPx } from './sizing';
-import { resolveLauncherSettings, type LauncherGlobals } from './resolveLauncherSettings';
+import type { ProfileLauncher } from '@shared/widget-profiles';
 
 // The preview box is much smaller than a real page, so large offsets are capped to keep the button visible.
 const MAX_PREVIEW_OFFSET_PX = 64;
 
-interface LauncherPreviewProps extends Omit<
-  GlobalWidgetLauncherButtonSettings,
-  'buttonText' | 'tooltipText'
-> {
+const captureItemIcons = { screenshot: Image, live: MousePointerClick, recording: Video };
+
+interface PreviewFlow {
+  forms?: CategoryItem[];
+  onOpen?: (item: CategoryItem, fromDrawer?: boolean) => void;
+  captureItems?: LauncherCaptureItem[];
+  onCaptureItem?: (action: LauncherCaptureItem) => void;
+  panel?: ReactNode;
+  onClosePanel?: () => void;
+  blocked?: boolean;
+  inFlow?: boolean;
+  anchorRef?: RefObject<HTMLDivElement | null>;
+  drawerSurface?: CSSProperties;
+  sheet?: boolean;
+}
+interface LauncherPreviewProps
+  extends PreviewFlow, Omit<ProfileLauncher, 'buttonText' | 'tooltipText'> {
   locale: LocaleCode;
-  capture: PreviewCapture;
   buttonText: string | null;
   tooltipText: string | null;
 }
 
 function LauncherPreview({
   position,
+  launcherStyle,
+  edgeSide = 'right',
+  edgePosition,
   buttonText,
   buttonShape,
   buttonIcon,
@@ -45,31 +70,77 @@ function LauncherPreview({
   buttonOffsetY,
   buttonSizeUnit,
   theme,
-  lightButtonColor,
-  lightTextColor,
-  lightButtonHoverColor,
-  lightTextHoverColor,
-  darkButtonColor,
-  darkTextColor,
-  darkButtonHoverColor,
-  darkTextHoverColor,
+  menuColors,
+  menuIcons,
+  hiddenCaptureItems,
   enableHoverScaleEffect,
-  enableQuickActions,
+  showCaptureItems,
+  inFlow,
+  anchorRef,
+  captureItems = [],
+  onCaptureItem,
+  panel,
+  onClosePanel,
+  blocked,
+  onOpen,
   locale,
-  capture,
+  forms,
   tooltipEnabled,
   tooltipText,
+  formDisplay,
+  quickRate: _quickRate,
+  drawerSurface,
+  sheet,
+  ...colors
 }: LauncherPreviewProps) {
   const menuId = useId();
   const [menuFocus, setMenuFocus] = useState<'first' | 'last' | null>(null);
   const dismiss = useCallback(() => setMenuFocus(null), []);
-  const open = enableQuickActions && menuFocus !== null;
-  const labels = QUICK_ACTION_LABELS[locale];
+  const labels = LAUNCHER_MENU_LABELS[locale];
+  const actions: PreviewAction[] = forms?.length
+    ? forms.map((item) => {
+        const { label, description } = localizeCategory(item, locale);
+        return {
+          label,
+          description,
+          icon: categoryIcons[
+            typeof menuIcons?.[item.id] === 'string' ? menuIcons[item.id] : item.icon
+          ],
+          select: (fromDrawer?: boolean) => onOpen?.(item, fromDrawer),
+        };
+      })
+    : [{ label: labels.report, icon: FileText, select: () => {} }];
+  if (showCaptureItems) {
+    for (const action of captureItems) {
+      if (hiddenCaptureItems?.includes(action)) continue;
+      const icon = menuIcons?.['@' + action];
+      actions.push({
+        label: labels[action],
+        icon: icon ? categoryIcons[icon] : captureItemIcons[action],
+        select: () => onCaptureItem?.(action),
+      });
+    }
+  }
+  const hasMenu = !blocked && actions.length > 1;
+  const edge = launcherStyle === 'edge';
+  const useFlowLayout = edge || !!anchorRef || inFlow || hasMenu || !!panel;
+  const open = hasMenu && menuFocus !== null;
+  const drawer =
+    launcherFormDisplay({ launcherStyle, formDisplay }) === 'drawer'
+      ? launcherSide({ launcherStyle, edgeSide, position })
+      : undefined;
+  const drawerOpen = !!drawer && open && !panel;
   const [isHovered, setIsHovered] = useState(false);
   const [tooltipVisible, setTooltipVisible] = useState(false);
   const [tooltipShift, setTooltipShift] = useState(0);
-  const wrapperRef = useRef<HTMLDivElement>(null);
+  const localRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = anchorRef ?? localRef;
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const showingPanel = useRef(false);
+  useLayoutEffect(() => {
+    if (showingPanel.current && !panel) buttonRef.current?.focus({ preventScroll: true });
+    showingPanel.current = !!panel;
+  }, [panel]);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const offsetX = toPx(buttonOffsetX, buttonSizeUnit);
   const offsetY = toPx(buttonOffsetY, buttonSizeUnit);
@@ -89,13 +160,13 @@ function LauncherPreview({
   }, [offsetX, offsetY]);
 
   useEffect(() => {
-    if (!isHovered || open) {
+    if (!isHovered || open || blocked) {
       setTooltipVisible(false);
       return;
     }
     const timer = setTimeout(() => setTooltipVisible(true), LAUNCHER_TOOLTIP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [isHovered, open]);
+  }, [isHovered, open, blocked]);
 
   // Same clamping as the real widget, with the preview box standing in for the browser window.
   useLayoutEffect(() => {
@@ -115,21 +186,17 @@ function LauncherPreview({
 
   const isDarkMode = theme === 'dark';
 
-  // The tooltip uses the base (non-hover) colors, matching the real widget.
-  const colorVars = {
-    '--launcher-bg': isDarkMode ? darkButtonColor : lightButtonColor,
-    '--launcher-fg': isDarkMode ? darkTextColor : lightTextColor,
-    '--launcher-bg-hover': isDarkMode ? darkButtonHoverColor : lightButtonHoverColor,
-    '--launcher-fg-hover': isDarkMode ? darkTextHoverColor : lightTextHoverColor,
-  } as CSSProperties;
-
   const iconSizePx = toPx(buttonIconSize, buttonSizeUnit);
 
   // Get the icon component
   const IconComponent = open ? X : AVAILABLE_ICONS.find((i) => i.value === buttonIcon)?.icon;
 
-  const tooltipBelow = position.startsWith('top');
-  const { vertical, horizontal } = splitPosition(position);
+  const tooltipBelow = edge ? edgePosition !== 'lower' : position.startsWith('top');
+  const { vertical, horizontal } = edge
+    ? { vertical: 'top', horizontal: edgeSide }
+    : splitPosition(position);
+  const alignment = edgeTabPosition(edgePosition);
+  const edgeStyle = edge && !inFlow ? { top: alignment, translate: '0 -' + alignment } : undefined;
   const previewOffsetX = Math.min(offsetX, MAX_PREVIEW_OFFSET_PX);
   const previewOffsetY = Math.min(offsetY, MAX_PREVIEW_OFFSET_PX);
   const positionStyle = {
@@ -138,6 +205,23 @@ function LauncherPreview({
     maxWidth: `calc(100% - ${previewOffsetX}px)`,
   };
 
+  const overlay =
+    panel ??
+    (hasMenu && (
+      <LauncherMenuPreview
+        actions={actions}
+        colors={menuColors && (launcherColorVars(menuColors, isDarkMode) as CSSProperties)}
+        id={menuId}
+        locale={locale}
+        origin={edge ? `${horizontal} ${alignment}` : `${vertical} ${horizontal}`}
+        initialFocus={menuFocus}
+        trigger={buttonRef}
+        onDismiss={dismiss}
+        drawer={drawer}
+        sheet={sheet}
+        surface={drawerSurface}
+      />
+    ));
   return (
     <div
       lang={locale}
@@ -154,19 +238,25 @@ function LauncherPreview({
         }
       }}
       className={cn(
-        'relative min-h-[inherit] rounded-[inherit]',
-        enableQuickActions && 'flex gap-[12px]',
-        enableQuickActions && (vertical === 'top' ? 'flex-col' : 'flex-col-reverse'),
-        enableQuickActions && (horizontal === 'left' ? 'items-start' : 'items-end')
+        'rounded-[inherit]',
+        !anchorRef && 'relative min-h-[inherit]',
+        anchorRef && 'pointer-events-none absolute inset-0 min-w-0',
+        anchorRef && (open || panel ? 'z-10' : tooltipVisible && 'z-5'),
+        useFlowLayout && 'flex gap-[12px]',
+        edge && (inFlow ? 'items-center' : 'items-start'),
+        edge && horizontal === 'right' && 'flex-row-reverse',
+        useFlowLayout && !edge && (vertical === 'top' ? 'flex-col' : 'flex-col-reverse'),
+        useFlowLayout && !edge && (horizontal === 'left' ? 'items-start' : 'items-end')
       )}
       style={{
-        ...colorVars,
-        ...(enableQuickActions && {
-          paddingTop: vertical === 'top' ? previewOffsetY : 12,
-          paddingBottom: vertical === 'bottom' ? previewOffsetY : 12,
-          paddingLeft: horizontal === 'left' ? previewOffsetX : 0,
-          paddingRight: horizontal === 'right' ? previewOffsetX : 0,
-        }),
+        ...launcherColorVars(colors, isDarkMode),
+        ...(useFlowLayout &&
+          !edge && {
+            paddingTop: vertical === 'top' ? previewOffsetY : 12,
+            paddingBottom: vertical === 'bottom' ? previewOffsetY : 12,
+            paddingLeft: horizontal === 'left' ? previewOffsetX : 0,
+            paddingRight: horizontal === 'right' ? previewOffsetX : 0,
+          }),
       }}
     >
       <div
@@ -177,7 +267,7 @@ function LauncherPreview({
         data-preview-theme={isDarkMode ? 'dark' : 'light'}
         aria-hidden="true"
       >
-        {marginHighlights.x > 0 && (
+        {!edge && marginHighlights.x > 0 && (
           <div
             key={`x-${marginHighlights.x}`}
             aria-hidden="true"
@@ -193,7 +283,7 @@ function LauncherPreview({
             </span>
           </div>
         )}
-        {marginHighlights.y > 0 && (
+        {!edge && marginHighlights.y > 0 && (
           <div
             key={`y-${marginHighlights.y}`}
             aria-hidden="true"
@@ -213,24 +303,37 @@ function LauncherPreview({
       <div
         ref={wrapperRef}
         data-testid="launcher-preview-wrapper"
-        className={
-          enableQuickActions
-            ? 'relative flex max-w-full'
+        className={cn(
+          drawerOpen && (edge && !sheet ? 'z-20' : 'opacity-0'),
+          useFlowLayout
+            ? 'pointer-events-auto relative flex max-w-full shrink-0 transition-[margin] duration-300 motion-reduce:transition-none'
             : cn(
                 'absolute inline-block w-max transition-[top,left,translate] duration-300 ease-in-out motion-reduce:transition-none',
                 horizontal !== 'left' && '-translate-x-full',
                 vertical !== 'top' && '-translate-y-full'
               )
-        }
-        style={enableQuickActions ? undefined : positionStyle}
+        )}
+        style={{
+          ...(useFlowLayout ? edgeStyle : positionStyle),
+          ...(drawerOpen &&
+            edge &&
+            !sheet && {
+              [horizontal === 'right' ? 'marginRight' : 'marginLeft']:
+                'min(560px, calc(100% - 44px))',
+            }),
+        }}
       >
         {/* Radii mirror the widget's own launcher, which does not use the Admin Console radius scale */}
         <button
           ref={buttonRef}
-          aria-label={buttonText || (open ? labels.close : labels.launcher)}
-          aria-haspopup={enableQuickActions ? 'menu' : undefined}
+          disabled={blocked && !panel}
+          aria-label={
+            buttonText ||
+            (open ? labels.close : (launcherFormLabel(forms, locale) ?? labels.launcher))
+          }
+          aria-haspopup={hasMenu ? 'menu' : undefined}
           aria-controls={open ? menuId : undefined}
-          aria-expanded={enableQuickActions ? open : undefined}
+          aria-expanded={hasMenu ? open : undefined}
           type="button"
           className={cn(
             'inline-flex cursor-pointer items-center justify-center gap-2 border-none text-sm font-medium',
@@ -238,11 +341,18 @@ function LauncherPreview({
             'hover:bg-(--launcher-bg-hover) hover:text-(--launcher-fg-hover)',
             'focus-visible:bg-(--launcher-bg-hover) focus-visible:text-(--launcher-fg-hover) focus-visible:focus-ring',
             'transition-[background-color,color,scale,box-shadow] duration-200',
-            buttonShape === 'round'
-              ? 'rounded-full p-(--launcher-padding)'
-              : 'rounded-[8px] px-5 py-3',
-            enableQuickActions && 'min-h-[44px] min-w-[44px] max-w-full wrap-anywhere',
-            enableHoverScaleEffect &&
+            edge
+              ? [
+                  'flex-col min-w-11 px-2 py-3',
+                  horizontal === 'right' ? 'rounded-l-[8px]' : 'rounded-r-[8px]',
+                ]
+              : buttonShape === 'round'
+                ? 'rounded-full p-(--launcher-padding)'
+                : 'rounded-[8px] px-5 py-3',
+            hasMenu && 'min-h-[44px] min-w-[44px]',
+            useFlowLayout && 'max-w-full wrap-anywhere',
+            !edge &&
+              enableHoverScaleEffect &&
               !open &&
               'duration-300 hover:scale-110 hover:shadow-[0_8px_20px_rgb(0_0_0/0.25)]'
           )}
@@ -250,10 +360,13 @@ function LauncherPreview({
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
           onClick={() => {
-            if (enableQuickActions) setMenuFocus(open ? null : 'first');
+            if (panel) onClosePanel?.();
+            else if (open) dismiss();
+            else if (hasMenu) setMenuFocus('first');
+            else actions[0].select();
           }}
           onKeyDown={(event) => {
-            if (!enableQuickActions) return;
+            if (!hasMenu) return;
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
               setMenuFocus(event.key === 'ArrowUp' ? 'last' : 'first');
@@ -261,7 +374,13 @@ function LauncherPreview({
           }}
         >
           {IconComponent && <IconComponent size={iconSizePx} strokeWidth={buttonIconStroke} />}
-          {buttonText && <span>{buttonText}</span>}
+          {buttonText && (
+            <span
+              className={edge ? '[writing-mode:vertical-rl] max-h-[134px] truncate' : undefined}
+            >
+              {buttonText}
+            </span>
+          )}
         </button>
 
         {/* Tooltip */}
@@ -270,7 +389,7 @@ function LauncherPreview({
             ref={tooltipRef}
             data-testid="launcher-preview-tooltip"
             className={cn(
-              'pointer-events-none absolute left-1/2 whitespace-nowrap',
+              'pointer-events-none absolute left-1/2 w-max max-w-[min(75vw,16rem)] wrap-anywhere',
               'translate-x-[calc(-50%+var(--tooltip-shift))] opacity-0 animate-tooltip-in',
               'rounded-[4px] bg-(--launcher-bg) px-3 py-1.5 font-widget text-xs font-normal text-(--launcher-fg) shadow-md',
               tooltipBelow ? 'top-full mt-2' : 'bottom-full mb-2'
@@ -281,49 +400,49 @@ function LauncherPreview({
           </div>
         )}
       </div>
-      {enableQuickActions && (
-        <QuickActionsPreview
-          id={menuId}
-          locale={locale}
-          capture={capture}
-          origin={`${vertical} ${horizontal}`}
-          initialFocus={menuFocus}
-          trigger={buttonRef}
-          onDismiss={dismiss}
-        />
+      {edge && overlay && !drawerOpen ? (
+        <div className="relative flex min-w-0 max-h-[calc(100%-2rem)]" style={edgeStyle}>
+          {overlay}
+        </div>
+      ) : (
+        overlay
       )}
     </div>
   );
 }
 
 export function WidgetLauncherPreview({
+  forms,
   value,
-  globalSettings,
   mode,
   locale = 'en',
   capture = { enableLiveAnnotation: true, enableScreenRecording: false },
-}: {
-  value: WidgetLauncherButtonSettings;
-  globalSettings: LauncherGlobals;
+  captureItems,
+  tabLabel,
+  ...flow
+}: PreviewFlow & {
+  value: ProfileLauncher;
+  tabLabel?: string;
   mode?: 'light' | 'dark';
   locale?: LocaleCode;
-  capture?: PreviewCapture;
+  capture?: Pick<GlobalScreenshotSettings, 'enableScreenRecording' | 'enableLiveAnnotation'>;
 }) {
-  const effective = resolveLauncherSettings(value, globalSettings);
-  const globalButtonText = globalSettings?.widgetLauncherButton.buttonText ?? null;
-  const globalTooltipText = globalSettings?.widgetLauncherButton.tooltipText ?? null;
+  const builtin = launcherFormLabel(forms, locale) ?? TOOLTIP_BUILTIN_PREVIEW[locale];
+  if (!value.visible) return null;
   return (
     <LauncherPreview
-      key={String(effective.enableQuickActions)}
-      {...effective}
+      key={String(value.showCaptureItems)}
+      {...value}
+      {...flow}
+      forms={forms}
+      captureItems={captureItems ?? availableCaptureItems(forms, capture)}
       locale={locale}
-      capture={capture}
-      theme={mode ?? effective.theme}
-      buttonText={resolveForPreview(value.buttonText, globalButtonText, null, locale)}
-      tooltipText={
-        resolveForPreview(value.tooltipText, globalTooltipText, TOOLTIP_BUILTIN_PREVIEW, locale) ??
-        TOOLTIP_BUILTIN_PREVIEW[locale]
+      theme={mode ?? value.theme}
+      buttonText={
+        resolveForPreview(value.buttonText, null, locale) ||
+        (value.launcherStyle === 'edge' ? (tabLabel ?? edgeTabLabel(forms, locale)) : null)
       }
+      tooltipText={resolveForPreview(value.tooltipText, { [locale]: builtin }, locale) ?? builtin}
     />
   );
 }

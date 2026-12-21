@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
+import { configureWidget } from '../fixtures/widget-profile';
 import { getDb } from '../../src/database/database';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { projectsRepo } from '../../src/database/repositories/projects.repo';
@@ -28,6 +29,12 @@ import type { SendEmailOptions } from '../../src/services/email.service';
 let close: () => void;
 let sent: SendEmailOptions[];
 
+async function loadReport() {
+  const report = await reportsRepo.findById('report');
+  if (!report || report.status === null) throw new Error('Expected actionable report');
+  return report;
+}
+
 beforeEach(async () => {
   close = await openPortalDatabase();
   getDb().exec(`
@@ -47,7 +54,7 @@ afterEach(() => {
 });
 
 async function prepare(source?: 'confirmation' | 'invitation') {
-  const report = (await reportsRepo.findById('report'))!;
+  const report = await loadReport();
   const project = (await projectsRepo.findById('project'))!;
   return Result.unwrap(
     reporterCorrespondenceService.prepare(
@@ -60,13 +67,9 @@ async function prepare(source?: 'confirmation' | 'invitation') {
 }
 
 it('delivers a report-targeted 24-hour token only to the claimable correspondent and keeps CC credential-free', async () => {
-  await notificationsService.notifyReporterMessage(
-    (await reportsRepo.findById('report'))!,
-    '',
-    'staff',
-    true,
-    [{ filename: 'screen.png' }]
-  );
+  await notificationsService.notifyReporterMessage(await loadReport(), '', 'staff', true, [
+    { filename: 'screen.png' },
+  ]);
   expect(sent).toHaveLength(2);
   const reporter = sent.find((email) => email.to[0].email === 'bob@example.com')!;
   const cc = sent.find((email) => email.to[0].email === 'staff@example.com')!;
@@ -104,9 +107,38 @@ it('prefers the owner mailbox and locale over claimable and contact values', asy
   expect(context.options.reportPortalUrl).toBe(`${portalOrigin}/reporter-portal/reports/report`);
 });
 
+it('uses saved preference, submission, project, instance and English in order', async () => {
+  configureWidget((config) => {
+    config.language = { mode: 'manual', defaultLanguage: 'ja' };
+  });
+  await settingsRepo.updateAll({ correspondenceLanguage: 'it' });
+  settingsCacheService.invalidate();
+  projectsRepo.mutateSettings('project', (settings) => ({
+    ...settings,
+    correspondenceLanguage: 'es',
+  }));
+  const recipient = reportersRepo.resolve('bob@example.com', 'Bob', new Date().toISOString());
+  expect((await prepare()).options.locale).toBe('de');
+  getDb().run("UPDATE reports SET reporter_id = ? WHERE id = 'report'", [recipient.id]);
+  getDb().run("UPDATE reporters SET locale = 'fr' WHERE id = ?", [recipient.id]);
+  expect((await prepare()).options.locale).toBe('fr');
+  getDb().run("UPDATE reporters SET locale = 'unsupported' WHERE id = ?", [recipient.id]);
+  expect((await prepare()).options.locale).toBe('de');
+  getDb().run("UPDATE reports SET reporter_locale = 'unsupported' WHERE id = 'report'");
+  expect((await prepare()).options.locale).toBe('es');
+  projectsRepo.mutateSettings('project', (settings) => ({
+    ...settings,
+    correspondenceLanguage: null,
+  }));
+  expect((await prepare()).options.locale).toBe('it');
+  await settingsRepo.set('correspondence_language', 'unsupported');
+  settingsCacheService.invalidate();
+  expect((await prepare()).options.locale).toBe('en');
+});
+
 it('suppresses all update categories, including confirmation and message, while requested login still sends', async () => {
   reporterSuppressionsRepo.insert('bob@example.com', 'unsubscribe');
-  const report = (await reportsRepo.findById('report'))!;
+  const report = await loadReport();
   await notificationsService.notifyReporterSubmission(report);
   await notificationsService.notifyReporterStatusChange(report, 'open', 'resolved');
   await notificationsService.notifyReporterPriorityChange(report, 'low', 'high');
@@ -120,13 +152,9 @@ it('suppresses all update categories, including confirmation and message, while 
 
 it('omits portal links when the project is disabled and gives safe instructions for private files', async () => {
   getDb().run("UPDATE projects SET settings = '{}' WHERE id = 'project'");
-  await notificationsService.notifyReporterMessage(
-    (await reportsRepo.findById('report'))!,
-    '',
-    'staff',
-    true,
-    [{ filename: 'screen.png' }]
-  );
+  await notificationsService.notifyReporterMessage(await loadReport(), '', 'staff', true, [
+    { filename: 'screen.png' },
+  ]);
   for (const email of sent) {
     expect(email.html).toContain(reporterCopy.de.fileUnavailable);
     expect(email.html).not.toContain('/reporter-portal');
@@ -143,7 +171,7 @@ for (const settings of [
     await settingsRepo.updateAll(settings);
     settingsCacheService.invalidate();
     const mint = spyOn(reporterAuthService, 'mintLoginToken');
-    const report = (await reportsRepo.findById('report'))!;
+    const report = await loadReport();
     await notificationsService.notifyReporterSubmission(report);
     await notificationsService.notifyReporterMessage(report, 'Reply', 'staff', true);
     expect(sent).toHaveLength(3);
@@ -163,7 +191,7 @@ for (const settings of [
 it('keeps confirmation token delivery on loopback URLs allowed by the shared security policy', async () => {
   await settingsRepo.updateAll({ appUrl: 'http://localhost:3000', portalBaseUrl: '' });
   settingsCacheService.invalidate();
-  await notificationsService.notifyReporterSubmission((await reportsRepo.findById('report'))!);
+  await notificationsService.notifyReporterSubmission(await loadReport());
   expect(sent).toHaveLength(1);
   expect(sent[0].loginToken?.email).toBe('bob@example.com');
   expect(sent[0].html).toContain('http://localhost:3000/reporter-portal/login#');
@@ -172,7 +200,7 @@ it('keeps confirmation token delivery on loopback URLs allowed by the shared sec
 for (const locale of SUPPORTED_LOCALES) {
   for (const message of ['', 'Please check the recording.']) {
     it(`renders ${locale} ${message ? 'text and files' : 'file-only'} messages and CC without private file data`, async () => {
-      const report = (await reportsRepo.findById('report'))!;
+      const report = await loadReport();
       const { options } = await prepare('invitation');
       options.locale = locale;
       const data = {
@@ -283,7 +311,7 @@ it('renders custom CC variables without login or unsubscribe credentials', async
     html: '<p>{{reporter.loginUrl}} {{reporter.unsubscribeUrl}} {{report.portalUrl}} {{message}}</p>{{messageFiles}}',
   });
   await emailService.sendReporterMessageCcEmail('staff@example.com', {
-    report: (await reportsRepo.findById('report'))!,
+    report: await loadReport(),
     projectName: 'Project',
     appName: 'BugPin',
     appUrl: portalOrigin,
@@ -344,7 +372,7 @@ it('requires a valid purpose-bound signed token for unsubscribe and never mutate
 });
 
 it('delivers the staff copy when reporter delivery is suppressed or correspondence cannot be prepared', async () => {
-  const report = (await reportsRepo.findById('report'))!;
+  const report = await loadReport();
   reporterSuppressionsRepo.insert('bob@example.com', 'unsubscribe');
   await notificationsService.notifyReporterMessage(report, '', 'staff', true, [
     { filename: 'screen.png' },
@@ -372,7 +400,7 @@ it('silently skips suspended claimable correspondents while honoring the staff-c
     new Date().toISOString()
   );
   const warnings = spyOn(logger, 'warn').mockImplementation(() => {});
-  const report = (await reportsRepo.findById('report'))!;
+  const report = await loadReport();
   await notificationsService.notifyReporterMessage(report, 'Reply', 'staff', false);
   expect(sent).toHaveLength(0);
   await notificationsService.notifyReporterMessage(report, '', 'staff', true, [
@@ -386,7 +414,7 @@ it('silently skips suspended claimable correspondents while honoring the staff-c
 });
 
 it('chains one-click unsubscribe to a suppressed update and continued login delivery', async () => {
-  const report = (await reportsRepo.findById('report'))!;
+  const report = await loadReport();
   await notificationsService.notifyReporterStatusChange(report, 'open', 'in_progress');
   const url = sent[0].headers!['List-Unsubscribe'].slice(1, -1);
   const response = await createPortalTestApp().request(url, {
@@ -404,7 +432,7 @@ it('chains one-click unsubscribe to a suppressed update and continued login deli
 });
 
 for (const source of ['confirmation', 'invitation'] as const) {
-  it(`resends an expired ${source} in the page locale without an account, then honors the account locale`, async () => {
+  it(`resends an expired ${source} in the submission locale without an account, then honors the account locale`, async () => {
     const token = Result.unwrap(
       reporterAuthService.mintLoginToken('bob@example.com', source, 'report')
     );
@@ -414,7 +442,7 @@ for (const source of ['confirmation', 'invitation'] as const) {
     );
     await reporterAuthService.resend(token.secret, 'ja');
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(sent[0].subject).toBe(reporterCopy.ja.login);
+    expect(sent[0].subject).toBe(reporterCopy.de.login);
     await reporterAuthService.resend(token.secret);
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(sent[1].subject).toBe(reporterCopy.de.login);
@@ -449,7 +477,7 @@ for (const locale of SUPPORTED_LOCALES) {
 }
 
 it('uses the canonical project portal URL for correspondence', async () => {
-  const report = (await reportsRepo.findById('report'))!;
+  const report = await loadReport();
   const project = (await projectsRepo.findById('project'))!;
   const options = reporterCorrespondenceService.staffCopyOptions(
     report,

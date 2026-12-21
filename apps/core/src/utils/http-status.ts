@@ -6,12 +6,15 @@ export function errorStatus(
   if (
     [
       'REPORT_CLOSED',
+      'ALREADY_PROMOTED',
       'CONFIRMATION_REQUIRED',
       'PORTAL_PREREQUISITES_MISSING',
       'WORKFLOW_ITEM_IN_USE',
       'WORKFLOW_NOT_CUSTOM',
       'PRIORITY_ITEM_IN_USE',
       'CHANNEL_ITEM_IN_USE',
+      'CATEGORY_ITEM_IN_USE',
+      'WIDGET_PROFILE_INCOMPATIBLE',
     ].includes(code)
   )
     return 409;

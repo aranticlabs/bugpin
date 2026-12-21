@@ -1,7 +1,13 @@
+import { isRetiredWidgetSetting } from '../utils/retired-widget-settings.js';
+import { uploadLimitsSchema } from '../utils/upload-limits.js';
+import { SUPPORTED_LOCALES } from '@shared/types';
 import { projectsRepo, type CreateProjectData } from '../database/repositories/projects.repo.js';
 import { reportsRepo } from '../database/repositories/reports.repo.js';
 import { integrationsRepo } from '../database/repositories/integrations.repo.js';
 import { webhooksRepo } from '../database/repositories/webhooks.repo.js';
+import { categoriesService } from './categories.service.js';
+import { widgetProfilesService, type ProfileResult } from './widget-profiles.service.js';
+import { generateId } from '../utils/id.js';
 import { usersService } from './users.service.js';
 import { reporterPortalSettingsService } from './reporter-portal-settings.service.js';
 import { realtimeService } from './realtime.service.js';
@@ -24,13 +30,26 @@ const API_KEY_PREFIX_LENGTH = 12;
 
 export interface CreateProjectInput {
   name: string;
-  settings?: ProjectSettings;
+  settings?: ProjectSettingsUpdate;
 }
 
 export interface UpdateProjectInput {
   name?: string;
   settings?: ProjectSettingsUpdate;
   isActive?: boolean;
+}
+
+function validateOverrides(settings: ProjectSettingsUpdate): Result<void> {
+  if (Object.keys(settings).some(isRetiredWidgetSetting))
+    return Result.fail('Use a widget profile for widget settings.', 'VALIDATION_ERROR');
+  if (settings.uploadLimits != null && !uploadLimitsSchema.safeParse(settings.uploadLimits).success)
+    return Result.fail('Invalid upload limits', 'VALIDATION_ERROR');
+  if (
+    settings.correspondenceLanguage != null &&
+    !SUPPORTED_LOCALES.includes(settings.correspondenceLanguage)
+  )
+    return Result.fail('Invalid correspondence language', 'VALIDATION_ERROR');
+  return Result.ok(undefined);
 }
 
 function copyOverride<K extends keyof ProjectSettings>(
@@ -57,33 +76,61 @@ export const projectsService = {
   /**
    * Create a new project
    */
-  async create(input: CreateProjectInput): Promise<Result<Project>> {
-    // Validate name
-    if (!input.name || input.name.trim().length < 2) {
-      return Result.fail('Project name must be at least 2 characters', 'INVALID_NAME');
-    }
+  create(input: CreateProjectInput): Promise<ProfileResult<Project>> {
+    return runSettingsWrite(async () => {
+      // Validate name
+      if (!input.name || input.name.trim().length < 2) {
+        return Result.fail('Project name must be at least 2 characters', 'INVALID_NAME');
+      }
 
-    if (input.name.length > 100) {
-      return Result.fail('Project name must be at most 100 characters', 'INVALID_NAME');
-    }
+      if (input.name.length > 100) {
+        return Result.fail('Project name must be at most 100 characters', 'INVALID_NAME');
+      }
 
-    const projectData: CreateProjectData = {
-      name: input.name.trim(),
-      settings: input.settings ?? {},
-    };
-    const portalSettings = await reporterPortalSettingsService.validate(projectData.settings ?? {});
-    if (!portalSettings.success) return portalSettings;
+      const valid = validateOverrides(input.settings ?? {});
+      if (!valid.success) return valid;
+      const projectData: CreateProjectData = {
+        name: input.name.trim(),
+        settings: withoutClearedOverrides(input.settings ?? {}),
+      };
+      const portalSettings = await reporterPortalSettingsService.validate(
+        projectData.settings ?? {}
+      );
+      if (!portalSettings.success) return portalSettings;
 
-    let project: Project;
-    try {
-      project = await projectsRepo.create(projectData);
-    } catch (error) {
-      if (error instanceof ProjectLicenseError) return Result.fail(error.message, error.code);
-      throw error;
-    }
+      if (projectData.settings?.archivedCategories) {
+        return Result.fail(
+          'Cannot create a project with archived categories.',
+          'INVALID_CATEGORIES'
+        );
+      }
+      const global = await categoriesService.getGlobal();
+      const projectRef = { id: generateId('proj'), name: projectData.name, widgetProfileId: null };
+      if (projectData.settings?.categories) {
+        const catalog = categoriesService.validateUpdate(global, projectData.settings.categories, {
+          project: projectRef,
+          global,
+        });
+        if (!catalog.success) return catalog;
+        projectData.settings.categories = catalog.value;
+      } else {
+        const compatible = widgetProfilesService.validateProjectCatalog(projectRef, global);
+        if (!compatible.success) return compatible;
+      }
 
-    logger.info('Project created', { projectId: project.id, name: project.name });
-    return Result.ok(project);
+      let project: Project;
+      try {
+        project = await projectsRepo.create(projectData, projectRef.id);
+      } catch (error) {
+        if (error instanceof ProjectLicenseError) return Result.fail(error.message, error.code);
+        throw error;
+      }
+
+      if (project.settings.categories)
+        realtimeService.publish('categories.updated', { projectId: project.id });
+      logger.info('Project created', { projectId: project.id, name: project.name });
+      return Result.ok(project);
+    });
   },
 
   /**
@@ -190,6 +237,10 @@ export const projectsService = {
     }
 
     if (input.settings !== undefined) {
+      if ('categories' in input.settings || 'archivedCategories' in input.settings)
+        return Result.fail('Use the project categories endpoint.', 'INVALID_CATEGORIES');
+      const valid = validateOverrides(input.settings);
+      if (!valid.success) return valid;
       const nextSettings = withoutClearedOverrides({ ...existing.settings, ...input.settings });
       if (input.settings.reporterPortal !== undefined) {
         const portalSettings = await reporterPortalSettingsService.validate(
@@ -228,21 +279,47 @@ export const projectsService = {
   /**
    * Delete a project (soft delete)
    */
-  async delete(id: string): Promise<Result<void>> {
-    const existing = await projectsRepo.findById(id);
+  delete(id: string): Promise<Result<void>> {
+    return runSettingsWrite(async () => {
+      const existing = await projectsRepo.findById(id);
 
-    if (!existing) {
-      return Result.fail('Project not found', 'NOT_FOUND');
-    }
+      if (!existing) {
+        return Result.fail('Project not found', 'NOT_FOUND');
+      }
 
-    // Note: Associated reports and files will be kept (soft delete)
-    // They can be cleaned up later if needed
+      // Note: Associated reports and files will be kept (soft delete)
+      // They can be cleaned up later if needed
 
-    await projectsRepo.delete(id);
-    realtimeService.invalidatePortalAccess({ projectId: id });
+      await projectsRepo.delete(id);
+      realtimeService.invalidatePortalAccess({ projectId: id });
+      if (existing.settings.categories || existing.settings.archivedCategories) {
+        realtimeService.publish('categories.updated', { projectId: id });
+      }
 
-    logger.info('Project deleted', { projectId: id });
-    return Result.ok(undefined);
+      logger.info('Project deleted', { projectId: id });
+      return Result.ok(undefined);
+    });
+  },
+
+  restore(id: string): Promise<ProfileResult<Project>> {
+    return runSettingsWrite(async () => {
+      const project = projectsRepo.findDeleted(id);
+      if (!project) return Result.fail('Deleted project not found', 'NOT_FOUND');
+      const portal = await reporterPortalSettingsService.validate(project.settings);
+      if (!portal.success) return portal;
+      const valid = categoriesService.validateRestore(project, await categoriesService.getGlobal());
+      if (!valid.success) return valid;
+      try {
+        const restored = projectsRepo.restore(id);
+        if (!restored) return Result.fail('Deleted project not found', 'NOT_FOUND');
+        realtimeService.invalidatePortalAccess({ projectId: id });
+        realtimeService.publish('categories.updated', { projectId: id });
+        return Result.ok(restored);
+      } catch (error) {
+        if (error instanceof ProjectLicenseError) return Result.fail(error.message, error.code);
+        throw error;
+      }
+    });
   },
 
   /**

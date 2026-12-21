@@ -283,7 +283,7 @@ describe('finishing a pass', () => {
     );
     const [item] = dialogProps()?.media as CapturedMedia[];
     expect(item.dataUrl).toBe('data:image/png;base64,YQ==');
-    expect(item.pageMarks?.page.devicePixelRatio).toBe(2);
+    expect(item.pageMarks?.page?.devicePixelRatio).toBe(2);
     // A later bake at submit continues below this ratio.
     expect(item.imagePixelRatio).toBe(0.75);
     const [mark] = item.pageMarks?.marks ?? [];
@@ -737,7 +737,7 @@ describe('WidgetDialog Live annotation tab', () => {
   });
 });
 
-describe('Live annotation from Quick Actions', () => {
+describe('Live annotation from the launcher menu', () => {
   async function selectPass() {
     container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.click();
     await settle();
@@ -746,7 +746,7 @@ describe('Live annotation from Quick Actions', () => {
   }
 
   it('keeps discard confirmation and restores focus, then opens the completed pass on its own tab', async () => {
-    await renderApp({ enableQuickActions: true });
+    await renderApp({ showCaptureItems: true });
     const target = pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy');
     await selectPass();
     expect(bar()).not.toBeNull();
@@ -785,7 +785,7 @@ describe('Live annotation from Quick Actions', () => {
     const load = spyOn(draftStorage, 'load').mockImplementation(unavailable.draftStorage.load);
     const save = spyOn(draftStorage, 'save');
     try {
-      await renderApp({ enableQuickActions: true });
+      await renderApp({ showCaptureItems: true });
       document.dispatchEvent(new window.CustomEvent('bugpin:open'));
       await settle();
       expect(dialogProps()?.formData).toEqual(fields);
@@ -819,7 +819,7 @@ describe('Live annotation from Quick Actions', () => {
     const pending = Promise.withResolvers<null>();
     const read = spyOn(draftStorage, 'load').mockImplementationOnce(() => pending.promise);
     try {
-      await renderApp({ enableQuickActions: true });
+      await renderApp({ showCaptureItems: true });
       await selectPass();
       for (const event of [
         'bugpin:live-annotation',

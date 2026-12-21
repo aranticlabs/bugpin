@@ -9,8 +9,6 @@ import {
 } from '../../utils';
 import { PortalSetup } from '../../../src/pages/settings/PortalSetup';
 import { DataRetention, Settings } from '../../../src/pages/settings/Settings';
-import { Recording } from '../../../src/pages/widget/Recording';
-import { Screenshot } from '../../../src/pages/widget/Screenshot';
 import {
   InvitationSettingsCard,
   NetworkSettingsCard,
@@ -162,6 +160,21 @@ describe('Settings sections', () => {
     );
   });
 
+  it('saves only the correspondence fallback', async () => {
+    const settings = mockSettingsServer({
+      correspondenceLanguage: 'de',
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<Settings />);
+    const language = await screen.findByRole('combobox', { name: 'Correspondence Language' });
+    expect(language).toHaveTextContent('Deutsch');
+    await user.click(language);
+    expect(screen.queryByRole('option', { name: /auto|inherit/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Français' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(settings.puts).toEqual([{ correspondenceLanguage: 'fr' }]));
+  });
+
   it('submits general settings updates', async () => {
     const user = userEvent.setup();
     const putSpy = vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true } } as unknown);
@@ -237,49 +250,6 @@ describe('Settings sections', () => {
         expect.objectContaining({ updateCheckEnabled: true })
       );
     });
-  });
-
-  it('submits screenshot settings updates', async () => {
-    const user = userEvent.setup();
-    const putSpy = vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true } } as unknown);
-
-    renderWithQueryAndRouter(<Screenshot />);
-
-    await screen.findByLabelText(/maximum screenshot size/i);
-    expect(screen.queryByLabelText(/maximum video upload size/i)).not.toBeInTheDocument();
-
-    const screenCaptureSwitch = screen.getByRole('switch', { name: /use screen capture api/i });
-    await user.click(screenCaptureSwitch);
-
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    await waitFor(() => {
-      expect(putSpy).toHaveBeenCalledWith('/settings', {
-        screenshot: { useScreenCaptureAPI: true },
-      });
-    });
-  });
-
-  it('submits recording settings without touching screenshot settings', async () => {
-    const user = userEvent.setup();
-    const settingsServer = mockSettingsServer();
-
-    renderWithQueryAndRouter(<Recording />);
-
-    const uploadSizeInput = await screen.findByLabelText(/maximum video upload size/i);
-    expect(uploadSizeInput).toHaveAttribute('max', '100');
-    expect(screen.queryByLabelText(/maximum screenshot size/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('switch', { name: /enable screen recording/i }));
-    expect(settingsServer.puts).toHaveLength(0);
-    await user.click(screen.getByRole('switch', { name: /allow microphone recording/i }));
-    await user.click(screen.getByRole('button', { name: /save changes/i }));
-
-    await waitFor(() => expect(settingsServer.puts).toHaveLength(1));
-    expect(settingsServer.puts).toEqual([
-      { screenshot: { enableScreenRecording: true, allowRecordingMicrophone: true } },
-    ]);
-    expect(toast.success).toHaveBeenCalledWith('Recording settings saved successfully');
   });
 
   it('saves network settings on their own', async () => {

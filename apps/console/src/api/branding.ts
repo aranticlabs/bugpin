@@ -18,8 +18,6 @@ export interface BrandingConfig {
   faviconDarkVersion: string;
   // Admin Console button colors
   consoleThemeColors: ThemeColors;
-  // Widget primary theme colors (for modal/popup UI)
-  widgetPrimaryColors: ThemeColors;
 }
 
 export const brandingApi = {
@@ -73,13 +71,6 @@ export const brandingApi = {
    */
   updateConsoleThemeColors: async (colors: Partial<ThemeColors>): Promise<void> => {
     await api.put('/branding/console-theme-colors', colors);
-  },
-
-  /**
-   * Update widget primary theme colors
-   */
-  updateWidgetPrimaryColors: async (colors: Partial<ThemeColors>): Promise<void> => {
-    await api.put('/branding/widget-primary-colors', colors);
   },
 
   /**

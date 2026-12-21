@@ -1,6 +1,7 @@
 import { dataUrlToBlob, getExtensionFromDataUrl } from '../lib/data-url.js';
 import {
   PAGE_MARK_LIMITS,
+  withoutPageContext,
   type SubmittedCanvasAnnotation,
   type SubmittedPageMarkGroup,
   type SubmittedReportAnnotations,
@@ -19,19 +20,25 @@ export type MediaItem = MediaData &
     pageMarks?: Pick<SubmittedPageMarkGroup, 'page' | 'marks'>;
     /** The pixel ratio of a Live annotation pass image, for reducing it further. Not submitted. */
     imagePixelRatio?: number;
+    baked?: boolean;
     source?: 'recording';
   };
 
 export interface SubmitFormDataInput {
   submissionId?: string;
-  title: string;
+  categoryId?: string;
+  expectedDestination?: 'reports' | 'feedback';
+  rating?: number;
+  invitationId?: string;
+  invitationQuestion?: string;
+  title?: string;
   description?: string;
-  priority: string;
+  priority?: string;
   reporterEmail?: string;
   reporterName?: string;
   locale?: string;
   media?: MediaItem[];
-  metadata: object;
+  metadata?: object;
 }
 
 export const MAX_SUBMIT_FORM_BYTES = 256 * 1024 * 1024;
@@ -115,7 +122,27 @@ export function buildReportAnnotations(
   return annotations;
 }
 
+export function privateMedia<T extends MediaItem>(items: T[]): T[] {
+  return items.map((item) => {
+    const copy = { ...item };
+    delete copy.imagePixelRatio;
+    if (item.pageMarks) copy.pageMarks = withoutPageContext(item.pageMarks);
+    return copy;
+  });
+}
+
+export function sanitizeSubmission<T extends SubmitFormDataInput>(input: T, force = false): T {
+  if (
+    !force &&
+    input.expectedDestination !== 'feedback' &&
+    (!input.categoryId || input.expectedDestination === 'reports')
+  )
+    return input;
+  return { ...input, metadata: undefined, media: input.media && privateMedia(input.media) };
+}
+
 export function buildSubmitFormData(input: SubmitFormDataInput): BuiltSubmitFormData {
+  input = sanitizeSubmission(input);
   const formData = new FormData();
   const media = input.media ?? [];
   const filenames = media.map((item, index) => {
@@ -132,6 +159,11 @@ export function buildSubmitFormData(input: SubmitFormDataInput): BuiltSubmitForm
   });
   const data = JSON.stringify({
     submissionId: input.submissionId,
+    categoryId: input.categoryId,
+    expectedDestination: input.expectedDestination,
+    rating: input.rating,
+    invitationId: input.invitationId,
+    invitationQuestion: input.invitationQuestion,
     title: input.title,
     description: input.description,
     priority: input.priority,

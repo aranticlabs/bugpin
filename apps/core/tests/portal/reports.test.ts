@@ -338,7 +338,7 @@ it('lists only enabled owned projects with upload limits and submission availabi
   await projectsRepo.update(projectId, {
     settings: {
       reporterPortal: { enabled: true, allowNewReports: true },
-      screenshot: { maxImageUploadSizeMb: 3, maxVideoUploadSizeMb: 7 },
+      uploadLimits: { maxImageUploadSizeMb: 3, maxVideoUploadSizeMb: 7 },
     },
   });
   const response = await request('/projects');
@@ -347,6 +347,8 @@ it('lists only enabled owned projects with upload limits and submission availabi
   expect(body.projects[0]).toEqual({
     id: projectId,
     name: 'Owned project',
+    categories: [expect.objectContaining({ id: 'bug-report', public: true })],
+    priorities: expect.arrayContaining([{ id: 'high', label: 'High' }]),
     allowNewReports: true,
     maxImageMb: 3,
     maxVideoMb: 7,
@@ -354,8 +356,8 @@ it('lists only enabled owned projects with upload limits and submission availabi
   const settings = await settingsCacheService.getAll();
   expect(body.projects[1]).toMatchObject({
     allowNewReports: false,
-    maxImageMb: settings.screenshot.maxImageUploadSizeMb,
-    maxVideoMb: settings.screenshot.maxVideoUploadSizeMb,
+    maxImageMb: settings.uploadLimits!.maxImageUploadSizeMb,
+    maxVideoMb: settings.uploadLimits!.maxVideoUploadSizeMb,
   });
 });
 
@@ -502,7 +504,7 @@ it('keeps detail DTOs allowlisted and separates original files from visible mess
     'referrer.example.com',
     'Private user agent',
     'Private console error',
-    '1234',
+    'pageLoadTime',
   ])
     expect(JSON.stringify(result)).not.toContain(secret);
   expect(JSON.stringify(result)).not.toContain(hiddenFile.id);

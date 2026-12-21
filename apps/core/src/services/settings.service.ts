@@ -1,3 +1,4 @@
+import { isRetiredWidgetSetting } from '../utils/retired-widget-settings.js';
 import { hasEEFeature } from '../utils/ee.js';
 import { defaultPortalTeamSignIn, settingsRepo } from '../database/repositories/settings.repo.js';
 import { config } from '../config.js';
@@ -9,8 +10,9 @@ import { emailService } from './email.service.js';
 import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { reporterPortalLimitsSchema } from '../utils/reporter-portal-limits.js';
-import { liveAnnotationSelectorAttributesSchema } from '../utils/live-annotation-settings.js';
-import { PAGE_MARK_LIMITS } from '@shared/types';
+import { uploadLimitsSchema } from '../utils/upload-limits.js';
+import { resolveUploadLimits, type UploadLimits } from '@shared/widget-profiles';
+import { SUPPORTED_LOCALES } from '@shared/types';
 import {
   isValidUrl,
   isValidHexColor,
@@ -19,21 +21,16 @@ import {
 } from '../utils/validators.js';
 import type {
   AppSettings,
-  GlobalWidgetLauncherButtonSettings,
-  GlobalWidgetDialogContentSettings,
-  GlobalScreenshotSettings,
   NotificationDefaultSettings,
   BrandingSettings,
   ConsoleButtonColors,
   ReporterNotificationSettings,
-  ProjectLanguageSettings,
-  ThemeColors,
   PrivacySettings,
-  DiagnosticSettings,
   TwoFactorPolicy,
   WorkflowSettings,
   PrioritySettings,
   ChannelSettings,
+  CategoryCatalog,
 } from '@shared/types';
 import type { PasswordPolicy } from '@shared/password-policy';
 import { portalOperatorsRepo } from '../database/repositories/portal-operators.repo.js';
@@ -41,6 +38,8 @@ import { reporterPortalSettingsService } from './reporter-portal-settings.servic
 import { realtimeService } from './realtime.service.js';
 import { dropInheritedStartEdge, workflowService } from './workflow.service.js';
 import { prioritiesService } from './priorities.service.js';
+import type { ProfileResult } from './widget-profiles.service.js';
+import { categoriesService } from './categories.service.js';
 import { channelsService } from './channels.service.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 
@@ -50,7 +49,8 @@ export interface UpdateSettingsInput {
   // System settings
   invitationExpirationDays?: number;
   reporterNotifications?: Partial<ReporterNotificationSettings>;
-  language?: ProjectLanguageSettings;
+  uploadLimits?: Partial<UploadLimits>;
+  correspondenceLanguage?: AppSettings['correspondenceLanguage'];
   appName?: string;
   appUrl?: string;
   portalBaseUrl?: string;
@@ -68,7 +68,6 @@ export interface UpdateSettingsInput {
   passwordPolicy?: PasswordPolicy;
   // Privacy settings
   privacy?: Partial<PrivacySettings>;
-  diagnostics?: Partial<DiagnosticSettings>;
   // SMTP settings
   smtpEnabled?: boolean;
   smtpConfig?: {
@@ -87,11 +86,6 @@ export interface UpdateSettingsInput {
     secretAccessKey?: string;
     endpoint?: string;
   };
-  // Nested widget settings
-  widgetLauncherButton?: Partial<GlobalWidgetLauncherButtonSettings>;
-  widgetDialog?: Partial<ThemeColors>;
-  widgetDialogContent?: Partial<GlobalWidgetDialogContentSettings>;
-  screenshot?: Partial<GlobalScreenshotSettings>;
   // Notification defaults
   notifications?: Partial<NotificationDefaultSettings>;
   // Branding settings
@@ -104,6 +98,7 @@ export interface UpdateSettingsInput {
   priorities?: Partial<PrioritySettings>;
   // Channel settings
   channels?: Partial<ChannelSettings>;
+  categories?: CategoryCatalog;
 }
 
 export interface TestEmailInput {
@@ -181,13 +176,24 @@ function toClientSettings(settings: AppSettings): AppSettings {
 
 // Service
 
-async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<AppSettings>> {
+async function applySettingsUpdate(
+  input: UpdateSettingsInput
+): Promise<ProfileResult<AppSettings>> {
+  if (Object.keys(input).some(isRetiredWidgetSetting))
+    return Result.fail('Use a widget profile for widget settings.', 'VALIDATION_ERROR');
   if (
     input.reporterPortalLimits !== undefined &&
     !reporterPortalLimitsSchema.safeParse(input.reporterPortalLimits).success
   ) {
     return Result.fail('Invalid reporter portal limits', 'VALIDATION_ERROR');
   }
+  if (input.uploadLimits !== undefined && !uploadLimitsSchema.safeParse(input.uploadLimits).success)
+    return Result.fail('Invalid upload limits', 'VALIDATION_ERROR');
+  if (
+    input.correspondenceLanguage !== undefined &&
+    !SUPPORTED_LOCALES.includes(input.correspondenceLanguage)
+  )
+    return Result.fail('Invalid correspondence language', 'VALIDATION_ERROR');
   // Validate appName if provided
   if (input.appName !== undefined) {
     if (input.appName.trim().length < 1) {
@@ -210,66 +216,6 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
     if (input.retentionDays < 0 || input.retentionDays > 3650) {
       return Result.fail('Retention days must be between 0 and 3650', 'INVALID_RETENTION');
     }
-  }
-
-  // Validate screenshot settings if provided
-  if (input.screenshot?.maxScreenshotSize !== undefined) {
-    if (input.screenshot.maxScreenshotSize < 1 || input.screenshot.maxScreenshotSize > 50) {
-      return Result.fail(
-        'Max screenshot size must be between 1 and 50 MB',
-        'INVALID_SCREENSHOT_SIZE'
-      );
-    }
-  }
-
-  if (input.screenshot?.maxImageUploadSizeMb !== undefined) {
-    if (input.screenshot.maxImageUploadSizeMb < 1 || input.screenshot.maxImageUploadSizeMb > 50) {
-      return Result.fail('Max upload size must be between 1 and 50 MB', 'INVALID_UPLOAD_SIZE');
-    }
-  }
-
-  if (input.screenshot?.maxVideoUploadSizeMb !== undefined) {
-    if (input.screenshot.maxVideoUploadSizeMb < 1 || input.screenshot.maxVideoUploadSizeMb > 100) {
-      return Result.fail(
-        'Max video upload size must be between 1 and 100 MB',
-        'INVALID_VIDEO_UPLOAD_SIZE'
-      );
-    }
-  }
-
-  if (input.screenshot?.maxVideoUploadMbPerDay !== undefined) {
-    if (
-      input.screenshot.maxVideoUploadMbPerDay < 0 ||
-      input.screenshot.maxVideoUploadMbPerDay > 1048576
-    ) {
-      return Result.fail(
-        'Daily video upload limit must be between 0 and 1048576 MB',
-        'INVALID_VIDEO_UPLOAD_QUOTA'
-      );
-    }
-  }
-
-  if (input.screenshot?.maxRecordingDurationSeconds !== undefined) {
-    if (
-      input.screenshot.maxRecordingDurationSeconds < 10 ||
-      input.screenshot.maxRecordingDurationSeconds > 600
-    ) {
-      return Result.fail(
-        'Max recording duration must be between 10 and 600 seconds',
-        'INVALID_RECORDING_DURATION'
-      );
-    }
-  }
-
-  const selectorAttributes = input.screenshot?.liveAnnotationSelectorAttributes;
-  if (
-    selectorAttributes !== undefined &&
-    !liveAnnotationSelectorAttributesSchema.safeParse(selectorAttributes).success
-  ) {
-    return Result.fail(
-      `Live annotation accepts up to ${PAGE_MARK_LIMITS.maxSelectorAttributes} data-* attribute names, each up to ${PAGE_MARK_LIMITS.maxAttributeNameLength} characters`,
-      'INVALID_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES'
-    );
   }
 
   // Validate rateLimitPerMinute if provided
@@ -410,7 +356,10 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
   // System settings
   if (input.invitationExpirationDays !== undefined)
     updates.invitationExpirationDays = input.invitationExpirationDays;
-  if (input.language !== undefined) updates.language = input.language;
+  if (input.uploadLimits !== undefined)
+    updates.uploadLimits = resolveUploadLimits(current.uploadLimits, input.uploadLimits);
+  if (input.correspondenceLanguage !== undefined)
+    updates.correspondenceLanguage = input.correspondenceLanguage;
   if (input.appName !== undefined) updates.appName = input.appName.trim();
   if (input.appUrl !== undefined) updates.appUrl = input.appUrl.trim();
   if (input.portalBaseUrl !== undefined) updates.portalBaseUrl = portalBaseUrl;
@@ -447,27 +396,11 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
 
   // Nested settings: a partial payload only changes the fields it contains
   if (input.privacy !== undefined) updates.privacy = mergeDefined(current.privacy, input.privacy);
-  if (input.diagnostics !== undefined)
-    updates.diagnostics = mergeDefined(current.diagnostics, input.diagnostics);
   if (input.reporterNotifications !== undefined)
     updates.reporterNotifications = mergeDefined(
       current.reporterNotifications,
       input.reporterNotifications
     );
-  if (input.widgetLauncherButton !== undefined)
-    updates.widgetLauncherButton = mergeDefined(
-      current.widgetLauncherButton,
-      input.widgetLauncherButton
-    );
-  if (input.widgetDialogContent !== undefined)
-    updates.widgetDialogContent = mergeDefined(
-      current.widgetDialogContent,
-      input.widgetDialogContent
-    );
-  if (input.widgetDialog !== undefined)
-    updates.widgetDialog = mergeDefined(current.widgetDialog, input.widgetDialog);
-  if (input.screenshot !== undefined)
-    updates.screenshot = mergeDefined(current.screenshot, input.screenshot);
   if (input.notifications !== undefined)
     updates.notifications = mergeDefined(current.notifications, input.notifications);
   if (input.branding !== undefined)
@@ -507,6 +440,11 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
   if (input.s3Enabled !== undefined) updates.s3Enabled = input.s3Enabled;
   if (input.s3Config !== undefined) updates.s3Config = s3Config;
 
+  if (input.categories !== undefined) {
+    const valid = categoriesService.validateUpdate(current.categories, input.categories);
+    if (!valid.success) return valid;
+    updates.categories = valid.value;
+  }
   const settings = await settingsRepo.updateAll(updates);
 
   // Invalidate settings cache to force reload on next access
@@ -522,6 +460,7 @@ async function applySettingsUpdate(input: UpdateSettingsInput): Promise<Result<A
 
   if (updates.workflow) realtimeService.publish('workflow.updated', {});
   if (updates.priorities) realtimeService.publish('priorities.updated', {});
+  if (updates.categories) realtimeService.publish('categories.updated', {});
   if (updates.channels) realtimeService.publish('channels.updated', {});
 
   logger.info('Settings updated', { updates: Object.keys(updates) });
@@ -559,7 +498,7 @@ export const settingsService = {
   /**
    * Update application settings
    */
-  async update(input: UpdateSettingsInput): Promise<Result<AppSettings>> {
+  async update(input: UpdateSettingsInput): Promise<ProfileResult<AppSettings>> {
     return runSettingsWrite(() => applySettingsUpdate(input));
   },
 

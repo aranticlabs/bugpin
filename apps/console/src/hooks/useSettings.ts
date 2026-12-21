@@ -11,7 +11,7 @@ const settingsKeys = {
 };
 
 // Saved whole by the server, so a save always sends the complete object.
-type WholeSettingsKeys = 'passwordPolicy' | 'language' | 'workflow' | 'priorities' | 'channels';
+type WholeSettingsKeys = 'passwordPolicy' | 'workflow' | 'priorities' | 'channels' | 'categories';
 
 /** PUT /settings body: the server merges nested objects, so nested fields may be partial. */
 export type SettingsUpdate = {
@@ -55,6 +55,7 @@ export function useUpdateSettings({
       void queryClient.invalidateQueries({ queryKey: ['settings', 'workflow'] });
       void queryClient.invalidateQueries({ queryKey: ['settings', 'priorities'] });
       void queryClient.invalidateQueries({ queryKey: ['settings', 'channels'] });
+      void queryClient.invalidateQueries({ queryKey: ['settings', 'categories'] });
       // The portal requirements depend on the instance's addresses and email setup.
       void queryClient.invalidateQueries({ queryKey: ['settings', 'reporter-portal'] });
       queryClient.invalidateQueries({ queryKey: ['password-policy'] });

@@ -1,7 +1,41 @@
 import { FunctionComponent, JSX } from 'preact';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'preact/hooks';
-import { WidgetConfig } from '../config.js';
-import { WidgetLauncherButton } from './WidgetLauncherButton.js';
+import { categoryFormText } from '@shared/category-form-text';
+import {
+  availableCaptureItems,
+  isCompactRating,
+  launcherFormDisplay,
+  launcherSide,
+  type LauncherCaptureItem,
+} from '@shared/launcher-forms';
+import type { WidgetPurpose } from '@shared/widget-profiles';
+import { useLocale } from '../hooks/use-locale';
+import { isRating } from '@shared/ratings';
+import type { CategoryItem } from '@shared/categories';
+import { useInvitations } from '../hooks/use-invitations';
+import { InvitationCard } from './InvitationCard';
+import { CategoryChooser } from './CategoryChooser';
+import {
+  categoryInput,
+  completed,
+  submissionSuccess,
+  configureDiagnostics,
+  privateMedia,
+  publicForms,
+  type Entry,
+} from '../lib/category-form';
+import {
+  saveRecovery,
+  nextRecovery,
+  removeBufferedReport,
+  type PendingReport,
+} from '../storage/report-buffer';
+import { normalizeConfig, purposeConfig, WidgetConfig } from '../config.js';
+import {
+  LauncherMenuIcon,
+  launcherMenuItems,
+  WidgetLauncherButton,
+} from './WidgetLauncherButton.js';
 import { WidgetDialog, FormData, LIVE_ANNOTATION_TAB } from './WidgetDialog.js';
 import { VideoCaptureBar } from './VideoCaptureBar.js';
 import type { CaptureBarPosition } from './CaptureBar.js';
@@ -30,10 +64,10 @@ import { dataUrlToBlob } from '../lib/data-url.js';
 import { loadImageSize } from '../lib/image.js';
 import { captureContext, clearUserActivity } from '../capture/context.js';
 import { isRecordingSupported, type RecordingResult } from '../capture/recorder.js';
-import { submitReport } from '../api/submit.js';
+import { CategoryChangedError, fetchWidgetConfig, submitReport } from '../api/submit.js';
 import { createSubmissionId } from '../api/submit-form.js';
 import { draftStorage } from '../storage/draft-storage.js';
-import { recordingStore } from '../storage/recording-store.js';
+import { getPendingSessionId, recordingStore } from '../storage/recording-store.js';
 import {
   liveAnnotationSession,
   type PersistedLiveAnnotationPass,
@@ -46,10 +80,15 @@ import {
   type ScreenshotCaptureBarDependencies,
 } from '../hooks/use-screenshot-capture-bar.js';
 import { useCaptureShortcut } from '../hooks/use-capture-shortcut.js';
-import { useLocale } from '../hooks/use-locale.js';
-import { getLocale, t } from '../i18n/index.js';
+import { t } from '../i18n/index.js';
 import { cn } from '../lib/utils.js';
 import { PAGE_MARK_LIMITS } from '@shared/page-marks';
+
+interface Intent {
+  purpose?: WidgetPurpose;
+  action: 'open' | 'capture' | LauncherCaptureItem;
+  detail?: Entry;
+}
 
 type WidgetStep =
   'closed' | 'form' | 'annotating' | 'recording' | 'screenshot' | 'marking' | 'success';
@@ -62,7 +101,7 @@ interface LivePassStart {
 }
 
 const BYTES_PER_MB = 1024 * 1024;
-/** Starts a Live annotation pass with the dialog closed (the launcher's quick action, BP-38) */
+/** Starts a Live annotation pass with the dialog closed */
 const START_LIVE_ANNOTATION_EVENT = 'bugpin:live-annotation';
 const RECORDING_ID_PREFIX = 'recording-';
 const MAX_RECOVERIES_PER_RUN = 5;
@@ -151,45 +190,26 @@ function getInitialFormData(config: WidgetConfig): FormData {
 
 // Dialog colors come from the server config; the launcher applies its own colors.
 function dialogThemeVars(config: WidgetConfig, theme: 'light' | 'dark'): JSX.CSSProperties {
-  return theme === 'dark'
-    ? {
-        '--button-color': config.dialogDarkButtonColor,
-        '--button-text-color': config.dialogDarkTextColor,
-        '--button-hover-color': config.dialogDarkButtonHoverColor,
-        '--button-hover-text-color': config.dialogDarkTextHoverColor,
-        '--background': config.dialogDarkBackgroundColor,
-        '--muted': config.dialogDarkSecondaryColor,
-        '--input-background': config.dialogDarkInputColor,
-        '--foreground': config.dialogDarkForegroundColor,
-        '--secondary-button-color': config.dialogDarkSecondaryButtonColor,
-        '--secondary-button-text-color': config.dialogDarkSecondaryButtonTextColor,
-        '--secondary-button-hover-color': config.dialogDarkSecondaryButtonHoverColor,
-        '--secondary-button-hover-text-color': config.dialogDarkSecondaryButtonTextHoverColor,
-        '--tab-bar-color': config.dialogDarkTabBarColor,
-        '--active-tab-color': config.dialogDarkActiveTabColor,
-        '--active-tab-text-color': config.dialogDarkActiveTabTextColor,
-        '--tab-text-color': config.dialogDarkTabTextColor,
-        '--tab-text-hover-color': config.dialogDarkTabTextHoverColor,
-      }
-    : {
-        '--button-color': config.dialogLightButtonColor,
-        '--button-text-color': config.dialogLightTextColor,
-        '--button-hover-color': config.dialogLightButtonHoverColor,
-        '--button-hover-text-color': config.dialogLightTextHoverColor,
-        '--background': config.dialogLightBackgroundColor,
-        '--muted': config.dialogLightSecondaryColor,
-        '--input-background': config.dialogLightInputColor,
-        '--foreground': config.dialogLightForegroundColor,
-        '--secondary-button-color': config.dialogLightSecondaryButtonColor,
-        '--secondary-button-text-color': config.dialogLightSecondaryButtonTextColor,
-        '--secondary-button-hover-color': config.dialogLightSecondaryButtonHoverColor,
-        '--secondary-button-hover-text-color': config.dialogLightSecondaryButtonTextHoverColor,
-        '--tab-bar-color': config.dialogLightTabBarColor,
-        '--active-tab-color': config.dialogLightActiveTabColor,
-        '--active-tab-text-color': config.dialogLightActiveTabTextColor,
-        '--tab-text-color': config.dialogLightTabTextColor,
-        '--tab-text-hover-color': config.dialogLightTabTextHoverColor,
-      };
+  const prefix = theme === 'dark' ? 'Dark' : 'Light';
+  return {
+    '--button-color': config[`dialog${prefix}ButtonColor`],
+    '--button-text-color': config[`dialog${prefix}TextColor`],
+    '--button-hover-color': config[`dialog${prefix}ButtonHoverColor`],
+    '--button-hover-text-color': config[`dialog${prefix}TextHoverColor`],
+    '--background': config[`dialog${prefix}BackgroundColor`],
+    '--muted': config[`dialog${prefix}SecondaryColor`],
+    '--input-background': config[`dialog${prefix}InputColor`],
+    '--foreground': config[`dialog${prefix}ForegroundColor`],
+    '--secondary-button-color': config[`dialog${prefix}SecondaryButtonColor`],
+    '--secondary-button-text-color': config[`dialog${prefix}SecondaryButtonTextColor`],
+    '--secondary-button-hover-color': config[`dialog${prefix}SecondaryButtonHoverColor`],
+    '--secondary-button-hover-text-color': config[`dialog${prefix}SecondaryButtonTextHoverColor`],
+    '--tab-bar-color': config[`dialog${prefix}TabBarColor`],
+    '--active-tab-color': config[`dialog${prefix}ActiveTabColor`],
+    '--active-tab-text-color': config[`dialog${prefix}ActiveTabTextColor`],
+    '--tab-text-color': config[`dialog${prefix}TabTextColor`],
+    '--tab-text-hover-color': config[`dialog${prefix}TabTextHoverColor`],
+  };
 }
 
 type AppDependencies = {
@@ -213,7 +233,47 @@ interface AppProps {
   deps?: Partial<AppDependencies>;
 }
 
-export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
+export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }) => {
+  const [refreshed, setRefreshed] = useState<WidgetConfig>();
+  const root = refreshed ?? initialConfig;
+  const { profile } = root;
+  const reports = useMemo(() => purposeConfig(root, 'reports'), [root]);
+  const feedback = useMemo(() => purposeConfig(root, 'feedback'), [root]);
+  const dual = !!(profile?.reports && profile.feedback);
+  const mobileLauncher = profile && 'mobileLauncher' in profile && profile.mobileLauncher;
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 768);
+  useLayoutEffect(() => {
+    if (!mobileLauncher) return;
+    const resize = () => setNarrow(window.innerWidth < 768);
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [mobileLauncher]);
+  const mobile = narrow && mobileLauncher;
+  const combined = !!(profile?.combinedLauncher || mobile);
+  const [intent, setIntent, intentRef] = useImmediateState<Intent | null>(null);
+  const [purpose, setPurpose] = useState<WidgetPurpose>();
+  const [menu, setMenu] = useState<WidgetPurpose>();
+  useLayoutEffect(() => setMenu(undefined), [combined]);
+  const single = dual || !profile ? undefined : profile.reports ? 'reports' : 'feedback';
+  const config = (purpose ?? menu ?? single) === 'feedback' ? feedback : reports;
+  const storageKey = profile ? JSON.stringify([root.apiKey, config.purpose]) : root.apiKey;
+  // A form picked from the drawer menu replaces the menu in the same drawer, so it doesn't slide in again.
+  const drawerHandoff = useRef(false);
+  const locale = useLocale();
+  const suspended = useRef(false);
+  const setDiagnosticsPurpose = useCallback(
+    (target?: WidgetPurpose) => {
+      if (target === 'feedback') {
+        suspended.current = configureDiagnostics(root, target) || !!profile || suspended.current;
+      } else if (suspended.current) {
+        suspended.current = false;
+        configureDiagnostics(root);
+      }
+    },
+    [root]
+  );
+  const [changed, setChanged] = useState(false);
   const WidgetDialogComponent = deps?.WidgetDialog ?? WidgetDialog;
   const AnnotationCanvasComponent = deps?.AnnotationCanvas ?? AnnotationCanvas;
   const captureScreenshotFn = deps?.captureScreenshot ?? captureScreenshot;
@@ -225,18 +285,24 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const recordingStoreFn = deps?.recordingStore ?? recordingStore;
   const navigateFn = deps?.navigate ?? followLink;
   const composeMarksFn = deps?.composeMarks ?? composeMarks;
-  useLocale();
-  const effectiveTheme = useEffectiveTheme(config.theme);
+
   const [step, setStep, stepRef] = useImmediateState<WidgetStep>('closed');
   const [launcherKey, setLauncherKey] = useState(0);
   const launcherRef = useRef<HTMLButtonElement>(null);
+  const secondRef = useRef<HTMLButtonElement>(null);
+  const initiator = useRef<typeof launcherRef>();
   const fromLauncher = useRef(false);
   const [pending, setPending, pendingRef] = useImmediateState<ConsentMode | AbortController | null>(
     null
   );
   const consentMode = typeof pending === 'string' ? pending : null;
+  const [submittedMessage, setSubmittedMessage] = useState<string>();
   const [submittedWithEmail, setSubmittedWithEmail] = useState(false);
   const [isSubmitting, setIsSubmitting, isSubmittingRef] = useImmediateState(false);
+  const [inline, setInline, inlineRef] = useImmediateState(false);
+  const [manualRating, setManualRating, manualRatingRef] = useImmediateState<
+    CategoryItem | undefined
+  >(undefined);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isCapturing, setIsCapturing, isCapturingRef] = useImmediateState(false);
   const [media, setMedia, mediaRef] = useImmediateState<CapturedMedia[]>([]);
@@ -248,6 +314,15 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const resultTab = useRef<string | null>(null);
   const [livePass, setLivePass] = useState<LivePassStart | null>(null);
   const [formData, setFormData, formDataRef] = useImmediateState(() => getInitialFormData(config));
+  const categories = useMemo(() => publicForms(config), [config]);
+  const captureCategories = useMemo(() => publicForms(config, true), [config]);
+  const [choosing, setChoosing, choosingRef] = useImmediateState<CategoryItem[] | null>(null);
+  const [rejected, setRejected, rejectedRef] = useImmediateState<PendingReport | undefined>(
+    undefined
+  );
+  const selected = categories?.find((c) => c.id === formData.categoryId);
+  const draftKey = useRef(storageKey);
+  const entry = useRef<Entry>();
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [reduceImageSize, setReduceImageSize] = useState(false);
   const [oversizedCapture, setOversizedCapture] = useState<{
@@ -272,31 +347,78 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     [config.enableScreenRecording, isRecordingSupportedFn]
   );
 
-  const canStartCapture = useCallback(() => {
+  const selectCategory = useCallback(
+    (category: CategoryItem) => {
+      setDiagnosticsPurpose(category.destination);
+      const previous = formDataRef.current;
+      const same = previous.categoryId === category.id;
+      setFormData({
+        ...previous,
+        categoryId: category.id,
+        expectedDestination: category.destination,
+        invitation: same ? previous.invitation : undefined,
+      });
+      if (!category.diagnostics) setMedia(privateMedia(mediaRef.current));
+      setChoosing(null);
+      setChanged(false);
+    },
+    [setDiagnosticsPurpose]
+  );
+
+  const canStartCapture = useCallback((sendingRating = false) => {
     const current = stepRef.current;
     return (
       (current === 'closed' || current === 'form') &&
       !pendingRef.current &&
+      !inlineRef.current &&
+      (!manualRatingRef.current || sendingRating) &&
       !isCapturingRef.current &&
       !isSubmittingRef.current
     );
   }, []);
 
-  const showCapture = useCallback((tab: string) => {
-    fromLauncher.current = false;
-    resultTab.current = tab;
-    setHasPendingRecording(false);
-    setActiveTab(tab);
-    setStep('form');
-  }, []);
+  const allowCapture = useCallback(() => {
+    if (stepRef.current === 'closed') return captureCategories?.length !== 0;
+    return (
+      !choosingRef.current &&
+      (!categories || captureCategories?.some((c) => c.id === formDataRef.current.categoryId))
+    );
+  }, [categories, captureCategories]);
+
+  const showCapture = useCallback(
+    (tab: string) => {
+      if (captureCategories && (fromLauncher.current || stepRef.current === 'closed')) {
+        entry.current = {};
+        if (
+          captureCategories.length === 1 &&
+          (!formDataRef.current.categoryId ||
+            (formDataRef.current.categoryId === captureCategories[0].id &&
+              formDataRef.current.expectedDestination === captureCategories[0].destination))
+        )
+          selectCategory(captureCategories[0]);
+        else setChoosing(captureCategories);
+      }
+      fromLauncher.current = false;
+      resultTab.current = tab;
+      setHasPendingRecording(false);
+      setActiveTab(tab);
+      setStep('form');
+    },
+    [captureCategories, selectCategory]
+  );
 
   const cancelCapture = useCallback(() => {
     setStep(fromLauncher.current ? 'closed' : 'form');
   }, []);
 
   useLayoutEffect(() => {
+    if (step !== 'form') drawerHandoff.current = false;
+  }, [step]);
+
+  useLayoutEffect(() => {
     if (pending) return;
-    if (step === 'closed' && fromLauncher.current) launcherRef.current?.focus();
+    if (step === 'closed' && fromLauncher.current)
+      (initiator.current?.current ?? launcherRef.current)?.focus();
     if (step === 'closed' || step === 'form') fromLauncher.current = false;
   }, [step, pending]);
 
@@ -348,7 +470,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   };
 
   const recording = useScreenRecording({
-    apiKey: config.apiKey,
+    apiKey: storageKey,
     ownerEmail: config.reporterEmail,
     maxDurationMs: config.maxRecordingDurationSeconds * 1000,
     maxVideoSize: config.maxVideoUploadSize,
@@ -382,18 +504,70 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const recovery = useRef<Promise<void> | null>(null);
   const unreadMedia = useRef(false);
 
+  const draftMedia = useCallback(
+    (items: CapturedMedia[]) => {
+      if (
+        (!categories && !config.configUnavailable) ||
+        (!fromLauncher.current &&
+          !choosingRef.current &&
+          categories?.some((c) => c.id === formDataRef.current.categoryId && c.diagnostics))
+      )
+        return items;
+      return privateMedia(items);
+    },
+    [categories, config.configUnavailable]
+  );
+
   const saveDraft = useCallback(
     async (tab: string) => {
+      const fields = {
+        ...formDataRef.current,
+        expectedDestination: config.purpose ?? formDataRef.current.expectedDestination,
+        submissionId: submissionIdRef.current ?? formDataRef.current.submissionId,
+      };
+      const rejected = rejectedRef.current;
+      if (rejected) {
+        if (Date.now() >= (rejected.recoverUntil ?? 0)) throw new Error('Recovery expired');
+        const {
+          title,
+          description,
+          reporterEmail,
+          reporterName,
+          priority,
+          categoryId,
+          expectedDestination,
+          rating,
+          invitation,
+        } = fields;
+        await saveRecovery({
+          ...rejected,
+          title,
+          description,
+          reporterEmail,
+          reporterName,
+          priority,
+          categoryId,
+          expectedDestination,
+          rating,
+          invitationId: invitation?.invitationId,
+          invitationQuestion: invitation?.invitationQuestion,
+          media: privateMedia(mediaRef.current).map((item) => ({
+            ...item,
+            baked: item.baked ?? false,
+          })),
+        });
+        return;
+      }
       if (unreadMedia.current) {
         // A text-only save must not delete attachments we couldn't read.
         if (!mediaRef.current.length) {
-          draftStorage.saveForm(config.apiKey, formDataRef.current, tab, config.reporterEmail);
+          draftStorage.saveForm(draftKey.current, fields, tab, config.reporterEmail);
           return;
         }
         // Retry before writing any new media, including a recovered or completed clip.
         const load = draftLoad.current;
         const request = pendingRef.current;
-        const draft = await draftStorage.load(config.apiKey, config.reporterEmail);
+        const draft = await draftStorage.load(draftKey.current, config.reporterEmail);
         if (
           load !== draftLoad.current ||
           (request instanceof AbortController && request.signal.aborted)
@@ -405,14 +579,14 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         unreadMedia.current = false;
       }
       await draftStorage.save(
-        config.apiKey,
-        formDataRef.current,
+        draftKey.current,
+        fields,
         tab,
-        mediaRef.current,
+        draftMedia(mediaRef.current),
         config.reporterEmail
       );
     },
-    [config.apiKey, config.reporterEmail]
+    [config.apiKey, config.reporterEmail, draftMedia]
   );
 
   // Share one load between recovery, the form and captures made with the dialog closed.
@@ -422,18 +596,78 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     const load = expiry.current
       .then(async () => {
         if (load !== draftLoad.current) return;
-        const draft = await draftStorage.load(config.apiKey, config.reporterEmail);
-        if (load !== draftLoad.current || !draft) return;
+        const requested = entry.current;
+        const suffix = requested?.category ? ':' + requested.category : '';
+        draftKey.current = storageKey + suffix;
+        const keys = [storageKey];
+        if (profile && !requested?.invitation) keys.push(config.apiKey);
+        let draft: Awaited<ReturnType<typeof draftStorage.load>> = null;
+        for (const key of keys) {
+          draft = await draftStorage.load(key + suffix, config.reporterEmail);
+          if (load !== draftLoad.current) return;
+          let source = key + suffix;
+          if (!draft && suffix && !requested?.invitation) {
+            draft = await draftStorage.load(key, config.reporterEmail);
+            if (load !== draftLoad.current) return;
+            if (draft?.formData.categoryId !== requested?.category) {
+              draft = null;
+              continue;
+            }
+            source = key;
+          }
+          if (draft) {
+            if (profile && draft.formData.expectedDestination !== config.purpose) return;
+            draftKey.current = source;
+            break;
+          }
+        }
+        if (!draft) return;
+        if (draft.formData.expectedDestination === 'feedback') setDiagnosticsPurpose('feedback');
         unreadMedia.current = !!draft.mediaUnavailable;
         if (draft.mediaUnavailable)
           setToast({ message: t('toast.error.draftLoad'), type: 'error' });
         // The reporter can already be typing when an earlier storage read finishes.
         const fields = { ...withOfferedPriority(draft.formData, config) };
-        for (const key of Object.keys(INITIAL_FORM_DATA) as (keyof FormData)[]) {
-          if (formDataRef.current[key] !== beforeLoad[key]) fields[key] = formDataRef.current[key];
+        if (profile && fields.categoryId && !categories?.some((c) => c.id === fields.categoryId)) {
+          setChoosing(categories ?? []);
+          setChanged(true);
         }
+        if (categories) {
+          const chosen = formDataRef.current;
+          if (requested?.invitation) {
+            fields.invitation = requested.invitation;
+            fields.rating = requested.rating ?? fields.rating;
+          }
+          if (chosen.categoryId && !choosingRef.current) {
+            if (
+              fields.categoryId &&
+              (fields.categoryId !== chosen.categoryId ||
+                fields.expectedDestination !== chosen.expectedDestination)
+            ) {
+              setChoosing(resultTab.current ? (captureCategories ?? categories) : categories);
+            } else {
+              fields.categoryId = chosen.categoryId;
+              fields.expectedDestination = chosen.expectedDestination;
+            }
+          }
+        }
+        submissionIdRef.current = fields.submissionId ?? null;
+        for (const key of Object.keys(INITIAL_FORM_DATA) as (keyof FormData)[]) {
+          if (formDataRef.current[key] !== beforeLoad[key])
+            Object.assign(fields, { [key]: formDataRef.current[key] });
+        }
+        if (formDataRef.current.rating !== beforeLoad.rating)
+          fields.rating = formDataRef.current.rating;
         setFormData(fields);
-        setMedia(mergeDraftMedia(draft.media, mediaRef.current));
+        // Before selection the persisted copy omits context. Keep the current pass in memory.
+        const awaitingChoice =
+          (choosingRef.current || fromLauncher.current || !fields.categoryId) &&
+          captureCategories?.some((item) => item.diagnostics);
+        setMedia(
+          awaitingChoice
+            ? mergeDraftMedia(mediaRef.current, draft.media)
+            : draftMedia(mergeDraftMedia(draft.media, mediaRef.current))
+        );
         setActiveTab(resultTab.current ?? draft.activeTab);
       })
       .catch((error: unknown) => {
@@ -445,12 +679,13 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   }, [config]);
 
   const recoverPendingRecordings = useCallback(() => {
-    if (!recordingEnabled || recovery.current) return recovery.current;
+    if (!recordingEnabled || recovery.current || (profile && !allowCapture()))
+      return recovery.current;
     const run = async () => {
       await expiry.current;
       for (let attempt = 0; attempt < MAX_RECOVERIES_PER_RUN; attempt += 1) {
         if (recovery.current !== task) return;
-        const recovered = await recordingStoreFn.recover(config.apiKey, config.reporterEmail);
+        const recovered = await recordingStoreFn.recover(storageKey, config.reporterEmail);
         if (!recovered || recovery.current !== task) return;
         await restoreDraft();
         if (recovery.current !== task) return;
@@ -476,7 +711,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         setActiveTab(tab);
         if (stepRef.current === 'closed' || fromLauncher.current) setHasPendingRecording(true);
         await saveDraft(tab);
-        await recordingStoreFn.remove(config.apiKey, recovered.sessionId);
+        await recordingStoreFn.remove(storageKey, recovered.sessionId);
         if (!alreadyPresent && recovery.current === task) {
           setToast({ message: t('recording.recovered'), type: 'info' });
         }
@@ -492,39 +727,54 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       });
     recovery.current = task;
     return task;
-  }, [config, recordingEnabled, recordingStoreFn, restoreDraft, saveDraft]);
+  }, [config, recordingEnabled, recordingStoreFn, restoreDraft, saveDraft, allowCapture]);
 
   const resetDraftLoad = useCallback(() => {
     recovery.current = null;
     draftLoad.current = null;
     unreadMedia.current = false;
     resultTab.current = null;
-  }, []);
+    if (profile || rejectedRef.current || (categories && entry.current?.category)) {
+      setOversizedRecording(null);
+      setOversizedCapture(null);
+      setOversizedPass(null);
+      setFormData(getInitialFormData(config));
+      setActiveTab('details');
+      setMedia([]);
+      submissionIdRef.current = null;
+    }
+    entry.current = undefined;
+    draftKey.current = storageKey;
+    setChoosing(null);
+    setRejected(undefined);
+    setChanged(false);
+  }, [config, categories]);
 
   useLayoutEffect(() => {
     expiry.current = Promise.all([
-      draftStorage.expireMedia(config.apiKey),
+      draftStorage.expireMedia(storageKey),
+      profile && draftStorage.expireMedia(root.apiKey),
       recordingStoreFn.expire(),
     ]);
-    void recoverPendingRecordings();
+    if (!profile) void recoverPendingRecordings();
     return () => {
       resetDraftLoad();
       if (pendingRef.current instanceof AbortController) pendingRef.current.abort();
     };
-  }, [config.apiKey, recordingStoreFn, recoverPendingRecordings]);
+  }, [storageKey, config.reporterEmail, recordingStoreFn]);
 
   const forgetStoredRecordings = useCallback(
     (items: CapturedMedia[]) => {
       items.forEach((item) => {
         const sessionId = recordingSessionId(item);
-        if (sessionId) void recordingStoreFn.remove(config.apiKey, sessionId);
+        if (sessionId) void recordingStoreFn.remove(storageKey, sessionId);
       });
     },
-    [config.apiKey, recordingStoreFn]
+    [storageKey, recordingStoreFn]
   );
 
   useEffect(() => {
-    if (step === 'form')
+    if (step === 'form' && !rejectedRef.current)
       void restoreDraft().catch(() => {
         setToast({ message: t('toast.error.draftLoad'), type: 'error' });
       });
@@ -532,15 +782,100 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   // An open during consent or capture preparation would compete with the active request.
   // As with an open bar, the host can close the request first and then open the form.
-  const handleOpenWidget = useCallback(() => {
-    if (stepRef.current !== 'closed' || !canStartCapture()) return;
-    setHasPendingRecording(false);
-    setStep('form');
-    void recoverPendingRecordings();
-  }, [canStartCapture, recoverPendingRecordings]);
+  const handleOpenWidget = useCallback(
+    (detail: Entry = {}, launcherCategory = false) => {
+      const explicit = categories?.find((c) => c.id === detail.category);
+      if (detail.category !== undefined && !explicit) {
+        detail.invalid = true;
+        return;
+      }
+      if (stepRef.current !== 'closed' || !canStartCapture()) return;
+      detail.accepted = true;
+      if (categories) {
+        entry.current = detail;
+        if (draftLoad.current && explicit) draftLoad.current = null;
+        if (explicit) {
+          setFormData({
+            ...getInitialFormData(config),
+            categoryId: explicit.id,
+            invitation: detail.invitation,
+            rating: detail.rating,
+          });
+          setMedia([]);
+          submissionIdRef.current = null;
+          selectCategory(explicit);
+        } else {
+          if (
+            categories.length === 1 &&
+            (!formDataRef.current.categoryId ||
+              (formDataRef.current.categoryId === categories[0].id &&
+                formDataRef.current.expectedDestination === categories[0].destination))
+          )
+            selectCategory(categories[0]);
+          else setChoosing(categories);
+        }
+        if (!explicit || launcherCategory) {
+          void nextRecovery(
+            config.apiKey,
+            config.serverUrl,
+            config.reporterEmail,
+            config.purpose
+          ).then((item) => {
+            if (
+              item &&
+              entry.current === detail &&
+              stepRef.current === 'form' &&
+              !isSubmittingRef.current
+            ) {
+              if (item.expectedDestination === 'feedback') setDiagnosticsPurpose('feedback');
+              setRejected(item);
+              setChoosing(categories);
+            }
+          });
+        }
+      }
+      setHasPendingRecording(false);
+      setStep('form');
+      if (!profile) void recoverPendingRecordings();
+    },
+    [canStartCapture, recoverPendingRecordings, categories, config, selectCategory]
+  );
+
+  const request = useCallback(
+    (action: Intent['action'], destination?: WidgetPurpose, detail?: Entry) => {
+      if (stepRef.current !== 'closed' || intentRef.current || !canStartCapture()) return false;
+      const target = destination ?? single;
+      if (detail) detail.accepted = true;
+      setDiagnosticsPurpose(target);
+      setMenu(undefined);
+      setPurpose(target);
+      setIntent({ action, purpose: target, detail });
+      return true;
+    },
+    [root]
+  );
+  const open = useCallback(
+    (event: Event) => {
+      const detail: Entry = (event as CustomEvent<Entry>).detail ?? {};
+      if (!profile) return handleOpenWidget(detail);
+      const destination = [reports, feedback].find((c) =>
+        publicForms(c)?.some((item) => item.id === detail.category)
+      )?.purpose;
+      if (
+        detail.category !== undefined &&
+        (!destination || (detail.invitation && destination !== 'feedback'))
+      ) {
+        detail.invalid = true;
+        return;
+      }
+      request('open', destination, detail);
+    },
+    [request, handleOpenWidget]
+  );
 
   // Check if there's any content in the form
   const hasContent =
+    formData.rating ||
     formData.title.trim() ||
     formData.description.trim() ||
     formData.reporterEmail.trim() !== (config.reporterEmail ?? '').trim() ||
@@ -579,6 +914,12 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   // Request to close - show confirmation if there's content
   const handleRequestClose = useCallback(() => {
     cancelStart();
+    if (choosingRef.current && rejectedRef.current) {
+      setChoosing(null);
+      setStep('closed');
+      resetDraftLoad();
+      return;
+    }
     if (hasContent) {
       setShowCloseConfirm(true);
     } else {
@@ -622,7 +963,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     setMedia([]);
     setActiveTab('details');
     setFormData(getInitialFormData(config));
-    draftStorage.clear(config.apiKey);
+    draftStorage.clear(draftKey.current);
+    if (rejectedRef.current) void removeBufferedReport(rejectedRef.current.id);
     submissionIdRef.current = null;
     setShowCloseConfirm(false);
     setStep('closed');
@@ -647,7 +989,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         setMedia([]);
         setActiveTab('details');
         setFormData(getInitialFormData(config));
-        draftStorage.clear(config.apiKey);
+        draftStorage.clear(draftKey.current);
         submissionIdRef.current = null;
       }
       setShowCloseConfirm(false);
@@ -724,7 +1066,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       showCapture('media');
       return false;
     },
-    [addScreenshot, captureScreenshotFn, config.captureMethod, reduceImageSize]
+    [addScreenshot, captureScreenshotFn, config.captureMethod, reduceImageSize, showCapture]
   );
 
   const screenshotCaptureBar = useScreenshotCaptureBar({
@@ -751,7 +1093,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     cancelCapture();
   }, [screenshotCaptureBar.cancel]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handleClose = () => {
       // Only Cancel in the marking bar discards a Live annotation pass.
       const current = stepRef.current;
@@ -759,6 +1101,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       if (current === 'recording') return stopRecordingFlow();
       if (current === 'closed') {
         cancelStart();
+        if (!inlineRef.current) setManualRating(undefined);
+        setMenu(undefined);
+        setIntent(null);
         if (launcherRef.current?.getAttribute('aria-expanded') === 'true')
           setLauncherKey((key) => key + 1);
         return;
@@ -770,19 +1115,13 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       handleRequestClose();
     };
 
-    document.addEventListener('bugpin:open', handleOpenWidget);
+    document.addEventListener('bugpin:open', open);
     document.addEventListener('bugpin:close', handleClose);
     return () => {
-      document.removeEventListener('bugpin:open', handleOpenWidget);
+      document.removeEventListener('bugpin:open', open);
       document.removeEventListener('bugpin:close', handleClose);
     };
-  }, [
-    handleOpenWidget,
-    handleRequestClose,
-    stopRecordingFlow,
-    cancelStart,
-    handleCancelScreenshotCaptureBar,
-  ]);
+  }, [open, handleRequestClose, stopRecordingFlow, cancelStart, handleCancelScreenshotCaptureBar]);
 
   // Both entry points must reach the picker within the activation event.
   const beginCapture = useCallback(
@@ -803,7 +1142,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   );
 
   const handleCaptureScreenshot = useCallback(() => {
-    if (!config.enableScreenshot || !canStartCapture()) return;
+    if (!config.enableScreenshot || !allowCapture() || !canStartCapture()) return;
     fromLauncher.current = stepRef.current === 'closed';
     if (config.useScreenCaptureAPI && !shouldSkipScreenshotConsent()) {
       setPending('screenshot');
@@ -813,14 +1152,14 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   }, [config, canStartCapture, beginCapture]);
 
   const handleStartRecording = useCallback(() => {
-    if (!recordingEnabled || !canStartCapture()) return;
+    if (!recordingEnabled || !allowCapture() || !canStartCapture()) return;
     fromLauncher.current = stepRef.current === 'closed';
     if (!shouldSkipRecordingConsent()) {
       setPending('recording');
       return;
     }
     void beginCapture('recording');
-  }, [recordingEnabled, canStartCapture, beginCapture]);
+  }, [recordingEnabled, allowCapture, canStartCapture, beginCapture]);
 
   const handleConsentConfirm = useCallback(() => {
     if (typeof pendingRef.current === 'string') void beginCapture(pendingRef.current);
@@ -830,23 +1169,28 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   // the result, so host code or a shortcut can grab open menus and hover states. Always a
   // DOM capture, even in Screen Capture API mode (see runCapture).
   const handleExternalCapture = useCallback((): boolean => {
-    if (!config.enableScreenshot || !canStartCapture()) return false;
+    if (!config.enableScreenshot || !allowCapture() || !canStartCapture()) return false;
+    fromLauncher.current = stepRef.current === 'closed' && !!categories;
     setStep('closed');
     void runCapture(null);
     return true;
-  }, [config.enableScreenshot, canStartCapture, runCapture]);
+  }, [config.enableScreenshot, categories, allowCapture, canStartCapture, runCapture]);
 
+  const capture = useCallback(
+    () => (profile && stepRef.current === 'closed' ? request('capture') : handleExternalCapture()),
+    [request, handleExternalCapture]
+  );
   useEffect(() => {
-    const handleCapture = () => void handleExternalCapture();
+    const handleCapture = () => void capture();
     document.addEventListener('bugpin:capture', handleCapture);
     return () => document.removeEventListener('bugpin:capture', handleCapture);
-  }, [handleExternalCapture]);
+  }, [capture]);
 
-  useCaptureShortcut(config.captureShortcut, handleExternalCapture);
+  useCaptureShortcut(config.captureShortcut, capture);
 
   const startLivePass = useCallback(
     async (initial: PersistedLiveAnnotationPass | null) => {
-      if (!config.enableLiveAnnotation || !canStartCapture()) return;
+      if (!config.enableLiveAnnotation || !allowCapture() || !canStartCapture()) return;
       const request = new AbortController();
       setPending(request);
       fromLauncher.current = stepRef.current === 'closed';
@@ -857,7 +1201,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         if (interrupted()) return;
         const maxMarks = nextPassMarkCap(mediaRef.current);
         if (maxMarks <= 0) {
-          if (initial) liveAnnotationSession.clear(config.apiKey);
+          if (initial) liveAnnotationSession.clear(storageKey);
           setToast({
             message: t('liveAnnotation.limitReached', { max: PAGE_MARK_LIMITS.maxMarksPerReport }),
             type: 'error',
@@ -889,25 +1233,31 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const handleStartLiveAnnotation = useCallback(() => void startLivePass(null), [startLivePass]);
 
   useEffect(() => {
-    const stored = liveAnnotationSession.load(config.apiKey);
+    const stored = liveAnnotationSession.load(storageKey);
     if (!stored) return;
-    if (!config.enableLiveAnnotation) liveAnnotationSession.clear(config.apiKey);
+    if (
+      !config.enableLiveAnnotation ||
+      config.configUnavailable ||
+      (categories && !captureCategories?.every((c) => c.diagnostics))
+    )
+      liveAnnotationSession.clear(storageKey);
     else if (stepRef.current === 'closed') void startLivePass(stored);
-  }, [config.apiKey, config.enableLiveAnnotation]);
+  }, [root]);
 
   useEffect(() => {
-    document.addEventListener(START_LIVE_ANNOTATION_EVENT, handleStartLiveAnnotation);
-    return () =>
-      document.removeEventListener(START_LIVE_ANNOTATION_EVENT, handleStartLiveAnnotation);
-  }, [handleStartLiveAnnotation]);
+    const live = () =>
+      profile && stepRef.current === 'closed' ? request('live') : handleStartLiveAnnotation();
+    document.addEventListener(START_LIVE_ANNOTATION_EVENT, live);
+    return () => document.removeEventListener(START_LIVE_ANNOTATION_EVENT, live);
+  }, [handleStartLiveAnnotation, request]);
 
   const handleCancelLiveAnnotation = useCallback(() => {
-    liveAnnotationSession.clear(config.apiKey);
+    liveAnnotationSession.clear(storageKey);
     setOversizedCapture(null);
     setLivePass(null);
     if (!fromLauncher.current) setActiveTab(LIVE_ANNOTATION_TAB);
     cancelCapture();
-  }, [config.apiKey, cancelCapture]);
+  }, [storageKey, cancelCapture]);
 
   /** Saves the draft with a captured pass before "Capture first" leaves the page. */
   const saveDraftBeforeLeaving = useCallback(async (): Promise<boolean> => {
@@ -975,8 +1325,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           pageMarks,
           imagePixelRatio,
         };
-        setMedia([...mediaRef.current, item]);
-        liveAnnotationSession.clear(config.apiKey);
+        const keepContext = fromLauncher.current && captureCategories?.some((c) => c.diagnostics);
+        setMedia([...mediaRef.current, ...(keepContext ? [item] : draftMedia([item]))]);
+        liveAnnotationSession.clear(storageKey);
         const leave = followHref ? await saveDraftBeforeLeaving() : false;
         setLivePass(null);
         showCapture(LIVE_ANNOTATION_TAB);
@@ -997,6 +1348,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       config.maxScreenshotSize,
       navigateFn,
       saveDraftBeforeLeaving,
+      showCapture,
+      captureCategories,
+      draftMedia,
     ]
   );
 
@@ -1011,12 +1365,12 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       setMedia(nextMedia);
       setOversizedRecording((current) => (current?.id === id ? null : current));
       setOversizedPass((current) => (current?.id === id ? null : current));
-      if (unreadMedia.current) return;
-      draftStorage.replaceMedia(config.apiKey, nextMedia).catch(() => {
+      if (unreadMedia.current || rejectedRef.current) return;
+      draftStorage.replaceMedia(draftKey.current, draftMedia(nextMedia)).catch(() => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });
     },
-    [config.apiKey, forgetStoredRecordings]
+    [draftMedia, forgetStoredRecordings]
   );
 
   const handleChangePassMarks = useCallback(
@@ -1026,12 +1380,12 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       );
       setMedia(nextMedia);
       setOversizedPass((current) => (current?.id === id ? null : current));
-      if (!persist || unreadMedia.current) return;
-      draftStorage.replaceMedia(config.apiKey, nextMedia).catch(() => {
+      if (!persist || unreadMedia.current || rejectedRef.current) return;
+      draftStorage.replaceMedia(draftKey.current, draftMedia(nextMedia)).catch(() => {
         setToast({ message: t('toast.error.draftSave'), type: 'error' });
       });
     },
-    [config.apiKey]
+    [draftMedia]
   );
 
   /**
@@ -1097,6 +1451,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
   const handleSubmit = useCallback(
     async (formData: FormData, mediaItems: CapturedMedia[]) => {
+      if (isSubmittingRef.current || (categories && !selected)) return;
       cancelStart();
       setIsSubmitting(true);
       setUploadProgress(0);
@@ -1104,17 +1459,19 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
       uploadControllerRef.current = controller;
 
       try {
-        // Capture context
-        const metadata = captureContextFn({
-          consoleCapture: config.enableConsoleCapture,
-          networkCapture: config.enableNetworkCapture,
-          storageKeysCapture: config.enableStorageKeysCapture,
-          userActivityCapture: config.userActivityCapture === 'automatic',
-        });
-
-        const submitted = (
-          recordingEnabled ? mediaItems : mediaItems.filter((item) => item.source !== 'recording')
-        ).map((item) => (config.enableLiveAnnotation ? item : withoutPageMarks(item)));
+        const input = categoryInput(
+          config,
+          selected,
+          formData,
+          formData.invitation,
+          rejectedRef.current ? null : captureContextFn
+        );
+        const allowed = selected?.fields.media === 'hidden' ? [] : mediaItems;
+        const submitted = draftMedia(
+          (recordingEnabled ? allowed : allowed.filter((item) => item.source !== 'recording')).map(
+            (item) => (config.enableLiveAnnotation ? item : withoutPageMarks(item))
+          )
+        );
         // Bake the marks into copies before the submission is built or queued, so the dialog
         // keeps the clean images if a baked one is too large.
         const baked = await bakePasses(submitted, config.maxScreenshotSize, composeMarksFn);
@@ -1136,16 +1493,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         const result = await submitReportFn(
           {
             submissionId: submissionIdRef.current,
-            apiKey: config.apiKey,
-            serverUrl: config.serverUrl,
-            title: formData.title,
-            description: formData.description,
-            priority: formData.priority,
-            reporterEmail: formData.reporterEmail || undefined,
-            reporterName: formData.reporterName || undefined,
-            locale: getLocale(),
+            ...input,
             media: baked.media,
-            metadata,
           },
           {
             signal: controller.signal,
@@ -1153,23 +1502,59 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           }
         );
 
+        if (selected && !rejectedRef.current)
+          completed(
+            selected,
+            input.rating === undefined ? undefined : formData.rating,
+            formData.invitation,
+            !!result?.queued
+          );
+        if (rejectedRef.current && !result?.queued)
+          await removeBufferedReport(rejectedRef.current.id);
         forgetStoredRecordings(mediaItems);
 
+        const message = submissionSuccess(selected?.preset);
         setToast(
           result?.queued
             ? { message: t('submit.queued'), type: 'info' }
-            : { message: t('toast.success.submit'), type: 'success' }
+            : {
+                message,
+                type: 'success',
+              }
         );
 
         // Close modal and clear draft
         handleCloseWidget(true);
         if (!result?.queued && config.portalUrl) {
-          setSubmittedWithEmail(Boolean(formData.reporterEmail.trim()));
+          setSubmittedMessage(message);
+          setSubmittedWithEmail(Boolean(input.reporterEmail?.trim()));
           setToast(null);
           setStep('success');
         }
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (error instanceof CategoryChangedError) {
+          const updated = await fetchWidgetConfig(
+            config.apiKey,
+            config.serverUrl,
+            controller.signal
+          ).catch(() => undefined);
+          if (controller.signal.aborted || stepRef.current !== 'form') return;
+          if (updated?.profile || updated?.categories?.length) {
+            const next = { ...root, ...normalizeConfig(updated, root), configUnavailable: false };
+            const destination = config.purpose ?? selected?.destination;
+            const active = destination ? purposeConfig(next, destination) : next;
+            configureDiagnostics(next, suspended.current ? 'feedback' : destination);
+            setRefreshed(next);
+            setPurpose(destination);
+            setFormData(withOfferedPriority(formDataRef.current, active));
+            setChanged(true);
+            setChoosing(publicForms(active) ?? []);
+          } else {
+            setToast({ message: t('toast.error.submit'), type: 'error' });
+          }
           return;
         }
         console.error('[BugPin] Failed to submit report:', error);
@@ -1185,6 +1570,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     },
     [
       config,
+      selected,
+      draftMedia,
       handleCloseWidget,
       captureContextFn,
       composeMarksFn,
@@ -1194,6 +1581,11 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     ]
   );
 
+  useLayoutEffect(() => {
+    if (profile && step === 'form' && selected && !choosing && !rejected)
+      void recoverPendingRecordings();
+  }, [selected, choosing, step, rejected]);
+
   const handleToastClose = useCallback(() => {
     setToast(null);
   }, []);
@@ -1202,14 +1594,229 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     uploadControllerRef.current?.abort();
   }, []);
 
-  // A second menu item may still receive a click before the first action re-renders App.
-  const launcherAction = (enabled: boolean, action: () => void) =>
-    enabled
-      ? () => {
-          if (stepRef.current === 'closed') action();
-        }
-      : undefined;
+  const busy =
+    step !== 'closed' ||
+    !!pending ||
+    !!manualRating ||
+    isCapturing ||
+    isSubmitting ||
+    recording.status !== 'idle';
+  const invitationForms = useMemo(() => publicForms(feedback), [feedback]);
+  const { selection, dismiss, interact } = useInvitations(
+    feedback,
+    invitationForms,
+    busy || !!intent || !!menu,
+    inline
+  );
+  const invited =
+    manualRating ??
+    (selection && invitationForms?.find((c) => c.id === selection.invitation.categoryId));
+  const label = (p: WidgetPurpose) =>
+    p === 'reports' ? categoryFormText[locale].destinationReports : t('launcher.feedback');
+  // Apply the selected capture settings to the hooks before starting an interaction.
+  useLayoutEffect(() => {
+    if (!intent || !intent.purpose || intentRef.current !== intent) return;
+    setIntent(null);
+    const { action, detail } = intent;
+    if (action === 'capture') handleExternalCapture();
+    else if (action === 'live') handleStartLiveAnnotation();
+    else if (action === 'screenshot') void handleCaptureScreenshot();
+    else if (action === 'recording') handleStartRecording();
+    else handleOpenWidget(detail, !!initiator.current);
+  }, [intent]);
 
+  useLayoutEffect(() => {
+    if (
+      busy ||
+      intent ||
+      menu ||
+      inline ||
+      selection ||
+      intentRef.current ||
+      stepRef.current !== 'closed'
+    )
+      return;
+    setDiagnosticsPurpose();
+    if (purpose) {
+      resetDraftLoad();
+      setPurpose(undefined);
+    }
+    if (initiator.current) (initiator.current.current ?? launcherRef.current)?.focus();
+    initiator.current = undefined;
+  }, [busy, intent, menu, inline, selection, purpose]);
+
+  function openLauncherRating(item: CategoryItem): boolean {
+    if (!isCompactRating(item)) return false;
+    setDiagnosticsPurpose('feedback');
+    setMenu(undefined);
+    setPurpose('feedback');
+    setManualRating(item);
+    return true;
+  }
+
+  function launcher(c: WidgetConfig, second = false) {
+    const button = mobile ? { ...mobile, ...root.appearance } : c;
+    const p = c.purpose;
+    const visible = !profile || (profile.combinedLauncher ?? (p && profile[p]?.launcher))?.visible;
+    const invitation = (!profile || combined || p === 'feedback') && invited;
+    if (!visible && !invitation) return null;
+    const ref = second ? secondRef : launcherRef;
+    const flows = (combined ? [reports, feedback] : [c]).map((settings) => {
+      const forms = publicForms(settings);
+      return { settings, forms, actions: availableCaptureItems(forms, settings) };
+    });
+    const forms = combined ? flows.flatMap((flow) => flow.forms ?? []) : flows[0].forms;
+    const launch = (action: Intent['action'], target?: WidgetPurpose, item?: CategoryItem) => {
+      if (stepRef.current !== 'closed' || !canStartCapture() || intentRef.current) return;
+      initiator.current = ref;
+      if (profile) {
+        const selected = item ?? (forms?.length === 1 && action === 'open' ? forms[0] : undefined);
+        if (selected && openLauncherRating(selected)) return;
+        request(action, target, { category: item?.id });
+      } else if (action === 'live') handleStartLiveAnnotation();
+      else if (action === 'screenshot') void handleCaptureScreenshot();
+      else if (action === 'recording') handleStartRecording();
+      else handleOpenWidget({ category: item?.id }, true);
+    };
+    function captureItem(action: LauncherCaptureItem) {
+      if (!button.showCaptureItems || button.hiddenCaptureItems?.includes(action)) return;
+      const targets = flows.filter(({ actions }) => actions.includes(action));
+      if (!targets.length || (action === 'recording' && !isRecordingSupportedFn())) return;
+      return () => launch(action, targets.length === 1 ? targets[0].settings.purpose : undefined);
+    }
+    // Quick-rate edge tabs open their rating card directly and list the other items below it.
+    const quickRating =
+      profile &&
+      (combined || p === 'feedback') &&
+      button.launcherStyle === 'edge' &&
+      button.quickRate
+        ? forms?.find(isCompactRating)
+        : undefined;
+    const quickRateOpen = !!quickRating && manualRating?.id === quickRating.id;
+    const quickRateItems = quickRateOpen
+      ? launcherMenuItems({
+          locale,
+          categories: forms?.filter((item) => item.id !== quickRating.id),
+          menuIcons: button.menuIcons,
+          onCategory: (item) => launch('open', item.destination, item),
+          onScreenshot: captureItem('screenshot'),
+          onLiveAnnotation: captureItem('live'),
+          onRecording: captureItem('recording'),
+        })
+      : [];
+    return (
+      <WidgetLauncherButton
+        key={launcherKey + '-' + (second || !!mobile)}
+        {...button}
+        hidden={!visible}
+        launcherRef={ref}
+        otherLauncher={second ? launcherRef : undefined}
+        menuId={second ? 'bugpin-feedback-actions' : undefined}
+        menuOpen={profile ? menu === p : undefined}
+        onMenu={
+          profile
+            ? (show) => {
+                if (show) {
+                  setDiagnosticsPurpose(p);
+                  initiator.current = ref;
+                }
+                setMenu(show ? p : undefined);
+              }
+            : undefined
+        }
+        hasPendingRecording={
+          profile
+            ? [reports, feedback].some(
+                (item) =>
+                  (combined || item === c) &&
+                  item.enableScreenRecording &&
+                  !!getPendingSessionId(JSON.stringify([root.apiKey, item.purpose]))
+              )
+            : hasPendingRecording
+        }
+        showCaptureItems={
+          !quickRating &&
+          !busy &&
+          !intent &&
+          !inline &&
+          (button.showCaptureItems || (!!profile && (forms?.length ?? 0) > 1))
+        }
+        categories={forms}
+        onCategory={(item) => {
+          drawerHandoff.current = launcherFormDisplay(button) === 'drawer';
+          launch('open', item.destination, item);
+        }}
+        onScreenshot={captureItem('screenshot')}
+        onLiveAnnotation={captureItem('live')}
+        onRecording={captureItem('recording')}
+        onClick={() => {
+          if (manualRating && invitation && !inline) setManualRating(undefined);
+          else if (quickRating) launch('open', quickRating.destination, quickRating);
+          else launch('open', p);
+        }}
+        invitation={
+          invitation && (
+            <InvitationCard
+              key={selection?.invitation.id}
+              config={feedback}
+              category={invited}
+              selection={selection}
+              dismiss={manualRating ? () => setManualRating(undefined) : dismiss}
+              interact={interact}
+              onRate={() => setDiagnosticsPurpose('feedback')}
+              focusLauncher={() => ref.current?.focus()}
+              submitting={inline}
+              footer={
+                quickRateItems.length > 0 && (
+                  <div class="grid gap-1 border-t border-solid border-border pt-2">
+                    {quickRateItems.map(({ icon, label, action }) => (
+                      <button
+                        type="button"
+                        disabled={inline}
+                        class="flex items-center gap-2.5 rounded px-2 py-2 bg-transparent border-none text-left text-sm text-foreground cursor-pointer hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                        onClick={() => {
+                          setManualRating(undefined);
+                          action();
+                        }}
+                      >
+                        <span aria-hidden="true" class="shrink-0 text-primary">
+                          <LauncherMenuIcon icon={icon} size={18} />
+                        </span>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )
+              }
+              send={async (input, rating) => {
+                if (stepRef.current !== 'closed' || !canStartCapture(!!manualRating)) return;
+                setInline(true);
+                try {
+                  const result = await submitReportFn(input);
+                  completed(invited, rating, selection?.attribution, !!result.queued);
+                  setManualRating(undefined);
+                  setToast(
+                    result.queued
+                      ? { message: t('submit.queued'), type: 'info' }
+                      : { message: submissionSuccess(invited.preset), type: 'success' }
+                  );
+                } finally {
+                  setInline(false);
+                }
+              }}
+            />
+          )
+        }
+      />
+    );
+  }
+
+  const appearance = invited ? feedback : config;
+  const surface = {
+    drawer: launcherFormDisplay(config) === 'drawer' ? launcherSide(config) : undefined,
+    enter: !drawerHandoff.current,
+  };
+  const effectiveTheme = useEffectiveTheme(appearance.theme);
   // Get the media item being annotated
   const annotatingMedia = annotatingMediaId
     ? media.find((item) => item.id === annotatingMediaId)
@@ -1221,47 +1828,48 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   return (
     <div
       class={cn('bugpin-container', `bugpin-theme-${effectiveTheme}`)}
-      style={dialogThemeVars(config, effectiveTheme)}
+      style={dialogThemeVars(appearance, effectiveTheme)}
     >
-      {!isRecordingStep && step !== 'screenshot' && step !== 'marking' && (
-        <WidgetLauncherButton
-          position={config.position}
-          buttonText={config.buttonText}
-          buttonShape={config.buttonShape}
-          buttonIcon={config.buttonIcon}
-          buttonIconSize={config.buttonIconSize}
-          buttonIconStroke={config.buttonIconStroke}
-          buttonOffsetX={config.buttonOffsetX}
-          buttonOffsetY={config.buttonOffsetY}
-          buttonSizeUnit={config.buttonSizeUnit}
-          theme={config.theme}
-          lightButtonColor={config.lightButtonColor}
-          lightTextColor={config.lightTextColor}
-          lightButtonHoverColor={config.lightButtonHoverColor}
-          lightTextHoverColor={config.lightTextHoverColor}
-          darkButtonColor={config.darkButtonColor}
-          darkTextColor={config.darkTextColor}
-          darkButtonHoverColor={config.darkButtonHoverColor}
-          darkTextHoverColor={config.darkTextHoverColor}
-          enableHoverScaleEffect={config.enableHoverScaleEffect}
-          tooltipEnabled={config.tooltipEnabled}
-          tooltipText={config.tooltipText}
-          hasPendingRecording={hasPendingRecording}
-          key={launcherKey}
-          launcherRef={launcherRef}
-          enableQuickActions={
-            config.enableQuickActions &&
-            step === 'closed' &&
-            !pending &&
-            !isCapturing &&
-            !isSubmitting &&
-            recording.status === 'idle'
-          }
-          onScreenshot={launcherAction(config.enableScreenshot, handleCaptureScreenshot)}
-          onLiveAnnotation={launcherAction(config.enableLiveAnnotation, handleStartLiveAnnotation)}
-          onRecording={launcherAction(recordingEnabled, handleStartRecording)}
-          onClick={handleOpenWidget}
-        />
+      {!isRecordingStep &&
+        step !== 'screenshot' &&
+        step !== 'marking' &&
+        (!profile || (step === 'closed' && !intent && !pending)) && (
+          <>
+            {dual && !combined && launcher(reports)}
+            {dual && !combined ? launcher(feedback, true) : launcher(config)}
+          </>
+        )}
+      {intent && !intent.purpose && (
+        <CategoryChooser
+          display={surface}
+          categories={[]}
+          onSelect={selectCategory}
+          onClose={() => setIntent(null)}
+        >
+          {[reports, feedback].map((c) => {
+            const p = c.purpose!;
+            const enabled =
+              intent.action === 'open' ||
+              availableCaptureItems(publicForms(c), c).includes(
+                intent.action === 'capture' ? 'screenshot' : intent.action
+              );
+            return (
+              <button
+                key={p}
+                type="button"
+                disabled={!enabled}
+                class="p-3 rounded border border-solid border-border text-left cursor-pointer hover:bg-muted disabled:opacity-50"
+                onClick={() => {
+                  if (intentRef.current !== intent) return;
+                  setIntent(null);
+                  request(intent.action, p, intent.detail);
+                }}
+              >
+                {label(p)}
+              </button>
+            );
+          })}
+        </CategoryChooser>
       )}
 
       {step === 'closed' && consentMode && (
@@ -1316,7 +1924,14 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
 
       {step === 'marking' && livePass && (
         <LiveAnnotationPass
-          apiKey={config.apiKey}
+          apiKey={
+            (!categories && !config.configUnavailable) ||
+            (fromLauncher.current
+              ? captureCategories?.every((c) => c.diagnostics)
+              : selected?.diagnostics)
+              ? storageKey
+              : undefined
+          }
           preferredAttributes={config.liveAnnotationSelectorAttributes}
           maxMarks={livePass.maxMarks}
           initial={livePass.initial}
@@ -1338,7 +1953,11 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
             <AnnotationCanvasComponent
               screenshot={editSource?.source ?? annotatingMedia.dataUrl}
               initial={editSource?.annotations}
-              marks={config.enableLiveAnnotation ? annotatingMedia.pageMarks?.marks : undefined}
+              marks={
+                config.enableLiveAnnotation && !annotatingMedia.baked
+                  ? annotatingMedia.pageMarks?.marks
+                  : undefined
+              }
               isMaximized={isAnnotationMaximized}
               onToggleMaximize={() => setIsAnnotationMaximized((value) => !value)}
               onSave={handleAnnotationSave}
@@ -1348,13 +1967,77 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
         </div>
       )}
 
-      {(step === 'form' || step === 'success') && (
+      {step === 'form' && choosing && (
+        <CategoryChooser
+          display={surface}
+          categories={choosing}
+          defaultId={config.purpose && profile?.[config.purpose]?.defaultCategoryId}
+          changed={changed}
+          previous={rejected?.categoryId ?? formData.categoryId}
+          onClose={handleRequestClose}
+          onDiscard={
+            rejected
+              ? () => {
+                  void removeBufferedReport(rejected.id);
+                  handleCloseWidget();
+                }
+              : undefined
+          }
+          onSelect={(category) => {
+            if (rejected && draftKey.current !== storageKey + ':' + rejected.submissionId) {
+              draftLoad.current = Promise.resolve();
+              draftKey.current = storageKey + ':' + rejected.submissionId;
+              submissionIdRef.current = rejected.submissionId;
+              setFormData({
+                ...getInitialFormData(config),
+                categoryId: rejected.categoryId,
+                title: rejected.title ?? '',
+                description: rejected.description ?? '',
+                priority: rejected.priority ?? config.dialogDefaultPriority,
+                reporterName: rejected.reporterName ?? '',
+                reporterEmail: rejected.reporterEmail ?? '',
+                rating: isRating(rejected.rating) ? rejected.rating : undefined,
+                invitation: rejected.invitationQuestion
+                  ? {
+                      invitationId: rejected.invitationId,
+                      invitationQuestion: rejected.invitationQuestion,
+                    }
+                  : undefined,
+              });
+              setMedia(
+                (rejected.media ?? []).map((item, i) => ({
+                  ...item,
+                  id: String(i),
+                  timestamp: item.timestamp ?? new Date(rejected.createdAt),
+                  annotated: false,
+                  baked: item.baked ?? !!item.pageMarks,
+                }))
+              );
+            }
+            selectCategory(category);
+            setActiveTab(resultTab.current ?? 'details');
+          }}
+        />
+      )}
+      {((step === 'form' && !choosing) || step === 'success') && (
         <WidgetDialogComponent
+          display={surface}
+          category={selected}
+          onChangeCategory={
+            categories && categories.length > 1 && !formData.invitation
+              ? () =>
+                  setChoosing(
+                    resultTab.current && !rejected ? (captureCategories ?? categories) : categories
+                  )
+              : undefined
+          }
           hidePoweredBy={config.hidePoweredBy}
           portalUrl={config.portalUrl}
           submitted={step === 'success'}
+          submittedMessage={submittedMessage}
           submittedWithEmail={submittedWithEmail}
           content={{
+            profile: !!profile,
             title: config.dialogTitle,
             titlePlaceholder: config.dialogTitlePlaceholder,
             descriptionPlaceholder: config.dialogDescriptionPlaceholder,
@@ -1364,7 +2047,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           }}
           onClose={step === 'success' ? () => handleCloseWidget() : handleRequestClose}
           onSubmit={handleSubmit}
-          onCaptureScreenshot={handleCaptureScreenshot}
+          onCaptureScreenshot={config.enableScreenshot ? handleCaptureScreenshot : undefined}
           onAnnotateMedia={handleAnnotateMedia}
           media={media}
           onAddMedia={handleAddMedia}

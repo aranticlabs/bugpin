@@ -1,8 +1,8 @@
 const MB = 1024 * 1024;
 
 // Highest per-file limits the settings validators accept for videos and for images.
-const MAX_VIDEO_UPLOAD_LIMIT_MB = 100;
-const MAX_IMAGE_UPLOAD_LIMIT_MB = 50;
+export const MAX_VIDEO_UPLOAD_LIMIT_MB = 100;
+export const MAX_IMAGE_UPLOAD_LIMIT_MB = 50;
 
 const MULTIPART_OVERHEAD_MB = 6;
 const MAX_IMAGES_PER_SUBMISSION_BUDGET = 3;

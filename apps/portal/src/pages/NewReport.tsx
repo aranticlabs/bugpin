@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Send } from 'lucide-react';
 import type { PortalReportDetail } from '@shared/portal-types';
+import { StarRating } from '@shared-ui/components/StarRating';
+import type { Rating } from '@shared/ratings';
 import { Button } from '@shared-ui/components/ui/button';
 import {
   Card,
@@ -40,6 +42,30 @@ export function NewReport() {
   const [files, setFiles] = useState<File[]>([]);
   const allowed = projects.data?.filter((project) => project.allowNewReports) ?? [];
   const project = projectId ? allowed.find((value) => value.id === projectId) : allowed[0];
+  const [categoryId, setCategoryId] = useState('');
+  const [rating, setRating] = useState<Rating>();
+  const [priority, setPriority] = useState('');
+  const [submissionId, setSubmissionId] = useState(() => crypto.randomUUID());
+  const category = categoryId
+    ? project?.categories?.find((item) => item.id === categoryId)
+    : project?.categories?.[0];
+  const fields = category?.fields;
+  const canSubmit =
+    (!categoryId || !!category) &&
+    (fields?.title === 'hidden' ||
+      (fields?.title === 'optional' && !title.trim()) ||
+      title.trim().length >= 4) &&
+    (fields?.rating !== 'required' || !!rating) &&
+    (fields?.description !== 'required' || !!description.trim()) &&
+    (fields?.priority !== 'required' || !!priority) &&
+    (fields?.media !== 'required' || files.length > 0);
+  function resetCategory(id: string) {
+    setCategoryId(id);
+    setPriority('');
+    setRating(undefined);
+    setFiles([]);
+    setSubmissionId(crypto.randomUUID());
+  }
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -57,9 +83,14 @@ export function NewReport() {
       if (!project) throw new PortalApiError(403, 'SUBMISSION_DISABLED');
       const form = new FormData();
       form.set('projectId', project.id);
-      form.set('title', title);
-      form.set('description', description);
-      files.forEach((file) => form.append('files[]', file));
+      form.set('submissionId', submissionId);
+      if (category) form.set('categoryId', category.id);
+      if (fields?.title !== 'hidden' && title.trim()) form.set('title', title.trim());
+      if (fields?.description !== 'hidden' && description.trim())
+        form.set('description', description);
+      if (fields?.rating !== 'hidden' && rating) form.set('rating', String(rating));
+      if (fields?.priority !== 'hidden' && priority) form.set('priority', priority);
+      if (fields?.media !== 'hidden') files.forEach((file) => form.append('files[]', file));
       return portalFetch<{ report: PortalReportDetail }>('/reports', {
         method: 'POST',
         body: form,
@@ -77,7 +108,7 @@ export function NewReport() {
   if (projects.isError) return <QueryState retry={() => void projects.refetch()} />;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (project && !mutation.isPending && title.trim().length >= 4) mutation.mutate();
+    if (project && !mutation.isPending && canSubmit) mutation.mutate();
   }
   return (
     <div className="mx-auto w-full min-w-0 max-w-2xl space-y-5">
@@ -108,7 +139,7 @@ export function NewReport() {
                   disabled={mutation.isPending}
                   onValueChange={(id) => {
                     setProjectId(id);
-                    setFiles([]);
+                    resetCategory('');
                   }}
                 >
                   <SelectTrigger id="project">
@@ -123,35 +154,107 @@ export function NewReport() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="report-title">{t('title')}</Label>
-                <Input
-                  id="report-title"
-                  value={title}
-                  minLength={4}
-                  maxLength={500}
-                  required
-                  disabled={mutation.isPending || !project}
-                  onChange={(event) => setTitle(event.target.value)}
+              {!!project?.categories?.length && (
+                <div className="space-y-2">
+                  <Label htmlFor="report-category">{t('category')}</Label>
+                  <Select
+                    value={category?.id ?? ''}
+                    disabled={mutation.isPending}
+                    onValueChange={resetCategory}
+                  >
+                    <SelectTrigger id="report-category">
+                      <SelectValue placeholder={t('category')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {project.categories.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {category?.description && (
+                    <p className="text-sm text-muted-foreground">{category.description}</p>
+                  )}
+                </div>
+              )}
+              {fields && fields.rating !== 'hidden' && (
+                <StarRating
+                  value={rating}
+                  onChange={setRating}
+                  required={fields.rating === 'required'}
+                  label={t('rating')}
+                  clearLabel={t('clearRating')}
+                  starLabel={(score) => t('scoreLabel', { score })}
+                  disabled={mutation.isPending}
                 />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="report-description">{t('description')}</Label>
-                <Textarea
-                  id="report-description"
-                  className="min-h-32"
-                  value={description}
-                  maxLength={10000}
-                  disabled={mutation.isPending || !project}
-                  onChange={(event) => setDescription(event.target.value)}
+              )}
+              {fields && fields.priority !== 'hidden' && (
+                <div className="space-y-2">
+                  <Label htmlFor="report-priority">
+                    {t('priority')}
+                    {fields.priority === 'required' && ' *'}
+                  </Label>
+                  <Select
+                    value={priority || 'none'}
+                    disabled={mutation.isPending}
+                    onValueChange={(id) => setPriority(id === 'none' ? '' : id)}
+                  >
+                    <SelectTrigger id="report-priority">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">—</SelectItem>
+                      {project?.priorities?.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              {fields?.title !== 'hidden' && (
+                <div className="space-y-2">
+                  <Label htmlFor="report-title">{t('title')}</Label>
+                  <Input
+                    id="report-title"
+                    value={title}
+                    minLength={4}
+                    maxLength={500}
+                    required={fields?.title !== 'optional'}
+                    disabled={mutation.isPending || !project}
+                    onChange={(event) => setTitle(event.target.value)}
+                  />
+                </div>
+              )}
+              {fields?.description !== 'hidden' && (
+                <div className="space-y-2">
+                  <Label htmlFor="report-description">{t('description')}</Label>
+                  <Textarea
+                    id="report-description"
+                    className="min-h-32"
+                    value={description}
+                    required={fields?.description === 'required'}
+                    maxLength={10000}
+                    disabled={mutation.isPending || !project}
+                    onChange={(event) => setDescription(event.target.value)}
+                  />
+                </div>
+              )}
+              {fields?.media === 'required' && (
+                <p className="text-sm">
+                  {t('media')} · {t('required')}
+                </p>
+              )}
+              {fields?.media !== 'hidden' && (
+                <FilePicker
+                  files={files}
+                  onChange={setFiles}
+                  project={project}
+                  disabled={mutation.isPending}
                 />
-              </div>
-              <FilePicker
-                files={files}
-                onChange={setFiles}
-                project={project}
-                disabled={mutation.isPending}
-              />
+              )}
               {mutation.isError && (
                 <p role="alert" className="text-destructive">
                   {t(errorKey(mutation.error))}
@@ -167,7 +270,7 @@ export function NewReport() {
               >
                 {t('cancel')}
               </Button>
-              <Button disabled={mutation.isPending || !project || title.trim().length < 4}>
+              <Button disabled={mutation.isPending || !project || !canSubmit}>
                 {!mutation.isPending && <Send />}
                 {t(mutation.isPending ? 'loading' : 'submit')}
               </Button>

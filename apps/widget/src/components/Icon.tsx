@@ -1,4 +1,15 @@
-import { Bug, MessageSquare, AlertCircle, type LucideIcon } from 'lucide-preact';
+import {
+  Lightbulb,
+  Star,
+  CircleHelp,
+  Heart,
+  Flag,
+  Tag,
+  Bug,
+  MessageSquare,
+  AlertCircle,
+  type LucideIcon,
+} from 'lucide-preact';
 
 interface IconProps {
   name: string;
@@ -9,6 +20,13 @@ interface IconProps {
 
 const ICON_MAP: Record<string, LucideIcon> = {
   bug: Bug,
+  star: Star,
+  lightbulb: Lightbulb,
+  question: CircleHelp,
+  message: MessageSquare,
+  heart: Heart,
+  flag: Flag,
+  tag: Tag,
   'message-square': MessageSquare,
   'alert-circle': AlertCircle,
 };

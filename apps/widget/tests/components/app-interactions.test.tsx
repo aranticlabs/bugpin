@@ -76,7 +76,7 @@ const baseConfig: WidgetConfig = {
   dialogDarkTabTextColor: '#a3a3a3',
   dialogDarkTabTextHoverColor: '#fafafa',
   enableHoverScaleEffect: true,
-  enableQuickActions: false,
+  showCaptureItems: false,
   tooltipEnabled: false,
   tooltipText: { project: undefined, global: null, builtin: null },
   dialogTitle: { project: undefined, global: null, builtin: null },

@@ -301,7 +301,7 @@ export const integrationsService = {
 
     // Load report with files
     const report = await reportsRepo.findById(reportId);
-    if (!report) {
+    if (!report || report.status === null) {
       return Result.fail('Report not found', 'REPORT_NOT_FOUND');
     }
 

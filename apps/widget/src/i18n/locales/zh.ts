@@ -1,9 +1,16 @@
+import { dialogControls } from '@shared/dialog-controls';
 import type { WidgetCatalog } from '../catalog.js';
 
 const zh: WidgetCatalog = {
+  ...dialogControls['zh'],
   'tooltip.launcher': '发现缺陷了？',
 
-  'launcher.quickActions': '快捷操作',
+  'invitation.giveFeedback': '提供反馈',
+  'invitation.later': '稍后再说',
+  'invitation.never': '不再询问',
+
+  'launcher.choose': '请选择您需要的帮助',
+  'launcher.feedback': '反馈与评分',
   'launcher.closeMenu': '关闭菜单',
   'launcher.report': '报告',
   'launcher.recording': '录屏',
@@ -12,29 +19,16 @@ const zh: WidgetCatalog = {
   'aria.close': '关闭',
 
   'dialog.title': '缺陷报告',
-  'dialog.tabs.details': '详情',
-  'dialog.tabs.media': '截图',
   'dialog.tabs.liveAnnotation': '实时标注',
-  'dialog.tabs.recording': '录屏',
 
-  'dialog.fields.title.label': '标题',
   'dialog.fields.title.placeholder': '简要描述问题',
-  'dialog.fields.description.label': '描述',
   'dialog.fields.description.placeholder': '复现步骤、预期行为等',
-  'dialog.fields.priority.label': '优先级',
   'dialog.fields.name.label': '姓名（可选）',
   'dialog.fields.name.placeholder': '您的姓名',
   'dialog.fields.email.label': '邮箱（可选）',
   'dialog.fields.email.placeholder': 'you@example.com',
   'dialog.fields.email.portalHint': '填写邮箱后，可在报告者门户中跟踪此报告。',
 
-  'dialog.priority.highest': '最高',
-  'dialog.priority.high': '高',
-  'dialog.priority.medium': '中',
-  'dialog.priority.low': '低',
-  'dialog.priority.lowest': '最低',
-
-  'dialog.buttons.cancel': '取消',
   'dialog.buttons.submit': '提交缺陷报告',
 
   'dialog.branding.poweredBy': 'Powered by',

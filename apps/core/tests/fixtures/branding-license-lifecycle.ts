@@ -30,7 +30,6 @@ async function run() {
       logoLightUrl: '/branding/light/logo.svg',
     },
     consoleButton: { ...DEFAULT_CONSOLE_BUTTON, lightButtonColor: '#123456' },
-    widgetDialog: { lightButtonColor: '#abcdef' },
     smtpEnabled: true,
   } as AppSettings;
   settingsRepo.getAll = async () => stored;
@@ -73,7 +72,7 @@ async function run() {
           enabled ? '#123456' : DEFAULT_CONSOLE_BUTTON.lightButtonColor
         );
         assert.equal(result.value.logoLightUrl, enabled ? stored.branding.logoLightUrl : null);
-        assert.deepEqual(result.value.widgetPrimaryColors, stored.widgetDialog);
+        assert.ok(!('widgetPrimaryColors' in result.value));
       }
       for (const prefix of ['/branding', '/console/branding']) {
         const response = await app.request(prefix + '/light/logo.svg');

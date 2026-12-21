@@ -1,7 +1,16 @@
+import type {
+  PublicWidgetCapture,
+  PublicWidgetDialog,
+  PublicWidgetLauncher,
+  PublicWidgetProfile,
+} from '@shared/widget-profile-config';
+import type { WidgetPurpose } from '@shared/widget-profiles';
+import type { CategoryItem } from '@shared/categories';
 import { DEFAULT_RECORDING_QUALITY, type RecordingQuality } from '@shared/recording-quality.js';
 import type { LauncherTextBundle, LocaleCode, UserActivityCapturePolicy } from '@shared/types';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import { DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES } from '@shared/page-marks';
+import type { PublicInvitationSettings } from '@shared/widget-invitations';
 
 export type { LauncherTextBundle };
 
@@ -15,79 +24,28 @@ export interface WidgetLanguageConfig {
   defaultLanguage: LocaleCode;
 }
 
-export interface WidgetConfig {
+export interface WidgetConfig extends PublicWidgetDialog, Omit<PublicWidgetLauncher, 'visible'> {
+  profile?: PublicWidgetProfile;
+  purpose?: WidgetPurpose;
+  appearance?: Partial<
+    PublicWidgetDialog &
+      Omit<PublicWidgetLauncher, 'visible' | 'showCaptureItems'> & {
+        portalUrl: string | null;
+        hidePoweredBy: false;
+      }
+  >;
+  categories?: CategoryItem[];
+  configUnavailable?: boolean;
   hidePoweredBy?: boolean;
   portalUrl?: string | null;
   apiKey: string;
   serverUrl: string;
+  invitationSettings?: PublicInvitationSettings;
+  projectId?: string;
+  userId?: string;
   reporterName?: string;
   reporterEmail?: string;
   language?: WidgetLanguageConfig;
-  position: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
-  buttonText: LauncherTextBundle;
-  buttonShape: 'round' | 'rectangle';
-  buttonIcon: string | null;
-  buttonIconSize: number;
-  buttonIconStroke: number;
-  buttonOffsetX: number;
-  buttonOffsetY: number;
-  buttonSizeUnit: 'px' | 'rem';
-  theme: 'auto' | 'light' | 'dark';
-  // Light mode colors
-  lightButtonColor: string;
-  lightTextColor: string;
-  lightButtonHoverColor: string;
-  lightTextHoverColor: string;
-  // Dark mode colors (launcher button)
-  darkButtonColor: string;
-  darkTextColor: string;
-  darkButtonHoverColor: string;
-  darkTextHoverColor: string;
-  // Dialog colors (light mode)
-  dialogLightButtonColor: string;
-  dialogLightTextColor: string;
-  dialogLightButtonHoverColor: string;
-  dialogLightTextHoverColor: string;
-  dialogLightBackgroundColor: string;
-  dialogLightSecondaryColor: string;
-  dialogLightInputColor: string;
-  dialogLightForegroundColor: string;
-  dialogLightSecondaryButtonColor: string;
-  dialogLightSecondaryButtonTextColor: string;
-  dialogLightSecondaryButtonHoverColor: string;
-  dialogLightSecondaryButtonTextHoverColor: string;
-  dialogLightTabBarColor: string;
-  dialogLightActiveTabColor: string;
-  dialogLightActiveTabTextColor: string;
-  dialogLightTabTextColor: string;
-  dialogLightTabTextHoverColor: string;
-  // Dialog colors (dark mode)
-  dialogDarkButtonColor: string;
-  dialogDarkTextColor: string;
-  dialogDarkButtonHoverColor: string;
-  dialogDarkTextHoverColor: string;
-  dialogDarkBackgroundColor: string;
-  dialogDarkSecondaryColor: string;
-  dialogDarkInputColor: string;
-  dialogDarkForegroundColor: string;
-  dialogDarkSecondaryButtonColor: string;
-  dialogDarkSecondaryButtonTextColor: string;
-  dialogDarkSecondaryButtonHoverColor: string;
-  dialogDarkSecondaryButtonTextHoverColor: string;
-  dialogDarkTabBarColor: string;
-  dialogDarkActiveTabColor: string;
-  dialogDarkActiveTabTextColor: string;
-  dialogDarkTabTextColor: string;
-  dialogDarkTabTextHoverColor: string;
-  enableHoverScaleEffect: boolean;
-  enableQuickActions: boolean;
-  tooltipEnabled: boolean;
-  tooltipText: LauncherTextBundle;
-  dialogTitle: LauncherTextBundle;
-  dialogTitlePlaceholder: LauncherTextBundle;
-  dialogDescriptionPlaceholder: LauncherTextBundle;
-  dialogSubmitButtonText: LauncherTextBundle;
-  dialogShowPriority: boolean;
   /** The project's visible priorities, most urgent first */
   dialogPriorities: WidgetPriorityOption[];
   dialogDefaultPriority: string;
@@ -173,7 +131,7 @@ export const defaultConfig: WidgetConfig = {
   dialogDarkTabTextColor: '#a3a3a3',
   dialogDarkTabTextHoverColor: '#fafafa',
   enableHoverScaleEffect: true,
-  enableQuickActions: false,
+  showCaptureItems: false,
   tooltipEnabled: false,
   tooltipText: { project: undefined, global: null, builtin: null },
   dialogTitle: { project: undefined, global: null, builtin: null },
@@ -218,5 +176,105 @@ export function liveAnnotationConfigFrom(
       Array.isArray(attributes) && attributes.every((name) => typeof name === 'string')
         ? attributes
         : DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES,
+  };
+}
+
+export type ConfigResponse = Partial<WidgetConfig> &
+  Partial<Omit<PublicWidgetCapture, 'features'>> & {
+    projectName?: string;
+    branding?: object;
+    features?: Partial<PublicWidgetCapture['features']> & {
+      consoleCapture?: boolean;
+      networkCapture?: boolean;
+      storageKeysCapture?: boolean;
+      userActivityCapture?: UserActivityCapturePolicy;
+    };
+    maxImageUploadSizeMb?: number;
+    maxVideoUploadSizeMb?: number;
+  };
+
+function captureConfig(cfg: ConfigResponse) {
+  const { features } = cfg;
+  return {
+    ...liveAnnotationConfigFrom(cfg),
+    enableScreenshot: features?.screenshot ?? true,
+    enableAnnotation: features?.annotation ?? true,
+    enableScreenRecording: features?.screenRecording ?? false,
+    allowRecordingMicrophone: features?.recordingMicrophone ?? false,
+    captureMethod: cfg.captureMethod ?? defaultConfig.captureMethod,
+    useScreenCaptureAPI: cfg.useScreenCaptureAPI ?? false,
+    maxScreenshotSize: (cfg.maxScreenshotSizeMb ?? 10) * 1048576,
+    maxRecordingDurationSeconds: cfg.maxRecordingDurationSeconds ?? 180,
+    recordingQuality: cfg.recordingQuality ?? DEFAULT_RECORDING_QUALITY,
+  };
+}
+
+export function appearance(config: Partial<WidgetConfig>): WidgetConfig['appearance'] {
+  return Object.fromEntries(
+    Object.entries(config).filter(
+      ([key, value]) =>
+        key in defaultConfig &&
+        /^(button|position|theme|light|dark|dialog|tooltip|enableHover)/.test(key) &&
+        (value != null || key === 'buttonIcon')
+    )
+  );
+}
+
+export function normalizeConfig(
+  cfg: ConfigResponse,
+  previous?: WidgetConfig
+): Partial<WidgetConfig> {
+  const { features, profile } = cfg;
+  const legacyDefaults = !profile && !previous;
+  const defaults = previous ?? defaultConfig;
+  const common = {
+    categories: cfg.categories,
+    dialogPriorities: cfg.dialogPriorities?.length
+      ? cfg.dialogPriorities
+      : defaults.dialogPriorities,
+    dialogDefaultPriority: cfg.dialogDefaultPriority ?? defaults.dialogDefaultPriority,
+    enableConsoleCapture: features?.consoleCapture ?? legacyDefaults,
+    enableNetworkCapture: features?.networkCapture ?? legacyDefaults,
+    enableStorageKeysCapture: features?.storageKeysCapture ?? false,
+    userActivityCapture:
+      features?.userActivityCapture ?? (legacyDefaults ? 'automatic' : 'disabled'),
+  };
+  if (previous && !profile)
+    return {
+      ...common,
+      dialogShowPriority: cfg.dialogShowPriority ?? previous.dialogShowPriority,
+      ...liveAnnotationConfigFrom(cfg),
+    };
+  return {
+    ...appearance(cfg),
+    ...common,
+    ...captureConfig(cfg),
+    profile,
+    hidePoweredBy: cfg.hidePoweredBy === true,
+    portalUrl: typeof cfg.portalUrl === 'string' ? cfg.portalUrl : null,
+    invitationSettings: cfg.invitationSettings,
+    projectId: cfg.projectId,
+    language: cfg.language,
+    showCaptureItems: cfg.showCaptureItems === true,
+    maxImageUploadSize: (cfg.maxImageUploadSizeMb ?? 10) * 1048576,
+    maxVideoUploadSize: (cfg.maxVideoUploadSizeMb ?? 50) * 1048576,
+  };
+}
+
+export function purposeConfig(config: WidgetConfig, purpose: WidgetPurpose): WidgetConfig {
+  const profile = config.profile;
+  if (!profile) return config;
+  const settings = profile[purpose];
+  const capture = settings && captureConfig(settings.capture);
+  return {
+    ...config,
+    ...profile.combinedLauncher,
+    ...settings?.launcher,
+    ...settings?.dialog,
+    ...config.appearance,
+    ...capture,
+    purpose,
+    categories: settings?.categories.filter((c) => c.destination === purpose) ?? [],
+    maxScreenshotSize: Math.min(capture?.maxScreenshotSize ?? 0, config.maxImageUploadSize),
   };
 }

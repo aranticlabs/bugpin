@@ -1,3 +1,5 @@
+import { Disclosure } from '../../components/Disclosure';
+import { ReportCategoryBadge } from '../../components/report/ReportCategoryBadge';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import { readReportOrigin } from '../../lib/reportOrigin';
@@ -10,6 +12,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useIntegrations, useForwardReport } from '../../hooks/useIntegrations';
 import { useReporterMessages, useSendReporterMessage } from '../../hooks/useReporterMessages';
 import { PortalAccessConfirmation } from '../../components/report-detail/PortalAccessConfirmation';
+import { CategoryActions } from '../../components/report-detail/CategoryActions';
+import { FeedbackReview } from '../../components/report-detail/FeedbackReview';
 import { ConversationCard } from '../../components/report-detail/ConversationCard';
 import { usePreference } from '../../hooks/useUserPreferences';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -20,6 +24,7 @@ import {
   ReportPriorityLabel,
   ReportStatusLabel,
 } from '../../components/report/ReportStatusPriority';
+import { useReportCategories, withCategoryLabel } from '../../hooks/useReportCategories';
 import { useChannels } from '../../hooks/useChannels';
 import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
@@ -95,7 +100,7 @@ import {
   type AppSettings,
   type FileRecord,
   type Project,
-  type Report,
+  type Submission,
   type ReportSource,
   type User,
 } from '@shared/types';
@@ -180,9 +185,10 @@ export function ReportDetail() {
   const reportProjectId: string | null = data?.report?.projectId ?? null;
   const { workflow, visibleStatuses } = useWorkflow(reportProjectId);
   const { visiblePriorities } = usePriorities(reportProjectId);
+  const categoryBundle = useReportCategories();
   const { channelById } = useChannels(reportProjectId);
 
-  const loadedReportId: string | undefined = data?.report?.id;
+  const loadedReportId: string | undefined = data?.report?.status ? data.report.id : undefined;
   useEffect(() => {
     if (!loadedReportId) return;
     api
@@ -276,6 +282,7 @@ export function ReportDetail() {
       queryClient.invalidateQueries({ queryKey: ['report-history', id] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
+      queryClient.invalidateQueries({ queryKey: ['feedback'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       toast.success('Report updated successfully');
     },
@@ -291,6 +298,7 @@ export function ReportDetail() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
+      queryClient.invalidateQueries({ queryKey: ['feedback'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       toast.success('Report deleted successfully');
       navigate(origin.path);
@@ -300,7 +308,7 @@ export function ReportDetail() {
     },
   });
 
-  const serverReport = data?.report as Report | undefined;
+  const serverReport = data?.report as Submission | undefined;
   const serverStatus = serverReport?.status;
   const serverPriority = serverReport?.priority;
   const serverAssignedTo = serverReport?.assignedTo;
@@ -337,7 +345,7 @@ export function ReportDetail() {
   }
 
   const { report, files } = data as {
-    report: Report;
+    report: Submission;
     files: FileRecord[];
   };
   const pageMarkGroups = pageMarkGroupsByFile(report.annotations);
@@ -346,7 +354,10 @@ export function ReportDetail() {
   const userActivity = report.metadata.userActivity ?? [];
   const appName = settingsData?.appName || 'BugPin';
   const manualChannel = report.metadata.manualContext?.channel;
-  const allowedNextStatusIds = getAllowedNextStatusIds(workflow, report.status);
+  const feedback = report.status == null;
+  const allowedNextStatusIds = report.status
+    ? getAllowedNextStatusIds(workflow, report.status)
+    : [];
   const hasPageInfo = Boolean(
     report.metadata?.url ||
     report.metadata?.title ||
@@ -378,7 +389,7 @@ export function ReportDetail() {
       reporter: false,
     };
     sections[section] = true;
-    return toPlain(report, { ...base, sections });
+    return toPlain(withCategoryLabel(categoryBundle, report), { ...base, sections });
   };
 
   const portal = conversation.portal;
@@ -395,12 +406,12 @@ export function ReportDetail() {
   const projectActive = portal?.projectActive ?? projectData?.isActive;
   const maxImageMb =
     portal?.maxImageMb ??
-    projectData?.settings?.screenshot?.maxImageUploadSizeMb ??
-    settingsData?.screenshot?.maxImageUploadSizeMb;
+    projectData?.settings?.uploadLimits?.maxImageUploadSizeMb ??
+    settingsData?.uploadLimits?.maxImageUploadSizeMb;
   const maxVideoMb =
     portal?.maxVideoMb ??
-    projectData?.settings?.screenshot?.maxVideoUploadSizeMb ??
-    settingsData?.screenshot?.maxVideoUploadSizeMb;
+    projectData?.settings?.uploadLimits?.maxVideoUploadSizeMb ??
+    settingsData?.uploadLimits?.maxVideoUploadSizeMb;
 
   const hasRecipient = Boolean(report.reporterId || report.claimableEmail || report.reporterEmail);
 
@@ -520,6 +531,11 @@ export function ReportDetail() {
             Back to {origin.label}
           </Button>
           <h1 className="text-2xl font-bold">{report.title}</h1>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <ReportCategoryBadge {...report} />
+            {report.promotedAt && <Badge variant="secondary">Promoted</Badge>}
+            {!feedback && report.rating && <Badge variant="outline">{report.rating} / 5</Badge>}
+          </div>
         </div>
         <div className="flex gap-2">
           <ActivityDialog
@@ -527,8 +543,8 @@ export function ReportDetail() {
             isLoading={historyLoading}
             projectId={reportProjectId}
           />
-          <ExportDiagnosticsMenu report={report} />
-          {canEdit && isAdmin && activeIntegrations.length > 0 && (
+          <ExportDiagnosticsMenu report={withCategoryLabel(categoryBundle, report)} />
+          {!feedback && canEdit && isAdmin && activeIntegrations.length > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" disabled={forwardMutation.isPending}>
@@ -703,6 +719,21 @@ export function ReportDetail() {
               <p className="whitespace-pre-wrap text-muted-foreground">
                 {report.description || 'No description provided'}
               </p>
+              {report.promotedAt && (
+                <Disclosure
+                  label="Original feedback"
+                  className="mt-4 border-t pt-3"
+                  contentClassName="space-y-1 text-sm"
+                >
+                  {report.originalTitle &&
+                    !report.originalDescription?.startsWith(report.originalTitle) && (
+                      <p className="font-medium">{report.originalTitle}</p>
+                    )}
+                  <p className="whitespace-pre-wrap break-words text-muted-foreground">
+                    {report.originalDescription}
+                  </p>
+                </Disclosure>
+              )}
             </CardContent>
           </Card>
 
@@ -720,7 +751,7 @@ export function ReportDetail() {
             reportId={report.id}
             conversation={conversation}
             originalFiles={files}
-            canEdit={canEdit}
+            canEdit={canEdit && (!feedback || hasRecipient)}
             messagingEnabled={messagingEnabled}
             hasRecipient={hasRecipient}
             portalEnabled={portalEnabled}
@@ -1019,193 +1050,212 @@ export function ReportDetail() {
               </CardHeader>
               <CollapsibleContent>
                 <CardContent className="space-y-4 pt-4">
-                  <div className="space-y-1">
-                    <Label className="text-muted-foreground block">Status</Label>
-                    {canEdit ? (
-                      <>
-                        <Select value={localStatus} onValueChange={handleStatusChange}>
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {visibleStatuses
-                              .filter(
-                                (item) =>
-                                  item.id === localStatus ||
-                                  item.id === report.status ||
-                                  allowedNextStatusIds.includes(item.id)
-                              )
-                              .map((item) => (
+                  {feedback ? (
+                    <FeedbackReview {...report} canEdit={canEdit} />
+                  ) : (
+                    <>
+                      <div className="space-y-1">
+                        <Label className="text-muted-foreground block">Status</Label>
+                        {canEdit ? (
+                          <>
+                            <Select value={localStatus} onValueChange={handleStatusChange}>
+                              <SelectTrigger>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {visibleStatuses
+                                  .filter(
+                                    (item) =>
+                                      item.id === localStatus ||
+                                      item.id === report.status ||
+                                      allowedNextStatusIds.includes(item.id)
+                                  )
+                                  .map((item) => (
+                                    <SelectItem key={item.id} value={item.id}>
+                                      <ReportStatusLabel
+                                        status={item.id}
+                                        projectId={reportProjectId}
+                                      />
+                                    </SelectItem>
+                                  ))}
+                                {localStatus &&
+                                  !visibleStatuses.some((item) => item.id === localStatus) && (
+                                    <SelectItem value={localStatus}>
+                                      <ReportStatusLabel
+                                        status={localStatus}
+                                        projectId={reportProjectId}
+                                      />
+                                    </SelectItem>
+                                  )}
+                              </SelectContent>
+                            </Select>
+                            {justResolved &&
+                              getStatusCategory(workflow, localStatus) === 'resolved' &&
+                              hasRecipient &&
+                              messagingEnabled && (
+                                <div className="mt-2 space-y-2">
+                                  <Button
+                                    type="button"
+                                    variant="link"
+                                    className="h-auto gap-1 p-0 [&_svg]:size-3"
+                                    onClick={() => {
+                                      setShowResolveMessage(!showResolveMessage);
+                                      if (showResolveMessage) {
+                                        setResolveMessage('');
+                                        resolutionSend.reset();
+                                      }
+                                    }}
+                                  >
+                                    <MessageSquare />
+                                    {showResolveMessage
+                                      ? 'Cancel message'
+                                      : 'Send a message to the reporter?'}
+                                  </Button>
+                                  {showResolveMessage && (
+                                    <>
+                                      <Textarea
+                                        placeholder="Optional message to send to the reporter..."
+                                        value={resolveMessage}
+                                        onChange={(e) => setResolveMessage(e.target.value)}
+                                        rows={3}
+                                        className="text-sm"
+                                      />
+                                      {resolutionSend.error &&
+                                        !(
+                                          isApiError(resolutionSend.error) &&
+                                          resolutionSend.error.response?.data?.error ===
+                                            'CONFIRMATION_REQUIRED'
+                                        ) && (
+                                          <p role="alert" className="text-sm text-destructive">
+                                            {getApiErrorMessage(
+                                              resolutionSend.error,
+                                              'Failed to send message'
+                                            )}
+                                          </p>
+                                        )}
+                                      <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                                        <Checkbox
+                                          checked={resolveCcSender}
+                                          onCheckedChange={(checked) =>
+                                            setResolveCcSender(checked === true)
+                                          }
+                                        />
+                                        Send me a copy
+                                      </label>
+                                      <Button
+                                        size="sm"
+                                        onClick={() => handleSendResolveMessage()}
+                                        disabled={
+                                          !resolveMessage.trim() || resolutionSend.isPending
+                                        }
+                                      >
+                                        {resolutionSend.isPending ? (
+                                          <>
+                                            <Spinner size="sm" className="mr-2" />
+                                            Sending...
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Send className="h-4 w-4 mr-2" />
+                                            Send Message
+                                          </>
+                                        )}
+                                      </Button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                          </>
+                        ) : (
+                          <div>
+                            <ReportStatusLabel status={report.status} projectId={reportProjectId} />
+                          </div>
+                        )}
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-muted-foreground block">Priority</Label>
+                        {canEdit ? (
+                          <Select value={localPriority} onValueChange={handlePriorityChange}>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {visiblePriorities.map((item) => (
                                 <SelectItem key={item.id} value={item.id}>
-                                  <ReportStatusLabel status={item.id} projectId={reportProjectId} />
-                                </SelectItem>
-                              ))}
-                            {localStatus &&
-                              !visibleStatuses.some((item) => item.id === localStatus) && (
-                                <SelectItem value={localStatus}>
-                                  <ReportStatusLabel
-                                    status={localStatus}
+                                  <ReportPriorityLabel
+                                    priority={item.id}
                                     projectId={reportProjectId}
                                   />
                                 </SelectItem>
-                              )}
-                          </SelectContent>
-                        </Select>
-                        {justResolved &&
-                          getStatusCategory(workflow, localStatus) === 'resolved' &&
-                          hasRecipient &&
-                          messagingEnabled && (
-                            <div className="mt-2 space-y-2">
-                              <Button
-                                type="button"
-                                variant="link"
-                                className="h-auto gap-1 p-0 [&_svg]:size-3"
-                                onClick={() => {
-                                  setShowResolveMessage(!showResolveMessage);
-                                  if (showResolveMessage) {
-                                    setResolveMessage('');
-                                    resolutionSend.reset();
-                                  }
-                                }}
-                              >
-                                <MessageSquare />
-                                {showResolveMessage
-                                  ? 'Cancel message'
-                                  : 'Send a message to the reporter?'}
-                              </Button>
-                              {showResolveMessage && (
-                                <>
-                                  <Textarea
-                                    placeholder="Optional message to send to the reporter..."
-                                    value={resolveMessage}
-                                    onChange={(e) => setResolveMessage(e.target.value)}
-                                    rows={3}
-                                    className="text-sm"
-                                  />
-                                  {resolutionSend.error &&
-                                    !(
-                                      isApiError(resolutionSend.error) &&
-                                      resolutionSend.error.response?.data?.error ===
-                                        'CONFIRMATION_REQUIRED'
-                                    ) && (
-                                      <p role="alert" className="text-sm text-destructive">
-                                        {getApiErrorMessage(
-                                          resolutionSend.error,
-                                          'Failed to send message'
-                                        )}
-                                      </p>
-                                    )}
-                                  <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                                    <Checkbox
-                                      checked={resolveCcSender}
-                                      onCheckedChange={(checked) =>
-                                        setResolveCcSender(checked === true)
-                                      }
+                              ))}
+                              {localPriority &&
+                                !visiblePriorities.some((item) => item.id === localPriority) && (
+                                  <SelectItem value={localPriority}>
+                                    <ReportPriorityLabel
+                                      priority={localPriority}
+                                      projectId={reportProjectId}
                                     />
-                                    Send me a copy
-                                  </label>
-                                  <Button
-                                    size="sm"
-                                    onClick={() => handleSendResolveMessage()}
-                                    disabled={!resolveMessage.trim() || resolutionSend.isPending}
-                                  >
-                                    {resolutionSend.isPending ? (
-                                      <>
-                                        <Spinner size="sm" className="mr-2" />
-                                        Sending...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Send className="h-4 w-4 mr-2" />
-                                        Send Message
-                                      </>
-                                    )}
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          )}
-                      </>
-                    ) : (
-                      <div>
-                        <ReportStatusLabel status={report.status} projectId={reportProjectId} />
+                                  </SelectItem>
+                                )}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <div>
+                            <ReportPriorityLabel
+                              priority={report.priority}
+                              projectId={reportProjectId}
+                            />
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-muted-foreground block">Priority</Label>
-                    {canEdit ? (
-                      <Select value={localPriority} onValueChange={handlePriorityChange}>
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {visiblePriorities.map((item) => (
-                            <SelectItem key={item.id} value={item.id}>
-                              <ReportPriorityLabel priority={item.id} projectId={reportProjectId} />
-                            </SelectItem>
-                          ))}
-                          {localPriority &&
-                            !visiblePriorities.some((item) => item.id === localPriority) && (
-                              <SelectItem value={localPriority}>
-                                <ReportPriorityLabel
-                                  priority={localPriority}
-                                  projectId={reportProjectId}
-                                />
-                              </SelectItem>
-                            )}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <div>
-                        <ReportPriorityLabel
-                          priority={report.priority}
-                          projectId={reportProjectId}
-                        />
+                      <div className="space-y-1">
+                        <Label className="text-muted-foreground block">Assignee</Label>
+                        {canEdit ? (
+                          <Select value={localAssignedTo} onValueChange={handleAssigneeChange}>
+                            <SelectTrigger>
+                              <SelectValue>
+                                {(() => {
+                                  if (localAssignedTo === UNASSIGNED_VALUE) {
+                                    return (
+                                      <span className="text-muted-foreground">Unassigned</span>
+                                    );
+                                  }
+                                  const selected =
+                                    assignableUsers.find((u) => u.id === localAssignedTo) ??
+                                    (localAssignedTo === report.assignedTo
+                                      ? report.assignee
+                                      : undefined);
+                                  return selected ? (
+                                    <AssigneeDisplay user={selected} size="sm" />
+                                  ) : (
+                                    <span className="text-muted-foreground">Unassigned</span>
+                                  );
+                                })()}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={UNASSIGNED_VALUE}>Unassigned</SelectItem>
+                              {assignableUsers.map((assignee) => (
+                                <SelectItem
+                                  key={assignee.id}
+                                  value={assignee.id}
+                                  textValue={assignee.name}
+                                >
+                                  <AssigneeDisplay user={assignee} size="sm" />
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <AssigneeDisplay user={report.assignee} showEmail />
+                        )}
                       </div>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-muted-foreground block">Assignee</Label>
-                    {canEdit ? (
-                      <Select value={localAssignedTo} onValueChange={handleAssigneeChange}>
-                        <SelectTrigger>
-                          <SelectValue>
-                            {(() => {
-                              if (localAssignedTo === UNASSIGNED_VALUE) {
-                                return <span className="text-muted-foreground">Unassigned</span>;
-                              }
-                              const selected =
-                                assignableUsers.find((u) => u.id === localAssignedTo) ??
-                                (localAssignedTo === report.assignedTo
-                                  ? report.assignee
-                                  : undefined);
-                              return selected ? (
-                                <AssigneeDisplay user={selected} size="sm" />
-                              ) : (
-                                <span className="text-muted-foreground">Unassigned</span>
-                              );
-                            })()}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={UNASSIGNED_VALUE}>Unassigned</SelectItem>
-                          {assignableUsers.map((assignee) => (
-                            <SelectItem
-                              key={assignee.id}
-                              value={assignee.id}
-                              textValue={assignee.name}
-                            >
-                              <AssigneeDisplay user={assignee} size="sm" />
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <AssigneeDisplay user={report.assignee} showEmail />
-                    )}
-                  </div>
-                  <OwnerField report={report} canEdit={canEdit} />
+                    </>
+                  )}
+                  {canEdit && (
+                    <CategoryActions key={report.id} report={report} users={assignableUsers} />
+                  )}
+                  <OwnerField report={report} canEdit={canEdit && (!feedback || hasRecipient)} />
                   <Separator />
                   <div className="space-y-3 text-sm">
                     <div className="flex items-center justify-between gap-4">

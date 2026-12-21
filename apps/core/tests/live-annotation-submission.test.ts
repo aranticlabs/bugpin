@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { Hono } from 'hono';
+import { toCategoryCatalog } from '@shared/categories';
+import { configureWidget } from './fixtures/widget-profile';
 import { getDb } from '../src/database/database';
 import { filesRepo } from '../src/database/repositories/files.repo';
 import { integrationsRepo } from '../src/database/repositories/integrations.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
-import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { widgetRoutes } from '../src/routes/widget/submit';
 import { syncQueueService } from '../src/services/integrations/sync-queue.service';
 import { notificationsService } from '../src/services/notifications.service';
 import { reportsService } from '../src/services/reports.service';
-import { settingsCacheService } from '../src/services/settings-cache.service';
 import { createDefaultHooks } from '../src/types/ee-plugin';
 import { getEEHooks, registerEEHooks } from '../src/utils/ee-hooks';
 import { logger } from '../src/utils/logger';
 import { Result } from '../src/utils/result';
-import type { Report, ReportAnnotations, ScreenshotSettings } from '@shared/types';
 import { pageMarkGroup } from './fixtures/page-marks';
 import { openPortalDatabase } from './portal/helpers';
+import type { Report, Submission, ReportAnnotations } from '@shared/types';
 
 const app = new Hono().route('/widget', widgetRoutes);
 const png = Buffer.from(
@@ -46,11 +46,8 @@ afterEach(() => {
   close();
 });
 
-async function widgetConfig(project: ScreenshotSettings = {}) {
-  const { apiKey } = await projectsRepo.create({
-    name: 'Config',
-    settings: { screenshot: project },
-  });
+async function widgetConfig() {
+  const { apiKey } = await projectsRepo.create({ name: 'Config' });
   const response = await app.request(`/widget/config/${apiKey}`);
   expect(response.status).toBe(200);
   const { config } = (await response.json()) as {
@@ -65,37 +62,30 @@ async function widgetConfig(project: ScreenshotSettings = {}) {
   };
 }
 
-it('resolves Live annotation defaults and project overrides in widget config', async () => {
+it('resolves Live annotation defaults and profile settings in widget config', async () => {
   expect(await widgetConfig()).toEqual({
     enabled: true,
     selectorAttributes: ['data-testid', 'data-cy', 'data-test', 'data-qa'],
   });
-  expect(
-    await widgetConfig({
-      enableLiveAnnotation: false,
-      liveAnnotationSelectorAttributes: ['data-project'],
-    })
-  ).toEqual({ enabled: false, selectorAttributes: ['data-project'] });
-
-  const { screenshot } = await settingsRepo.getAll();
-  await settingsRepo.updateAll({
-    screenshot: {
-      ...screenshot,
-      enableLiveAnnotation: false,
-      liveAnnotationSelectorAttributes: ['data-instance'],
-    },
+  configureWidget(({ reports }) => {
+    reports.capture.enableLiveAnnotation = false;
+    reports.capture.liveAnnotationSelectorAttributes = ['data-project'];
   });
-  settingsCacheService.invalidate();
-  expect(await widgetConfig()).toEqual({ enabled: false, selectorAttributes: ['data-instance'] });
-  expect(
-    await widgetConfig({ enableLiveAnnotation: true, liveAnnotationSelectorAttributes: [] })
-  ).toEqual({ enabled: true, selectorAttributes: ['data-instance'] });
+  expect(await widgetConfig()).toEqual({ enabled: false, selectorAttributes: ['data-project'] });
+  configureWidget(({ reports }) => {
+    reports.capture.enableLiveAnnotation = true;
+    reports.capture.liveAnnotationSelectorAttributes = [];
+  });
+  expect(await widgetConfig()).toEqual({ enabled: true, selectorAttributes: [] });
 });
 
 it('persists resolved annotations before returning the report or triggering integrations', async () => {
   const project = await projectsRepo.create({
     name: 'Mixed capture',
-    settings: { screenshot: { enableScreenRecording: true, allowRecordingMicrophone: true } },
+  });
+  configureWidget(({ reports }) => {
+    reports.capture.enableScreenRecording = true;
+    reports.capture.allowRecordingMicrophone = true;
   });
   const integration = await integrationsRepo.create({
     projectId: project.id,
@@ -107,12 +97,12 @@ it('persists resolved annotations before returning the report or triggering inte
   const notifyReporter = spyOn(notificationsService, 'notifyReporterSubmission');
   const webhook = mock(async (_report: Report) => {});
   registerEEHooks({ ...createDefaultHooks(), onReportCreated: webhook });
-  let autoSyncReport: Report | null = null;
+  let autoSyncReport: Submission | null = null;
   const queue = spyOn(syncQueueService, 'enqueue').mockImplementation(async (id) => {
     autoSyncReport = await reportsRepo.findById(id);
     return Result.ok(undefined);
   });
-  const submissions: Result<Report>[] = [];
+  const submissions: Result<Submission>[] = [];
   const create = reportsService.create.bind(reportsService);
   spyOn(reportsService, 'create').mockImplementation(async (input) => {
     const result = await create(input);
@@ -223,7 +213,9 @@ it('persists resolved annotations before returning the report or triggering inte
 it('validates annotations before accepting reports with Live annotation disabled', async () => {
   const project = await projectsRepo.create({
     name: 'Disabled Live annotation',
-    settings: { screenshot: { enableLiveAnnotation: false } },
+  });
+  configureWidget(({ reports }) => {
+    reports.capture.enableLiveAnnotation = false;
   });
   const group = pageMarkGroup();
   const canvas = { filename: group.filename, objects: [{ type: 'path' }] };
@@ -272,12 +264,12 @@ it('keeps and dispatches a submission when the annotation write fails', async ()
   const notifyNewReport = spyOn(notificationsService, 'notifyNewReport');
   const notifyReporter = spyOn(notificationsService, 'notifyReporterSubmission');
   const errorLog = spyOn(logger, 'error');
-  let autoSyncReport: Report | null = null;
+  let autoSyncReport: Submission | null = null;
   const queue = spyOn(syncQueueService, 'enqueue').mockImplementation(async (id) => {
     autoSyncReport = await reportsRepo.findById(id);
     return Result.ok(undefined);
   });
-  const submissions: Result<Report>[] = [];
+  const submissions: Result<Submission>[] = [];
   const create = reportsService.create.bind(reportsService);
   spyOn(reportsService, 'create').mockImplementation(async (input) => {
     const result = await create(input);
@@ -341,4 +333,53 @@ it('keeps and dispatches a submission when the annotation write fails', async ()
   expect(await duplicate.json()).toMatchObject({ reportId, duplicate: true });
   expect(write).toHaveBeenCalledTimes(1);
   expect(notifyNewReport).toHaveBeenCalledTimes(1);
+});
+
+it('requires accepted media and persists only notes and marker positions for a private category', async () => {
+  const categories = toCategoryCatalog();
+  const feature = categories.categories.find((category) => category.preset === 'feature-request')!;
+  configureWidget(({ reports }) => {
+    reports.forms.categoryIds.push(feature.id);
+  });
+  feature.fields.media = 'required';
+  const project = await projectsRepo.create({ name: 'Features', settings: { categories } });
+  const group = pageMarkGroup();
+  const broken = new File(['invalid content'], 'bad.png', { type: 'image/png' });
+  const capture = new File([png], group.filename, { type: 'image/png' });
+  const submit = (...files: File[]) => {
+    const form = new FormData();
+    form.set(
+      'data',
+      JSON.stringify({
+        title: 'Search by tag',
+        categoryId: feature.id,
+        metadata: { ...metadata, referrer: 'https://private.example', timezone: 'Europe/Berlin' },
+        annotations: { version: 1, pageMarks: [group] },
+      })
+    );
+    for (const file of files) form.append('media', file);
+    return app.request('/widget/submit', {
+      method: 'POST',
+      headers: { 'x-api-key': project.apiKey },
+      body: form,
+    });
+  };
+  expect((await submit()).status).toBe(400);
+  expect((await submit(broken)).status).toBe(400);
+  expect((await reportsRepo.find({ projectId: project.id })).total).toBe(0);
+  const response = await submit(broken, capture);
+  expect(response.status).toBe(201);
+  const { reportId } = (await response.json()) as { reportId: string };
+  const files = await filesRepo.findByReportId(reportId);
+  expect(files).toHaveLength(1);
+  const stored = await reportsRepo.findById(reportId);
+  expect(stored?.metadata).toEqual({ timestamp: expect.any(String) });
+  expect(stored?.metadata.timestamp).not.toBe(metadata.timestamp);
+  const { number, note, rect } = group.marks[0]!;
+  expect(stored?.annotations).toEqual({
+    version: 1,
+    pageMarks: [
+      { filename: group.filename, fileId: files[0]!.id, marks: [{ number, note, rect }] },
+    ],
+  });
 });

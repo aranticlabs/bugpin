@@ -31,3 +31,20 @@ export function legacySettingsPath(pathname: string, hash: string): string | nul
   const resolve = LEGACY_PAGES[pathname.replace(/\/$/, '')];
   return resolve ? resolve(hash.replace(/^#/, '')) : null;
 }
+
+export function legacyProfileTab(tab: string | null) {
+  switch (tab) {
+    case 'launcher-button':
+    case 'launcher':
+      return 'launcher';
+    case 'dialog':
+    case 'capture':
+    case 'language':
+      return tab;
+    case 'feedback-ratings':
+    case 'prompts':
+      return 'invitations';
+    default:
+      return undefined;
+  }
+}

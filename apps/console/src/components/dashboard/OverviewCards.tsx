@@ -16,18 +16,18 @@ import { MiniChart, SeriesLegend, TrendChart, type ChartSeries } from './Dashboa
 import { TrendBadge } from './TrendBadge';
 import { cn } from '../../lib/utils';
 import { reportOriginState } from '../../lib/reportOrigin';
-import { DASHBOARD_ORIGIN, formatDay, formatHours, formatTimeAgo } from '../../lib/dashboard';
+import { DASHBOARD_ORIGIN, intervalLabel, formatHours, formatTimeAgo } from '../../lib/dashboard';
 import {
   type DashboardActivityItem,
   type DashboardDayCount,
   type DashboardKpi,
   type DashboardOverview,
-  type DashboardRange,
+  type DashboardPeriod,
   type ReportPriority,
   type ReportStatus,
 } from '@shared/types';
 
-type KpiDelta = 'count' | 'percent' | 'hours';
+type KpiDelta = 'percent' | 'hours';
 
 interface KpiDefinition {
   key: keyof DashboardOverview['kpis'];
@@ -48,46 +48,46 @@ const KPIS: KpiDefinition[] = [
   {
     key: 'backlog',
     label: 'Active reports',
-    hint: 'Reports that are Open or In Progress, compared with 7 days ago',
-    delta: 'count',
+    hint: 'Reports still open at the end of the selected period',
+    delta: 'percent',
     upIsGood: false,
     format: (value) => String(value ?? 0),
     chart: 'line',
     pointName: 'Active',
-    compareTo: 'a week ago',
+    compareTo: 'at period start',
   },
   {
     key: 'created',
-    label: 'New this week',
-    hint: 'Reports received in the last 7 days, compared with the 7 days before',
+    label: 'New reports',
+    hint: 'Reports received or promoted during the selected period',
     delta: 'percent',
     upIsGood: false,
     format: (value) => String(value ?? 0),
     chart: 'bar',
     pointName: 'New',
-    compareTo: 'the week before',
+    compareTo: 'in the previous period',
   },
   {
     key: 'resolved',
-    label: 'Resolved this week',
-    hint: 'Moved to resolved or closed in the last 7 days, compared with the 7 days before',
+    label: 'Resolved reports',
+    hint: 'Reports resolved or closed during the selected period',
     delta: 'percent',
     upIsGood: true,
     format: (value) => String(value ?? 0),
     chart: 'bar',
     pointName: 'Resolved',
-    compareTo: 'the week before',
+    compareTo: 'in the previous period',
   },
   {
     key: 'resolveHours',
     label: 'Median time to resolve',
-    hint: 'Median time from a report arriving until it was resolved or closed, last 30 days, compared with the 30 days before. Counted from arrival, not from assignment',
+    hint: 'Median time from intake to resolution or closure for reports finished during the selected period',
     delta: 'hours',
     upIsGood: false,
     format: formatHours,
     chart: 'line',
     pointName: 'Median',
-    compareTo: 'the 30 days before',
+    compareTo: 'in the previous period',
   },
 ];
 
@@ -96,32 +96,31 @@ function deltaLabel(kpi: DashboardKpi, kind: KpiDelta): string | null {
   const change = kpi.value - kpi.previous;
   if (change === 0) return null;
   const sign = change > 0 ? '+' : '-';
-  if (kind === 'count') return `${sign}${Math.abs(change)}`;
   if (kind === 'hours') return `${sign}${formatHours(Math.abs(change))}`;
   if (kpi.previous === 0) return null;
   return `${sign}${Math.round(Math.abs(change / kpi.previous) * 100)}%`;
 }
 
-/** Calendar days of the KPI series, oldest first, matching the server's 14-day window */
-function seriesDays(count: number, now = new Date()): string[] {
-  return Array.from({ length: count }, (_, index) => {
-    const day = new Date(now);
-    day.setDate(now.getDate() - (count - 1 - index));
-    return day.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-  });
-}
-
-function KpiCard({ definition, kpi }: { definition: KpiDefinition; kpi: DashboardKpi }) {
+function KpiCard({
+  definition,
+  kpi,
+  days,
+  period,
+}: {
+  definition: KpiDefinition;
+  kpi: DashboardKpi;
+  days: string[];
+  period: DashboardPeriod;
+}) {
   const delta = deltaLabel(kpi, definition.delta);
   const rising = kpi.value !== null && kpi.previous !== null && kpi.value > kpi.previous;
   const good = rising === definition.upIsGood;
   const TrendIcon = rising ? ArrowUpRight : ArrowDownRight;
-  const days = seriesDays(kpi.series.length);
   const points = kpi.series.map((value, index) => ({ label: days[index], value }));
   const chartFormat =
     definition.key === 'resolveHours' ? (value: number) => formatHours(value) : undefined;
   return (
-    <Card className="gap-0 py-0">
+    <Card className="min-w-0 gap-0 py-0">
       <CardContent className="space-y-3 p-5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm text-muted-foreground">{definition.label}</span>
@@ -151,9 +150,11 @@ function KpiCard({ definition, kpi }: { definition: KpiDefinition; kpi: Dashboar
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            {kpi.previous === null
-              ? `No data for ${definition.compareTo}`
-              : `vs ${definition.format(kpi.previous)} ${definition.compareTo}`}
+            {!period.previousStart
+              ? 'All time'
+              : kpi.previous === null
+                ? 'No previous data'
+                : `vs ${definition.format(kpi.previous)} ${definition.compareTo}`}
           </p>
         </div>
         <div className="space-y-1">
@@ -164,8 +165,8 @@ function KpiCard({ definition, kpi }: { definition: KpiDefinition; kpi: Dashboar
             format={chartFormat}
           />
           <div className="flex justify-between text-2xs text-muted-foreground">
-            <span>{days.length} days ago</span>
-            <span>Today</span>
+            <span>{period.start}</span>
+            <span>{period.end}</span>
           </div>
         </div>
       </CardContent>
@@ -173,49 +174,39 @@ function KpiCard({ definition, kpi }: { definition: KpiDefinition; kpi: Dashboar
   );
 }
 
-export function KpiRow({ kpis }: { kpis: DashboardOverview['kpis'] }) {
+export function KpiRow({ overview }: { overview: DashboardOverview }) {
+  const { kpis, period, intake } = overview;
+  const days = intake.map((day) => intervalLabel(day.date, period.interval));
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {KPIS.map((definition) => (
-        <KpiCard key={definition.key} definition={definition} kpi={kpis[definition.key]} />
+        <KpiCard
+          key={definition.key}
+          definition={definition}
+          kpi={kpis[definition.key]}
+          days={days}
+          period={period}
+        />
       ))}
     </div>
   );
 }
 
-/** Seven-day buckets ending today, so only the oldest bucket can be shorter than a week */
-function weeklyBuckets(days: DashboardDayCount[]) {
-  const count = Math.ceil(days.length / 7);
-  return Array.from({ length: count }, (_, index) => {
-    const end = days.length - (count - 1 - index) * 7;
-    const week = days.slice(Math.max(0, end - 7), end);
-    return {
-      label: formatDay(week[0].date),
-      created: week.reduce((total, day) => total + day.created, 0),
-      resolved: week.reduce((total, day) => total + day.resolved, 0),
-    };
-  });
-}
-
 export function IntakeChartCard({
   intake,
-  range,
+  period,
   className,
 }: {
   intake: DashboardDayCount[];
-  range: DashboardRange;
+  period: DashboardPeriod;
   className?: string;
 }) {
   const created = intake.reduce((total, day) => total + day.created, 0);
   const resolved = intake.reduce((total, day) => total + day.resolved, 0);
-  const buckets =
-    range === 90
-      ? weeklyBuckets(intake)
-      : intake.map((day) => ({
-          label: formatDay(day.date),
-          created: day.created,
-          resolved: day.resolved,
-        }));
+  const buckets = intake.map((day) => ({
+    ...day,
+    label: intervalLabel(day.date, period.interval),
+  }));
   const series: ChartSeries[] = [
     {
       label: 'Received',
@@ -237,8 +228,8 @@ export function IntakeChartCard({
         <div className="space-y-1.5">
           <CardTitle>Intake vs resolution</CardTitle>
           <CardDescription>
-            {created} received, {resolved} resolved in the last {range} days
-            {range === 90 && ', per week'}
+            {created} received, {resolved} resolved · {period.start} – {period.end} · per{' '}
+            {period.interval}
           </CardDescription>
         </div>
         <SeriesLegend series={series} />
@@ -349,6 +340,14 @@ function ActorAvatar({ item }: { item: DashboardActivityItem }) {
 
 function describeActivity(item: DashboardActivityItem): string {
   switch (item.action) {
+    case 'feedback_reviewed':
+      return 'reviewed';
+    case 'feedback_reopened':
+      return 'reopened feedback on';
+    case 'feedback_promoted':
+      return 'promoted';
+    case 'category_changed':
+      return 'changed the category of';
     case 'created':
       return 'reported';
     case 'status_changed':

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
-import { renderWithQuery, screen, userEvent, waitFor, within } from '../../utils';
+import { renderWithQuery, screen, userEvent, waitFor } from '../../utils';
 import {
   UnsavedChangesBar,
   UnsavedChangesProvider,
@@ -13,11 +13,10 @@ import {
 import type { Project, ProjectNotificationDefaults } from '@shared/types';
 import { toast } from 'sonner';
 
-const { mockGet, mockPatch, mockDelete, mockGetConfig } = vi.hoisted(() => ({
+const { mockGet, mockPatch, mockDelete } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockPatch: vi.fn(),
   mockDelete: vi.fn(),
-  mockGetConfig: vi.fn(),
 }));
 
 vi.mock('../../../src/api/client', () => ({
@@ -26,42 +25,6 @@ vi.mock('../../../src/api/client', () => ({
     patch: mockPatch,
     delete: mockDelete,
   },
-}));
-
-vi.mock('../../../src/api/branding', () => ({
-  brandingApi: {
-    getConfig: mockGetConfig,
-  },
-}));
-
-vi.mock('../../../src/components/WidgetDialogSettingsForm', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/components/WidgetDialogSettingsForm')>()),
-  WidgetDialogSettingsForm: ({ disabled }: { disabled?: boolean }) => (
-    <p data-disabled={disabled ? 'true' : 'false'}>Widget dialog fields</p>
-  ),
-}));
-
-vi.mock('../../../src/components/WidgetLauncherButtonSettingsForm', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('../../../src/components/WidgetLauncherButtonSettingsForm')
-  >()),
-  WidgetLauncherButtonSettingsForm: ({ disabled }: { disabled?: boolean }) => (
-    <p data-disabled={disabled ? 'true' : 'false'}>Launcher button fields</p>
-  ),
-}));
-
-vi.mock('../../../src/components/ScreenshotSettingsForm', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/components/ScreenshotSettingsForm')>()),
-  ScreenshotSettingsForm: ({ disabled }: { disabled?: boolean }) => (
-    <p data-disabled={disabled ? 'true' : 'false'}>Screenshot fields</p>
-  ),
-}));
-
-vi.mock('../../../src/components/RecordingSettingsForm', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/components/RecordingSettingsForm')>()),
-  RecordingSettingsForm: ({ disabled }: { disabled?: boolean }) => (
-    <p data-disabled={disabled ? 'true' : 'false'}>Recording fields</p>
-  ),
 }));
 
 vi.mock('../../../src/components/NotificationSettingsForm', () => ({
@@ -93,25 +56,6 @@ const baseProject: Project = {
   isActive: true,
   position: 0,
   settings: {
-    widgetDialog: {
-      lightButtonColor: '#111111',
-      darkButtonColor: '#222222',
-    },
-    widgetLauncherButton: {
-      position: 'bottom-right',
-      buttonText: { en: 'Report' },
-      buttonShape: 'round',
-    },
-    screenshot: {
-      useScreenCaptureAPI: true,
-      maxScreenshotSize: 5,
-      maxImageUploadSizeMb: 10,
-      maxVideoUploadSizeMb: 50,
-      maxVideoUploadMbPerDay: 2048,
-      enableScreenRecording: true,
-      allowRecordingMicrophone: true,
-      maxRecordingDurationSeconds: 120,
-    },
     security: {
       allowedOrigins: ['example.com'],
     },
@@ -130,6 +74,7 @@ const notificationDefaults: ProjectNotificationDefaults = {
   defaultNotifyOnPriorityChange: false,
   defaultNotifyOnAssignment: true,
   defaultNotifyOnDeletion: true,
+  defaultNotifyOnNewFeedback: false,
   defaultNotifyOnReporterReply: true,
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
@@ -148,17 +93,7 @@ function setupMockResponses(
       return Promise.resolve({
         data: {
           settings: {
-            widgetDialog: {},
-            widgetLauncherButton: {},
-            screenshot: {},
             privacy: { euPrivacyMode },
-            diagnostics: {
-              activityCapture: true,
-              consoleCapture: true,
-              networkCapture: false,
-              storageKeysCapture: false,
-            },
-            language: { mode: 'manual', defaultLanguage: 'de' },
           },
         },
       });
@@ -179,20 +114,11 @@ function setupMockResponses(
     return Promise.resolve({ data: {} });
   });
 
-  mockGetConfig.mockResolvedValue({ widgetPrimaryColors: {} });
   mockPatch.mockResolvedValue({ data: { success: true } });
   mockDelete.mockResolvedValue({ data: { success: true } });
 }
 
-const SECTIONS: ProjectSettingsSection[] = [
-  'general',
-  'launcher',
-  'dialog',
-  'language',
-  'capture',
-  'notifications',
-  'reporter-portal',
-];
+const SECTIONS: ProjectSettingsSection[] = ['general', 'notifications', 'reporter-portal'];
 
 function PanelPage({ initial }: { initial: ProjectSettingsSection }) {
   const [section, setSection] = useState<ProjectSettingsSection>(initial);
@@ -229,8 +155,8 @@ function Harness({ initial = 'general' }: { initial?: ProjectSettingsSection }) 
 }
 
 async function makeUnsavedChange(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('switch', { name: /use custom diagnostics settings/i }));
-  await user.click(screen.getByRole('switch', { name: 'Network failures' }));
+  await user.click(await screen.findByRole('combobox', { name: /default assignee/i }));
+  await user.click(await screen.findByRole('option', { name: 'Admin User' }));
 }
 
 describe('ProjectSettingsPanel', () => {
@@ -300,19 +226,13 @@ describe('ProjectSettingsPanel', () => {
     await screen.findByRole('combobox', { name: /default assignee/i });
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Show capture' }));
-    await user.click(
-      await screen.findByRole('switch', { name: /use custom diagnostics settings/i })
-    );
+    await makeUnsavedChange(user);
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => {
       expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
         settings: expect.objectContaining({
-          defaultAssigneeUserId: 'user-2',
-          widgetDialog: baseProject.settings?.widgetDialog,
-          widgetLauncherButton: baseProject.settings?.widgetLauncherButton,
-          screenshot: baseProject.settings?.screenshot,
+          defaultAssigneeUserId: 'user-1',
           security: baseProject.settings?.security,
         }),
       });
@@ -327,6 +247,7 @@ describe('ProjectSettingsPanel', () => {
         defaultNotifyOnPriorityChange: false,
         defaultNotifyOnAssignment: true,
         defaultNotifyOnDeletion: true,
+        defaultNotifyOnNewFeedback: false,
         defaultNotifyOnReporterReply: true,
       }
     );
@@ -334,138 +255,21 @@ describe('ProjectSettingsPanel', () => {
     expect(mockToast.success).toHaveBeenCalled();
   });
 
-  it('saves project diagnostic restrictions', async () => {
+  it('deletes notification defaults when custom notifications are turned off', async () => {
     setupMockResponses(notificationDefaults);
     const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="capture" />);
-
-    const networkSwitch = await screen.findByRole('switch', { name: 'Network failures' });
-    const storageSwitch = screen.getByRole('switch', { name: 'Storage key names' });
-    expect(networkSwitch).toBeDisabled();
-    expect(networkSwitch).toHaveAttribute('data-state', 'unchecked');
-
-    await user.click(screen.getByRole('switch', { name: /use custom diagnostics settings/i }));
-    expect(networkSwitch).toBeEnabled();
-    await user.click(networkSwitch);
-    await user.click(storageSwitch);
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({
-          activityCapture: true,
-          consoleCapture: true,
-          networkCapture: true,
-          storageKeysCapture: true,
-        }),
-      });
-    });
-  });
-
-  it('keeps unsaved edits when switching sections before saving', async () => {
-    setupMockResponses(notificationDefaults);
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="capture" />);
-
+    renderWithQuery(<Harness initial="notifications" />);
     await user.click(
-      await screen.findByRole('switch', { name: /use custom diagnostics settings/i })
+      await screen.findByRole('switch', { name: 'Use custom notification settings' })
     );
-    await user.click(screen.getByRole('switch', { name: 'Network failures' }));
-    await user.click(screen.getByRole('button', { name: 'Show general' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({ networkCapture: true }),
-      });
+    await waitFor(() =>
+      expect(mockDelete).toHaveBeenCalledWith(
+        '/notification-preferences/projects/project-1/defaults'
+      )
+    );
+    expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
+      settings: expect.objectContaining({ reporterNotifications: null }),
     });
-  });
-
-  it('disables the project activity control in EU Privacy Mode', async () => {
-    setupMockResponses(notificationDefaults, true);
-
-    renderWithQuery(<Harness initial="capture" />);
-
-    const activitySwitch = await screen.findByRole('switch', { name: 'User activity trail' });
-    expect(activitySwitch).toBeDisabled();
-    expect(activitySwitch).toHaveAttribute('data-state', 'unchecked');
-    expect(screen.getByText(/disabled for every project by EU Privacy Mode/i)).toBeInTheDocument();
-  });
-
-  it('badges and disables only inherited sections', async () => {
-    setupMockResponses(notificationDefaults);
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="capture" />);
-
-    // Diagnostics and Live annotation inherit the project defaults.
-    expect(await screen.findAllByText('Inherited')).toHaveLength(2);
-    expect(screen.getByText('Recording fields')).toHaveAttribute('data-disabled', 'false');
-
-    await user.click(screen.getByRole('switch', { name: /use custom recording settings/i }));
-
-    expect(screen.getAllByText('Inherited')).toHaveLength(3);
-    expect(screen.getByText('Recording fields')).toHaveAttribute('data-disabled', 'true');
-  });
-
-  it('clears custom settings and deletes notification defaults when disabled', async () => {
-    setupMockResponses(null);
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness />);
-
-    await screen.findByRole('combobox', { name: /default assignee/i });
-
-    await user.click(screen.getByRole('button', { name: 'Show dialog' }));
-    await user.click(screen.getByRole('switch', { name: /use custom dialog colors/i }));
-    const dialogDefaultsLinks = screen.getAllByRole('link', { name: 'Edit project defaults' });
-    expect(dialogDefaultsLinks).toHaveLength(2);
-    for (const link of dialogDefaultsLinks) {
-      expect(link).toHaveAttribute('href', '/settings/widget-defaults/dialog');
-    }
-
-    await user.click(screen.getByRole('button', { name: 'Show launcher' }));
-    await user.click(screen.getByRole('switch', { name: /use custom launcher button settings/i }));
-    expect(screen.getByText('Launcher button fields')).toHaveAttribute('data-disabled', 'true');
-    expect(screen.getByRole('link', { name: 'Edit project defaults' })).toHaveAttribute(
-      'href',
-      '/settings/widget-defaults/launcher-button'
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Show capture' }));
-    await user.click(screen.getByRole('switch', { name: /use custom screenshot settings/i }));
-    await user.click(screen.getByRole('switch', { name: /use custom recording settings/i }));
-
-    await user.click(screen.getByRole('button', { name: 'Show general' }));
-    expect(screen.getByText('Allowed domain fields')).toHaveAttribute('data-disabled', 'false');
-    expect(
-      screen.queryByRole('switch', { name: /use custom allowed domains/i })
-    ).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Show notifications' }));
-    expect(
-      screen.getByRole('switch', { name: /use custom notification settings/i })
-    ).toHaveAttribute('data-state', 'unchecked');
-    expect(screen.getByText('Team notification fields')).toHaveAttribute('data-disabled', 'true');
-    // Each Custom switch saved by itself when it was turned off, so nothing is left unsaved.
-    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({
-          widgetDialog: null,
-          widgetLauncherButton: null,
-          screenshot: null,
-          security: baseProject.settings?.security,
-        }),
-      });
-    });
-
-    expect(mockDelete).toHaveBeenCalledWith(
-      '/notification-preferences/projects/project-1/defaults'
-    );
   });
 
   it('updates the default assignee', async () => {
@@ -490,331 +294,13 @@ describe('ProjectSettingsPanel', () => {
     });
   });
 
-  it('keeps a project without language override inheriting the global language', async () => {
-    setupMockResponses(notificationDefaults);
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="language" />);
-
-    const customSwitch = await screen.findByRole('switch', {
-      name: /use custom language settings/i,
-    });
-    expect(customSwitch).toHaveAttribute('data-state', 'unchecked');
-    const languageSelect = screen.getByRole('combobox', { name: /default language/i });
-    expect(languageSelect).toBeDisabled();
-    expect(languageSelect).toHaveTextContent('Deutsch');
-    expect(screen.getByRole('radio', { name: 'Manual (locked)' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
-
-    // Turning Custom back off saves by itself, without a language override.
-    await user.click(customSwitch);
-    await user.click(customSwitch);
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({ language: null }),
-      });
-    });
-  });
-
-  it('clears an existing language override when custom settings are disabled', async () => {
-    setupMockResponses(notificationDefaults, false, {
-      ...baseProject,
-      settings: { ...baseProject.settings, language: { mode: 'auto', defaultLanguage: 'fr' } },
-    });
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="language" />);
-
-    const customSwitch = await screen.findByRole('switch', {
-      name: /use custom language settings/i,
-    });
-    expect(customSwitch).toHaveAttribute('data-state', 'checked');
-    expect(screen.getByRole('combobox', { name: /default language/i })).toHaveTextContent(
-      'Français'
-    );
-
-    // Turning Custom off saves by itself.
-    await user.click(customSwitch);
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({ language: null }),
-      });
-    });
-  });
-
-  it('starts a new language override from the global language', async () => {
-    setupMockResponses(notificationDefaults);
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="language" />);
-
-    await user.click(await screen.findByRole('switch', { name: /use custom language settings/i }));
-    expect(screen.getByRole('combobox', { name: /default language/i })).toHaveTextContent(
-      'Deutsch'
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({
-          language: { mode: 'manual', defaultLanguage: 'de' },
-        }),
-      });
-    });
-  });
-
-  it('copies the inherited capture values when a project switches to custom settings', async () => {
-    setupMockResponses(notificationDefaults, false, {
-      ...baseProject,
-      settings: { ...baseProject.settings, screenshot: undefined },
-    });
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="capture" />);
-
-    expect(await screen.findAllByRole('link', { name: 'Edit project defaults' })).toHaveLength(4);
-    await user.click(screen.getByRole('switch', { name: /use custom screenshot settings/i }));
-    expect(screen.getByText('Screenshot fields')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({
-          screenshot: {
-            useScreenCaptureAPI: false,
-            maxScreenshotSize: 10,
-            maxImageUploadSizeMb: 10,
-          },
-        }),
-      });
-    });
-  });
-
-  it('overrides Live annotation per project and shows the inherited selector list when its list is empty', async () => {
-    setupMockResponses(notificationDefaults);
-    const base = mockGet.getMockImplementation()!;
-    mockGet.mockImplementation(async (url: string) => {
-      const response = await base(url);
-      if (url !== '/settings') return response;
-      return {
-        data: {
-          settings: {
-            ...response.data.settings,
-            screenshot: {
-              enableLiveAnnotation: true,
-              liveAnnotationSelectorAttributes: ['data-testid', 'data-qa'],
-            },
-          },
-        },
-      };
-    });
-    const user = userEvent.setup();
-    renderWithQuery(<Harness initial="capture" />);
-
-    await user.click(await screen.findByRole('tab', { name: 'Live annotation' }));
-    const attributeNames = () =>
-      within(screen.getByRole('list', { name: 'Preferred selector attributes' }))
-        .getAllByRole('listitem')
-        .map((item) => item.textContent);
-    await waitFor(() => expect(attributeNames()).toEqual(['data-testid', 'data-qa']));
-    expect(screen.getByRole('switch', { name: 'Live annotation' })).toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'Live annotation' })).toBeChecked();
-
-    await user.click(screen.getByRole('switch', { name: /use custom live annotation settings/i }));
-    expect(
-      screen.queryByRole('list', { name: 'Preferred selector attributes' })
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId('inherited-selector-attributes')).toHaveTextContent(
-      'Empty, so the project defaults apply: data-testid, data-qa'
-    );
-
-    await user.type(
-      screen.getByRole('textbox', { name: 'Preferred selector attributes' }),
-      'data-cy{Enter}'
-    );
-    expect(attributeNames()).toEqual(['data-cy']);
-    expect(screen.queryByTestId('inherited-selector-attributes')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('switch', { name: 'Live annotation' }));
-    expect(screen.getByRole('textbox', { name: 'Preferred selector attributes' })).toBeDisabled();
-
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() =>
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({
-          screenshot: {
-            ...baseProject.settings.screenshot,
-            enableLiveAnnotation: false,
-            liveAnnotationSelectorAttributes: ['data-cy'],
-          },
-        }),
-      })
-    );
-  });
-
-  /** A project override that sets only its selector list, under the given global switch */
-  function setupSelectorOnlyOverride(globalEnabled: boolean) {
-    setupMockResponses(notificationDefaults, false, {
-      ...baseProject,
-      settings: {
-        ...baseProject.settings,
-        screenshot: {
-          ...baseProject.settings.screenshot,
-          liveAnnotationSelectorAttributes: ['data-cy'],
-        },
-      },
-    });
-    const base = mockGet.getMockImplementation()!;
-    mockGet.mockImplementation(async (url: string) => {
-      const response = await base(url);
-      if (url !== '/settings') return response;
-      return {
-        data: {
-          settings: {
-            ...response.data.settings,
-            screenshot: {
-              enableLiveAnnotation: globalEnabled,
-              liveAnnotationSelectorAttributes: [],
-            },
-          },
-        },
-      };
-    });
-  }
-
-  /** The screenshot settings of the project PATCH as sent, after JSON serialization */
-  function savedScreenshotSettings(): Record<string, unknown> {
-    const call = mockPatch.mock.calls.find(([url]) => url === '/projects/project-1');
-    expect(call).toBeDefined();
-    const body = JSON.parse(JSON.stringify(call![1])) as {
-      settings: { screenshot: Record<string, unknown> };
-    };
-    return body.settings.screenshot;
-  }
-
-  it('resolves a project override without its own switch against the global switch', async () => {
-    setupSelectorOnlyOverride(false);
-    const user = userEvent.setup();
-    renderWithQuery(<Harness initial="capture" />);
-
-    await user.click(await screen.findByRole('tab', { name: 'Live annotation' }));
-    expect(
-      await screen.findByRole('switch', { name: /use custom live annotation settings/i })
-    ).toBeChecked();
-    await waitFor(() =>
-      expect(screen.getByRole('switch', { name: 'Live annotation' })).not.toBeChecked()
-    );
-  });
-
-  it('keeps the inherited switch out of the saved override when only the selector list changes', async () => {
-    setupSelectorOnlyOverride(true);
-    const user = userEvent.setup();
-    renderWithQuery(<Harness initial="capture" />);
-
-    await user.click(await screen.findByRole('tab', { name: 'Live annotation' }));
-    await waitFor(() =>
-      expect(screen.getByRole('switch', { name: 'Live annotation' })).toBeChecked()
-    );
-    await user.type(
-      screen.getByRole('textbox', { name: 'Preferred selector attributes' }),
-      'data-qa{Enter}'
-    );
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() =>
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', expect.anything())
-    );
-    expect(savedScreenshotSettings()).toEqual({
-      ...baseProject.settings.screenshot,
-      liveAnnotationSelectorAttributes: ['data-cy', 'data-qa'],
-    });
-    expect(savedScreenshotSettings()).not.toHaveProperty('enableLiveAnnotation');
-  });
-
-  it('saves an explicit switch value once the project switch is toggled', async () => {
-    setupSelectorOnlyOverride(false);
-    const user = userEvent.setup();
-    renderWithQuery(<Harness initial="capture" />);
-
-    await user.click(await screen.findByRole('tab', { name: 'Live annotation' }));
-    const projectSwitch = screen.getByRole('switch', { name: 'Live annotation' });
-    await waitFor(() => expect(projectSwitch).not.toBeChecked());
-    await user.click(projectSwitch);
-    expect(projectSwitch).toBeChecked();
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() =>
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', expect.anything())
-    );
-    expect(savedScreenshotSettings()).toEqual({
-      ...baseProject.settings.screenshot,
-      enableLiveAnnotation: true,
-      liveAnnotationSelectorAttributes: ['data-cy'],
-    });
-  });
-
-  it('gives the launcher button and the dialog colors their own tab and preview', async () => {
-    setupMockResponses(notificationDefaults);
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="launcher" />);
-
-    expect(await screen.findByText('Live Preview')).toBeInTheDocument();
-    expect(screen.getByText('Launcher button fields')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Dialog preview')).not.toBeInTheDocument();
-    expect(screen.queryByText('Widget dialog fields')).not.toBeInTheDocument();
-    expect(screen.getByText('Launcher button fields')).toHaveAttribute('data-disabled', 'false');
-
-    await user.click(screen.getByRole('button', { name: 'Show dialog' }));
-    expect(screen.getByLabelText('Dialog preview')).toBeInTheDocument();
-    expect(screen.getByText('Widget dialog fields')).toBeInTheDocument();
-    expect(screen.queryByText('Launcher button fields')).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Dark' })).not.toBeInTheDocument();
-  });
-
-  it('returns a project to the instance diagnostics when Custom is turned off', async () => {
-    setupMockResponses(notificationDefaults, false, {
-      ...baseProject,
-      settings: { ...baseProject.settings, networkCapture: true, storageKeysCapture: true },
-    });
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness initial="capture" />);
-
-    const customSwitch = await screen.findByRole('switch', {
-      name: /use custom diagnostics settings/i,
-    });
-    expect(customSwitch).toHaveAttribute('data-state', 'checked');
-    expect(screen.getByRole('switch', { name: 'Network failures' })).toHaveAttribute(
-      'data-state',
-      'checked'
-    );
-
-    await user.click(customSwitch);
-    const networkSwitch = screen.getByRole('switch', { name: 'Network failures' });
-    expect(networkSwitch).toBeDisabled();
-    expect(networkSwitch).toHaveAttribute('data-state', 'unchecked');
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({
-          activityCapture: null,
-          consoleCapture: null,
-          networkCapture: null,
-          storageKeysCapture: null,
-        }),
-      });
-    });
-  });
   it('leaves without asking when nothing changed', async () => {
     setupMockResponses(notificationDefaults);
     const user = userEvent.setup();
 
-    renderWithQuery(<Harness initial="capture" />);
+    renderWithQuery(<Harness initial="general" />);
 
-    await screen.findByRole('switch', { name: /use custom diagnostics settings/i });
+    await screen.findByRole('combobox', { name: /default assignee/i });
     await user.click(screen.getByRole('link', { name: 'Leave page' }));
 
     expect(await screen.findByText('Elsewhere page')).toBeInTheDocument();
@@ -825,15 +311,14 @@ describe('ProjectSettingsPanel', () => {
     setupMockResponses(notificationDefaults);
     const user = userEvent.setup();
 
-    renderWithQuery(<Harness initial="capture" />);
+    renderWithQuery(<Harness initial="general" />);
 
     await makeUnsavedChange(user);
     await user.click(screen.getByRole('link', { name: 'Switch tab' }));
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Network failures' })).toHaveAttribute(
-      'data-state',
-      'checked'
+    expect(screen.getByRole('combobox', { name: /default assignee/i })).toHaveTextContent(
+      'Admin User'
     );
   });
 
@@ -841,7 +326,7 @@ describe('ProjectSettingsPanel', () => {
     setupMockResponses(notificationDefaults);
     const user = userEvent.setup();
 
-    renderWithQuery(<Harness initial="capture" />);
+    renderWithQuery(<Harness initial="general" />);
 
     await makeUnsavedChange(user);
     await user.click(screen.getByRole('link', { name: 'Leave page' }));
@@ -852,9 +337,8 @@ describe('ProjectSettingsPanel', () => {
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(screen.queryByText('Elsewhere page')).not.toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Network failures' })).toHaveAttribute(
-      'data-state',
-      'checked'
+    expect(screen.getByRole('combobox', { name: /default assignee/i })).toHaveTextContent(
+      'Admin User'
     );
   });
 
@@ -862,7 +346,7 @@ describe('ProjectSettingsPanel', () => {
     setupMockResponses(notificationDefaults);
     const user = userEvent.setup();
 
-    renderWithQuery(<Harness initial="capture" />);
+    renderWithQuery(<Harness initial="general" />);
 
     await makeUnsavedChange(user);
     await user.click(screen.getByRole('link', { name: 'Leave page' }));
@@ -876,7 +360,7 @@ describe('ProjectSettingsPanel', () => {
     setupMockResponses(notificationDefaults);
     const user = userEvent.setup();
 
-    renderWithQuery(<Harness initial="capture" />);
+    renderWithQuery(<Harness initial="general" />);
 
     await makeUnsavedChange(user);
     await user.click(screen.getByRole('link', { name: 'Leave page' }));
@@ -884,7 +368,7 @@ describe('ProjectSettingsPanel', () => {
 
     expect(await screen.findByText('Elsewhere page')).toBeInTheDocument();
     expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-      settings: expect.objectContaining({ networkCapture: true }),
+      settings: expect.objectContaining({ defaultAssigneeUserId: 'user-1' }),
     });
   });
 });

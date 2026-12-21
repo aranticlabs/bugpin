@@ -40,7 +40,7 @@ interface PassPosition {
 }
 
 interface UseLiveAnnotationPassOptions {
-  apiKey: string;
+  apiKey?: string;
   maxMarks: number;
   initial: PersistedLiveAnnotationPass | null;
   /** While true (during capture) the pass ignores keys and does not guard links */
@@ -364,6 +364,7 @@ export function useLiveAnnotationPass({
   }, []);
 
   useEffect(() => {
+    if (!apiKey) return;
     liveAnnotationSession.save(apiKey, {
       ...passRef.current,
       mode,

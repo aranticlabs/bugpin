@@ -2,6 +2,7 @@ import type { Readable } from 'node:stream';
 import type { Hono } from 'hono';
 import type {
   Report,
+  Submission,
   EmailTemplateType,
   User,
   CustomEmailTemplates,
@@ -158,6 +159,7 @@ export interface ProjectLicenseService {
 
 export interface EEHooks {
   // Webhook hooks
+  onFeedbackCreated?(report: Submission): Promise<void>;
   onReportCreated(report: Report): Promise<void>;
   onReportUpdated(
     report: Report,

@@ -4,9 +4,8 @@ import {
   DATA_ATTRIBUTE_NAME_PATTERN,
   DEFAULT_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES,
   PAGE_MARK_LIMITS,
-  type GlobalScreenshotSettings,
-  type ScreenshotSettings,
 } from '@shared/types';
+import type { ProfileCapture } from '@shared/widget-profiles';
 import { cn } from '../lib/utils';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -19,18 +18,6 @@ const MAX_ATTRIBUTES = PAGE_MARK_LIMITS.maxSelectorAttributes;
 
 const LIVE_ANNOTATION_DESCRIPTION =
   'Let reporters mark elements and areas on the live page. Always uses DOM capture.';
-
-/** Copies the inherited switch value and keeps the project list empty, so it inherits too */
-export function resolveLiveAnnotationSettings(
-  value: ScreenshotSettings,
-  globalSettings?: { screenshot: GlobalScreenshotSettings }
-): ScreenshotSettings {
-  return {
-    enableLiveAnnotation:
-      value.enableLiveAnnotation ?? globalSettings?.screenshot.enableLiveAnnotation ?? true,
-    liveAnnotationSelectorAttributes: value.liveAnnotationSelectorAttributes ?? [],
-  };
-}
 
 /** Returns an error message, or null when the name can be added to the list */
 function validateSelectorAttribute(name: string, current: string[]): string | null {
@@ -48,27 +35,19 @@ function validateSelectorAttribute(name: string, current: string[]): string | nu
 }
 
 interface LiveAnnotationSettingsFormProps {
-  value: ScreenshotSettings;
-  onChange: (value: ScreenshotSettings) => void;
-  /** Project overrides: the global values that apply while the project leaves a field unset */
-  inherited?: Pick<
-    GlobalScreenshotSettings,
-    'enableLiveAnnotation' | 'liveAnnotationSelectorAttributes'
-  >;
+  value: ProfileCapture;
+  onChange: (value: ProfileCapture) => void;
   disabled?: boolean;
 }
 
 export function LiveAnnotationSettingsForm({
   value,
   onChange,
-  inherited,
   disabled = false,
 }: LiveAnnotationSettingsFormProps) {
-  const enabled = value.enableLiveAnnotation ?? inherited?.enableLiveAnnotation ?? true;
+  const enabled = value.enableLiveAnnotation;
   const attributes = value.liveAnnotationSelectorAttributes ?? [];
   const fieldsDisabled = disabled || !enabled;
-  const inheritedAttributes =
-    inherited && attributes.length === 0 ? inherited.liveAnnotationSelectorAttributes : null;
 
   return (
     <SettingRows>
@@ -106,18 +85,6 @@ export function LiveAnnotationSettingsForm({
           onChange={(next) => onChange({ ...value, liveAnnotationSelectorAttributes: next })}
           disabled={fieldsDisabled}
         />
-        {inheritedAttributes && (
-          <p className="text-xs text-muted-foreground" data-testid="inherited-selector-attributes">
-            {inheritedAttributes.length > 0 ? (
-              <>
-                Empty, so the project defaults apply:{' '}
-                <span className="font-mono">{inheritedAttributes.join(', ')}</span>
-              </>
-            ) : (
-              'Empty, so the project defaults apply. They list no attributes.'
-            )}
-          </p>
-        )}
       </div>
     </SettingRows>
   );

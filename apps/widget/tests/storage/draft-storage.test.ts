@@ -54,6 +54,7 @@ describe('draft storage', () => {
     const draftData = {
       formData: {
         title: 'Stored Bug',
+        invitation: { promptId: 'delivery', promptQuestion: 'How was delivery?' },
         description: 'Stored description',
         priority: 'low',
         reporterEmail: 'stored@example.com',
@@ -68,6 +69,10 @@ describe('draft storage', () => {
 
     expect(loaded).not.toBeNull();
     expect(loaded?.formData.title).toBe('Stored Bug');
+    expect(loaded?.formData.invitation).toEqual({
+      invitationId: 'delivery',
+      invitationQuestion: 'How was delivery?',
+    });
     expect(loaded?.formData.priority).toBe('low');
     expect(loaded?.activeTab).toBe('media');
   });

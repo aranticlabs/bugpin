@@ -25,16 +25,43 @@ export const dashboardKeys = {
   personal: (userId: string | undefined) =>
     [...dashboardKeys.all, 'personal', userId ?? null] as const,
   team: (period: TeamPeriod) => [...dashboardKeys.all, 'team', period] as const,
-  reports: (projectId: string | undefined, kind: ReportListKind) =>
-    [...dashboardKeys.all, 'reports', projectId ?? null, kind] as const,
+  reports: (
+    projectId: string | undefined,
+    kind: ReportListKind,
+    filters: ReportFilterParams = {}
+  ) => [...dashboardKeys.all, 'reports', projectId ?? null, kind, filters] as const,
 };
 
-export function useDashboardOverview(projectId: string | undefined, range: DashboardRange) {
+export interface DashboardSelection {
+  projectId?: string;
+  range: DashboardRange;
+  start?: string;
+  end?: string;
+}
+
+export interface ReportFilterParams {
+  categoryId?: string;
+  source?: string;
+}
+export function useDashboardOverview(
+  selection: DashboardSelection & ReportFilterParams,
+  enabled: boolean
+) {
+  const { projectId, range } = selection;
+  const timeZone = browserTimeZone();
   return useQuery({
-    queryKey: dashboardKeys.overview(projectId, range),
+    queryKey: [
+      ...dashboardKeys.overview(projectId, range),
+      selection.start,
+      selection.end,
+      timeZone,
+      selection.categoryId ?? null,
+      selection.source ?? null,
+    ],
+    enabled,
     queryFn: async () => {
       const response = await api.get('/dashboard/overview', {
-        params: { projectId, range, timeZone: browserTimeZone() },
+        params: { ...selection, timeZone },
       });
       return response.data.overview as DashboardOverview;
     },
@@ -75,7 +102,7 @@ export interface DashboardReportList {
   total: number;
 }
 
-interface ReportListOptions {
+interface ReportListOptions extends ReportFilterParams {
   projectId?: string;
   assignedToMe?: boolean;
   enabled?: boolean;
@@ -84,10 +111,15 @@ interface ReportListOptions {
 export function useDashboardReports({
   projectId,
   assignedToMe,
+  categoryId,
+  source,
   enabled = true,
 }: ReportListOptions) {
   return useQuery({
-    queryKey: dashboardKeys.reports(projectId, assignedToMe ? 'mine' : 'recent'),
+    queryKey: dashboardKeys.reports(projectId, assignedToMe ? 'mine' : 'recent', {
+      categoryId,
+      source,
+    }),
     queryFn: async () => {
       const params: Record<string, string> = assignedToMe
         ? {
@@ -98,7 +130,10 @@ export function useDashboardReports({
             limit: '10',
           }
         : { sortBy: 'createdAt', sortOrder: 'desc', limit: '6' };
+      params.dashboard = 'true';
       if (projectId) params.projectId = projectId;
+      if (categoryId) params.categoryId = categoryId;
+      if (source) params.source = source;
       const response = await api.get('/reports', { params });
       return {
         reports: response.data.data as Report[],

@@ -1,9 +1,16 @@
+import { dialogControls } from '@shared/dialog-controls';
 import type { WidgetCatalog } from '../catalog.js';
 
 const ja: WidgetCatalog = {
+  ...dialogControls['ja'],
   'tooltip.launcher': 'バグを見つけましたか？',
 
-  'launcher.quickActions': 'クイックアクション',
+  'invitation.giveFeedback': 'フィードバックを送る',
+  'invitation.later': '後で',
+  'invitation.never': '今後表示しない',
+
+  'launcher.choose': 'ご用件をお選びください',
+  'launcher.feedback': 'フィードバックと評価',
   'launcher.closeMenu': 'メニューを閉じる',
   'launcher.report': '報告',
   'launcher.recording': '録画',
@@ -12,16 +19,10 @@ const ja: WidgetCatalog = {
   'aria.close': '閉じる',
 
   'dialog.title': 'バグを報告',
-  'dialog.tabs.details': '詳細',
-  'dialog.tabs.media': 'スクリーンショット',
   'dialog.tabs.liveAnnotation': 'ライブ注釈',
-  'dialog.tabs.recording': '録画',
 
-  'dialog.fields.title.label': 'タイトル',
   'dialog.fields.title.placeholder': '問題の概要を簡潔に',
-  'dialog.fields.description.label': '説明',
   'dialog.fields.description.placeholder': '再現手順、期待される動作など',
-  'dialog.fields.priority.label': '優先度',
   'dialog.fields.name.label': '名前（任意）',
   'dialog.fields.name.placeholder': 'お名前',
   'dialog.fields.email.label': 'メールアドレス（任意）',
@@ -29,13 +30,6 @@ const ja: WidgetCatalog = {
   'dialog.fields.email.portalHint':
     'メールアドレスを入力すると、報告者ポータルでこの報告の状況を確認できます。',
 
-  'dialog.priority.highest': '最高',
-  'dialog.priority.high': '高',
-  'dialog.priority.medium': '中',
-  'dialog.priority.low': '低',
-  'dialog.priority.lowest': '最低',
-
-  'dialog.buttons.cancel': 'キャンセル',
   'dialog.buttons.submit': 'レポートを送信',
 
   'dialog.branding.poweredBy': 'Powered by',

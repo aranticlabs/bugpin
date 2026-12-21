@@ -922,12 +922,20 @@ async function driveLauncher(page: Page) {
   await startScreenshot();
   await consent.getByRole('button', { name: 'Take Screenshot' }).tap();
   await page.getByRole('button', { name: 'Capture', exact: true }).tap();
+  const chooser = page.getByRole('dialog', { name: 'Choose a category' });
+  await chooser.waitFor();
+  if (await chooser.getByText('Product Rating').count())
+    throw new Error('Hidden media offered after capture');
+  const first = chooser.getByRole('button').first();
+  if (!(await first.evaluate((el) => el.matches(':focus'))))
+    throw new Error('First category did not receive focus');
+  await chooser.getByText('Feature Request').tap();
   await page.getByRole('tab', { name: /Screenshots.*1/, selected: true }).waitFor();
 }
 
 const checks: Check[] = [
   {
-    entry: 'launcher-quick-actions.tsx',
+    entry: 'launcher-menu.tsx',
     passed:
       'Launcher actions fit every corner, support keyboard and touch, and open Screenshots after capture.',
     drive: driveLauncher,

@@ -110,7 +110,7 @@ function normalizeOwnerEmail(ownerEmail?: string): string | undefined {
   return normalized || undefined;
 }
 
-function getPendingSessionId(apiKey: string): string | null {
+export function getPendingSessionId(apiKey: string): string | null {
   try {
     return localStorage.getItem(pendingKey(apiKey));
   } catch {

@@ -3,10 +3,13 @@ import type { MediaMetadata } from './media-metadata';
 import type { ReportAnnotations, SubmittedReportAnnotations } from './page-marks';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
+import type { CategoryCatalog, CatalogCategory, CategoryPreset } from './categories';
 import type { ChannelSettings } from './channels';
 import type { PrioritySettings } from './priorities';
 import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
+import type { UploadLimits } from './widget-profiles';
 
+export * from './categories';
 export * from './channels';
 export * from './page-marks';
 export * from './priorities';
@@ -113,6 +116,7 @@ export interface UserPreferences {
   editorLocale?: LocaleCode;
   dismissedUpdateVersion?: string | null;
   dismissedWidgetWarningId?: string | null;
+  dashboardView?: 'reports' | 'feedback';
   /** Achievements the user has already been told about, so each unlock is announced once */
   seenAchievements?: AchievementId[];
   /** Written only through the gamification endpoint; counts only while the workspace lets users opt out */
@@ -128,7 +132,11 @@ export type ReportHistoryAction =
   | 'owner_removed'
   | 'claimable_set'
   | 'message_hidden'
-  | 'message_unhidden';
+  | 'message_unhidden'
+  | 'category_changed'
+  | 'feedback_reviewed'
+  | 'feedback_reopened'
+  | 'feedback_promoted';
 
 export type ReporterAuthTokenSource = 'request' | 'confirmation' | 'invitation';
 export type ReporterSuppressionSource = 'portal' | 'unsubscribe';
@@ -186,7 +194,7 @@ export interface PrivacySettings {
   euPrivacyMode: boolean;
 }
 
-/** Which diagnostics the widget attaches to reports. Projects can override each value. */
+/** Which diagnostics the widget attaches to reports. */
 export interface DiagnosticSettings {
   activityCapture: boolean;
   consoleCapture: boolean;
@@ -269,7 +277,31 @@ export interface StorageKeys {
   sessionStorage: string[];
 }
 
-export interface Report {
+export interface ReportCategories {
+  categoryId?: string;
+  originalCategoryId?: string;
+  originalCategoryLabel?: string;
+  originalCategoryPreset?: CategoryPreset;
+}
+
+export type Submission =
+  | Report
+  | (Omit<Report, 'status' | 'priority'> & {
+      originalDestination: 'feedback';
+      status: null;
+      priority: ReportPriority | null;
+    });
+
+export interface Report extends ReportCategories {
+  invitationId?: string;
+  invitationQuestion?: string;
+  rating?: import('./ratings').Rating;
+  originalDestination?: 'reports' | 'feedback';
+  intakeAt?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  promotedAt?: string;
+  promotedBy?: string;
   licenseLocked?: boolean;
   id: string;
   projectId: string;
@@ -287,6 +319,7 @@ export interface Report {
   reporterId?: string;
   owner?: ReportOwner;
   claimableEmail?: string;
+  originalTitle?: string;
   originalDescription?: string;
   originalDescriptionBackfilled?: boolean;
   ownerSeenAt?: string;
@@ -375,7 +408,7 @@ export interface WidgetLauncherButtonSettings {
   buttonSizeUnit?: 'px' | 'rem';
   theme?: 'auto' | 'light' | 'dark';
   enableHoverScaleEffect?: boolean;
-  enableQuickActions?: boolean;
+  showCaptureItems?: boolean;
   tooltipEnabled?: boolean;
   tooltipText?: LocalizedString | null;
   // Colors
@@ -444,22 +477,7 @@ export interface WidgetDialogSettings {
   darkTabTextHoverColor?: string;
 }
 
-// Screenshot settings
-export interface ScreenshotSettings {
-  useScreenCaptureAPI?: boolean;
-  maxScreenshotSize?: number;
-  maxImageUploadSizeMb?: number;
-  maxVideoUploadSizeMb?: number;
-  maxVideoUploadMbPerDay?: number;
-  enableScreenRecording?: boolean;
-  enableLiveAnnotation?: boolean;
-  liveAnnotationSelectorAttributes?: string[];
-  allowRecordingMicrophone?: boolean;
-  maxRecordingDurationSeconds?: number;
-  recordingQuality?: RecordingQuality;
-}
-
-// Project language settings
+// Widget language settings
 export type ProjectLanguageMode = 'auto' | 'manual';
 
 export interface ProjectLanguageSettings {
@@ -478,17 +496,11 @@ export interface ProjectSettings {
   // Missing: inherit the instance-wide priorities or channels. Set and cleared through their endpoints.
   priorities?: PrioritySettings | null;
   channels?: ChannelSettings | null;
+  categories?: CategoryCatalog;
+  archivedCategories?: CatalogCategory[];
   defaultAssigneeUserId?: string | null;
-  widgetLauncherButton?: WidgetLauncherButtonSettings;
-  widgetDialog?: WidgetDialogSettings;
-  widgetDialogContent?: WidgetDialogContentSettings;
-  // Missing or null: inherit the instance-wide language setting. null clears an override on PATCH.
-  language?: ProjectLanguageSettings | null;
-  screenshot?: ScreenshotSettings;
-  activityCapture?: boolean;
-  consoleCapture?: boolean;
-  networkCapture?: boolean;
-  storageKeysCapture?: boolean;
+  uploadLimits?: Partial<UploadLimits> | null;
+  correspondenceLanguage?: LocaleCode | null;
   security?: {
     allowedOrigins?: string[];
   };
@@ -512,13 +524,6 @@ export interface ProjectSettings {
   };
   notifyReporter?: boolean;
   reporterNotifications?: Partial<ReporterNotificationSettings>;
-  // Legacy widget settings (for backward compatibility during migration)
-  widget?: {
-    enabled?: boolean;
-    showOnMobile?: boolean;
-    captureMethod?: 'visible' | 'fullpage' | 'element';
-    rateLimit?: number;
-  };
 }
 
 /** Project settings PATCH body: null removes a project override so the instance default applies. */
@@ -535,6 +540,7 @@ export interface CustomField {
 }
 
 export interface Project {
+  widgetProfileId?: string | null;
   reporterPortalPrerequisites?: string[];
   licenseLocked?: boolean;
   id: string;
@@ -671,6 +677,7 @@ export interface ReportOwnerChangedEvent {
 }
 
 export type WebhookEvent =
+  | 'feedback.created'
   | 'report.created'
   | 'report.updated'
   | 'report.status_changed'
@@ -703,7 +710,11 @@ export type WebhookResponse = Omit<Webhook, 'secret'> & { secretSet: boolean };
 
 export interface CreateReportRequest {
   apiKey: string;
-  title: string;
+  title?: string;
+  categoryId?: string;
+  submissionId?: string;
+  rating?: number;
+  expectedDestination?: 'reports' | 'feedback';
   description?: string;
   priority?: ReportPriority;
   screenshot: Blob | File;
@@ -714,6 +725,8 @@ export interface CreateReportRequest {
 }
 
 export interface ReportFilter {
+  categoryId?: string;
+  channel?: string;
   reporterActivity?: 'new';
   reporterId?: string;
   projectId?: string;
@@ -738,8 +751,10 @@ export interface ReportFilter {
 export type ReportBoardScope = Pick<
   ReportFilter,
   | 'projectId'
+  | 'categoryId'
   | 'reporterId'
   | 'reporterActivity'
+  | 'channel'
   | 'status'
   | 'statusCategory'
   | 'priority'
@@ -778,6 +793,7 @@ export interface NotificationDefaultSettings {
   notifyOnPriorityChange: boolean;
   notifyOnAssignment: boolean;
   notifyOnDeletion: boolean;
+  notifyOnNewFeedback: boolean;
   notifyOnReporterReply: boolean;
 }
 
@@ -823,7 +839,7 @@ export interface BrandingSettings {
   faviconDarkVersion: string;
 }
 
-// Required version of WidgetLauncherButtonSettings for global settings
+// Complete launcher settings used by widget profiles
 export interface GlobalWidgetLauncherButtonSettings {
   position: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
   buttonText: LocalizedString | null;
@@ -836,7 +852,7 @@ export interface GlobalWidgetLauncherButtonSettings {
   buttonSizeUnit: 'px' | 'rem';
   theme: 'auto' | 'light' | 'dark';
   enableHoverScaleEffect: boolean;
-  enableQuickActions: boolean;
+  showCaptureItems: boolean;
   tooltipEnabled: boolean;
   tooltipText: LocalizedString | null;
   lightButtonColor: string;
@@ -849,7 +865,7 @@ export interface GlobalWidgetLauncherButtonSettings {
   darkTextHoverColor: string;
 }
 
-// Required version of ScreenshotSettings for global settings
+// Profiles and Storage use separate subsets of these capture and upload fields.
 export interface GlobalScreenshotSettings {
   useScreenCaptureAPI: boolean;
   maxScreenshotSize: number;
@@ -867,6 +883,8 @@ export interface GlobalScreenshotSettings {
 // Settings Types
 
 export interface AppSettings {
+  uploadLimits?: UploadLimits;
+  correspondenceLanguage?: LocaleCode;
   // System settings
   appName: string;
   appUrl: string;
@@ -888,8 +906,6 @@ export interface AppSettings {
   passwordPolicy: PasswordPolicy;
   // Privacy settings
   privacy: PrivacySettings;
-  // Diagnostics defaults for every project
-  diagnostics: DiagnosticSettings;
   // SMTP settings
   smtpEnabled: boolean;
   smtpConfig: {
@@ -914,11 +930,6 @@ export interface AppSettings {
     secretAccessKeySet?: boolean;
     endpoint?: string;
   };
-  // Widget settings (nested structure - same as ProjectSettings)
-  widgetLauncherButton: GlobalWidgetLauncherButtonSettings;
-  widgetDialog: ThemeColors;
-  widgetDialogContent: GlobalWidgetDialogContentSettings;
-  screenshot: GlobalScreenshotSettings;
   // Notification defaults
   notifications: NotificationDefaultSettings;
   // Branding settings
@@ -931,14 +942,13 @@ export interface AppSettings {
   reporterPortal: ReporterPortalProjectSettings;
   // Email templates (optional - uses defaults if not set)
   emailTemplates?: EmailTemplates;
-  // Language settings (instance-wide default)
-  language: ProjectLanguageSettings;
   // Workflow settings (statuses and transitions)
   workflow: WorkflowSettings;
   // Report priority levels and default priority
   priorities: PrioritySettings;
   // Manual report source channels
   channels: ChannelSettings;
+  categories: CategoryCatalog;
   // White-label settings (EE feature)
   whiteLabel?: WhiteLabelSettings;
 }
@@ -1003,6 +1013,7 @@ export interface NotificationPreferences {
   notifyOnPriorityChange: boolean;
   notifyOnAssignment: boolean;
   notifyOnDeletion: boolean;
+  notifyOnNewFeedback: boolean;
   notifyOnReporterReply: boolean;
   emailEnabled: boolean;
   createdAt: string;
@@ -1017,6 +1028,7 @@ export interface ProjectNotificationDefaults {
   defaultNotifyOnPriorityChange: boolean;
   defaultNotifyOnAssignment: boolean;
   defaultNotifyOnDeletion: boolean;
+  defaultNotifyOnNewFeedback: boolean;
   defaultNotifyOnReporterReply: boolean;
   defaultEmailEnabled: boolean;
   createdAt: string;
@@ -1050,6 +1062,7 @@ export type ReporterTemplateType =
   | 'reporterAssignment';
 
 export type TeamTemplateType =
+  | 'newFeedback'
   | 'newReport'
   | 'reporterActivity'
   | 'statusChange'
@@ -1083,6 +1096,7 @@ export type CustomEmailTemplates = Partial<{
 
 export interface EmailTemplates {
   reporterLogin: EmailTemplate;
+  newFeedback: EmailTemplate;
   newReport: EmailTemplate;
   reporterActivity: EmailTemplate;
   statusChange: EmailTemplate;
@@ -1144,14 +1158,14 @@ export interface ReportHistoryEntry {
 
 // Dashboard
 
-export const DASHBOARD_RANGES = [7, 30, 90] as const;
+export const DASHBOARD_RANGES = [7, 30, 90, '12m', 'all', 'custom'] as const;
 export type DashboardRange = (typeof DASHBOARD_RANGES)[number];
 
 export interface DashboardKpi {
   value: number | null;
   /** The same measure for the period before, for the trend badge */
   previous: number | null;
-  /** One value per day for the last 14 days, oldest first */
+  /** One value per chart interval, oldest first */
   series: (number | null)[];
 }
 
@@ -1191,7 +1205,15 @@ export interface DashboardActivityItem extends ReportHistoryEntry {
   actor: DashboardActivityActor;
 }
 
+export interface DashboardPeriod {
+  start: string;
+  end: string;
+  previousStart: string | null;
+  interval: 'day' | 'week' | 'month' | 'year';
+}
+
 export interface DashboardOverview {
+  period: DashboardPeriod;
   kpis: {
     backlog: DashboardKpi;
     created: DashboardKpi;

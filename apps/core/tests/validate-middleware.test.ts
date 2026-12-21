@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { schemas, validate } from '../src/middleware/validate';
+import { schemas, validate, widgetCaptureSchema } from '../src/middleware/validate';
 
 type TestContext = {
   req: {
@@ -69,6 +69,14 @@ describe('validate middleware', () => {
     expect(
       schemas.createProject.safeParse({ name: 'BugPin', settings: { channels: {} } }).success
     ).toBe(false);
+  });
+
+  it('strips extra project properties and rejects retired settings before applying changes', () => {
+    const project = { name: 'BugPin', id: 'existing', widgetProfileId: 'other' };
+    for (const schema of [schemas.createProject, schemas.updateProject]) {
+      expect(schema.parse(project)).toEqual({ name: 'BugPin' });
+      expect(schema.safeParse({ ...project, settings: { language: null } }).success).toBe(false);
+    }
   });
 
   it('stores validated JSON body data', async () => {
@@ -157,28 +165,44 @@ describe('validate middleware', () => {
     expect(payload.details[0]).toMatchObject({ field: 'body' });
   });
 
+  it('validates storage and correspondence on create and update, allowing only project resets', () => {
+    for (const settings of [
+      { screenshot: { maxImageUploadSizeMb: 5 } },
+      { screenshot: { maxVideoUploadSizeMb: 50 } },
+      { screenshot: { maxVideoUploadMbPerDay: 0 } },
+      { uploadLimits: { maxImageUploadSizeMb: 51 } },
+      { uploadLimits: { maxVideoUploadSizeMb: 101 } },
+      { uploadLimits: { maxVideoUploadMbPerDay: -1 } },
+      { uploadLimits: { maxVideoUploadMbPerDay: 1.5 } },
+      { uploadLimits: { enableScreenRecording: true } },
+      { correspondenceLanguage: 'unsupported' },
+    ]) {
+      expect(schemas.createProject.safeParse({ name: 'Test', settings }).success).toBe(false);
+      expect(schemas.updateProject.safeParse({ settings }).success).toBe(false);
+      expect(schemas.updateSettings.safeParse(settings).success).toBe(false);
+    }
+    const settings = { uploadLimits: null, correspondenceLanguage: null };
+    expect(schemas.updateProject.safeParse({ settings }).success).toBe(true);
+    expect(schemas.updateSettings.safeParse(settings).success).toBe(false);
+    expect(schemas.updateSettings.safeParse({ correspondenceLanguage: 'pt-BR' }).success).toBe(
+      true
+    );
+  });
+
   it('validates project video upload limits', () => {
     expect(
       schemas.updateProject.safeParse({
         settings: {
-          screenshot: {
+          uploadLimits: {
             maxVideoUploadSizeMb: 100,
             maxVideoUploadMbPerDay: 0,
-            enableScreenRecording: true,
-            allowRecordingMicrophone: true,
-            maxRecordingDurationSeconds: 600,
           },
         },
       }).success
     ).toBe(true);
     expect(
       schemas.updateProject.safeParse({
-        settings: { screenshot: { maxVideoUploadSizeMb: 101 } },
-      }).success
-    ).toBe(false);
-    expect(
-      schemas.updateProject.safeParse({
-        settings: { screenshot: { maxRecordingDurationSeconds: 601 } },
+        settings: { uploadLimits: { maxVideoUploadSizeMb: 101 } },
       }).success
     ).toBe(false);
   });
@@ -186,51 +210,49 @@ describe('validate middleware', () => {
   it('validates global video upload limits', () => {
     expect(
       schemas.updateSettings.safeParse({
-        screenshot: {
+        uploadLimits: {
           maxVideoUploadSizeMb: 100,
           maxVideoUploadMbPerDay: 1048576,
-          enableScreenRecording: false,
-          allowRecordingMicrophone: false,
-          maxRecordingDurationSeconds: 10,
         },
       }).success
     ).toBe(true);
     expect(
       schemas.updateSettings.safeParse({
-        screenshot: { maxVideoUploadMbPerDay: 1048577 },
-      }).success
-    ).toBe(false);
-    expect(
-      schemas.updateSettings.safeParse({
-        screenshot: { maxRecordingDurationSeconds: 9 },
+        uploadLimits: { maxVideoUploadMbPerDay: 1048577 },
       }).success
     ).toBe(false);
   });
 
-  it('validates Live annotation settings for global and project requests', () => {
-    const atLimit = Array.from({ length: 10 }, (_, index) => `data-test${index}`);
-    const parse = [
-      (screenshot: object) => schemas.updateSettings.safeParse({ screenshot }),
-      (screenshot: object) => schemas.updateProject.safeParse({ settings: { screenshot } }),
-      (screenshot: object) =>
-        schemas.createProject.safeParse({ name: 'BugPin', settings: { screenshot } }),
-    ];
-    for (const validate of parse) {
-      for (const attributes of [[], atLimit, [`data-${'a'.repeat(59)}`]]) {
-        expect(
-          validate({ enableLiveAnnotation: false, liveAnnotationSelectorAttributes: attributes })
-            .success
-        ).toBe(true);
-      }
-      for (const attributes of [
-        [...atLimit, 'data-extra'],
-        ['aria-label'],
-        [`data-${'a'.repeat(60)}`],
-      ]) {
-        expect(validate({ liveAnnotationSelectorAttributes: attributes }).success).toBe(false);
-      }
-      expect(validate({ enableLiveAnnotation: 'false' }).success).toBe(false);
+  it('validates recording duration and live annotation for profile capture', () => {
+    for (const duration of [10, 600]) {
+      expect(widgetCaptureSchema.safeParse({ maxRecordingDurationSeconds: duration }).success).toBe(
+        true
+      );
     }
+    for (const duration of [9, 601]) {
+      expect(widgetCaptureSchema.safeParse({ maxRecordingDurationSeconds: duration }).success).toBe(
+        false
+      );
+    }
+    const atLimit = Array.from({ length: 10 }, (_, index) => `data-test${index}`);
+    for (const attributes of [[], atLimit, [`data-${'a'.repeat(59)}`]]) {
+      expect(
+        widgetCaptureSchema.safeParse({
+          enableLiveAnnotation: false,
+          liveAnnotationSelectorAttributes: attributes,
+        }).success
+      ).toBe(true);
+    }
+    for (const attributes of [
+      [...atLimit, 'data-extra'],
+      ['aria-label'],
+      [`data-${'a'.repeat(60)}`],
+    ]) {
+      expect(
+        widgetCaptureSchema.safeParse({ liveAnnotationSelectorAttributes: attributes }).success
+      ).toBe(false);
+    }
+    expect(widgetCaptureSchema.safeParse({ enableLiveAnnotation: 'false' }).success).toBe(false);
   });
 
   it('accepts only boolean public video link settings in integration configs', () => {

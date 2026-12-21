@@ -178,6 +178,13 @@ describe('bakePasses', () => {
     expect(marked.dataUrl).toBe(PNG);
   });
 
+  it('preserves recovered numbered images without drawing their marks twice', async () => {
+    const recovered = { ...pass(2), blob: undefined, dataUrl: baked, baked: true };
+    const compose = mock(async () => ({ dataUrl: PNG }));
+    expect(await bakePasses([recovered], 1024, compose)).toEqual({ ok: true, media: [recovered] });
+    expect(compose).not.toHaveBeenCalled();
+  });
+
   it('keeps blob images as blobs', async () => {
     const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
     const result = await bakePasses([pass(1)], 1024, async () => ({ blob }));

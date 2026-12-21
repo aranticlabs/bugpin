@@ -2,39 +2,19 @@ import { ExternalLink } from 'lucide-react';
 import { SettingsNumberInput } from './SettingsNumberInput';
 import { Switch } from './ui/switch';
 import { SettingRow, SettingRows } from './ui/setting-row';
-import type { ScreenshotSettings, GlobalScreenshotSettings } from '@shared/types';
+import type { ProfileCapture } from '@shared/widget-profiles';
 
 interface ScreenshotSettingsFormProps {
-  value: ScreenshotSettings;
-  onChange: (value: ScreenshotSettings) => void;
-  globalSettings?: {
-    screenshot: GlobalScreenshotSettings;
-  };
+  value: ProfileCapture;
+  onChange: (value: ProfileCapture) => void;
   disabled?: boolean;
-}
-
-export function resolveScreenshotSettings(
-  value: ScreenshotSettings,
-  globalSettings?: { screenshot: GlobalScreenshotSettings }
-) {
-  return {
-    useScreenCaptureAPI:
-      value.useScreenCaptureAPI ?? globalSettings?.screenshot.useScreenCaptureAPI ?? false,
-    maxScreenshotSize:
-      value.maxScreenshotSize ?? globalSettings?.screenshot.maxScreenshotSize ?? 10,
-    maxImageUploadSizeMb:
-      value.maxImageUploadSizeMb ?? globalSettings?.screenshot.maxImageUploadSizeMb ?? 10,
-  };
 }
 
 export function ScreenshotSettingsForm({
   value,
   onChange,
-  globalSettings,
   disabled = false,
 }: ScreenshotSettingsFormProps) {
-  const effective = resolveScreenshotSettings(value, globalSettings);
-
   return (
     <SettingRows>
       <SettingRow
@@ -47,26 +27,12 @@ export function ScreenshotSettingsForm({
           id="max-screenshot-size"
           min={1}
           max={50}
-          value={effective.maxScreenshotSize}
+          value={value.maxScreenshotSize}
           onChange={(sizeMb) => onChange({ ...value, maxScreenshotSize: sizeMb })}
           disabled={disabled}
         />
       </SettingRow>
-      <SettingRow
-        label="Maximum Image Upload Size"
-        htmlFor="max-image-upload-size"
-        description="Per uploaded image. Between 1 and 50 MB."
-        controlClassName="@sm:w-28"
-      >
-        <SettingsNumberInput
-          id="max-image-upload-size"
-          min={1}
-          max={50}
-          value={effective.maxImageUploadSizeMb}
-          onChange={(sizeMb) => onChange({ ...value, maxImageUploadSizeMb: sizeMb })}
-          disabled={disabled}
-        />
-      </SettingRow>
+
       <SettingRow
         label="Use Screen Capture API"
         htmlFor="use-screen-capture-api"
@@ -90,7 +56,7 @@ export function ScreenshotSettingsForm({
       >
         <Switch
           id="use-screen-capture-api"
-          checked={effective.useScreenCaptureAPI}
+          checked={value.useScreenCaptureAPI}
           onCheckedChange={(checked) => onChange({ ...value, useScreenCaptureAPI: checked })}
           disabled={disabled}
         />

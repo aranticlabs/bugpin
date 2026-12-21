@@ -1,3 +1,14 @@
+import { widgetInvitationsService } from './widget-invitations.service.js';
+import { normalizeCategorySubmission } from '@shared/category-submission';
+import {
+  intakeWorkflow,
+  selectedIntake,
+  type SubmissionInput,
+} from './submission-intake.service.js';
+import type { CategoryItem } from '@shared/categories';
+import { categoriesService } from './categories.service.js';
+import { feedbackReviewService } from './feedback-review.service.js';
+import { publishSubmission } from './submission-events.service.js';
 import { realtimeService } from './realtime.service.js';
 import {
   InvalidReportCursorError,
@@ -6,7 +17,7 @@ import {
   type WorkflowSortOrder,
 } from '../database/repositories/reports.repo.js';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
-import { filesRepo } from '../database/repositories/files.repo.js';
+import { filesRepo, type CreateFileData } from '../database/repositories/files.repo.js';
 import {
   saveFile,
   deleteFile,
@@ -20,9 +31,13 @@ import {
 } from '../storage/files.js';
 import { settingsCacheService } from './settings-cache.service.js';
 import { Result } from '../utils/result.js';
+import { resolveCorrespondenceLanguage, type UploadLimits } from '@shared/widget-profiles';
+import { effectiveUploadLimits } from '../utils/upload-limits.js';
+import { videoQuotaService } from './video-quota.service.js';
 import { normalizeEmail } from '../utils/email-normalize.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
+import { dashboardProjects } from './dashboard-projects.js';
 import { checkProjectLicense } from '../utils/project-license.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { notificationsService } from './notifications.service.js';
@@ -38,21 +53,21 @@ import { effectiveReporterPortal } from '@shared/reporter-portal';
 import { inspectRecording, remuxRecording } from './video-remux.service.js';
 import {
   canTransitionStatus,
-  getDefaultStatusId,
   getStatusCategory,
   getStatusLabelFromWorkflow,
   type StatusCategory,
   type WorkflowSettings,
 } from '@shared/workflow';
-import { getDefaultPriorityId, type PrioritySettings } from '@shared/priorities';
+import type { PrioritySettings } from '@shared/priorities';
 import type { ChannelSettings } from '@shared/channels';
 import { workflowService } from './workflow.service.js';
 import { prioritiesService } from './priorities.service.js';
 import { channelsService } from './channels.service.js';
 import { privacyPolicyService } from './privacy-policy.service.js';
-import { resolveLiveAnnotationSettings } from '../utils/live-annotation-settings.js';
+import { resolveWidgetSubmission } from './widget-submission.service.js';
 import type {
   Report,
+  Submission,
   ReportAnnotations,
   ReportFilter,
   ReportStatus,
@@ -65,7 +80,6 @@ import type {
   FileType,
   FileRecord,
   LocaleCode,
-  Project,
   SubmittedReportAnnotations,
 } from '@shared/types';
 import type { MediaMetadata } from '@shared/media-metadata';
@@ -79,10 +93,10 @@ export interface MediaFile extends MediaMetadata {
   isRecording?: boolean;
 }
 
-export interface CreateReportInput {
+export interface CreateReportInput extends SubmissionInput {
+  invitationId?: string;
+  invitationQuestion?: string;
   apiKey: string;
-  title: string;
-  description?: string;
   priority?: ReportPriority;
   files?: MediaFile[];
   annotations?: SubmittedReportAnnotations;
@@ -90,15 +104,13 @@ export interface CreateReportInput {
   reporterEmail?: string;
   reporterName?: string;
   reporterLocale?: LocaleCode;
-  submissionId?: string;
 }
 
-export interface CreateManualReportInput {
+export interface CreateManualReportInput extends SubmissionInput {
   projectId: string;
-  title: string;
-  description?: string;
   priority?: ReportPriority;
   assignedTo?: string | null;
+  reporterLocale?: LocaleCode;
   reporterEmail?: string;
   reporterName?: string;
   url?: string;
@@ -168,30 +180,70 @@ function determineFileType(mimeType: string): FileType {
   return 'attachment';
 }
 
-async function validateSubmittedFiles(files: MediaFile[] | undefined): Promise<Result<void>> {
-  if (!files?.length) {
-    return Result.ok(undefined);
-  }
+function fileLimitMb(limits: UploadLimits, type: FileType): number {
+  return type === 'video' ? limits.maxVideoUploadSizeMb : limits.maxImageUploadSizeMb;
+}
 
-  const settings = await settingsCacheService.getAll();
-  const maxImageSizeMb = settings.screenshot.maxImageUploadSizeMb ?? 10;
-  const maxVideoSizeMb = settings.screenshot.maxVideoUploadSizeMb ?? 50;
-
-  for (const file of files) {
-    const fileType = determineFileType(file.mimeType);
-    const validation = validateFile({
-      data: file.data,
-      mimeType: file.mimeType,
-      type: fileType,
-      maxSizeMb: fileType === 'video' ? maxVideoSizeMb : maxImageSizeMb,
-    });
-
-    if (!validation.success) {
-      return Result.fail(validation.error, validation.code);
+function validateSubmittedFiles(
+  projectId: string,
+  files: MediaFile[] | undefined,
+  limits: UploadLimits,
+  source: ReportSource
+): Result<void> {
+  let videoBytes = 0;
+  for (const file of files ?? []) {
+    const type = determineFileType(file.mimeType);
+    const maxSizeMb = fileLimitMb(limits, type);
+    if (source === 'manual') {
+      const validation = validateFile({
+        data: file.data,
+        mimeType: file.mimeType,
+        type,
+        maxSizeMb,
+      });
+      if (!validation.success) return validation;
+    } else if (file.data.byteLength > maxSizeMb * 1024 * 1024) {
+      return Result.fail(`File exceeds the ${maxSizeMb}MB limit`, 'FILE_TOO_LARGE');
     }
+    if (type === 'video') videoBytes += file.data.byteLength;
   }
+  if (source === 'manual') return Result.ok(undefined);
+  // The widget route already holds a reservation for this batch.
+  return videoQuotaService.check(
+    projectId,
+    videoBytes,
+    limits.maxVideoUploadMbPerDay * 1024 * 1024,
+    source !== 'widget'
+  );
+}
 
-  return Result.ok(undefined);
+// Limits apply to the uploaded bytes; remuxing a recording can grow the stored file slightly.
+async function persistReportFile(
+  projectId: string,
+  file: CreateFileData,
+  source: ReportSource,
+  uploadedBytes: number
+): Promise<Result<FileRecord>> {
+  return runSettingsWrite(async () => {
+    const project = await projectsRepo.findById(projectId);
+    if (!project) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
+    const settings = await settingsCacheService.getAll();
+    const limits = effectiveUploadLimits(settings.uploadLimits, project.settings.uploadLimits);
+    const limit = fileLimitMb(limits, file.type);
+    if (uploadedBytes > limit * 1024 * 1024)
+      return Result.fail(`File exceeds the ${limit}MB limit`, 'FILE_TOO_LARGE');
+    if (file.type === 'video' && source !== 'manual') {
+      const quota = videoQuotaService.check(
+        projectId,
+        uploadedBytes,
+        limits.maxVideoUploadMbPerDay * 1024 * 1024,
+        source !== 'widget'
+      );
+      if (!quota.success) return quota;
+    }
+    if (isReportDeleting(file.reportId)) return Result.fail('Report not found', 'NOT_FOUND');
+    return Result.ok(await filesRepo.create(file));
+  });
 }
 
 interface RecordingPolicy {
@@ -202,25 +254,6 @@ interface RecordingPolicy {
 // Browsers stop recorders asynchronously and container timestamps round, so a recording stopped
 // exactly at the limit can measure slightly longer.
 const RECORDING_DURATION_TOLERANCE_SECONDS = 5;
-const DEFAULT_MAX_RECORDING_DURATION_SECONDS = 180;
-
-async function resolveRecordingPolicy(
-  project: Pick<Project, 'settings'>
-): Promise<RecordingPolicy> {
-  const settings = await settingsCacheService.getAll();
-  const projectScreenshot = project.settings?.screenshot;
-  const globalScreenshot = settings.screenshot;
-  return {
-    allowMicrophone:
-      projectScreenshot?.allowRecordingMicrophone ??
-      globalScreenshot?.allowRecordingMicrophone ??
-      false,
-    maxDurationSeconds:
-      projectScreenshot?.maxRecordingDurationSeconds ??
-      globalScreenshot?.maxRecordingDurationSeconds ??
-      DEFAULT_MAX_RECORDING_DURATION_SECONDS,
-  };
-}
 
 /**
  * Recordings the server cannot parse are kept, matching the remux fallback: the same bytes are
@@ -261,11 +294,14 @@ async function checkRecordingPolicy(
 }
 
 async function saveSubmittedFiles(
-  reportId: string,
+  report: Submission,
   files: MediaFile[] | undefined,
   strict: boolean,
-  recordingPolicy: RecordingPolicy | undefined
+  recordingPolicy: RecordingPolicy | undefined,
+  requiresMedia: boolean
 ): Promise<Result<Map<string, string | null>>> {
+  const reportId = report.id;
+  let savedMedia = false;
   const savedImageIds = new Map<string, string | null>();
   for (const file of files ?? []) {
     const fileType = determineFileType(file.mimeType);
@@ -303,6 +339,7 @@ async function saveSubmittedFiles(
       }
     }
 
+    let unrecordedPath: string | undefined;
     try {
       let data = file.data;
       if (file.isRecording) {
@@ -326,20 +363,33 @@ async function saveSubmittedFiles(
         data,
       });
 
-      const fileRecord = await filesRepo.create({
-        reportId,
-        type: fileType,
-        filename: savedFile.filename,
-        path: savedFile.path,
-        mimeType: savedFile.mimeType,
-        sizeBytes: savedFile.sizeBytes,
-        width: savedFile.width ?? file.width,
-        height: savedFile.height ?? file.height,
-        capturedAt: file.capturedAt,
-        durationMs: fileType === 'video' ? file.durationMs : undefined,
-        recordingQuality: file.isRecording ? file.recordingQuality : undefined,
-      });
+      unrecordedPath = savedFile.path;
+      const persisted = await persistReportFile(
+        report.projectId,
+        {
+          reportId,
+          type: fileType,
+          filename: savedFile.filename,
+          path: savedFile.path,
+          mimeType: savedFile.mimeType,
+          sizeBytes: savedFile.sizeBytes,
+          width: savedFile.width ?? file.width,
+          height: savedFile.height ?? file.height,
+          capturedAt: file.capturedAt,
+          durationMs: fileType === 'video' ? file.durationMs : undefined,
+          recordingQuality: file.isRecording ? file.recordingQuality : undefined,
+        },
+        report.source,
+        file.data.byteLength
+      );
+      if (!persisted.success) {
+        await deleteFile(savedFile.path);
+        return persisted;
+      }
+      unrecordedPath = undefined;
+      const fileRecord = persisted.value;
 
+      if (fileType !== 'attachment') savedMedia = true;
       if (fileType === 'screenshot' && !file.isRecording) {
         // A filename shared by multiple saved images cannot identify a single capture.
         savedImageIds.set(file.filename, savedImageIds.has(file.filename) ? null : fileRecord.id);
@@ -351,6 +401,7 @@ async function saveSubmittedFiles(
         type: fileType,
       });
     } catch (error) {
+      if (unrecordedPath) await deleteFile(unrecordedPath);
       logger.error('Failed to save submitted file', error, {
         reportId,
         filename: file.filename,
@@ -362,6 +413,8 @@ async function saveSubmittedFiles(
     }
   }
 
+  if (requiresMedia && !savedMedia)
+    return Result.fail('A valid image or video is required', 'INVALID_CATEGORY_FIELD');
   return Result.ok(savedImageIds);
 }
 
@@ -389,9 +442,9 @@ async function createForProject(
   project: Awaited<ReturnType<typeof projectsRepo.findById>> extends infer T
     ? NonNullable<T>
     : never,
-  input: {
-    title: string;
-    description?: string;
+  input: SubmissionInput & {
+    invitationId?: string;
+    invitationQuestion?: string;
     priority?: ReportPriority;
     annotations?: SubmittedReportAnnotations;
     metadata: ReportMetadata;
@@ -399,28 +452,22 @@ async function createForProject(
     reporterName?: string;
     reporterLocale?: LocaleCode;
     files?: MediaFile[];
-    submissionId?: string;
   },
   options: {
     source: ReportSource;
     requestedAssignee?: string | null;
-    sendReporterSubmission: boolean;
     strictFileValidation: boolean;
     createdByUserId?: string | null;
   }
-): Promise<Result<Report>> {
+): Promise<Result<Submission>> {
   const access = checkProjectLicense(project.id);
   if (!access.success) return access;
 
-  if (!input.title || input.title.trim().length < 4) {
-    return Result.fail('Title must be at least 4 characters', 'INVALID_TITLE');
-  }
-
-  if (input.title.length > 200) {
+  if (input.title && input.title.length > 200) {
     return Result.fail('Title must be at most 200 characters', 'INVALID_TITLE');
   }
 
-  const reporterEmail = normalizeOptionalText(input.reporterEmail);
+  let reporterEmail = normalizeOptionalText(input.reporterEmail);
   if (reporterEmail && !isValidEmail(reporterEmail)) {
     return Result.fail('Invalid email address', 'INVALID_EMAIL');
   }
@@ -437,52 +484,142 @@ async function createForProject(
     assignedTo = options.requestedAssignee;
   }
 
-  if (options.strictFileValidation) {
-    const fileValidation = await validateSubmittedFiles(input.files);
-    if (!fileValidation.success) {
-      return fileValidation;
-    }
-  }
-
-  const appSettings = await settingsCacheService.getAll();
-  const portalEnabled = effectiveReporterPortal(project.settings, appSettings).enabled;
   let annotations: SubmittedReportAnnotations | undefined;
-  if (input.annotations) {
-    const { enableLiveAnnotation } = resolveLiveAnnotationSettings(
-      appSettings.screenshot,
-      project.settings?.screenshot
-    );
-    const enabledAnnotations = enableLiveAnnotation
-      ? input.annotations
-      : {
-          version: input.annotations.version,
-          canvasAnnotations: input.annotations.canvasAnnotations,
-        };
-    annotations = privacyPolicyService.sanitizeAnnotations(enabledAnnotations, appSettings.privacy);
-  }
-
-  const reportData: Omit<CreateReportData, 'status' | 'priority'> = {
-    projectId: project.id,
-    source: options.source,
-    title: input.title.trim(),
-    description: normalizeOptionalText(input.description),
-    assignedTo,
-    metadata: input.metadata,
-    reporterEmail,
-    reporterName: normalizeOptionalText(input.reporterName),
-    reporterLocale: input.reporterLocale ?? 'en',
-    claimableEmail:
-      options.source === 'widget' && portalEnabled && reporterEmail
-        ? normalizeEmail(reporterEmail)
-        : undefined,
-    submissionId: input.submissionId,
-  };
+  let recordingPolicy: RecordingPolicy | undefined;
 
   // Queued with the settings writes, so the status, priority and channel cannot be deleted between
   // checking them and inserting the report.
-  const inserted = await runSettingsWrite(async (): Promise<Result<Report>> => {
+  let requiresMedia = false;
+  let replay = false;
+  const inserted = await runSettingsWrite(async (): Promise<Result<Submission>> => {
     const current = await projectsRepo.findById(project.id);
     if (!current) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
+    if (input.submissionId) {
+      const id = reportsRepo.findIdBySubmission(project.id, input.submissionId);
+      const previous = id && reportsRepo.findByIdSync(id);
+      if (previous) {
+        if (previous.source !== options.source)
+          return Result.fail('Submission ID unavailable', 'INVALID_SUBMISSION_ID');
+        replay = true;
+        return Result.ok(previous);
+      }
+    }
+    const currentSettings = await settingsCacheService.getAll();
+    const portalEnabled = effectiveReporterPortal(current.settings, currentSettings).enabled;
+    const widget = options.source === 'widget';
+    let category: CategoryItem | undefined;
+    if (widget) {
+      if (!current.isActive) return Result.fail('Project is inactive', 'PROJECT_INACTIVE');
+      const policy = await resolveWidgetSubmission(current, input, input.files);
+      if (!policy.success) return policy;
+      category = policy.value.category;
+      const { capture, diagnostics } = policy.value;
+      recordingPolicy = {
+        allowMicrophone: capture.allowRecordingMicrophone,
+        maxDurationSeconds: capture.maxRecordingDurationSeconds,
+      };
+      if (diagnostics) {
+        input = {
+          ...input,
+          metadata: privacyPolicyService.applySubmissionPolicy(
+            input.metadata,
+            currentSettings.privacy,
+            diagnostics
+          ),
+        };
+      }
+      if (input.annotations && category.fields.media !== 'hidden') {
+        const enabled = capture.enableLiveAnnotation
+          ? input.annotations
+          : {
+              version: input.annotations.version,
+              canvasAnnotations: input.annotations.canvasAnnotations,
+            };
+        annotations = privacyPolicyService.sanitizeAnnotations(enabled, currentSettings.privacy);
+      }
+    } else {
+      const selected = await categoriesService.select(project.id, input.categoryId, options.source);
+      if (!selected.success) return selected;
+      category = selected.value;
+    }
+    const legacyWidget = widget && input.categoryId === undefined;
+    if (legacyWidget && category) {
+      // Older clients always supply the old form fields and cannot know which ones are hidden.
+      const fields = category.fields;
+      if (fields.email === 'hidden') reporterEmail = undefined;
+      input = {
+        ...input,
+        reporterEmail,
+        reporterName: fields.name === 'hidden' ? undefined : input.reporterName,
+        priority: fields.priority === 'hidden' ? undefined : input.priority,
+        description: fields.description === 'hidden' ? undefined : input.description,
+        files: fields.media === 'hidden' ? undefined : input.files,
+      };
+    }
+    const limits = effectiveUploadLimits(
+      currentSettings.uploadLimits,
+      current.settings.uploadLimits
+    );
+    const fileValidation = validateSubmittedFiles(project.id, input.files, limits, options.source);
+    if (!fileValidation.success) return fileValidation;
+    const reportData: Omit<CreateReportData, 'status' | 'priority' | 'title'> = {
+      projectId: project.id,
+      source: options.source,
+      description: normalizeOptionalText(input.description),
+      metadata: input.metadata,
+      reporterEmail,
+      reporterName: normalizeOptionalText(input.reporterName),
+      reporterLocale: resolveCorrespondenceLanguage({
+        submission: input.reporterLocale,
+        project: current.settings.correspondenceLanguage,
+        global: currentSettings.correspondenceLanguage,
+      }),
+      claimableEmail:
+        options.source === 'widget' && portalEnabled && reporterEmail
+          ? normalizeEmail(reporterEmail)
+          : undefined,
+    };
+
+    const normalized = widget
+      ? normalizeCategorySubmission(
+          category,
+          { ...input, annotations },
+          !!input.files?.length,
+          legacyWidget
+        )
+      : undefined;
+    if (normalized && !normalized.success) return normalized;
+    const intake = selectedIntake(
+      category,
+      input,
+      reportData.reporterLocale,
+      {
+        source: options.source,
+        hasFiles: !!input.files?.length,
+        hasMedia: !!input.files?.some((file) => determineFileType(file.mimeType) !== 'attachment'),
+      },
+      normalized
+    );
+    if (!intake.success) return intake;
+    if (normalized) {
+      const attribution = widgetInvitationsService.attribution(category, input);
+      if (!attribution.success) return attribution;
+      Object.assign(reportData, attribution.value);
+      reportData.metadata = normalized.value.metadata;
+      annotations = normalized.value.annotations;
+      requiresMedia = !legacyWidget && category?.fields.media === 'required';
+      if (
+        requiresMedia &&
+        !input.files?.some((file) => {
+          const type = determineFileType(file.mimeType);
+          return (
+            type !== 'attachment' &&
+            validateFileContent({ data: file.data, mimeType: file.mimeType, type }).success
+          );
+        })
+      )
+        return Result.fail('Attach a valid image or video', 'INVALID_CATEGORY_FIELD');
+    }
     const [workflow, priorityConfig, channelConfig] = await Promise.all([
       workflowService.getForProjectSettings(current.settings),
       prioritiesService.getForProjectSettings(current.settings),
@@ -490,51 +627,50 @@ async function createForProject(
     ]);
     // A team member is told about an unavailable choice; a widget visitor gets the default.
     if (options.source === 'manual') {
-      const priorityValid = validatePriorityField(priorityConfig, input.priority);
-      if (!priorityValid.success) return priorityValid;
       const channelValid = validateChannelField(
         channelConfig,
         input.metadata.manualContext?.channel
       );
       if (!channelValid.success) return channelValid;
     }
-    const priority =
-      input.priority &&
-      priorityConfig.priorities.some((item) => item.id === input.priority && !item.archived)
-        ? input.priority
-        : getDefaultPriorityId(priorityConfig);
-    if (input.priority && input.priority !== priority) {
-      logger.info(
-        'Submitted priority is not available in the project priorities, using the default',
-        { projectId: project.id, submitted: input.priority, used: priority }
-      );
+    const fields = intakeWorkflow(
+      options.source,
+      intake.value.originalDestination,
+      workflow,
+      priorityConfig,
+      input.priority
+    );
+    if (!fields.success) return fields;
+    if (input.priority && input.priority !== fields.value.priority) {
+      logger.info('Submitted priority is not available in the project priorities', {
+        projectId: project.id,
+        submitted: input.priority,
+        used: fields.value.priority,
+      });
     }
     return Result.ok(
       await reportsRepo.create({
         ...reportData,
-        status: getDefaultStatusId(workflow),
-        priority,
+        ...intake.value,
+        ...fields.value,
+        assignedTo: fields.value.status ? assignedTo : undefined,
       })
     );
   });
-  if (!inserted.success) return inserted;
+  if (!inserted.success || replay) return inserted;
   let report = inserted.value;
 
-  const recordingPolicy = input.files?.some((file) => file.isRecording)
-    ? await resolveRecordingPolicy(project)
-    : undefined;
   const saveFilesResult = await saveSubmittedFiles(
-    report.id,
+    report,
     input.files,
     options.strictFileValidation,
-    recordingPolicy
+    recordingPolicy,
+    requiresMedia
   );
   if (!saveFilesResult.success) {
-    if (options.strictFileValidation) {
-      await deleteReportFiles(report.id);
-      await filesRepo.deleteByReportId(report.id);
-      await reportsRepo.delete(report.id);
-    }
+    await deleteReportFiles(report.id);
+    await filesRepo.deleteByReportId(report.id);
+    await reportsRepo.delete(report.id);
     return saveFilesResult;
   }
 
@@ -566,64 +702,17 @@ async function createForProject(
 
   await reportHistoryService.record(report.id, options.createdByUserId ?? null, 'created');
 
-  if (assignedTo) {
+  if (report.assignedTo) {
     await reportHistoryService.record(
       report.id,
       options.createdByUserId ?? null,
       'assignee_changed',
       null,
-      assignedTo
+      report.assignedTo
     );
   }
 
-  getEEHooks()
-    .onReportCreated(report)
-    .catch((error) => {
-      logger.error('Failed to trigger webhooks for report creation', error, {
-        reportId: report.id,
-      });
-    });
-
-  notificationsService.notifyNewReport(report).catch((error) => {
-    logger.error('Failed to send email notification for new report', error, {
-      reportId: report.id,
-    });
-  });
-
-  if (options.sendReporterSubmission) {
-    notificationsService.notifyReporterSubmission(report).catch((error) => {
-      logger.error('Failed to send reporter submission confirmation', error, {
-        reportId: report.id,
-      });
-    });
-  }
-
-  if (assignedTo) {
-    notificationsService.notifyAssignment(report, assignedTo).catch((error) => {
-      logger.error('Failed to send assignment notification', error, { reportId: report.id });
-    });
-
-    notificationsService.notifyReporterAssignment(report, undefined, assignedTo).catch((error) => {
-      logger.error('Failed to send reporter assignment notification', error, {
-        reportId: report.id,
-      });
-    });
-  }
-
-  githubSyncService
-    .getAutoSyncIntegration(project.id)
-    .then((integration) => {
-      if (integration) {
-        syncQueueService.enqueue(report.id, integration.id).catch((error) => {
-          logger.error('Failed to queue report for auto-sync', error, { reportId: report.id });
-        });
-      }
-    })
-    .catch((error) => {
-      logger.error('Failed to check for auto-sync integration', error, { projectId: project.id });
-    });
-
-  realtimeService.publish('report.updated', { reportId: report.id, projectId: report.projectId });
+  publishSubmission(report, options.source);
   return Result.ok(report);
 }
 
@@ -874,7 +963,137 @@ function placeOnBoard(id: string, target: ReportBoardMove): void {
   reportsRepo.setBoardPosition(id, position);
 }
 
+interface Promotion {
+  categoryId?: string;
+  title: string;
+  description?: string;
+  status?: string;
+  priority?: string;
+  assignedTo?: string | null;
+}
+
+function changeCategory(report: Submission, category: CategoryItem, userId: string): void {
+  const categoryId = category.id;
+  if (report.categoryId === categoryId) return;
+  reportsRepo.reclassify(report.id, categoryId, category.preset);
+  reportHistoryRepo.insert({
+    reportId: report.id,
+    userId,
+    action: 'category_changed',
+    oldValue: report.categoryId,
+    newValue: categoryId,
+  });
+}
+
 export const reportsService = {
+  async reclassify(id: string, categoryId: string, userId: string): Promise<Result<Submission>> {
+    const result = await runSettingsWrite(async (): Promise<Result<Submission>> => {
+      const current = reportsRepo.findByIdSync(id);
+      if (!current) return Result.fail('Report not found', 'NOT_FOUND');
+      const access = checkProjectLicense(current.projectId);
+      if (!access.success) return access;
+      const selection = await categoriesService.select(current.projectId, categoryId, 'manual');
+      if (!selection.success) return selection;
+      const category = selection.value;
+      if (!category) return Result.fail('Category unavailable', 'INVALID_CATEGORY');
+      return reportsRepo.transaction(() => {
+        const report = reportsRepo.findByIdSync(id);
+        if (!report) return Result.fail<Submission>('Report not found', 'NOT_FOUND');
+        changeCategory(report, category, userId);
+        return Result.ok({ ...report, categoryId });
+      });
+    });
+    if (result.success)
+      realtimeService.publish('report.updated', {
+        reportId: id,
+        projectId: result.value.projectId,
+      });
+    return result;
+  },
+
+  async promote(id: string, input: Promotion, userId: string): Promise<Result<Report>> {
+    const title = input.title.trim();
+    if (title.length < 4 || title.length > 500)
+      return Result.fail('Enter a title between 4 and 500 characters', 'INVALID_TITLE');
+    const result = await runSettingsWrite(async (): Promise<Result<Report>> => {
+      const current = reportsRepo.findByIdSync(id);
+      if (!current || current.originalDestination !== 'feedback')
+        return Result.fail('Feedback not found', 'NOT_FOUND');
+      const access = checkProjectLicense(current.projectId);
+      if (!access.success) return access;
+      if (current.promotedAt)
+        return Result.fail('Feedback has already been promoted', 'ALREADY_PROMOTED');
+      const project = await projectsRepo.findById(current.projectId);
+      if (!project) return Result.fail('Project unavailable', 'NOT_FOUND');
+      let category: CategoryItem | undefined;
+      if (input.categoryId && input.categoryId !== current.categoryId) {
+        const selection = await categoriesService.select(project.id, input.categoryId, 'manual');
+        if (!selection.success) return selection;
+        category = selection.value;
+        if (!category) return Result.fail('Category unavailable', 'INVALID_CATEGORY');
+      }
+      const workflow = await workflowService.getForProjectSettings(project.settings);
+      const priorities = await prioritiesService.getForProjectSettings(project.settings);
+      const defaults = intakeWorkflow('manual', 'reports', workflow, priorities);
+      if (!defaults.success) return defaults;
+      const status = input.status ?? defaults.value.status;
+      if (
+        !workflow.statuses.some(
+          (item) => item.id === status && item.category === 'open' && !item.archived
+        ) ||
+        !status
+      )
+        return Result.fail('Choose an active open status', 'INVALID_STATUS');
+      const priority = input.priority ?? current.priority ?? defaults.value.priority;
+      if (
+        !priority ||
+        !validatePriorityField(priorities, priority, current.priority ?? undefined).success
+      )
+        return Result.fail('Choose a valid priority', 'INVALID_PRIORITY');
+      const valid = await validateAssignee(input.assignedTo);
+      if (!valid.success) return valid;
+      const assignedTo =
+        input.assignedTo === undefined
+          ? await resolveDefaultAssignee(project.id, project.settings.defaultAssigneeUserId)
+          : (input.assignedTo ?? undefined);
+      return reportsRepo.transaction((): Result<Report> => {
+        if (isReportDeleting(id) || !reportsRepo.findByIdSync(id))
+          return Result.fail('Feedback not found', 'NOT_FOUND');
+        if (
+          !reportsRepo.promote(id, {
+            promotedBy: userId,
+            title,
+            description: input.description?.trim(),
+            status,
+            priority,
+            assignedTo,
+          })
+        )
+          return Result.fail('Feedback has already been promoted', 'ALREADY_PROMOTED');
+        if (category) changeCategory(current, category, userId);
+        reportHistoryRepo.insert({
+          reportId: id,
+          userId,
+          action: 'feedback_promoted',
+          newValue: status,
+        });
+        if (assignedTo)
+          reportHistoryRepo.insert({
+            reportId: id,
+            userId,
+            action: 'assignee_changed',
+            newValue: assignedTo,
+          });
+        const promoted = reportsRepo.findByIdSync(id);
+        if (!promoted || promoted.status === null)
+          throw new Error('Promotion did not create an actionable report');
+        return Result.ok(promoted);
+      });
+    });
+    if (result.success) publishSubmission(result.value, 'promotion');
+    return result;
+  },
+
   reporterActivityCount(): Result<number> {
     return Result.ok(reportsRepo.countReporterActivity());
   },
@@ -894,13 +1113,13 @@ export const reportsService = {
 
   /** The report an earlier widget submission with this id created, if any */
   findIdByWidgetSubmission(projectId: string, submissionId: string): string | null {
-    return reportsRepo.findIdBySubmission(projectId, submissionId);
+    return reportsRepo.findIdBySubmission(projectId, submissionId, 'widget');
   },
 
   /**
    * Create a new bug report (from widget submission)
    */
-  async create(input: CreateReportInput): Promise<Result<Report>> {
+  async create(input: CreateReportInput): Promise<Result<Submission>> {
     const project = await projectsRepo.findByApiKey(input.apiKey);
     if (!project) {
       logger.warn('Invalid API key', { apiKey: input.apiKey });
@@ -911,6 +1130,11 @@ export const reportsService = {
       project,
       {
         title: input.title,
+        rating: input.rating,
+        categoryId: input.categoryId,
+        invitationId: input.invitationId,
+        invitationQuestion: input.invitationQuestion,
+        expectedDestination: input.expectedDestination,
         description: input.description,
         priority: input.priority,
         annotations: input.annotations,
@@ -923,13 +1147,12 @@ export const reportsService = {
       },
       {
         source: 'widget',
-        sendReporterSubmission: true,
         strictFileValidation: false,
       }
     );
   },
 
-  async createManual(input: CreateManualReportInput, userId: string): Promise<Result<Report>> {
+  async createManual(input: CreateManualReportInput, userId: string): Promise<Result<Submission>> {
     const project = await projectsRepo.findById(input.projectId);
 
     if (!project) {
@@ -953,17 +1176,20 @@ export const reportsService = {
       project,
       {
         title: input.title,
+        rating: input.rating,
+        categoryId: input.categoryId,
         description: input.description,
         priority: input.priority,
+        submissionId: input.submissionId,
         metadata,
         reporterEmail: input.reporterEmail,
         reporterName: input.reporterName,
+        reporterLocale: input.reporterLocale,
         files: input.files,
       },
       {
         source: 'manual',
         requestedAssignee: input.assignedTo,
-        sendReporterSubmission: false,
         strictFileValidation: true,
         createdByUserId: userId,
       }
@@ -973,10 +1199,10 @@ export const reportsService = {
   /**
    * Get a report by ID
    */
-  async getById(id: string): Promise<Result<Report>> {
+  async getById(id: string): Promise<Result<Submission>> {
     const report = await reportsRepo.findById(id);
 
-    if (!report) {
+    if (!report || !(await feedbackReviewService.canRead(report))) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
@@ -989,11 +1215,11 @@ export const reportsService = {
   async getByIdWithFiles(
     id: string
   ): Promise<
-    Result<{ report: Report; files: Awaited<ReturnType<typeof filesRepo.findByReportId>> }>
+    Result<{ report: Submission; files: Awaited<ReturnType<typeof filesRepo.findByReportId>> }>
   > {
     const report = await reportsRepo.findById(id);
 
-    if (!report) {
+    if (!report || !(await feedbackReviewService.canRead(report))) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
@@ -1012,11 +1238,15 @@ export const reportsService = {
   /**
    * List reports with filtering and pagination
    */
-  async list(filter: ReportFilter): Promise<Result<PaginatedResponse<Report>>> {
+  async list(
+    filter: ReportFilter & { dashboard?: boolean }
+  ): Promise<Result<PaginatedResponse<Report>>> {
     let result: Awaited<ReturnType<typeof reportsRepo.find>>;
     try {
+      const projects = filter.dashboard ? await dashboardProjects(filter.projectId) : undefined;
+      if (projects && !projects.success) return projects;
       result = await reportsRepo.find(
-        filter,
+        projects ? { ...filter, projectIds: projects.value.map((project) => project.id) } : filter,
         await workflowSortOrder(filter.projectId),
         filter.statusCategory ? await workflowService.getProjectScope() : undefined
       );
@@ -1061,7 +1291,8 @@ export const reportsService = {
         ]);
         return reportsRepo.transaction((): Result<{ report: Report; changes: ReportChanges }> => {
           const existing = reportsRepo.findByIdSync(id);
-          if (!existing) return Result.fail('Report not found', 'NOT_FOUND');
+          if (!existing || existing.status === null)
+            return Result.fail('Report not found', 'NOT_FOUND');
           const access = checkProjectLicense(existing.projectId);
           if (!access.success) return access;
           if (!assignee.success) return assignee;
@@ -1107,7 +1338,7 @@ export const reportsService = {
             getStatusCategory(workflow, existing.status)
           );
           const report = reportsRepo.findByIdSync(id);
-          if (!report) throw new Error('Updated report not found');
+          if (!report || report.status === null) throw new Error('Updated report not found');
           const changes: ReportChanges = {};
           for (const [field, action] of [
             ['status', 'status_changed'],
@@ -1174,7 +1405,7 @@ export const reportsService = {
     const projectIds = new Set<string>();
     for (const id of ids) {
       const report = await reportsRepo.findById(id);
-      if (!report) return Result.fail('Report not found', 'NOT_FOUND');
+      if (!report || report.status === null) return Result.fail('Report not found', 'NOT_FOUND');
       const access = checkProjectLicense(report.projectId);
       if (!access.success) return access;
       projectIds.add(report.projectId);
@@ -1195,7 +1426,8 @@ export const reportsService = {
           const existing: PlannedBoardMove[] = [];
           for (const id of ids) {
             const report = reportsRepo.findByIdSync(id);
-            if (!report) return Result.fail('Report not found', 'NOT_FOUND');
+            if (!report || report.status === null)
+              return Result.fail('Report not found', 'NOT_FOUND');
             const access = checkProjectLicense(report.projectId);
             if (!access.success) return access;
             const workflow = byProject.get(report.projectId) ?? global;
@@ -1257,7 +1489,8 @@ export const reportsService = {
     const moved: Report[] = [];
     for (const { report: before } of written.value) {
       const report = await reportsRepo.findById(before.id);
-      if (!report) return Result.fail('Failed to move report', 'UPDATE_FAILED');
+      if (!report || report.status === null)
+        return Result.fail('Failed to move report', 'UPDATE_FAILED');
       moved.push(report);
       if (before.status !== report.status) {
         logger.info('Report updated', { reportId: report.id, updates: ['status'] });
@@ -1304,18 +1537,18 @@ export const reportsService = {
       );
     }
 
-    // Trigger webhooks via EE hooks after deletion (async, don't block)
-    getEEHooks()
-      .onReportDeleted(existing)
-      .catch((error) => {
-        logger.error('Failed to trigger webhooks for report deletion', error, { reportId: id });
+    if (existing.status != null) {
+      getEEHooks()
+        .onReportDeleted(existing)
+        .catch((error) => {
+          logger.error('Failed to trigger webhooks for report deletion', error, { reportId: id });
+        });
+
+      // Send deletion notification after deleting (async, don't block)
+      notificationsService.notifyReportDeleted(existing).catch((error) => {
+        logger.error('Failed to send report deleted notification', error, { reportId: id });
       });
-
-    // Send deletion notification after deleting (async, don't block)
-    notificationsService.notifyReportDeleted(existing).catch((error) => {
-      logger.error('Failed to send report deleted notification', error, { reportId: id });
-    });
-
+    }
     logger.info('Report deleted', { reportId: id });
     realtimeService.publish('report.updated', { reportId: id, projectId: existing.projectId });
     return Result.ok(undefined);
@@ -1340,7 +1573,7 @@ export const reportsService = {
     const reports: Report[] = [];
     for (const id of ids) {
       const report = await reportsRepo.findById(id);
-      if (!report) return Result.fail('Report not found', 'NOT_FOUND');
+      if (!report || report.status === null) return Result.fail('Report not found', 'NOT_FOUND');
       const access = checkProjectLicense(report.projectId);
       if (!access.success) return access;
       reports.push(report);
@@ -1418,12 +1651,11 @@ export const reportsService = {
     const access = checkProjectLicense(report.projectId);
     if (!access.success) return access;
 
-    // Validate file before saving
+    const project = await projectsRepo.findById(report.projectId);
+    if (!project) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
     const settings = await settingsCacheService.getAll();
-    const maxSizeMb =
-      file.type === 'video'
-        ? (settings.screenshot.maxVideoUploadSizeMb ?? 50)
-        : (settings.screenshot.maxImageUploadSizeMb ?? 10);
+    const limits = effectiveUploadLimits(settings.uploadLimits, project.settings.uploadLimits);
+    const maxSizeMb = fileLimitMb(limits, file.type);
     const validation = validateFile({
       data: file.data,
       mimeType: file.mimeType,
@@ -1445,22 +1677,26 @@ export const reportsService = {
         data: file.data,
       });
 
-      if (isReportDeleting(reportId)) {
-        await deleteFile(savedFile.path);
-        return Result.fail('Report not found', 'NOT_FOUND');
-      }
-
       unrecordedPath = savedFile.path;
-      await filesRepo.create({
-        reportId,
-        type: file.type,
-        filename: savedFile.filename,
-        path: savedFile.path,
-        mimeType: savedFile.mimeType,
-        sizeBytes: savedFile.sizeBytes,
-        width: savedFile.width,
-        height: savedFile.height,
-      });
+      const persisted = await persistReportFile(
+        report.projectId,
+        {
+          reportId,
+          type: file.type,
+          filename: savedFile.filename,
+          path: savedFile.path,
+          mimeType: savedFile.mimeType,
+          sizeBytes: savedFile.sizeBytes,
+          width: savedFile.width,
+          height: savedFile.height,
+        },
+        'manual',
+        file.data.byteLength
+      );
+      if (!persisted.success) {
+        await deleteFile(savedFile.path);
+        return persisted;
+      }
 
       unrecordedPath = undefined;
       logger.info('File added to report', { reportId, fileId: savedFile.id, type: file.type });
@@ -1476,6 +1712,8 @@ export const reportsService = {
    * Get original files for a report
    */
   async getReportFiles(reportId: string): Promise<Result<FileRecord[]>> {
+    const report = await this.getById(reportId);
+    if (!report.success) return report;
     const files = await filesRepo.findOriginalByReportId(reportId);
     return Result.ok(files);
   },
@@ -1486,7 +1724,7 @@ export const reportsService = {
   ): Promise<Result<{ file: FileRecord; handle: StoredFileHandle }>> {
     const file = await filesRepo.findById(fileId);
 
-    if (!file || file.reportId !== reportId) {
+    if (!file || file.reportId !== reportId || !(await this.getById(reportId)).success) {
       return Result.fail('File not found', 'NOT_FOUND');
     }
 

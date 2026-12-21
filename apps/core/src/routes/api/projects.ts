@@ -5,14 +5,17 @@ import { errorStatus } from '../../utils/http-status.js';
 import { reporterPortalSettingsService } from '../../services/reporter-portal-settings.service.js';
 import { workflowService } from '../../services/workflow.service.js';
 import { prioritiesService } from '../../services/priorities.service.js';
+import { categoriesService } from '../../services/categories.service.js';
 import { channelsService } from '../../services/channels.service.js';
 import { authMiddleware, authorize } from '../../middleware/auth.js';
 import { validate, validatedBody, schemas } from '../../middleware/validate.js';
+import { projectWidgetProfileRoutes } from './widget-profiles.js';
 
 const projects = new Hono();
 
 // All projects routes require authentication
 projects.use('*', authMiddleware);
+projects.route('/', projectWidgetProfileRoutes);
 
 // List Projects (Admin only)
 
@@ -103,7 +106,7 @@ projects.get('/:id', authorize(['admin']), validate({ params: schemas.id }), asy
 // Create Project (Admin only)
 
 projects.post('/', authorize(['admin']), validate({ body: schemas.createProject }), async (c) => {
-  const body = await c.req.json();
+  const body = validatedBody(c, schemas.createProject);
 
   const result = await projectsService.create(body);
 
@@ -113,9 +116,13 @@ projects.post('/', authorize(['admin']), validate({ body: schemas.createProject 
         success: false,
         error: result.code,
         message: result.error,
+        issues: result.issues,
         ...(result.details ? { details: result.details } : {}),
       },
-      result.code === 'PORTAL_PREREQUISITES_MISSING' ? 409 : 400
+      result.code === 'PORTAL_PREREQUISITES_MISSING' ||
+        result.code === 'WIDGET_PROFILE_INCOMPATIBLE'
+        ? 409
+        : 400
     );
   }
 
@@ -363,6 +370,54 @@ projects.delete(
     if (!result.success)
       return c.json(
         { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
+  }
+);
+
+projects.get(
+  '/:id/categories',
+  authorize(['admin']),
+  validate({ params: schemas.id }),
+  async (c) => {
+    const result = await categoriesService.getProjectBundle(c.req.param('id'));
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
+  }
+);
+
+projects.put(
+  '/:id/categories',
+  authorize(['admin']),
+  validate({ params: schemas.id, body: schemas.updateProjectCategories }),
+  async (c) => {
+    const result = await categoriesService.saveProject(
+      c.req.param('id'),
+      validatedBody(c, schemas.updateProjectCategories)
+    );
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error, issues: result.issues },
+        errorStatus(result.code)
+      );
+    return c.json({ success: true, ...result.value });
+  }
+);
+
+projects.delete(
+  '/:id/categories',
+  authorize(['admin']),
+  validate({ params: schemas.id }),
+  async (c) => {
+    const result = await categoriesService.resetProject(c.req.param('id'));
+    if (!result.success)
+      return c.json(
+        { success: false, error: result.code, message: result.error, issues: result.issues },
         errorStatus(result.code)
       );
     return c.json({ success: true, ...result.value });

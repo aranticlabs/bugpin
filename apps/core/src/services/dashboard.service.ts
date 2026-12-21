@@ -1,10 +1,20 @@
 import {
+  dashboardPeriod,
+  dayKeyer,
+  shiftDay,
+  timelineSince,
+  type OverviewQuery,
+} from './dashboard-period.js';
+export type { OverviewQuery } from './dashboard-period.js';
+import {
   dashboardRepo,
   type ActivityRow,
   type AttentionRow,
+  type ReportScope,
   type ReportTimelineRow,
   type ResolutionRow,
 } from '../database/repositories/dashboard.repo.js';
+import { dashboardProjects } from './dashboard-projects.js';
 import { gamificationRepo } from '../database/repositories/gamification.repo.js';
 import type { PriorityScope, WorkflowScope } from '../database/workflow-sql.js';
 import { enrichHistoryEntry } from './report-history.service.js';
@@ -24,18 +34,21 @@ import {
   type DashboardKpi,
   type DashboardOverview,
   type DashboardPersonal,
-  type DashboardRange,
   type PrioritySettings,
   type ReportPriority,
+  type ReportSource,
   type ResolveTimeSummary,
   type User,
   getVisiblePriorities,
 } from '@shared/types';
 
+interface ReportFilters {
+  categoryId?: string;
+  source?: ReportSource;
+}
+
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-const SERIES_DAYS = 14;
-const KPI_WINDOW_DAYS = 7;
 const STALE_AFTER_DAYS = 14;
 const REOPENED_WITHIN_DAYS = 14;
 const ATTENTION_LIMIT = 10;
@@ -46,12 +59,6 @@ const MIN_TEAM_RESOLVERS = 3;
 const CREATION_GRACE_MS = 60_000;
 
 const ATTENTION_ORDER: AttentionReason[] = ['reopened', 'unassigned', 'stale'];
-
-export interface OverviewQuery {
-  projectId?: string;
-  range: DashboardRange;
-  timeZone?: string;
-}
 
 interface DashboardScopes {
   workflows: WorkflowScope;
@@ -88,53 +95,12 @@ function visiblePriorityIds(config: PrioritySettings): ReportPriority[] {
   return getVisiblePriorities(config).map((priority) => priority.id);
 }
 
-function safeTimeZone(timeZone: string | undefined): string {
-  if (!timeZone) return 'UTC';
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone });
-    return timeZone;
-  } catch {
-    return 'UTC';
-  }
-}
-
-function dayKeyer(timeZone: string): (iso: string | Date) => string {
-  const format = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  return (value) => format.format(typeof value === 'string' ? new Date(value) : value);
-}
-
-function shiftDay(key: string, days: number): string {
-  const date = new Date(`${key}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-/** Calendar days ending today, oldest first */
-function lastDays(today: string, count: number): string[] {
-  return Array.from({ length: count }, (_, index) => shiftDay(today, index - count + 1));
-}
-
 export function median(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   const value = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
   return Math.round(value * 10) / 10;
-}
-
-function sumOver(counts: Map<string, number>, days: string[]): number {
-  return days.reduce((sum, day) => sum + (counts.get(day) ?? 0), 0);
-}
-
-function countByDay(keys: string[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
-  return counts;
 }
 
 interface DatedTimeline {
@@ -151,44 +117,61 @@ function dateTimeline(rows: ReportTimelineRow[], key: (iso: string) => string): 
   }));
 }
 
-function windowKpi(counts: Map<string, number>, today: string): DashboardKpi {
-  const current = lastDays(today, KPI_WINDOW_DAYS);
-  const previous = lastDays(shiftDay(today, -KPI_WINDOW_DAYS), KPI_WINDOW_DAYS);
+function reportTrends(
+  query: OverviewQuery,
+  today: string,
+  timeline: DatedTimeline[],
+  open: number
+) {
+  const earliest = timeline.reduce((date, row) => (row.created < date ? row.created : date), today);
+  const { period, dates, index, previous } = dashboardPeriod(query, today, earliest);
+  const intake: DashboardDayCount[] = dates.map((date) => ({ date, created: 0, resolved: 0 }));
+  const hours = dates.map((): number[] => []);
+  const priorHours: number[] = [];
+  let priorCreated = 0;
+  let priorResolved = 0;
+  let atEnd = open;
+  for (const row of timeline) {
+    const created = index(row.created);
+    if (created >= 0) intake[created].created++;
+    if (previous(row.created)) priorCreated++;
+    if (row.created > period.end) atEnd--;
+    if (row.done === null || row.hours === null) continue;
+    if (row.done > period.end) atEnd++;
+    const done = index(row.done);
+    if (done >= 0) {
+      intake[done].resolved++;
+      hours[done].push(row.hours);
+    }
+    if (previous(row.done)) {
+      priorResolved++;
+      priorHours.push(row.hours);
+    }
+  }
+  let balance = atEnd;
+  const backlog = intake.map(() => 0);
+  for (let i = intake.length - 1; i >= 0; i--) {
+    backlog[i] = balance;
+    balance += intake[i].resolved - intake[i].created;
+  }
+  const counts = (field: 'created' | 'resolved', prior: number): DashboardKpi => ({
+    value: intake.reduce((sum, bucket) => sum + bucket[field], 0),
+    previous: period.previousStart ? prior : null,
+    series: intake.map((bucket) => bucket[field]),
+  });
   return {
-    value: sumOver(counts, current),
-    previous: sumOver(counts, previous),
-    series: lastDays(today, SERIES_DAYS).map((day) => counts.get(day) ?? 0),
-  };
-}
-
-function backlogKpi(open: number, timeline: DatedTimeline[], today: string): DashboardKpi {
-  // Walks back from today's count: undo what was created after the day, add back what was finished after it
-  const backlogAt = (day: string) =>
-    timeline.reduce((count, row) => {
-      if (row.created > day) return row.done === null ? count - 1 : count;
-      if (row.done !== null && row.done > day) return count + 1;
-      return count;
-    }, open);
-  return {
-    value: open,
-    previous: backlogAt(shiftDay(today, -KPI_WINDOW_DAYS)),
-    series: lastDays(today, SERIES_DAYS).map(backlogAt),
-  };
-}
-
-function resolveHoursKpi(timeline: DatedTimeline[], today: string): DashboardKpi {
-  const medianEnding = (day: string) => {
-    const from = shiftDay(day, -RESOLVE_WINDOW_DAYS + 1);
-    return median(
-      timeline
-        .filter((row) => row.done !== null && row.done >= from && row.done <= day)
-        .map((row) => row.hours ?? 0)
-    );
-  };
-  return {
-    value: medianEnding(today),
-    previous: medianEnding(shiftDay(today, -RESOLVE_WINDOW_DAYS)),
-    series: lastDays(today, SERIES_DAYS).map(medianEnding),
+    period,
+    intake,
+    kpis: {
+      backlog: { value: atEnd, previous: period.previousStart ? balance : null, series: backlog },
+      created: counts('created', priorCreated),
+      resolved: counts('resolved', priorResolved),
+      resolveHours: {
+        value: median(hours.flat()),
+        previous: median(priorHours),
+        series: hours.map(median),
+      },
+    },
   };
 }
 
@@ -302,29 +285,30 @@ async function toActivityItem(row: ActivityRow): Promise<DashboardActivityItem> 
 }
 
 export const dashboardService = {
-  async getOverview(query: OverviewQuery, now = Date.now()): Promise<Result<DashboardOverview>> {
-    const key = dayKeyer(safeTimeZone(query.timeZone));
+  async getOverview(
+    query: OverviewQuery & ReportFilters,
+    now = Date.now()
+  ): Promise<Result<DashboardOverview>> {
+    const key = dayKeyer(query.timeZone);
     const today = key(new Date(now));
-    const lookbackDays = Math.max(query.range, RESOLVE_WINDOW_DAYS * 2 + SERIES_DAYS) + 2;
-    const since = new Date(now - lookbackDays * DAY_MS).toISOString();
+    const since = timelineSince(query, today);
+    const projects = await dashboardProjects(query.projectId);
+    if (!projects.success) return projects;
+    const reports: ReportScope = {
+      projectIds: query.projectId ?? projects.value.map((project) => project.id),
+      categoryId: query.categoryId,
+      source: query.source,
+    };
     const scopes = await dashboardScopes(query.projectId);
     const timeline = dateTimeline(
-      dashboardRepo.listTimeline(query.projectId, since, scopes.workflows),
+      dashboardRepo.listTimeline(reports, since, scopes.workflows),
       key
     );
-
-    const created = countByDay(timeline.map((row) => row.created));
-    const resolved = countByDay(timeline.flatMap((row) => (row.done === null ? [] : [row.done])));
-    const intake: DashboardDayCount[] = lastDays(today, query.range).map((date) => ({
-      date,
-      created: created.get(date) ?? 0,
-      resolved: resolved.get(date) ?? 0,
-    }));
 
     const backlogByPriority: Record<ReportPriority, number> = Object.fromEntries(
       visiblePriorityIds(scopes.displayPriorities).map((priority) => [priority, 0])
     );
-    for (const row of dashboardRepo.countOpenByPriority(query.projectId, scopes.workflows)) {
+    for (const row of dashboardRepo.countOpenByPriority(reports, scopes.workflows)) {
       backlogByPriority[row.priority] = row.count;
     }
 
@@ -335,20 +319,20 @@ export const dashboardService = {
     const perList = ATTENTION_LIMIT * ATTENTION_ORDER.length;
     const needsAttention = attentionItems({
       reopened: dashboardRepo.listReopened(
-        query.projectId,
+        reports,
         reopenedSince,
         perList,
         scopes.workflows,
         scopes.priorities
       ),
       unassigned: dashboardRepo.listUnassignedUrgent(
-        query.projectId,
+        reports,
         perList,
         scopes.workflows,
         scopes.priorities
       ),
       stale: dashboardRepo.listStale(
-        query.projectId,
+        reports,
         staleBefore,
         perList,
         scopes.workflows,
@@ -356,7 +340,7 @@ export const dashboardService = {
       ),
     });
     const needsAttentionTotal = dashboardRepo.countNeedsAttention(
-      query.projectId,
+      reports,
       reopenedSince,
       staleBefore,
       scopes.workflows,
@@ -364,21 +348,11 @@ export const dashboardService = {
     );
 
     const activity = await Promise.all(
-      dashboardRepo.listActivity(query.projectId, ACTIVITY_LIMIT).map(toActivityItem)
+      dashboardRepo.listActivity(reports, ACTIVITY_LIMIT).map(toActivityItem)
     );
 
     return Result.ok({
-      kpis: {
-        backlog: backlogKpi(
-          dashboardRepo.countOpen(query.projectId, scopes.workflows),
-          timeline,
-          today
-        ),
-        created: windowKpi(created, today),
-        resolved: windowKpi(resolved, today),
-        resolveHours: resolveHoursKpi(timeline, today),
-      },
-      intake,
+      ...reportTrends(query, today, timeline, dashboardRepo.countOpen(reports, scopes.workflows)),
       backlogByPriority,
       needsAttention,
       needsAttentionTotal,
@@ -391,7 +365,7 @@ export const dashboardService = {
     timeZone: string | undefined,
     now = Date.now()
   ): Promise<Result<DashboardPersonal>> {
-    const key = dayKeyer(safeTimeZone(timeZone));
+    const key = dayKeyer(timeZone);
     const thisMonth = key(new Date(now)).slice(0, 7);
     const lastMonth = shiftDay(`${thisMonth}-01`, -1).slice(0, 7);
     const scopes = await dashboardScopes();

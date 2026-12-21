@@ -1,9 +1,16 @@
+import { dialogControls } from '@shared/dialog-controls';
 import type { WidgetCatalog } from '../catalog.js';
 
 const nl: WidgetCatalog = {
+  ...dialogControls['nl'],
   'tooltip.launcher': 'Bug gevonden?',
 
-  'launcher.quickActions': 'Snelle acties',
+  'invitation.giveFeedback': 'Feedback geven',
+  'invitation.later': 'Misschien later',
+  'invitation.never': 'Niet meer vragen',
+
+  'launcher.choose': 'Hoe kunnen we helpen?',
+  'launcher.feedback': 'Feedback en beoordelingen',
   'launcher.closeMenu': 'Menu sluiten',
   'launcher.report': 'Melden',
   'launcher.recording': 'Opname',
@@ -12,17 +19,11 @@ const nl: WidgetCatalog = {
   'aria.close': 'Sluiten',
 
   'dialog.title': 'Een bug melden',
-  'dialog.tabs.details': 'Details',
-  'dialog.tabs.media': 'Schermafbeeldingen',
   'dialog.tabs.liveAnnotation': 'Live-annotatie',
-  'dialog.tabs.recording': 'Opnames',
 
-  'dialog.fields.title.label': 'Titel',
   'dialog.fields.title.placeholder': 'Korte beschrijving van het probleem',
-  'dialog.fields.description.label': 'Beschrijving',
   'dialog.fields.description.placeholder':
     'Stappen om dit probleem te herhalen, verwacht gedrag, etc.',
-  'dialog.fields.priority.label': 'Prioriteit',
   'dialog.fields.name.label': 'Naam (optioneel)',
   'dialog.fields.name.placeholder': 'Uw naam',
   'dialog.fields.email.label': 'E-mail (optioneel)',
@@ -30,13 +31,6 @@ const nl: WidgetCatalog = {
   'dialog.fields.email.portalHint':
     'Met je e-mailadres kun je deze melding volgen in het Meldersportaal.',
 
-  'dialog.priority.highest': 'Hoogste',
-  'dialog.priority.high': 'Hoog',
-  'dialog.priority.medium': 'Gemiddeld',
-  'dialog.priority.low': 'Laag',
-  'dialog.priority.lowest': 'Laagste',
-
-  'dialog.buttons.cancel': 'Annuleren',
   'dialog.buttons.submit': 'Rapport verzenden',
 
   'dialog.branding.poweredBy': 'Powered by',

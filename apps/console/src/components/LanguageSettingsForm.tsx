@@ -3,23 +3,7 @@ import type { LocaleCode, ProjectLanguageSettings } from '@shared/types';
 import { Button } from './ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { SettingRow, SettingRows } from './ui/setting-row';
-
-export const DEFAULT_LANGUAGE_SETTINGS: ProjectLanguageSettings = {
-  mode: 'auto',
-  defaultLanguage: 'en',
-};
-
-const LOCALE_DISPLAY_LABELS: Record<LocaleCode, string> = {
-  en: 'English',
-  de: 'Deutsch',
-  fr: 'Français',
-  nl: 'Nederlands',
-  es: 'Español',
-  it: 'Italiano',
-  ja: '日本語 (JP)',
-  'pt-BR': 'Português (BR)',
-  zh: '中文 (简体) (CN)',
-};
+import { LOCALE_LABELS } from './i18n/LocalizedTextEditor';
 
 interface LanguageSettingsFormProps {
   value: ProjectLanguageSettings;
@@ -36,7 +20,7 @@ export function LanguageSettingsForm({
     <SettingRows>
       <SettingRow
         label="Language Mode"
-        description="Auto detects each visitor's language from the page or browser. Manual locks the widget and reporter emails to one language."
+        description="Auto detects each visitor's language from the page or browser. Manual locks the widget to one language."
       >
         <div role="radiogroup" aria-label="Language mode" className="flex gap-2">
           <Button
@@ -81,7 +65,7 @@ export function LanguageSettingsForm({
           <SelectContent>
             {SUPPORTED_LOCALES.map((code) => (
               <SelectItem key={code} value={code}>
-                {LOCALE_DISPLAY_LABELS[code]}
+                {LOCALE_LABELS[code]}
               </SelectItem>
             ))}
           </SelectContent>

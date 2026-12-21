@@ -207,31 +207,6 @@ describe('settings routes', () => {
     expect(rejected.status).toBe(400);
   });
 
-  it('accepts diagnostics defaults and rejects unknown categories', async () => {
-    const app = createApp();
-    const accepted = await app.request('http://localhost/settings', {
-      method: 'PUT',
-      headers: {
-        cookie: 'session=sess_1',
-        origin: 'http://localhost',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ diagnostics: { networkCapture: false, storageKeysCapture: true } }),
-    });
-    expect(accepted.status).toBe(200);
-
-    const rejected = await app.request('http://localhost/settings', {
-      method: 'PUT',
-      headers: {
-        cookie: 'session=sess_1',
-        origin: 'http://localhost',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ diagnostics: { screenCapture: true } }),
-    });
-    expect(rejected.status).toBe(400);
-  });
-
   it('returns 400 when the settings service rejects the values', async () => {
     settingsService.update = async () => Result.fail('Nope', 'INVALID_SMTP_CONFIG');
     const app = createApp();
@@ -370,39 +345,19 @@ describe('settings routes', () => {
     expect(res.status).toBe(400);
   });
 
-  it('validates widget colors as #RRGGBB hex', async () => {
+  it('rejects widget settings even alongside valid changes', async () => {
     const app = createApp();
-    const accepted = await app.request(
-      'http://localhost/settings',
-      jsonRequest('PUT', {
-        widgetDialog: { lightBackgroundColor: '#FFFFFF' },
-        widgetLauncherButton: { lightButtonColor: '#02658d' },
-      })
-    );
-    expect(accepted.status).toBe(200);
-
-    for (const color of ['', 'red', '#fff', '#12345', '#02658D80', 'transparent']) {
-      const rejected = await app.request(
+    for (const settings of [
+      { widgetDialog: { lightBackgroundColor: '#FFFFFF' } },
+      { widgetDialogContent: { showPriority: false, title: null } },
+      { diagnostics: { networkCapture: false } },
+    ]) {
+      const res = await app.request(
         'http://localhost/settings',
-        jsonRequest('PUT', { widgetLauncherButton: { lightButtonColor: color } })
+        jsonRequest('PUT', { ...settings, retentionDays: 30 })
       );
-      expect(rejected.status).toBe(400);
+      expect(res.status).toBe(400);
     }
-
-    const unknownKey = await app.request(
-      'http://localhost/settings',
-      jsonRequest('PUT', { widgetDialog: { primary: '#123456' } })
-    );
-    expect(unknownKey.status).toBe(400);
-  });
-
-  it('accepts a partial dialog content payload', async () => {
-    const app = createApp();
-    const res = await app.request(
-      'http://localhost/settings',
-      jsonRequest('PUT', { widgetDialogContent: { showPriority: false, title: null } })
-    );
-    expect(res.status).toBe(200);
   });
 
   it('never returns stored secrets from GET', async () => {

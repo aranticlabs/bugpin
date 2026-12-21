@@ -1,6 +1,12 @@
+import { upgradeInvitationAttribution } from '@shared/widget-invitations';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
-import { buildSubmitFormData, createSubmissionId, type MediaItem } from '../api/submit-form.js';
-import { WIDGET_API_PATH } from '../api/config-url.js';
+import {
+  buildSubmitFormData,
+  sanitizeSubmission,
+  createSubmissionId,
+  type SubmitFormDataInput,
+} from '../api/submit-form.js';
+import { WIDGET_API_PATH, fetchWidgetConfig } from '../api/config-url.js';
 
 const DB_NAME = 'bugpin-reports';
 const DB_VERSION = 2; // Bump version for schema change
@@ -13,19 +19,14 @@ const INITIAL_RETRY_DELAY = 5000; // 5 seconds
 const MAX_RETRY_DELAY = 300000; // 5 minutes
 const BACKOFF_MULTIPLIER = 2;
 
-interface PendingReport {
+export interface PendingReport extends SubmitFormDataInput {
   id: string;
   submissionId: string;
   apiKey: string;
   serverUrl: string;
-  title: string;
-  description?: string;
-  priority: string;
-  reporterEmail?: string;
-  reporterName?: string;
-  locale?: string;
-  media?: MediaItem[];
-  metadata: object;
+  ownerEmail?: string;
+  profiled?: boolean;
+  recoverUntil?: number;
   createdAt: string;
   retryCount: number;
   lastRetryAt?: string;
@@ -35,7 +36,8 @@ interface PendingReport {
 class BufferedSubmissionError extends Error {
   constructor(
     message: string,
-    readonly code?: string
+    readonly code?: string,
+    readonly status?: number
   ) {
     super(message);
     this.name = 'BufferedSubmissionError';
@@ -111,18 +113,16 @@ function getRetryDelay(retryCount: number): number {
 export async function bufferReport(
   report: Omit<PendingReport, 'id' | 'createdAt' | 'retryCount'>
 ): Promise<string> {
-  const database = await initDB();
-
   const pendingReport: PendingReport = {
     ...report,
-    id: generateId(),
+    id: report.submissionId
+      ? JSON.stringify([report.serverUrl, report.apiKey, report.submissionId])
+      : generateId(),
     createdAt: new Date().toISOString(),
     retryCount: 0,
   };
 
-  await database.put(STORE_NAME, pendingReport);
-
-  console.log('[BugPin] Report buffered for later submission:', pendingReport.id);
+  await saveRecovery(pendingReport);
 
   // Try to sync if we're online
   if (isOnline()) {
@@ -139,10 +139,36 @@ export async function bufferReport(
 export async function getPendingReports(): Promise<PendingReport[]> {
   try {
     const database = await initDB();
-    return await database.getAllFromIndex(STORE_NAME, 'by-created');
+    const reports = await database.getAllFromIndex(STORE_NAME, 'by-created');
+    for (const report of reports) upgradeInvitationAttribution(report);
+    return reports.map((report) => sanitizeSubmission(report, report.recoverUntil !== undefined));
   } catch {
     return [];
   }
+}
+
+export async function nextRecovery(
+  apiKey: string,
+  serverUrl: string,
+  ownerEmail?: string,
+  purpose?: PendingReport['expectedDestination']
+): Promise<PendingReport | undefined> {
+  const reports = await getPendingReports();
+  for (const report of reports) {
+    if (
+      report.recoverUntil === undefined ||
+      report.apiKey !== apiKey ||
+      report.serverUrl !== serverUrl
+    )
+      continue;
+    if (Date.now() >= report.recoverUntil) {
+      await removeBufferedReport(report.id);
+      continue;
+    }
+    if (purpose && report.expectedDestination !== purpose) continue;
+    if (report.ownerEmail === (ownerEmail?.trim().toLowerCase() || undefined)) return report;
+  }
+  return undefined;
 }
 
 /**
@@ -164,7 +190,6 @@ export async function removeBufferedReport(id: string): Promise<void> {
   try {
     const database = await initDB();
     await database.delete(STORE_NAME, id);
-    console.log('[BugPin] Removed buffered report:', id);
   } catch (error) {
     console.error('[BugPin] Failed to remove buffered report:', error);
   }
@@ -173,10 +198,14 @@ export async function removeBufferedReport(id: string): Promise<void> {
 /**
  * Update a buffered report (e.g., after a failed retry)
  */
+export async function saveRecovery(report: PendingReport): Promise<void> {
+  const database = await initDB();
+  await database.put(STORE_NAME, sanitizeSubmission(report, report.recoverUntil !== undefined));
+}
+
 async function updateBufferedReport(report: PendingReport): Promise<void> {
   try {
-    const database = await initDB();
-    await database.put(STORE_NAME, report);
+    await saveRecovery(report);
   } catch (error) {
     console.error('[BugPin] Failed to update buffered report:', error);
   }
@@ -185,8 +214,36 @@ async function updateBufferedReport(report: PendingReport): Promise<void> {
 /**
  * Submit a single report to the server
  */
-async function submitReport(report: PendingReport): Promise<boolean> {
+async function submitReport(
+  report: PendingReport,
+  configs: Map<string, ReturnType<typeof fetchWidgetConfig>>
+): Promise<boolean> {
   try {
+    if (report.profiled || (report.categoryId && report.expectedDestination === 'reports')) {
+      const key = JSON.stringify([report.serverUrl, report.apiKey]);
+      if (!configs.has(key)) configs.set(key, fetchWidgetConfig(report.apiKey, report.serverUrl));
+      const current = await configs.get(key)!;
+      const destination = report.expectedDestination;
+      const categories = current.profile
+        ? destination && current.profile[destination]?.categories
+        : current.categories;
+      const form = categories?.find(
+        (c) =>
+          c.id === report.categoryId && c.destination === destination && c.public && !c.archived
+      );
+      if (!form || (form.fields.media === 'hidden' && report.media?.length))
+        throw new BufferedSubmissionError('Form unavailable', 'INVALID_CATEGORY');
+      if (!form.diagnostics) report = sanitizeSubmission(report, true);
+      else if (report.metadata) {
+        const policy = current.features;
+        const metadata = { ...report.metadata } as Record<string, unknown>;
+        if (!policy?.consoleCapture) delete metadata.consoleErrors;
+        if (!policy?.networkCapture) delete metadata.networkErrors;
+        if (!policy?.storageKeysCapture) delete metadata.storageKeys;
+        if (policy?.userActivityCapture !== 'automatic') delete metadata.userActivity;
+        report = { ...report, metadata };
+      }
+    }
     // Build URL
     const url = new URL(`${WIDGET_API_PATH}/submit`, report.serverUrl);
 
@@ -207,7 +264,8 @@ async function submitReport(report: PendingReport): Promise<boolean> {
       };
       throw new BufferedSubmissionError(
         errorData.message || `HTTP ${serverResponse.status}`,
-        errorData.error
+        errorData.error,
+        serverResponse.status
       );
     }
 
@@ -223,11 +281,7 @@ async function submitReport(report: PendingReport): Promise<boolean> {
  * so a slow upload is not posted a second time while it is still in flight.
  */
 export async function syncPendingReports(): Promise<SyncResult> {
-  if (!isOnline()) {
-    console.log('[BugPin] Offline, skipping sync');
-    return { synced: 0, failed: 0 };
-  }
-  if (syncInFlight) return { synced: 0, failed: 0 };
+  if (!isOnline() || syncInFlight) return { synced: 0, failed: 0 };
 
   syncInFlight = true;
   try {
@@ -258,16 +312,15 @@ async function withSyncLock(task: () => Promise<SyncResult>): Promise<SyncResult
 async function syncAll(): Promise<SyncResult> {
   const pending = await getPendingReports();
 
-  if (pending.length === 0) {
-    return { synced: 0, failed: 0 };
-  }
-
-  console.log(`[BugPin] Syncing ${pending.length} pending reports...`);
-
+  const configs = new Map<string, ReturnType<typeof fetchWidgetConfig>>();
   let synced = 0;
   let failed = 0;
 
   for (const report of pending) {
+    if (report.recoverUntil !== undefined) {
+      if (Date.now() >= report.recoverUntil) await removeBufferedReport(report.id);
+      continue;
+    }
     // Check if enough time has passed since last retry
     if (report.lastRetryAt) {
       const lastRetry = new Date(report.lastRetryAt).getTime();
@@ -283,12 +336,12 @@ async function syncAll(): Promise<SyncResult> {
     }
 
     try {
-      await submitReport(report);
+      await submitReport(report, configs);
       await removeBufferedReport(report.id);
       synced++;
-      console.log('[BugPin] Successfully synced report:', report.id);
     } catch (error) {
       let retryError = error;
+      const originalMedia = report.media;
       if (
         error instanceof BufferedSubmissionError &&
         error.code === 'VIDEO_QUOTA_EXCEEDED' &&
@@ -298,7 +351,7 @@ async function syncAll(): Promise<SyncResult> {
         await updateBufferedReport(report);
 
         try {
-          await submitReport(report);
+          await submitReport(report, configs);
           await removeBufferedReport(report.id);
           synced++;
           continue;
@@ -309,6 +362,19 @@ async function syncAll(): Promise<SyncResult> {
 
       failed++;
 
+      if (
+        retryError instanceof BufferedSubmissionError &&
+        ([400, 409, 413, 415, 422].includes(retryError.status ?? 0) ||
+          retryError.code === 'SCREEN_RECORDING_DISABLED' ||
+          retryError.code === 'INVALID_CATEGORY')
+      ) {
+        report.recoverUntil = Date.now() + 7 * 24 * 60 * 60 * 1000;
+        delete report.error;
+        report.media = originalMedia;
+        await updateBufferedReport(report);
+        continue;
+      }
+
       // Update retry count
       report.retryCount++;
       report.lastRetryAt = new Date().toISOString();
@@ -316,14 +382,10 @@ async function syncAll(): Promise<SyncResult> {
 
       // If max retries exceeded, remove the report
       if (report.retryCount >= MAX_RETRIES) {
-        console.error('[BugPin] Max retries exceeded, removing report:', report.id);
+        console.error('[BugPin] Max retries exceeded, removing report:', report.submissionId);
         await removeBufferedReport(report.id);
       } else {
         await updateBufferedReport(report);
-        console.log(
-          `[BugPin] Report retry scheduled (attempt ${report.retryCount}/${MAX_RETRIES}):`,
-          report.id
-        );
       }
     }
   }
@@ -335,25 +397,10 @@ async function syncAll(): Promise<SyncResult> {
  * Start automatic sync when coming back online
  */
 export function startAutoSync(): void {
-  // Sync when coming back online
-  window.addEventListener('online', () => {
-    console.log('[BugPin] Back online, syncing pending reports...');
-    syncPendingReports().catch(console.error);
-  });
-
-  // Periodic sync every 30 seconds
-  if (!syncInterval) {
-    syncInterval = setInterval(() => {
-      if (isOnline()) {
-        syncPendingReports().catch(console.error);
-      }
-    }, 30000);
-  }
-
-  // Initial sync
-  if (isOnline()) {
-    syncPendingReports().catch(console.error);
-  }
+  const sync = () => syncPendingReports().catch(console.error);
+  window.addEventListener('online', sync);
+  syncInterval ??= setInterval(sync, 30000);
+  void sync();
 }
 
 /**

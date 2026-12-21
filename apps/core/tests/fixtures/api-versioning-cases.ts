@@ -9,6 +9,7 @@ import { createApp } from '../../src/app';
 import { config } from '../../src/config';
 import {
   closeDatabase,
+  getDb,
   initDatabase,
   initSchema,
   runMigrations,
@@ -583,6 +584,7 @@ describe('versioned widget API', () => {
   const originalConfig = { ...config };
   let directory: string;
   let apiKey: string;
+  let projectId: string;
 
   beforeEach(async () => {
     projectsService.validateWidgetAccess = original.validateWidgetAccess;
@@ -599,13 +601,112 @@ describe('versioned widget API', () => {
     await initDatabase();
     await initSchema();
     await runMigrations();
-    apiKey = (await projectsRepo.create({ name: 'Shop' })).apiKey;
+    const shop = await projectsRepo.create({ name: 'Shop' });
+    apiKey = shop.apiKey;
+    projectId = shop.id;
   });
 
   afterEach(() => {
     closeDatabase();
     fs.rmSync(directory, { recursive: true, force: true });
     Object.assign(config, originalConfig);
+  });
+
+  it.each(API_FORMS)(
+    'omits standalone invitation and widget color settings on %s',
+    async (form) => {
+      signIn();
+      for (const [method, path] of [
+        ['GET', '/widget-invitations'],
+        ['PUT', '/widget-invitations'],
+        ['GET', '/widget-invitations/' + projectId],
+        ['PUT', '/widget-invitations/' + projectId],
+        ['PUT', '/branding/widget-primary-colors'],
+      ]) {
+        const response = await staffRequest(form + path, { method });
+        expect(response.status, method + ' ' + path).toBe(404);
+        expect(await errorCode(response)).toBe('NOT_FOUND');
+      }
+      const branding = await staffRequest(form + '/branding/config');
+      expect(branding.status).toBe(200);
+      const { config } = (await branding.json()) as { config: Record<string, unknown> };
+      expect(config).toHaveProperty('consoleThemeColors');
+      expect(config).not.toHaveProperty('widgetPrimaryColors');
+    }
+  );
+
+  it.each(API_FORMS)(
+    'excludes widget settings from project and instance settings on %s',
+    async (form) => {
+      signIn();
+      const retired = {
+        widget: { enabled: false },
+        widgetLauncherButton: { showCaptureItems: true },
+        widgetDialog: { lightButtonColor: '#112233' },
+        widgetDialogContent: { showPriority: false },
+        screenshot: { enableLiveAnnotation: false },
+        diagnostics: { networkCapture: false },
+        language: { mode: 'manual', defaultLanguage: 'de' },
+        activityCapture: false,
+        consoleCapture: false,
+        networkCapture: false,
+        storageKeysCapture: true,
+        invitationOverrides: { invitations: [] },
+        widgetInvitations: { invitations: [] },
+        widget_launcher_button: {},
+        widget_invitations: {},
+        promptOverrides: {},
+      };
+      const independent: Project['settings'] = {
+        correspondenceLanguage: 'fr',
+        uploadLimits: { maxImageUploadSizeMb: 8 },
+      };
+      getDb().run('UPDATE projects SET settings = ? WHERE id = ?', [
+        JSON.stringify({ ...retired, ...independent }),
+        projectId,
+      ]);
+      const projectPath = form + '/projects/' + projectId;
+      const write = (method: string, path: string, body: unknown) =>
+        staffRequest(path, {
+          method,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      for (const [key, value] of Object.entries(retired)) {
+        const changes = { correspondenceLanguage: 'es', [key]: value };
+        for (const response of [
+          await write('PUT', form + '/settings', changes),
+          await write('PATCH', projectPath, { settings: changes }),
+          await write('POST', form + '/projects', { name: 'Invalid', settings: changes }),
+        ]) {
+          expect(response.status, key).toBe(400);
+          expect(await errorCode(response), key).toBe('VALIDATION_ERROR');
+        }
+      }
+      const global = await staffRequest(form + '/settings');
+      expect(global.status).toBe(200);
+      const body = (await global.json()) as { settings: AppSettings };
+      expect(body.settings.correspondenceLanguage).toBe('en');
+      for (const key of Object.keys(retired)) expect(body.settings).not.toHaveProperty(key);
+      const detail = await staffRequest(projectPath);
+      expect(detail.status).toBe(200);
+      expect(((await detail.json()) as { project: Project }).project.settings).toEqual(independent);
+      const list = await staffRequest(form + '/projects');
+      expect(list.status).toBe(200);
+      const { projects } = (await list.json()) as { projects: Project[] };
+      expect(projects.map((project) => project.settings)).toEqual([independent]);
+    }
+  );
+
+  it('serves invitation preferences on the widget API', async () => {
+    const preferences = { firstVisit: Date.now(), never: true, pauses: [] };
+    const response = await createApp().request('/api/v2/widget/invitation-preferences', {
+      method: 'POST',
+      headers: { 'x-api-key': apiKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ visitorKey: 'a'.repeat(64), preferences }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, preferences });
   });
 
   it('serves the widget config on /api/v2 and records the version once', async () => {

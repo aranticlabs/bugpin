@@ -1,3 +1,15 @@
+import { portalUploadLimits } from '../utils/upload-limits.js';
+import { reporterCopy } from '../i18n/reporter-copy.js';
+import { normalizeLocale } from '../utils/locale.js';
+import { reportersRepo } from '../database/repositories/reporters.repo.js';
+import { getPriorityLabel } from '../i18n/labels.js';
+import { toIntakeCategory } from './categories.service.js';
+import {
+  localizeCategory,
+  portalCategories,
+  selectPortalCategory,
+  type CategoryCatalog,
+} from '@shared/categories';
 import {
   portalReportsRepo,
   type ListRow,
@@ -17,15 +29,20 @@ import { Result } from '../utils/result.js';
 import { API_V2_BASE_PATH } from '../utils/api-version.js';
 import {
   DEFAULT_WORKFLOW_STATUSES,
+  normalizePrioritySettings,
+  getVisiblePriorities,
   getPortalStatuses,
   getStatusCategory,
   mergeWorkflows,
+  type LocaleCode,
+  type PrioritySettings,
   type WorkflowSettings,
   type WorkflowStatus,
 } from '@shared/types';
 import { stripUrlQueryAndFragment } from '@shared/privacy';
 import type {
   PortalFile,
+  PortalFeedbackPage,
   PortalLatestReply,
   PortalProject,
   PortalReportBoard,
@@ -165,12 +182,42 @@ function latestReply(row: ListRow, perspective: string): PortalLatestReply | nul
   };
 }
 
-function toSummary(row: ListRow, scope: PortalScope, workflowOf: WorkflowOf): PortalReportSummary {
+function viewerLocale(scope: PortalScope): LocaleCode {
+  return scope.kind === 'reporter'
+    ? (normalizeLocale(reportersRepo.findById(scope.reporterId)?.locale) ?? 'en')
+    : 'en';
+}
+
+function visiblePriorities(settings: PrioritySettings, locale: LocaleCode) {
+  return getVisiblePriorities(settings).map(({ id }) => ({
+    id,
+    label: getPriorityLabel(id, locale, settings),
+  }));
+}
+
+function portalCategory(
+  settings: CategoryCatalog | undefined,
+  id: string | null,
+  locale: LocaleCode
+) {
+  const item = settings && id ? selectPortalCategory(settings, id) : undefined;
+  return item ? { label: localizeCategory(item, locale).label } : undefined;
+}
+
+function toSummary(
+  row: ListRow,
+  scope: PortalScope,
+  workflowOf: WorkflowOf,
+  locale: LocaleCode,
+  categories?: CategoryCatalog
+): PortalReportSummary {
   // The team view shows each report as its current owner sees it.
   const perspective = scope.kind === 'reporter' ? scope.reporterId : (row.ownerId ?? '');
   return {
     id: row.id,
     title: row.title,
+    category: portalCategory(categories, row.categoryId, locale),
+    rating: row.rating ?? undefined,
     status: row.status,
     statusInfo: statusInfo(workflowOf(row.projectId), row.status),
     project: { id: row.projectId, name: row.projectName },
@@ -273,15 +320,68 @@ export const portalReportsService = {
   },
   async projects(scope: PortalScope): Promise<Result<PortalProject[]>> {
     const settings = await settingsCacheService.getAll();
+    const locale = viewerLocale(scope);
     return Result.ok(
       portalReportsRepo.projects(scope).map((project) => ({
         id: project.id,
         name: project.name,
+        priorities:
+          scope.kind === 'reporter' && project.allowNewReports === 1
+            ? visiblePriorities(
+                project.priorities
+                  ? normalizePrioritySettings(JSON.parse(project.priorities))
+                  : settings.priorities,
+                locale
+              )
+            : undefined,
+        categories:
+          scope.kind === 'reporter' && project.allowNewReports === 1
+            ? portalCategories(project.categories ?? settings.categories).map(toIntakeCategory)
+            : undefined,
         allowNewReports: scope.kind === 'reporter' && project.allowNewReports === 1,
-        maxImageMb: project.maxImageMb ?? settings.screenshot.maxImageUploadSizeMb,
-        maxVideoMb: project.maxVideoMb ?? settings.screenshot.maxVideoUploadSizeMb,
+        ...portalUploadLimits(settings.uploadLimits, {
+          maxImageUploadSizeMb: project.maxImageMb ?? undefined,
+          maxVideoUploadSizeMb: project.maxVideoMb ?? undefined,
+        }),
       }))
     );
+  },
+
+  feedback(
+    reporterId: string,
+    input: { limit: number; cursor?: string }
+  ): Result<PortalFeedbackPage> {
+    let cursor: PortalReportCursor | undefined;
+    if (input.cursor) {
+      try {
+        cursor = portalCursorSchema.parse(
+          JSON.parse(Buffer.from(input.cursor, 'base64url').toString())
+        );
+        if (cursor.sort !== 'newest') return Result.fail('Invalid cursor', 'VALIDATION_ERROR');
+      } catch {
+        return Result.fail('Invalid cursor', 'VALIDATION_ERROR');
+      }
+    }
+    const rows = portalReportsRepo.feedback(reporterId, input.limit, cursor);
+    const items = rows
+      .slice(0, input.limit)
+      .map(({ id, projectName, createdAt, message, rating, promoted, unread }) => ({
+        id,
+        projectName,
+        createdAt,
+        message,
+        rating,
+        promoted: Boolean(promoted),
+        unread: Boolean(unread),
+      }));
+    const last = items.at(-1);
+    return Result.ok({
+      items,
+      nextCursor:
+        rows.length > input.limit && last
+          ? encodeCursor({ sort: 'newest', at: last.createdAt, id: last.id })
+          : null,
+    });
   },
 
   async list(
@@ -301,10 +401,14 @@ export const portalReportsService = {
         return Result.fail('Invalid cursor', 'VALIDATION_ERROR');
       }
     }
-    const projectIds = portalReportsRepo
-      .projects(scope)
-      .map((project) => project.id)
-      .filter((id) => !input.projectId || id === input.projectId);
+    const locale = viewerLocale(scope);
+    const global = (await settingsCacheService.getAll()).categories;
+    const categories = new Map(
+      portalReportsRepo.projects(scope).map((project) => [project.id, project.categories ?? global])
+    );
+    const projectIds = [...categories.keys()].filter(
+      (id) => !input.projectId || id === input.projectId
+    );
     const workflowOf = await loadWorkflows(projectIds);
     const statuses = portalStatuses(projectIds, workflowOf);
     const query = (status?: ReportStatus) =>
@@ -322,7 +426,9 @@ export const portalReportsService = {
       const rows = result.rows.slice(0, input.limit);
       const last = rows.at(-1);
       return {
-        reports: rows.map((row) => toSummary(row, scope, workflowOf)),
+        reports: rows.map((row) =>
+          toSummary(row, scope, workflowOf, locale, categories.get(row.projectId))
+        ),
         nextCursor:
           result.rows.length > input.limit && last
             ? encodeCursor({ sort: input.sort, at: at(last), id: last.id })
@@ -372,8 +478,18 @@ export const portalReportsService = {
     return portalReportsRepo.transaction(() => {
       const row = portalReportsRepo.detail(reportId, scope);
       if (!row) return Result.fail('Report not found', 'NOT_FOUND');
+      const locale = viewerLocale(scope);
       const workflow = workflowOf(row.projectId);
-      const status = statusInfo(workflow, row.status);
+      const status: PortalStatusInfo =
+        row.status === null
+          ? {
+              id: 'received',
+              label: reporterCopy[locale].received,
+              category: 'open',
+              color: 'slate',
+              icon: 'circle-dot',
+            }
+          : statusInfo(workflow, row.status);
       const readOnly = scope.kind === 'operator';
       // The team view shows the thread as the current owner sees it.
       const perspective = scope.kind === 'reporter' ? scope.reporterId : (row.ownerId ?? '');
@@ -388,8 +504,11 @@ export const portalReportsService = {
       const report: PortalReportDetail = {
         id: row.id,
         title: row.title,
+        rating: row.rating ?? undefined,
+        category: portalCategory(row.categories ?? settings.categories, row.categoryId, locale),
         description: row.description,
-        status: row.status,
+        status: status.id,
+        ...(row.status === null && { feedback: true }),
         statusInfo: status,
         project: { id: row.projectId, name: row.projectName },
         assigneeName: row.assigneeName,

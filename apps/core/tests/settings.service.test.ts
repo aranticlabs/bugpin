@@ -9,6 +9,7 @@ import { DEFAULT_PASSWORD_POLICY } from '../../../packages/shared/src/password-p
 import type { AppSettings } from '../../../packages/shared/src/types';
 import {
   DEFAULT_CHANNEL_SETTINGS,
+  toCategoryCatalog,
   DEFAULT_PRIORITY_SETTINGS,
   DEFAULT_REPORTER_PORTAL_LIMITS,
   DEFAULT_WORKFLOW_SETTINGS,
@@ -37,6 +38,7 @@ function createBaseSettings(): AppSettings {
     workflow: DEFAULT_WORKFLOW_SETTINGS,
     priorities: DEFAULT_PRIORITY_SETTINGS,
     channels: DEFAULT_CHANNEL_SETTINGS,
+    categories: toCategoryCatalog(),
     retentionDays: 90,
     rateLimitPerMinute: 10,
     sessionMaxAgeDays: 7,
@@ -46,53 +48,15 @@ function createBaseSettings(): AppSettings {
     twoFactorPolicy: 'off',
     passwordPolicy: DEFAULT_PASSWORD_POLICY,
     privacy: { euPrivacyMode: false },
-    diagnostics: {
-      activityCapture: true,
-      consoleCapture: true,
-      networkCapture: true,
-      storageKeysCapture: false,
-    },
     smtpEnabled: false,
     smtpConfig: {},
     s3Enabled: false,
     s3Config: {},
-    widgetLauncherButton: {
-      position: 'bottom-right',
-      buttonText: { en: 'Report a bug' },
-      buttonShape: 'round',
-      buttonIcon: 'bug',
-      buttonIconSize: 24,
-      buttonIconStroke: 2,
-      buttonOffsetX: 0,
-      buttonOffsetY: 0,
-      buttonSizeUnit: 'px',
-      theme: 'auto',
-      enableHoverScaleEffect: true,
-      enableQuickActions: false,
-      tooltipEnabled: true,
-      tooltipText: { en: 'Found a bug?' },
-      ...baseColors,
-    },
-    widgetDialog: baseColors,
-    widgetDialogContent: {
-      title: null,
-      titlePlaceholder: null,
-      descriptionPlaceholder: null,
-      submitButtonText: null,
-      showPriority: true,
-    },
-    screenshot: {
-      useScreenCaptureAPI: false,
-      maxScreenshotSize: 10,
+    correspondenceLanguage: 'en',
+    uploadLimits: {
       maxImageUploadSizeMb: 10,
       maxVideoUploadSizeMb: 50,
       maxVideoUploadMbPerDay: 2048,
-      enableScreenRecording: false,
-      enableLiveAnnotation: true,
-      liveAnnotationSelectorAttributes: ['data-testid', 'data-cy', 'data-test', 'data-qa'],
-      allowRecordingMicrophone: false,
-      maxRecordingDurationSeconds: 180,
-      recordingQuality: 'standard',
     },
     notifications: {
       emailEnabled: true,
@@ -101,6 +65,7 @@ function createBaseSettings(): AppSettings {
       notifyOnPriorityChange: true,
       notifyOnAssignment: true,
       notifyOnDeletion: true,
+      notifyOnNewFeedback: false,
       notifyOnReporterReply: true,
     },
     branding: {
@@ -121,7 +86,6 @@ function createBaseSettings(): AppSettings {
       notifyOnAssignment: true,
       messagingEnabled: true,
     },
-    language: { mode: 'auto', defaultLanguage: 'en' },
   };
 }
 
@@ -188,10 +152,8 @@ describe('settingsService.update', () => {
   it('validates numeric bounds', async () => {
     const retention = await settingsService.update({ retentionDays: 5000 });
     expect(retention.success).toBe(false);
-    const screenshot = await settingsService.update({ screenshot: { maxScreenshotSize: 0 } });
-    expect(screenshot.success).toBe(false);
     const videoSize = await settingsService.update({
-      screenshot: { maxVideoUploadSizeMb: 101 },
+      uploadLimits: { maxVideoUploadSizeMb: 101 },
     });
     expect(videoSize.success).toBe(false);
     const rateLimit = await settingsService.update({ rateLimitPerMinute: 0 });
@@ -199,13 +161,9 @@ describe('settingsService.update', () => {
     const sessionMax = await settingsService.update({ sessionMaxAgeDays: 0 });
     expect(sessionMax.success).toBe(false);
     const videoQuota = await settingsService.update({
-      screenshot: { maxVideoUploadMbPerDay: 1048577 },
+      uploadLimits: { maxVideoUploadMbPerDay: 1048577 },
     });
     expect(videoQuota.success).toBe(false);
-    const recordingDuration = await settingsService.update({
-      screenshot: { maxRecordingDurationSeconds: 9 },
-    });
-    expect(recordingDuration.success).toBe(false);
   });
 
   it('rejects invalid branding color', async () => {
@@ -242,16 +200,13 @@ describe('settingsService.update', () => {
     expect(lastUpdates?.privacy).toEqual(privacy);
   });
 
-  it('merges partial diagnostics defaults with the stored ones', async () => {
-    const result = await settingsService.update({ diagnostics: { networkCapture: false } });
-
-    expect(result.success).toBe(true);
-    expect(lastUpdates?.diagnostics).toEqual({
-      activityCapture: true,
-      consoleCapture: true,
-      networkCapture: false,
-      storageKeysCapture: false,
+  it('rejects retired widget fields before writing unrelated changes', async () => {
+    const input = { appName: 'Renamed', diagnostics: { networkCapture: false } };
+    expect(await settingsService.update(input)).toMatchObject({
+      success: false,
+      code: 'VALIDATION_ERROR',
     });
+    expect(lastUpdates).toBeNull();
   });
 
   it('passes the two-factor and password policies to the repository', async () => {
@@ -269,15 +224,10 @@ describe('settingsService.update', () => {
     expect(lastUpdates?.passwordPolicy).toEqual(passwordPolicy);
   });
 
-  it('persists the global widget language setting', async () => {
-    const language = { mode: 'manual' as const, defaultLanguage: 'de' as const };
-    const result = await settingsService.update({ language });
-
+  it('persists the correspondence language', async () => {
+    const result = await settingsService.update({ correspondenceLanguage: 'de' });
     expect(result.success).toBe(true);
-    expect(lastUpdates?.language).toEqual(language);
-    if (result.success) {
-      expect(result.value.language.defaultLanguage).toBe('de');
-    }
+    expect(lastUpdates?.correspondenceLanguage).toBe('de');
   });
 
   it('persists global reporter notification settings', async () => {
@@ -354,87 +304,27 @@ describe('settingsService.getAll', () => {
 });
 
 describe('settingsService nested merge', () => {
-  it('validates the Live annotation selector attributes for direct updates', async () => {
-    const attributes = Array.from({ length: 10 }, (_, index) => `data-${'a'.repeat(58)}${index}`);
-    const screenshot = {
-      enableLiveAnnotation: false,
-      liveAnnotationSelectorAttributes: attributes,
-    };
-    expect((await settingsService.update({ screenshot })).success).toBe(true);
-    expect(lastUpdates?.screenshot).toMatchObject(screenshot);
-    for (const invalid of [
-      [...attributes, 'data-extra'],
-      ['aria-label'],
-      [`data-${'a'.repeat(60)}`],
-    ]) {
-      const result = await settingsService.update({
-        screenshot: { liveAnnotationSelectorAttributes: invalid },
-      });
-      expect(result).toMatchObject({
-        success: false,
-        code: 'INVALID_LIVE_ANNOTATION_SELECTOR_ATTRIBUTES',
-      });
-    }
-  });
-
-  it('keeps untouched screenshot fields on a partial update', async () => {
-    const result = await settingsService.update({ screenshot: { maxScreenshotSize: 20 } });
-
+  it('keeps untouched upload limits on a partial update', async () => {
+    const result = await settingsService.update({ uploadLimits: { maxImageUploadSizeMb: 20 } });
     expect(result.success).toBe(true);
-    expect(lastUpdates?.screenshot).toEqual({ ...baseSettings.screenshot, maxScreenshotSize: 20 });
-  });
-
-  it('keeps untouched launcher button fields on a partial update', async () => {
-    const result = await settingsService.update({ widgetLauncherButton: { position: 'top-left' } });
-
-    expect(result.success).toBe(true);
-    expect(lastUpdates?.widgetLauncherButton).toEqual({
-      ...baseSettings.widgetLauncherButton,
-      position: 'top-left',
+    expect(lastUpdates?.uploadLimits).toEqual({
+      maxImageUploadSizeMb: 20,
+      maxVideoUploadSizeMb: 50,
+      maxVideoUploadMbPerDay: 2048,
     });
   });
 
-  it('lets an explicit null clear a localized launcher text', async () => {
-    const result = await settingsService.update({ widgetLauncherButton: { buttonText: null } });
-
-    expect(result.success).toBe(true);
-    expect(lastUpdates?.widgetLauncherButton?.buttonText).toBeNull();
-    expect(lastUpdates?.widgetLauncherButton?.tooltipText).toBe(
-      baseSettings.widgetLauncherButton.tooltipText
-    );
-  });
-
-  it('keeps untouched dialog content and notification fields on a partial update', async () => {
-    baseSettings.widgetDialogContent = {
-      title: { en: 'Report' },
-      titlePlaceholder: null,
-      descriptionPlaceholder: null,
-      submitButtonText: null,
-      showPriority: true,
-    };
-
+  it('keeps untouched notification fields on a partial update', async () => {
     const result = await settingsService.update({
-      widgetDialogContent: { showPriority: false },
       notifications: { notifyOnDeletion: false },
-      widgetDialog: { lightButtonColor: '#abcdef' },
     });
 
     expect(result.success).toBe(true);
-    expect(lastUpdates?.widgetDialogContent).toEqual({
-      title: { en: 'Report' },
-      titlePlaceholder: null,
-      descriptionPlaceholder: null,
-      submitButtonText: null,
-      showPriority: false,
-    });
     expect(lastUpdates?.notifications).toEqual({
       ...baseSettings.notifications,
       notifyOnDeletion: false,
+      notifyOnNewFeedback: false,
       notifyOnReporterReply: true,
-    });
-    expect(lastUpdates?.widgetDialog).toEqual({
-      ...baseSettings.widgetDialog,
-      lightButtonColor: '#abcdef',
     });
   });
 

@@ -1,9 +1,7 @@
 import {
-  DEFAULT_DIAGNOSTIC_SETTINGS,
   type DiagnosticSettings,
   type PageMarkElement,
   type PrivacySettings,
-  type ProjectSettings,
   type ReportMetadata,
   type SubmittedReportAnnotations,
   type UserActivityCapturePolicy,
@@ -79,7 +77,7 @@ export const privacyPolicyService = {
       ...annotations,
       pageMarks: annotations.pageMarks.map((group) => ({
         ...group,
-        page: {
+        page: group.page && {
           ...group.page,
           url: sanitizeUrl(group.page.url, privacy?.euPrivacyMode === true) ?? '',
         },
@@ -90,40 +88,25 @@ export const privacyPolicyService = {
     };
   },
 
-  resolveUserActivityPolicy(
-    privacy: PrivacySettings | undefined,
-    projectSettings: ProjectSettings,
-    defaults: DiagnosticSettings = DEFAULT_DIAGNOSTIC_SETTINGS
-  ): UserActivityCapturePolicy {
-    const activityCapture = projectSettings.activityCapture ?? defaults.activityCapture;
-    if (privacy?.euPrivacyMode || !activityCapture) {
-      return 'disabled';
-    }
-
-    return 'automatic';
-  },
-
-  /** Project values win; unset ones fall back to the instance defaults. */
   resolveDiagnosticPolicy(
     privacy: PrivacySettings | undefined,
-    projectSettings: ProjectSettings,
-    defaults: DiagnosticSettings = DEFAULT_DIAGNOSTIC_SETTINGS
+    diagnostics: DiagnosticSettings | undefined
   ): DiagnosticCapturePolicy {
     return {
-      consoleCapture: projectSettings.consoleCapture ?? defaults.consoleCapture,
-      networkCapture: projectSettings.networkCapture ?? defaults.networkCapture,
-      storageKeysCapture: projectSettings.storageKeysCapture ?? defaults.storageKeysCapture,
-      userActivityCapture: this.resolveUserActivityPolicy(privacy, projectSettings, defaults),
+      consoleCapture: diagnostics?.consoleCapture ?? false,
+      networkCapture: diagnostics?.networkCapture ?? false,
+      storageKeysCapture: diagnostics?.storageKeysCapture ?? false,
+      userActivityCapture:
+        diagnostics?.activityCapture && !privacy?.euPrivacyMode ? 'automatic' : 'disabled',
     };
   },
 
   applySubmissionPolicy(
     metadata: ReportMetadata,
     privacy: PrivacySettings | undefined,
-    projectSettings: ProjectSettings,
-    defaults: DiagnosticSettings = DEFAULT_DIAGNOSTIC_SETTINGS
+    diagnostics: DiagnosticSettings
   ): ReportMetadata {
-    const policy = this.resolveDiagnosticPolicy(privacy, projectSettings, defaults);
+    const policy = this.resolveDiagnosticPolicy(privacy, diagnostics);
     const submittedActivityCount = metadata.userActivity?.length ?? 0;
     const filtered = sanitizeMetadata(metadata, privacy?.euPrivacyMode === true);
 

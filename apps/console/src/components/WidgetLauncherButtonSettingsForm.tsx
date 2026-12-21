@@ -1,11 +1,8 @@
+import type { ProfileLauncher } from '@shared/widget-profiles';
+import type { CategoryItem } from '@shared/categories';
 import { SettingRows } from './ui/setting-row';
 import type { ColorMode } from './ThemeColorPicker';
-import type {
-  GlobalWidgetLauncherButtonSettings,
-  LocaleCode,
-  WidgetLauncherButtonSettings,
-} from '@shared/types';
-import { resolveLauncherSettings } from './widget/launcher/resolveLauncherSettings';
+import type { LocaleCode } from '@shared/types';
 import { LauncherPlacementFields } from './widget/launcher/LauncherPlacementFields';
 import { LauncherIconFields } from './widget/launcher/LauncherIconFields';
 import { LauncherBehaviorFields } from './widget/launcher/LauncherBehaviorFields';
@@ -14,11 +11,10 @@ import { LauncherColorsSection } from './widget/launcher/LauncherColorsSection';
 export { WidgetLauncherPreview } from './widget/launcher/LauncherPreview';
 
 interface ButtonSettingsFormProps {
-  value: WidgetLauncherButtonSettings;
-  onChange: (value: WidgetLauncherButtonSettings) => void;
-  globalSettings?: {
-    widgetLauncherButton: GlobalWidgetLauncherButtonSettings;
-  };
+  forms?: CategoryItem[];
+  value: ProfileLauncher;
+  onChange: (value: ProfileLauncher) => void;
+
   disabled?: boolean;
   onPreviewLocaleChange?: (locale: LocaleCode) => void;
   buttonTextError?: string;
@@ -29,9 +25,9 @@ interface ButtonSettingsFormProps {
 }
 
 export function WidgetLauncherButtonSettingsForm({
+  forms,
   value,
   onChange,
-  globalSettings,
   disabled = false,
   onPreviewLocaleChange,
   buttonTextError,
@@ -40,12 +36,10 @@ export function WidgetLauncherButtonSettingsForm({
   onColorModeChange,
   part = 'general',
 }: ButtonSettingsFormProps) {
-  const isProjectLayer = Boolean(globalSettings);
   const fields = {
     value,
     onChange,
     disabled,
-    effective: resolveLauncherSettings(value, globalSettings),
   };
 
   if (part === 'colors') {
@@ -63,16 +57,14 @@ export function WidgetLauncherButtonSettingsForm({
       <SettingRows>
         <LauncherPlacementFields {...fields} />
         <LauncherIconFields
+          forms={forms}
           {...fields}
-          isProjectLayer={isProjectLayer}
-          globalButtonText={globalSettings?.widgetLauncherButton.buttonText ?? null}
           onPreviewLocaleChange={onPreviewLocaleChange}
           buttonTextError={buttonTextError}
         />
         <LauncherBehaviorFields
+          forms={forms}
           {...fields}
-          isProjectLayer={isProjectLayer}
-          globalTooltipText={globalSettings?.widgetLauncherButton.tooltipText ?? null}
           onPreviewLocaleChange={onPreviewLocaleChange}
           tooltipTextError={tooltipTextError}
         />

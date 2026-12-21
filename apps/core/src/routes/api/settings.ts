@@ -9,6 +9,7 @@ import { reporterPortalSettingsService } from '../../services/reporter-portal-se
 import { settingsCacheService } from '../../services/settings-cache.service.js';
 import { workflowService } from '../../services/workflow.service.js';
 import { prioritiesService } from '../../services/priorities.service.js';
+import { categoriesService } from '../../services/categories.service.js';
 import { channelsService } from '../../services/channels.service.js';
 import { emailService } from '../../services/email.service.js';
 import { defaultEmailTemplates } from '../../constants/email-templates.js';
@@ -89,6 +90,10 @@ settings.get('/priorities/usage', authorize(['admin']), async (c) => {
       errorStatus(result.code)
     );
   return c.json({ success: true, usage: result.value });
+});
+
+settings.get('/categories', async (c) => {
+  return c.json({ success: true, ...(await categoriesService.getAllForClient()) });
 });
 
 // Global channels plus every project's custom override, readable by all staff
@@ -220,7 +225,7 @@ settings.put('/', authorize(['admin']), validateSettingsUpdate, async (c) => {
 
   if (!result.success) {
     return c.json(
-      { success: false, error: result.code, message: result.error },
+      { success: false, error: result.code, message: result.error, issues: result.issues },
       result.code === 'FEATURE_NOT_LICENSED' ? 402 : errorStatus(result.code)
     );
   }

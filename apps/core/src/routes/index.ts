@@ -20,6 +20,8 @@ import { reporterMessagesRoutes } from './api/reporter-messages.js';
 import { reportHistoryRoutes } from './api/report-history.js';
 import { dashboardRoutes } from './api/dashboard.js';
 import { gamificationRoutes } from './api/gamification.js';
+import { widgetProfileRoutes } from './api/widget-profiles.js';
+import { invitationPreferencesRoutes } from './widget/invitation-preferences.js';
 import { widgetRoutes } from './widget/submit.js';
 import { githubWebhookRoutes } from './api/github-webhook.js';
 import { publicFilesRoutes } from './api/public-files.js';
@@ -52,6 +54,7 @@ export function createApiRouter(): Hono {
   api.route('/dashboard', dashboardRoutes);
   api.route('/gamification', gamificationRoutes);
   api.route('/projects', projectsRoutes);
+  api.route('/widget-profiles', widgetProfileRoutes);
   api.route('/users', usersRoutes);
   api.route('/settings', settingsRoutes);
   api.route('/version', versionRoutes);
@@ -85,8 +88,7 @@ export function createApiRouter(): Hono {
   if (!eeRoutePaths.has('/storage')) {
     api.route('/storage', storageRoutes);
   }
-  // Branding routes are split - CE has widget colors, EE has admin branding
-  // Always mount the CE branding routes since they have different endpoints
+  // The public branding config is served by CE even when EE handles branding changes.
   api.route('/branding', brandingRoutes);
 
   // Custom templates (EE feature - CE stub returns 402)
@@ -101,6 +103,7 @@ export function createApiRouter(): Hono {
 
   // Mount widget routes (public)
   api.route('/widget', widgetRoutes);
+  api.route('/widget', invitationPreferencesRoutes);
 
   // Mount public files routes (public, no auth)
   api.route('/public/files', publicFilesRoutes);

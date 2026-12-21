@@ -32,6 +32,9 @@ vi.mock('../../../src/components/project/ProjectSettingsPanel', () => ({
   ProjectSettingsPanel: ({ section }: { section: string }) => <p>Settings section {section}</p>,
 }));
 
+vi.mock('../../../src/pages/widget/profiles/ProjectWidgetTab', () => ({
+  ProjectWidgetTab: () => null,
+}));
 function SignedIn({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   return isLoading || !user ? null : <>{children}</>;
@@ -39,7 +42,9 @@ function SignedIn({ children }: { children: ReactNode }) {
 
 function CurrentUrl() {
   const location = useLocation();
-  return <output aria-label="Current URL">{location.pathname + location.search}</output>;
+  return (
+    <output aria-label="Current URL">{location.pathname + location.search + location.hash}</output>
+  );
 }
 
 function renderProject(entry: string) {
@@ -70,15 +75,12 @@ describe('ProjectDetail', () => {
     expect(screen.getByText('Reports for project-1')).toBeInTheDocument();
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Reports',
+      'Widget',
       'General',
-      'Launcher Button',
-      'Dialog',
-      'Language',
-      'Capture',
       'Notifications',
       'Reporter Portal',
       'Workflow',
-      'Priorities & Channels',
+      'Report Settings',
       'Integrations',
     ]);
   });
@@ -87,10 +89,10 @@ describe('ProjectDetail', () => {
     const user = userEvent.setup();
     renderProject('/projects/project-1');
 
-    await user.click(await screen.findByRole('tab', { name: 'Capture' }));
-    expect(screen.getByText('Settings section capture').closest('div')).not.toHaveClass('hidden');
+    await user.click(await screen.findByRole('tab', { name: 'General' }));
+    expect(screen.getByText('Settings section general').closest('div')).not.toHaveClass('hidden');
     expect(screen.getByLabelText('Current URL')).toHaveTextContent(
-      '/projects/project-1?tab=capture'
+      '/projects/project-1?tab=general'
     );
 
     await user.click(screen.getByRole('tab', { name: 'Reports' }));
@@ -98,14 +100,40 @@ describe('ProjectDetail', () => {
     expect(screen.getByText('Settings section general').closest('div')).toHaveClass('hidden');
   });
 
-  it('opens the launcher button settings on their own tab', async () => {
-    renderProject('/projects/project-1?tab=launcher');
-
-    expect(await screen.findByText('Settings section launcher')).toBeInTheDocument();
-    expect(screen.getByText('Settings section launcher').closest('div')).not.toHaveClass('hidden');
-    expect(screen.queryByText('Widget Installation')).not.toBeInTheDocument();
-    expect(screen.queryByText('test-api-key-123')).not.toBeInTheDocument();
+  it.each([
+    ['launcher', 'launcher'],
+    ['dialog', 'dialog'],
+    ['feedback-ratings', 'invitations'],
+    ['prompts', 'invitations'],
+    ['language', 'language'],
+    ['capture', 'capture'],
+  ])('redirects %s to the shared editor', async (legacy, tab) => {
+    renderProject('/projects/project-1?tab=' + legacy);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Current URL')).toHaveTextContent(
+        '/projects/project-1?tab=widget&profileTab=' + tab
+      )
+    );
+    expect(screen.getByRole('tab', { name: 'Widget' })).toHaveAttribute('data-state', 'active');
   });
+  it('preserves the preview fragment and other parameters on legacy widget links', async () => {
+    renderProject('/projects/project-1?tab=prompts&source=setup#feedback-preview');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Current URL')).toHaveTextContent(
+        '/projects/project-1?tab=widget&source=setup&profileTab=invitations#feedback-preview'
+      )
+    );
+  });
+
+  it.each([mockUsers.editor, mockUsers.viewer])(
+    'keeps the Widget tab private for $role users',
+    async (user) => {
+      signInAs(user);
+      renderProject('/projects/project-1?tab=widget&profileTab=dialog');
+      expect(await screen.findByText('Reports for project-1')).toBeVisible();
+      expect(screen.queryByRole('tab', { name: 'Widget' })).toBeNull();
+    }
+  );
 
   it('groups issue trackers and webhooks under Integrations', async () => {
     renderProject('/projects/project-1?tab=integrations');
