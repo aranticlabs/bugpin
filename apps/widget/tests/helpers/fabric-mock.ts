@@ -464,8 +464,11 @@ export function installFabricMock(): void {
       degreesToRadians: toRadians,
       composeMatrix,
       invertTransform,
-      enlivenObjects: async (objects: Record<string, unknown>[]) =>
-        objects.map((object) => new FabricObject(object)),
+      enlivenObjects: async (objects: Record<string, unknown>[]) => {
+        // A test can hold the restore open to act while it is still loading.
+        await (globalThis as { __fabricEnlivenGate?: Promise<void> }).__fabricEnlivenGate;
+        return objects.map((object) => new FabricObject(object));
+      },
     },
     PencilBrush,
     Path,

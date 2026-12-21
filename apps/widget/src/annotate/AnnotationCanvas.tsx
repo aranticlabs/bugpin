@@ -276,6 +276,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   const [strokeWidth, setStrokeWidth] = useState(4);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  /** Earlier drawings are still being added back, so saving now would drop them. */
+  const [isRestoringDrawings, setIsRestoringDrawings] = useState(false);
+  const isRestoringDrawingsRef = useRef(false);
   const [zoomState, setZoomState] = useState<ZoomState>({
     zoom: 1,
     limits: { min: 1, max: 1 },
@@ -302,6 +305,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   // Objects that existed before the first finger landed; anything newer is undone if
   // the touch turns into a pinch.
   const objectsBeforeTouchRef = useRef<Set<fabric.FabricObject> | null>(null);
+  // A step marker placed on pointer down; it joins the history only once the pointer is up,
+  // because a second finger can still turn the touch into a pinch that removes it.
+  const pendingStepRef = useRef<fabric.FabricObject | null>(null);
 
   /** Moves the mark overlay with the view: screenshot pixels to scene units to the viewport. */
   const syncMarkLayer = useCallback(() => {
@@ -431,6 +437,8 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         saveToHistory();
         return;
       }
+      isRestoringDrawingsRef.current = true;
+      setIsRestoringDrawings(true);
       fabric.util
         .enlivenObjects<fabric.FabricObject>(earlier as Record<string, unknown>[])
         .then(
@@ -444,7 +452,10 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           () => undefined
         )
         .then(() => {
-          if (fabricRef.current === canvas) saveToHistory();
+          if (fabricRef.current !== canvas) return;
+          isRestoringDrawingsRef.current = false;
+          setIsRestoringDrawings(false);
+          saveToHistory();
         });
     });
 
@@ -594,6 +605,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       }
       drawingCanvas._drawingShape = undefined;
       isDrawingRef.current = false;
+      pendingStepRef.current = null;
 
       const before = objectsBeforeTouchRef.current;
       if (before) {
@@ -1011,9 +1023,14 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           ) {
             return;
           }
-          canvas.add(createStepMarker(nextStepNumber(canvas.getObjects()), activeColor, pointer));
+          const marker = createStepMarker(
+            nextStepNumber(canvas.getObjects()),
+            activeColor,
+            pointer
+          );
+          canvas.add(marker);
           canvas.requestRenderAll();
-          saveToHistory();
+          pendingStepRef.current = marker;
           return;
         }
 
@@ -1083,6 +1100,12 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   }, []);
 
   const handleCanvasMouseUp = useCallback(() => {
+    const step = pendingStepRef.current;
+    if (step) {
+      pendingStepRef.current = null;
+      if (fabricRef.current?.getObjects().includes(step)) saveToHistory();
+      return;
+    }
     if (isDrawingRef.current && fabricRef.current) {
       isDrawingRef.current = false;
       const canvas = fabricRef.current;
@@ -1178,6 +1201,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
   }, [handleCanvasMouseDown, handleCanvasMouseMove, handleCanvasMouseUp]);
 
   const handleSave = useCallback(() => {
+    if (isRestoringDrawingsRef.current) return;
     if (!fabricRef.current) {
       onSave(screenshot, { objects: [] });
       return;
@@ -1700,6 +1724,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           class={cn('flex-1', isMaximized && 'sm:flex-none sm:w-30')}
           onMouseDown={preventMouseFocus}
           onClick={handleSave}
+          disabled={isRestoringDrawings}
         >
           {t('annotation.buttons.done')}
         </Button>

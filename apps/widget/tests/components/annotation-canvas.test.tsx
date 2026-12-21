@@ -1044,7 +1044,9 @@ describe('AnnotationCanvas', () => {
       await selectTool(container, canvas, 'Numbered step');
       const before = canvas.getObjects().length;
       canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 20, y: 20 } });
+      canvas.trigger('mouse:up', { e: {} });
       canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 60, y: 20 } });
+      canvas.trigger('mouse:up', { e: {} });
 
       const steps = canvas.getObjects().slice(before) as Array<{ data?: unknown }>;
       expect(steps.map((step) => step.data)).toEqual([
@@ -1058,6 +1060,60 @@ describe('AnnotationCanvas', () => {
       cleanup();
     });
 
+    it('keeps a step marker out of the history when the touch becomes a pinch', async () => {
+      const { container, canvas, canvasEl, cleanup } = await renderCanvas();
+      await selectTool(container, canvas, 'Numbered step');
+      const before = canvas.getObjects().length;
+      const undo = container.querySelector(
+        'button[aria-label="Undo (Ctrl+Z)"]'
+      ) as HTMLButtonElement;
+      expect(undo.disabled).toBe(true);
+
+      const touch = touchDispatcher(canvasEl);
+      touch('touchstart', [[300, 300]]);
+      canvas.trigger('mouse:down', { e: {}, scenePoint: { x: 20, y: 20 } });
+      expect(canvas.getObjects()).toHaveLength(before + 1);
+      touch('touchstart', [
+        [300, 300],
+        [500, 500],
+      ]);
+      expect(canvas.getObjects()).toHaveLength(before);
+      canvas.trigger('mouse:up', { e: {} });
+      touch('touchend', []);
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(undo.disabled).toBe(true);
+      cleanup();
+    });
+
+    it('keeps Done disabled until earlier drawings are back', async () => {
+      let open = () => undefined as void;
+      const gate = globalThis as { __fabricEnlivenGate?: Promise<void> };
+      gate.__fabricEnlivenGate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      try {
+        const onSave = mock((_image: string, _annotations: object) => undefined);
+        const initial = { objects: [{ type: 'Rect', left: 5, top: 6 }], sceneScale: 0.25 };
+        const { container, canvas, cleanup } = await renderCanvas(onSave, undefined, initial);
+        const done = Array.from(container.querySelectorAll('button')).find(
+          (btn) => btn.textContent?.trim() === 'Done'
+        ) as HTMLButtonElement;
+        await waitFor(() => done.disabled, 'Done was enabled while drawings loaded');
+        done.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        expect(onSave).not.toHaveBeenCalled();
+
+        open();
+        await waitFor(() => !done.disabled, 'Done stayed disabled');
+        expect(canvas.getObjects()).toHaveLength(1);
+        done.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        expect((onSave.mock.calls[0][1] as { objects: unknown[] }).objects).toHaveLength(1);
+        cleanup();
+      } finally {
+        delete gate.__fabricEnlivenGate;
+      }
+    });
+
     it('adds earlier drawings back as objects, in the scale they were drawn in', async () => {
       const onSave = mock((_image: string, _annotations: object) => undefined);
       const initial = { objects: [{ type: 'Rect', left: 5, top: 6 }], sceneScale: 0.25 };
@@ -1067,7 +1123,8 @@ describe('AnnotationCanvas', () => {
 
       const doneButton = Array.from(container.querySelectorAll('button')).find(
         (btn) => btn.textContent?.trim() === 'Done'
-      );
+      ) as HTMLButtonElement;
+      await waitFor(() => !doneButton.disabled, 'Done stayed disabled');
       doneButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       expect(onSave.mock.calls[0][1]).toMatchObject({ sceneScale: 0.25 });
       cleanup();

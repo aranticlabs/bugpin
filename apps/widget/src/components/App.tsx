@@ -78,6 +78,22 @@ function useImmediateState<T>(initial: T | (() => T)) {
   return [value, set, ref] as const;
 }
 
+/** The report as it was when a draft was saved, so a later edit can be told apart. */
+interface SavedReport {
+  formData: FormData;
+  media: CapturedMedia[];
+}
+
+function isSameReport(saved: SavedReport, formData: FormData, media: CapturedMedia[]): boolean {
+  const keys = Object.keys(formData) as (keyof FormData)[];
+  return (
+    keys.length === Object.keys(saved.formData).length &&
+    keys.every((key) => formData[key] === saved.formData[key]) &&
+    media.length === saved.media.length &&
+    media.every((item, index) => item === saved.media[index])
+  );
+}
+
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -534,13 +550,15 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   // A reload or closed tab discards a report that is still being written, so the browser asks
   // first. A closed widget holds either nothing or a saved draft, and a link followed from a Live
   // annotation pass saves the draft itself before the page goes.
-  const draftSavedForLeavingRef = useRef(false);
+  // The exemption holds only while the report is the one saved: a same-page link keeps the
+  // document loaded, and an edit made after that save would otherwise be lost without a warning.
+  const draftSavedForLeavingRef = useRef<SavedReport | null>(null);
   const warnsBeforeUnload = Boolean(hasContent) && step !== 'closed';
   useEffect(() => {
     if (!warnsBeforeUnload) return;
-    draftSavedForLeavingRef.current = false;
     const warn = (event: BeforeUnloadEvent) => {
-      if (draftSavedForLeavingRef.current) return;
+      const saved = draftSavedForLeavingRef.current;
+      if (saved && isSameReport(saved, formDataRef.current, mediaRef.current)) return;
       event.preventDefault();
       // Chrome asks only when a value is set as well.
       event.returnValue = '';
@@ -896,7 +914,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     try {
       await recoverPendingRecordings();
       await saveDraft(LIVE_ANNOTATION_TAB);
-      draftSavedForLeavingRef.current = true;
+      draftSavedForLeavingRef.current = { formData: formDataRef.current, media: mediaRef.current };
       return true;
     } catch (error) {
       console.error('[BugPin] Failed to save draft:', error);

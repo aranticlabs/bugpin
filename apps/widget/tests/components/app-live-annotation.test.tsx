@@ -380,6 +380,35 @@ describe('finishing a pass', () => {
     expect(draft?.media).toHaveLength(1);
     expect(draft?.media[0].pageMarks?.marks).toHaveLength(1);
   });
+
+  it('warns again before a reload once the report changes after a link that stayed on the page', async () => {
+    const unload = () => {
+      const event = new window.Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await renderApp();
+    await openDialogAndStartPass();
+    await placeMark(pageElement({ left: 100, top: 100, width: 80, height: 30 }, 'buy'));
+    press(t('liveAnnotation.bar.interact'));
+    await settle();
+
+    // A fragment link keeps this document loaded, so the form comes back on the same page.
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '#reviews';
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    press(t('liveAnnotation.bar.captureFirst'));
+    await settle();
+    expect(navigate).toHaveBeenCalledWith('https://shop.example.com/checkout#reviews');
+    // The saved draft holds everything, so leaving now loses nothing.
+    expect(unload()).toBe(false);
+
+    const props = dialogProps();
+    props?.onFormDataChange({ ...props.formData, title: 'Typed after the save' });
+    await settle();
+    expect(unload()).toBe(true);
+  });
 });
 
 describe('a failed capture', () => {
