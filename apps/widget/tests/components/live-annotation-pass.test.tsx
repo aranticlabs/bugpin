@@ -1545,6 +1545,35 @@ describe('scroll lock', () => {
     expect(wheel()).toBe(false);
   });
 
+  it('puts the window back when it scrolls without a cancelable event', async () => {
+    await renderPass();
+    const scrollTo = window.scrollTo as unknown as ReturnType<typeof mock>;
+    const scrollWindowTo = (top: number) => {
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: top });
+      document.dispatchEvent(new window.Event('scroll'));
+    };
+
+    // Before the first mark the page scrolls freely.
+    scrollWindowTo(120);
+    const before = scrollTo.mock.calls.length;
+    await clickAt(10, 10, document.body, 40, 40);
+    await saveNote();
+    await settle();
+
+    // A scrollbar drag or find-in-page moves the page; the pass undoes it and says why.
+    scrollWindowTo(400);
+    expect(scrollTo.mock.calls.length).toBe(before + 1);
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, top: 120, behavior: 'instant' });
+    await settle();
+    expect(container.querySelector('[data-live-annotation-hint="scrollLocked"]')).not.toBeNull();
+
+    // The scroll event of the restore itself, and of a scroller inside the page, move nothing.
+    scrollWindowTo(120);
+    document.body.dispatchEvent(new window.Event('scroll'));
+    expect(scrollTo.mock.calls.length).toBe(before + 1);
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+  });
+
   function touchMove(target: EventTarget) {
     const event = new window.Event('touchmove', {
       bubbles: true,

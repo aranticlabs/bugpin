@@ -13,7 +13,7 @@ import {
   type ConsentMode,
 } from './ScreenCaptureConsentDialog.js';
 import { Toast, ToastType } from './ui';
-import { AnnotationCanvas } from '../annotate/AnnotationCanvas.js';
+import { AnnotationCanvas, type EditorAnnotations } from '../annotate/AnnotationCanvas.js';
 import { CapturedMedia, type CapturedPageMarks } from './ScreenshotManager.js';
 import type { OversizedPass } from './LiveAnnotationPanel.js';
 import {
@@ -474,6 +474,24 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     formData.reporterName.trim() !== (config.reporterName ?? '').trim() ||
     media.length > 0;
 
+  // A reload or closed tab discards a report that is still being written, so the browser asks
+  // first. A closed widget holds either nothing or a saved draft, and a link followed from a Live
+  // annotation pass saves the draft itself before the page goes.
+  const draftSavedForLeavingRef = useRef(false);
+  const warnsBeforeUnload = Boolean(hasContent) && step !== 'closed';
+  useEffect(() => {
+    if (!warnsBeforeUnload) return;
+    draftSavedForLeavingRef.current = false;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (draftSavedForLeavingRef.current) return;
+      event.preventDefault();
+      // Chrome asks only when a value is set as well.
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [warnsBeforeUnload]);
+
   const resetUserActivity = useCallback(() => {
     clearUserActivityFn();
   }, [clearUserActivityFn]);
@@ -865,6 +883,7 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
           draftMedia,
           config.reporterEmail
         );
+        draftSavedForLeavingRef.current = true;
         return true;
       } catch (error) {
         console.error('[BugPin] Failed to save draft:', error);
@@ -1017,6 +1036,23 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     [config.apiKey]
   );
 
+  /**
+   * The image each edited screenshot had before its drawings, with the drawings as objects, so
+   * that opening the editor again continues the edit instead of drawing over a flattened image.
+   * Kept here and not on the media item: the image may show what a blur now hides, and media
+   * items are what gets queued and uploaded.
+   */
+  const editSourcesRef = useRef(
+    new Map<string, { source: string; result: string; annotations: EditorAnnotations }>()
+  );
+
+  useEffect(() => {
+    const ids = new Set(media.map((item) => item.id));
+    for (const id of editSourcesRef.current.keys()) {
+      if (!ids.has(id)) editSourcesRef.current.delete(id);
+    }
+  }, [media]);
+
   const handleAnnotateMedia = useCallback((id: string) => {
     setAnnotatingMediaId(id);
     setIsAnnotationMaximized(false);
@@ -1027,18 +1063,27 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
     (annotatedImage: string, annotationData: object) => {
       if (annotatingMediaId) {
         setOversizedPass((current) => (current?.id === annotatingMediaId ? null : current));
+        const sources = editSourcesRef.current;
         setMedia((prev) =>
-          prev.map((item) =>
-            item.id === annotatingMediaId
-              ? {
-                  ...item,
-                  dataUrl: annotatedImage,
-                  blob: undefined,
-                  annotated: true,
-                  annotations: annotationData,
-                }
-              : item
-          )
+          prev.map((item) => {
+            if (item.id !== annotatingMediaId) return item;
+            if (item.dataUrl !== undefined) {
+              // Unless the image was replaced since the last edit, it is that edit's result.
+              const earlier = sources.get(item.id);
+              sources.set(item.id, {
+                source: earlier?.result === item.dataUrl ? earlier.source : item.dataUrl,
+                result: annotatedImage,
+                annotations: annotationData as EditorAnnotations,
+              });
+            }
+            return {
+              ...item,
+              dataUrl: annotatedImage,
+              blob: undefined,
+              annotated: true,
+              annotations: annotationData,
+            };
+          })
         );
       }
       setAnnotatingMediaId(null);
@@ -1164,6 +1209,9 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
   const annotatingMedia = annotatingMediaId
     ? media.find((item) => item.id === annotatingMediaId)
     : null;
+  const earlierEdit = annotatingMedia ? editSourcesRef.current.get(annotatingMedia.id) : undefined;
+  // An image replaced since that edit, such as a pass reduced to fit the size limit, starts over.
+  const editSource = earlierEdit?.result === annotatingMedia?.dataUrl ? earlierEdit : undefined;
 
   return (
     <div
@@ -1262,7 +1310,8 @@ export const App: FunctionComponent<AppProps> = ({ config, deps }) => {
             )}
           >
             <AnnotationCanvasComponent
-              screenshot={annotatingMedia.dataUrl}
+              screenshot={editSource?.source ?? annotatingMedia.dataUrl}
+              initial={editSource?.annotations}
               marks={config.enableLiveAnnotation ? annotatingMedia.pageMarks?.marks : undefined}
               isMaximized={isAnnotationMaximized}
               onToggleMaximize={() => setIsAnnotationMaximized((value) => !value)}

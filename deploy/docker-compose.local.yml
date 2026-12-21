@@ -83,6 +83,28 @@ services:
       bugpin-portal:
         condition: service_started
 
+  # Catches all outgoing email. Inbox: http://localhost:8025. SMTP for BugPin: host mailpit, port 1025.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: bugpin-mailpit-local
+    ports:
+      - '127.0.0.1:8025:8025'
+
+  # Code quality, duplication and security scans: http://localhost:9000.
+  # Not started by default. Start with `make sonar-up`, scan with `make sonar`.
+  sonarqube:
+    image: sonarqube:community
+    container_name: bugpin-sonarqube-local
+    profiles: ['sonar']
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: 'true'
+    ports:
+      - '127.0.0.1:9000:9000'
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+
   bugpin-portal:
     <<: *dev
     container_name: bugpin-portal-local
@@ -103,3 +125,8 @@ services:
     depends_on:
       bugpin-core:
         condition: service_healthy
+
+volumes:
+  sonarqube_data:
+  sonarqube_extensions:
+  sonarqube_logs:
