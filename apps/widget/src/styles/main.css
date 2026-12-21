@@ -401,6 +401,13 @@
     }
   }
 
+  @keyframes bugpin-actions {
+    from {
+      opacity: 0;
+      scale: 0.965;
+    }
+  }
+
   @keyframes bugpin-tooltip-fade-in {
     from {
       opacity: 0;

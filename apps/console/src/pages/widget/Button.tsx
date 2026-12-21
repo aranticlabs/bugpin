@@ -16,6 +16,7 @@ import { changedFields } from '../../lib/changedFields';
 import type { ColorMode } from '../../components/ThemeColorPicker';
 import { SUPPORTED_LOCALES } from '@shared/types';
 import type {
+  GlobalScreenshotSettings,
   GlobalWidgetLauncherButtonSettings,
   LocaleCode,
   WidgetLauncherButtonSettings,
@@ -49,6 +50,7 @@ const buttonSettingsSchema = z.object({
   buttonSizeUnit: z.enum(['px', 'rem']),
   theme: z.enum(['auto', 'light', 'dark']),
   enableHoverScaleEffect: z.boolean(),
+  enableQuickActions: z.boolean(),
   tooltipEnabled: z.boolean(),
   tooltipText: z.union([z.null(), localizedStringSchema]),
   lightButtonColor: z.string(),
@@ -91,6 +93,7 @@ const DEFAULT_GENERAL_SETTINGS: Omit<ButtonSettingsFormValues, ColorKey> = {
   buttonSizeUnit: 'px',
   theme: 'auto',
   enableHoverScaleEffect: true,
+  enableQuickActions: false,
   tooltipEnabled: true,
   tooltipText: null,
 };
@@ -121,10 +124,17 @@ export function Button() {
     );
   }
 
-  return <ButtonSettingsForm saved={settings.widgetLauncherButton} />;
+  return <ButtonSettingsForm saved={settings.widgetLauncherButton} capture={settings.screenshot} />;
 }
 
-function ButtonSettingsForm({ saved }: { saved: ButtonSettingsFormValues }) {
+function ButtonSettingsForm({
+  saved,
+  capture,
+}: {
+  saved: ButtonSettingsFormValues;
+  capture: GlobalScreenshotSettings;
+}) {
+  const [tab, setTab] = useState('general');
   const draft = useDraft<ButtonSettingsFormValues>(saved);
   const value = draft.value ?? saved;
   const [showErrors, setShowErrors] = useState(false);
@@ -160,14 +170,22 @@ function ButtonSettingsForm({ saved }: { saved: ButtonSettingsFormValues }) {
       : undefined;
 
   return (
-    <Tabs defaultValue="general" className="space-y-6">
+    <Tabs value={tab} onValueChange={setTab} className="space-y-6">
       <UnsavedChangesGuard isDirty={draft.isDirty} onSave={save} onDiscard={discard} />
       <TabsList>
         <TabsTrigger value="general">General</TabsTrigger>
         <TabsTrigger value="colors">Colors</TabsTrigger>
       </TabsList>
       <SettingsWithPreview
-        preview={<LauncherPreviewCard launcher={value} locale={previewLocale} mode={colorMode} />}
+        preview={
+          <LauncherPreviewCard
+            launcher={value}
+            locale={previewLocale}
+            mode={colorMode}
+            editingColors={tab === 'colors'}
+            capture={capture}
+          />
+        }
       >
         <TabsContent value="general" forceMount className="mt-0">
           <SectionCard section="launcher" showHeader={false}>

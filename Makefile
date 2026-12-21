@@ -12,7 +12,7 @@ BUGPIN_TAG ?= latest
         dev dev-core dev-console dev-portal dev-widget build-dev \
         build build-core build-console build-widget check-widget-size \
         build-local local deploy-local logs-local down-local \
-        build-prod prod deploy-prod logs-prod down-prod \
+        image build-prod prod deploy-prod logs-prod down-prod \
         typecheck typecheck-core typecheck-console typecheck-widget typecheck-shared typecheck-tests \
         test test-core test-console test-widget test-portal test-packages test-tools test-widget-touch knip format \
         seed-all seed-projects seed-user seed-reports \
@@ -93,6 +93,13 @@ down-local:
 # ==============================================================================
 # Production containers (deploy/docker-compose.yml)
 # ==============================================================================
+
+image:
+	@if [ -z "$$name" ]; then \
+		echo "Usage: make image name=<tag>"; \
+		exit 1; \
+	fi
+	docker buildx build --platform linux/amd64 --target production --push -t "$(REGISTRY)/bugpin:$$name" .
 
 build-prod:
 	@for target in core console portal; do \
@@ -410,6 +417,7 @@ help:
 	row 'make logs-local' 'Follow local container logs'; \
 	row 'make down-local' 'Remove local containers and keep ./data'; \
 	section 'Production containers'; \
+	row 'make image name=<tag>' 'Build and push the standalone BugPin image to Harbor'; \
 	row 'make build-prod' 'Build the core, console, and portal images (BUGPIN_TAG, default latest)'; \
 	row 'make prod' 'Start deploy/docker-compose.yml with those images, portal included'; \
 	ports ':7300 Admin Console    :7310 Reporter Portal'; \

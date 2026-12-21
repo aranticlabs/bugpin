@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { ScrollArea } from '../components/ui/scroll-area';
 import { cn } from '../lib/utils';
 import { apiUrl } from '../api/base';
@@ -46,8 +46,8 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { LiveAnnotationFixtures } from './TestWidgetLiveAnnotationFixtures';
+import { useTestWidgetKey } from './useTestWidgetKey';
 
-const STORAGE_KEY = 'bugpin_test_api_key';
 const REPORTER_NAME_STORAGE_KEY = 'bugpin_test_reporter_name';
 const REPORTER_EMAIL_STORAGE_KEY = 'bugpin_test_reporter_email';
 const REPORTER_LOGGED_OUT_STORAGE_KEY = 'bugpin_test_reporter_logged_out';
@@ -196,11 +196,9 @@ function MainScroll({ windowScroll, children }: { windowScroll: boolean; childre
 }
 
 export function TestWidgetPage() {
-  const [apiKey, setApiKey] = useState<string | null>(null);
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const key = useTestWidgetKey();
+  const { apiKey } = key;
   const [showReporterModal, setShowReporterModal] = useState(false);
-  const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [screenshotMode, setScreenshotMode] = useState(false);
   const [widgetLocale, setWidgetLocale] = useState('en');
   const [reporter] = useState(() => ({
@@ -228,28 +226,6 @@ export function TestWidgetPage() {
       root.style.zoom = '';
     };
   }, [qaPage.zoom]);
-
-  // Get API key from URL params or localStorage
-  const getApiKey = useCallback(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const urlKey = urlParams.get('apiKey');
-    if (urlKey) {
-      localStorage.setItem(STORAGE_KEY, urlKey);
-      return urlKey;
-    }
-    return localStorage.getItem(STORAGE_KEY);
-  }, []);
-
-  // Initialize API key on mount
-  useEffect(() => {
-    const key = getApiKey();
-    if (key) {
-      setApiKey(key);
-    } else {
-      setShowApiKeyModal(true);
-    }
-    setIsInitialLoad(false);
-  }, [getApiKey]);
 
   // Load widget script when API key is available
   useEffect(() => {
@@ -295,39 +271,6 @@ export function TestWidgetPage() {
     };
   }, [apiKey, reporter.email, reporter.name, reporterLoggedIn]);
 
-  const handleSaveApiKey = () => {
-    const trimmedKey = apiKeyInput.trim();
-
-    if (!trimmedKey) {
-      alert('Please enter an API key');
-      return;
-    }
-
-    if (!trimmedKey.startsWith('proj_')) {
-      alert('API key should start with "proj_"');
-      return;
-    }
-
-    localStorage.setItem(STORAGE_KEY, trimmedKey);
-    const url = new URL(window.location.href);
-    url.searchParams.delete('apiKey');
-    window.history.replaceState(window.history.state, '', url);
-    window.location.reload();
-  };
-
-  const handleChangeApiKey = () => {
-    setApiKeyInput(apiKey || '');
-    setShowApiKeyModal(true);
-  };
-
-  const handleCancelApiKeyChange = () => {
-    // Only allow cancel if we already have an API key
-    if (apiKey) {
-      setShowApiKeyModal(false);
-      setApiKeyInput('');
-    }
-  };
-
   const handleSaveReporter = () => {
     localStorage.setItem(REPORTER_NAME_STORAGE_KEY, reporterNameInput);
     localStorage.setItem(REPORTER_EMAIL_STORAGE_KEY, reporterEmailInput);
@@ -354,7 +297,7 @@ export function TestWidgetPage() {
   };
 
   // Don't render until we've checked for API key
-  if (isInitialLoad) {
+  if (key.initializing) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-background">
         <Spinner size="lg" className="text-primary" />
@@ -389,11 +332,8 @@ export function TestWidgetPage() {
       )}
     >
       {/* API Key Modal */}
-      <Dialog
-        open={showApiKeyModal}
-        onOpenChange={(open) => !open && apiKey && setShowApiKeyModal(false)}
-      >
-        <DialogContent className="sm:max-w-md">
+      <Dialog open={key.open} onOpenChange={(open) => !open && key.cancel()}>
+        <DialogContent className="sm:max-w-md" showCloseButton={!!apiKey}>
           <DialogHeader>
             <DialogTitle>Enter API Key</DialogTitle>
             <DialogDescription>
@@ -401,23 +341,41 @@ export function TestWidgetPage() {
               project details.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <Input
-              value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="proj_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-              className="font-mono"
-              onKeyDown={(e) => e.key === 'Enter' && handleSaveApiKey()}
-            />
-          </div>
-          <DialogFooter>
-            {apiKey && (
-              <Button variant="secondary" onClick={handleCancelApiKeyChange}>
-                Cancel
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              key.submit();
+            }}
+          >
+            <div className="space-y-2">
+              <Input
+                aria-label="Project API key"
+                aria-invalid={!!key.error && !key.retry}
+                aria-describedby={key.error ? 'api-key-error' : undefined}
+                value={key.input}
+                onChange={(event) => key.edit(event.target.value)}
+                readOnly={key.checking}
+                placeholder="proj_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                className="font-mono"
+              />
+              {key.error && (
+                <p id="api-key-error" role="alert" className="text-sm text-destructive">
+                  {key.error}
+                </p>
+              )}
+            </div>
+            <DialogFooter>
+              {apiKey && (
+                <Button type="button" variant="secondary" onClick={key.cancel}>
+                  Cancel
+                </Button>
+              )}
+              <Button type="submit" disabled={key.checking}>
+                {key.checking ? 'Checking…' : key.retry ? 'Retry' : 'Continue'}
               </Button>
-            )}
-            <Button onClick={handleSaveApiKey}>Continue</Button>
-          </DialogFooter>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -468,7 +426,7 @@ export function TestWidgetPage() {
             variant="outline"
             size="sm"
             className="ml-3 h-7 bg-primary-foreground/10 border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/20 hover:text-primary-foreground"
-            onClick={handleChangeApiKey}
+            onClick={key.change}
           >
             Change
           </Button>

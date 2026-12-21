@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const ja: WidgetCatalog = {
   'tooltip.launcher': 'バグを見つけましたか？',
 
+  'launcher.quickActions': 'クイックアクション',
+  'launcher.closeMenu': 'メニューを閉じる',
+  'launcher.report': '報告',
+  'launcher.recording': '録画',
+
   'aria.launcher': 'バグを報告',
   'aria.close': '閉じる',
 
@@ -122,7 +127,6 @@ const ja: WidgetCatalog = {
     'このレポートにはすでに上限の{max}個のマークがあります。別の注釈を追加するにはマークを削除してください。',
   'liveAnnotation.pass.label': 'ライブ注釈 {number}',
   'liveAnnotation.pass.alt': '番号付きマークのある{path}のスクリーンショット',
-  'liveAnnotation.pass.box': '枠',
   'liveAnnotation.pass.delete': 'この注釈を削除',
   'liveAnnotation.pass.deleteConfirm': 'この注釈とすべてのマークを削除しますか？',
   'liveAnnotation.pass.deleteButton': '削除',
@@ -200,6 +204,7 @@ const ja: WidgetCatalog = {
   'toast.success.submit': 'バグレポートを送信しました！',
   'toast.error.submit': 'レポートの送信に失敗しました',
   'toast.error.capture': 'スクリーンショットの撮影に失敗しました',
+  'toast.error.draftLoad': '下書きの一部を読み込めませんでした。',
   'toast.error.draftSave':
     '下書きを保存できませんでした。ウィジェットを開いたまま、もう一度お試しください。',
 

@@ -1,6 +1,11 @@
 const en = {
   'tooltip.launcher': 'Found a bug?',
 
+  'launcher.quickActions': 'Quick actions',
+  'launcher.closeMenu': 'Close menu',
+  'launcher.report': 'Report',
+  'launcher.recording': 'Recording',
+
   'aria.launcher': 'Report Bug',
   'aria.close': 'Close',
 
@@ -121,7 +126,6 @@ const en = {
     'This report already has {max} marks, the most it can hold. Delete marks to add another pass.',
   'liveAnnotation.pass.label': 'Live annotation pass {number}',
   'liveAnnotation.pass.alt': 'Screenshot of {path} with numbered marks',
-  'liveAnnotation.pass.box': 'Box',
   'liveAnnotation.pass.delete': 'Delete pass',
   'liveAnnotation.pass.deleteConfirm': 'Delete this pass and all its marks?',
   'liveAnnotation.pass.deleteButton': 'Delete',
@@ -199,6 +203,7 @@ const en = {
   'toast.success.submit': 'Bug report submitted successfully!',
   'toast.error.submit': 'Failed to submit report',
   'toast.error.capture': 'Failed to capture screenshot',
+  'toast.error.draftLoad': 'Could not load the entire draft.',
   'toast.error.draftSave': 'Failed to save the draft. Keep the widget open and try again.',
 
   'annotation.toolbar.select': 'Select',

@@ -54,6 +54,7 @@ const DEFAULT_WIDGET_LAUNCHER_BUTTON: GlobalWidgetLauncherButtonSettings = {
   buttonSizeUnit: 'px',
   theme: 'auto',
   enableHoverScaleEffect: true,
+  enableQuickActions: false,
   tooltipEnabled: true,
   tooltipText: null,
   lightButtonColor: '#02658D',

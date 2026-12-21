@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const nl: WidgetCatalog = {
   'tooltip.launcher': 'Bug gevonden?',
 
+  'launcher.quickActions': 'Snelle acties',
+  'launcher.closeMenu': 'Menu sluiten',
+  'launcher.report': 'Melden',
+  'launcher.recording': 'Opname',
+
   'aria.launcher': 'Bug melden',
   'aria.close': 'Sluiten',
 
@@ -125,7 +130,6 @@ const nl: WidgetCatalog = {
     'Dit rapport bevat al {max} markeringen, het maximum. Verwijder markeringen om nog een sessie toe te voegen.',
   'liveAnnotation.pass.label': 'Live-annotatiesessie {number}',
   'liveAnnotation.pass.alt': 'Schermafbeelding van {path} met genummerde markeringen',
-  'liveAnnotation.pass.box': 'Kader',
   'liveAnnotation.pass.delete': 'Sessie verwijderen',
   'liveAnnotation.pass.deleteConfirm': 'Deze sessie en al haar markeringen verwijderen?',
   'liveAnnotation.pass.deleteButton': 'Verwijderen',
@@ -204,6 +208,7 @@ const nl: WidgetCatalog = {
   'toast.success.submit': 'Bugrapport succesvol verzonden!',
   'toast.error.submit': 'Verzenden van rapport mislukt',
   'toast.error.capture': 'Maken van schermafbeelding mislukt',
+  'toast.error.draftLoad': 'Het concept kon niet volledig worden geladen.',
   'toast.error.draftSave':
     'Het concept kon niet worden opgeslagen. Houd de widget open en probeer het opnieuw.',
 

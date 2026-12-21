@@ -77,6 +77,7 @@ const baseSettings: Partial<AppSettings> = {
     buttonOffsetY: 0,
     buttonSizeUnit: 'px',
     enableHoverScaleEffect: true,
+    enableQuickActions: false,
     tooltipEnabled: true,
     tooltipText: { en: 'Report a bug' },
     lightButtonColor: '#000000',
@@ -1397,6 +1398,17 @@ describe('widget routes', () => {
       expect(body.config.features.screenRecording).toBe(false);
       expect(body.config.features.recordingMicrophone).toBe(false);
       expect(body.config.maxRecordingDurationSeconds).toBe(180);
+    });
+
+    it('keeps Quick Actions off when older settings omit the flag', async () => {
+      const launcher = { ...baseSettings.widgetLauncherButton };
+      delete launcher.enableQuickActions;
+      settingsRepo.getAll = async () =>
+        ({ ...baseSettings, widgetLauncherButton: launcher }) as AppSettings;
+
+      const res = await createApp().request('http://localhost/widget/config/test_api_key_123');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ config: { enableQuickActions: false } });
     });
 
     it('resolves project screen recording settings over global settings', async () => {

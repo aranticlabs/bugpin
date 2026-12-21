@@ -517,7 +517,30 @@ async function panToTarget(page: Page) {
 }
 
 async function zoomToTarget(page: Page) {
-  await pinch(page, await screenPoint(page, 0.5, 0.5), 38);
+  // Spread the fingers in screen pixels. CDP takes visual viewport CSS pixels, so
+  // account for the changing scale at each move. At 1.7x the 412px screen leaves
+  // about 40px on either side of the centered 160px target for the final pan.
+  const startRadius = 50;
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    for (let radius = startRadius; radius <= 150; radius += 4) {
+      const { width, height, scale } = await viewportCheck<ViewportState>(page, 'viewport');
+      if (scale >= 1.7) break;
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: radius === startRadius ? 'touchStart' : 'touchMove',
+        touchPoints: [-radius, radius].map((distance, id) => ({
+          x: width / 2 + distance / scale,
+          y: height / 2 + distance / scale,
+          id,
+        })),
+      });
+      await page.waitForTimeout(50);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+  await settle(page);
   const { scale } = await viewportCheck<ViewportState>(page, 'viewport');
   if (scale < 1.5) throw new Error(`The pinch zoomed to ${scale} only`);
   await panToTarget(page);
@@ -592,6 +615,15 @@ async function markOnMovedViewport(
   if (!(await call<boolean>('barOnScreen'))) fail('the bar is off the screen');
   if (!(await call<boolean>('targetOnScreen')))
     fail('the middle of the element to mark is off the screen');
+  const target = await call<Box>('targetRect');
+  if (
+    target.left < moved.offsetLeft ||
+    target.top < moved.offsetTop ||
+    target.left + target.width > moved.offsetLeft + moved.width ||
+    target.top + target.height > moved.offsetTop + moved.height
+  ) {
+    fail(`the visual viewport clips the element to mark: ${JSON.stringify(target)}`);
+  }
 
   await tap(await call<Point>('center', 'Element'));
   await tap(await call<Point>('target'));
@@ -804,7 +836,104 @@ async function driveLiveAnnotationMenus(page: Page) {
   await expectCaptured('hoverMenuOpen', 'Done by Enter on the hover menu');
 }
 
+async function driveLauncher(page: Page) {
+  const trigger = page.locator('[aria-haspopup="menu"]');
+  const menu = page.getByRole('menu');
+  const items = page.getByRole('menuitem');
+  const selected = () => page.locator('html').getAttribute('data-selected');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 180, height: 190 });
+  for (const corner of ['bottom-right', 'top-left', 'top-right', 'bottom-left']) {
+    await page.evaluate((position) => {
+      (window as unknown as { mountLauncher: (corner: string) => void }).mountLauncher(position);
+    }, corner);
+    await trigger.tap();
+    const buttonBox = await trigger.boundingBox();
+    const panel = await menu.boundingBox();
+    if (!buttonBox || !panel) throw new Error(`Missing launcher or panel at ${corner}`);
+    const gap = corner.startsWith('top')
+      ? panel.y - buttonBox.y - buttonBox.height
+      : buttonBox.y - panel.y - panel.height;
+    const edge = corner.endsWith('left')
+      ? panel.x - buttonBox.x
+      : panel.x + panel.width - buttonBox.x - buttonBox.width;
+    if (
+      gap !== 12 ||
+      edge !== 0 ||
+      panel.y < 0 ||
+      panel.x < 0 ||
+      panel.y + panel.height > 190 ||
+      panel.x + panel.width > 180
+    ) {
+      throw new Error(`Incorrect ${corner} panel geometry ${JSON.stringify({ buttonBox, panel })}`);
+    }
+    const fits = await menu.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth &&
+        el.scrollHeight > el.clientHeight &&
+        Array.from(el.children).every((item) => item.clientHeight >= 44)
+    );
+    if (!fits) throw new Error(`Clipped labels or small touch targets at ${corner}`);
+    await trigger.tap();
+    if (await menu.count()) throw new Error('Second tap did not dismiss the panel');
+  }
+  await page.setViewportSize({ width: 400, height: 500 });
+  await trigger.tap();
+  await items.nth(1).tap();
+  if ((await selected()) !== 'screenshot' || (await menu.count()))
+    throw new Error('Tap did not select Screenshot');
+  await trigger.press('Enter');
+  await page.keyboard.press('Space');
+  if ((await selected()) !== 'report') throw new Error('Space did not select Report');
+  await trigger.press('Space');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  if ((await selected()) !== 'recording') throw new Error('Enter did not select Recording');
+  await trigger.press('ArrowDown');
+  if (!(await items.first().evaluate((el) => el.matches(':focus'))))
+    throw new Error('ArrowDown did not focus Report');
+  await page.keyboard.press('Tab');
+  await menu.waitFor({ state: 'detached' });
+  if (!(await page.getByText('Next').evaluate((el) => el.matches(':focus')))) {
+    throw new Error('Tab did not exit the launcher');
+  }
+
+  await page.evaluate(() => (window as unknown as { mountCapture: () => void }).mountCapture());
+  const consent = page.getByRole('dialog', { name: 'Browser permission required' });
+  const startScreenshot = async () => {
+    await trigger.tap();
+    await page.getByRole('menuitem', { name: 'Screenshot' }).tap();
+    await consent.waitFor();
+    if (await page.getByRole('tablist').count()) throw new Error('Consent mounted the report');
+  };
+  const expectLauncher = async () => {
+    await trigger.waitFor();
+    if (!(await trigger.evaluate((el) => el.matches(':focus'))) || (await menu.count())) {
+      throw new Error('Cancellation did not return focus to the closed launcher');
+    }
+  };
+  await startScreenshot();
+  await consent.getByRole('button', { name: 'Back' }).tap();
+  await expectLauncher();
+  await startScreenshot();
+  await consent.getByRole('button', { name: 'Take Screenshot' }).tap();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).tap();
+  await expectLauncher();
+  await startScreenshot();
+  await consent.getByRole('button', { name: 'Take Screenshot' }).tap();
+  await page.getByRole('button', { name: 'Capture', exact: true }).tap();
+  await page.getByRole('tab', { name: /Screenshots.*1/, selected: true }).waitFor();
+}
+
 const checks: Check[] = [
+  {
+    entry: 'launcher-quick-actions.tsx',
+    passed:
+      'Launcher actions fit every corner, support keyboard and touch, and open Screenshots after capture.',
+    drive: driveLauncher,
+    hasTouch: true,
+    styled: true,
+  },
   { entry: 'annotation-touch.tsx', passed: 'Mouse drag passed after touchend and touchcancel.' },
   {
     entry: 'annotation-shapes.tsx',

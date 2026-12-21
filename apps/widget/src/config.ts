@@ -80,6 +80,7 @@ export interface WidgetConfig {
   dialogDarkTabTextColor: string;
   dialogDarkTabTextHoverColor: string;
   enableHoverScaleEffect: boolean;
+  enableQuickActions: boolean;
   tooltipEnabled: boolean;
   tooltipText: LauncherTextBundle;
   dialogTitle: LauncherTextBundle;
@@ -172,6 +173,7 @@ export const defaultConfig: WidgetConfig = {
   dialogDarkTabTextColor: '#a3a3a3',
   dialogDarkTabTextHoverColor: '#fafafa',
   enableHoverScaleEffect: true,
+  enableQuickActions: false,
   tooltipEnabled: false,
   tooltipText: { project: undefined, global: null, builtin: null },
   dialogTitle: { project: undefined, global: null, builtin: null },

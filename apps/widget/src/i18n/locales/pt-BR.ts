@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const ptBR: WidgetCatalog = {
   'tooltip.launcher': 'Encontrou um problema?',
 
+  'launcher.quickActions': 'Ações rápidas',
+  'launcher.closeMenu': 'Fechar menu',
+  'launcher.report': 'Relatar',
+  'launcher.recording': 'Gravação',
+
   'aria.launcher': 'Relatar problema',
   'aria.close': 'Fechar',
 
@@ -124,7 +129,6 @@ const ptBR: WidgetCatalog = {
     'Este relato já tem {max} marcações, o máximo permitido. Exclua marcações para adicionar outra sessão.',
   'liveAnnotation.pass.label': 'Sessão de anotação ao vivo {number}',
   'liveAnnotation.pass.alt': 'Captura de tela de {path} com marcações numeradas',
-  'liveAnnotation.pass.box': 'Caixa',
   'liveAnnotation.pass.delete': 'Excluir sessão',
   'liveAnnotation.pass.deleteConfirm': 'Excluir esta sessão e todas as suas marcações?',
   'liveAnnotation.pass.deleteButton': 'Excluir',
@@ -202,6 +206,7 @@ const ptBR: WidgetCatalog = {
   'toast.success.submit': 'Relato enviado com sucesso!',
   'toast.error.submit': 'Não foi possível enviar o relato',
   'toast.error.capture': 'Não foi possível capturar a tela',
+  'toast.error.draftLoad': 'Não foi possível carregar o rascunho completo.',
   'toast.error.draftSave':
     'Não foi possível salvar o rascunho. Mantenha o widget aberto e tente de novo.',
 

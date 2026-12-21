@@ -1157,3 +1157,278 @@ describe('App screen recording', () => {
     expect(recoveryStore.remove).toHaveBeenCalledTimes(0);
   });
 });
+
+describe('Recording from Quick Actions', () => {
+  const quick = { enableQuickActions: true, reporterEmail: 'owner@example.com' };
+  const draftFields = {
+    title: 'Broken checkout',
+    description: 'The card never loads',
+    reporterName: 'Customer',
+    reporterEmail: 'reply@example.com',
+    priority: 'high',
+  };
+  const attachment = {
+    id: 'existing',
+    dataUrl: 'data:image/png;base64,abc',
+    mimeType: 'image/png',
+    annotated: false,
+    timestamp: new Date(),
+  };
+  const recovered = {
+    sessionId: 'old',
+    blob: new Blob(['old clip']),
+    mimeType: 'video/webm',
+    durationMs: 1200,
+    startedAt: new Date().toISOString(),
+    hasAudio: false,
+  };
+  const badge = () => container.querySelector('[data-testid="bugpin-pending-recording"]');
+
+  async function recordingAction() {
+    button('Report issue')?.click();
+    await flush();
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    ).find((el) => el.textContent === t('launcher.recording'));
+    if (!item) throw new Error('Missing recording action');
+    return item;
+  }
+
+  it('uses the single Report button without browser support or other capture actions', async () => {
+    await renderClosedApp(
+      { ...quick, enableLiveAnnotation: false, enableScreenshot: false },
+      false
+    );
+    expect(launcher()?.hasAttribute('aria-haspopup')).toBe(false);
+    button('Report issue')?.click();
+    await flush();
+    expect(dialog()).not.toBeNull();
+    expect(dialogProps?.recordingEnabled).toBe(false);
+  });
+
+  it('uses separate recording consent and immediately asks on confirm or remembered selection', async () => {
+    localStorage.removeItem(CONSENT_KEY);
+    localStorage.setItem('bugpin-skip-screen-capture-consent', 'true');
+    requestRecordingStream.mockRejectedValue(new DOMException('Denied', 'NotAllowedError'));
+    await renderClosedApp(quick);
+    (await recordingAction()).click();
+    await flush();
+    expect(dialogProps).toBeNull();
+    expect(requestRecordingStream).not.toHaveBeenCalled();
+    const consent = container.querySelector('[role="dialog"]');
+    consent?.querySelector<HTMLInputElement>('input')?.click();
+    await flush();
+    consent?.querySelectorAll('button')[1].click();
+    expect(requestRecordingStream).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(localStorage.getItem(CONSENT_KEY)).toBe('true');
+    expect(document.activeElement).toBe(launcher());
+    (await recordingAction()).click();
+    expect(requestRecordingStream).toHaveBeenCalledTimes(2);
+    await flush();
+    expect(dialogProps).toBeNull();
+    expect(document.activeElement).toBe(launcher());
+  });
+
+  it('preserves the reporter draft and tab on discard and restores focus', async () => {
+    await draftStorage.save(config.apiKey, draftFields, 'media', [attachment], quick.reporterEmail);
+    await renderClosedApp(quick);
+    (await recordingAction()).click();
+    await beginFromBar();
+    expect(dialogProps).toBeNull();
+    button(t('recording.discard'))?.click();
+    expect(current.session.discard).toHaveBeenCalledTimes(1);
+    current.resolveFinished(null);
+    await flush();
+    expect(document.activeElement).toBe(launcher());
+    expect(dialogProps).toBeNull();
+    expect(await draftStorage.load(config.apiKey, quick.reporterEmail)).toMatchObject({
+      formData: draftFields,
+      activeTab: 'media',
+      media: [attachment],
+    });
+  });
+
+  it('requests once before expiry, waits for recovery and saves the merged draft and oversized clip', async () => {
+    await draftStorage.save(
+      config.apiKey,
+      draftFields,
+      'details',
+      [attachment],
+      quick.reporterEmail
+    );
+    const expiry = Promise.withResolvers<boolean>();
+    const recovery = Promise.withResolvers<typeof recovered>();
+    recoveryStore.expire = mock(() => expiry.promise);
+    recoveryStore.recover = mock(
+      async (): ReturnType<typeof recoveryStore.recover> => null
+    ).mockImplementationOnce(() => recovery.promise);
+    const save = spyOn(draftStorage, 'save');
+    await renderClosedApp({ ...quick, maxVideoUploadSize: 10 });
+    const action = await recordingAction();
+    action.click();
+    action.click();
+    expect(requestRecordingStream).toHaveBeenCalledTimes(1);
+    for (const event of ['bugpin:open', 'bugpin:live-annotation', 'bugpin:capture']) {
+      document.dispatchEvent(new window.CustomEvent(event));
+    }
+    await flush();
+    expect(recoveryStore.recover).not.toHaveBeenCalled();
+    expiry.resolve(false);
+    await flush();
+    expect(save).not.toHaveBeenCalled();
+    expect(dialogProps).toBeNull();
+    expect(bar()).toBeNull();
+    recovery.resolve(recovered);
+    await beginFromBar();
+    expect(save).toHaveBeenCalledTimes(2);
+    for (const [, fields, , items, owner] of save.mock.calls) {
+      expect(fields).toEqual(draftFields);
+      expect(items.map((item) => item.id)).toEqual(['existing', 'recording-old']);
+      expect(owner).toBe(quick.reporterEmail);
+    }
+    button(t('recording.stop'))?.click();
+    current.resolveFinished(makeResult(100));
+    await flush();
+    expect(dialogProps?.activeTab).toBe('recording');
+    expect(dialogProps?.oversizedRecording).toMatchObject({ id: 'recording-recording-session' });
+    expect(dialogProps?.formData).toEqual(draftFields);
+    expect(clips().map((item) => item.id)).toEqual([
+      'existing',
+      'recording-old',
+      'recording-recording-session',
+    ]);
+    expect(badge()).toBeNull();
+    expect((await draftStorage.load(config.apiKey, quick.reporterEmail))?.media).toHaveLength(3);
+  });
+
+  it('keeps the recovery badge until Report opens, including through canceled capture', async () => {
+    recoveryStore.recover = mock(
+      async (): ReturnType<typeof recoveryStore.recover> => null
+    ).mockResolvedValueOnce(recovered);
+    await renderClosedApp(quick);
+    const action = await recordingAction();
+    expect(badge()).not.toBeNull();
+    action.click();
+    await flush();
+    button(t('recording.discard'))?.click();
+    await flush();
+    expect(dialogProps).toBeNull();
+    expect(badge()).not.toBeNull();
+    button('Report issue')?.click();
+    await flush();
+    container.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click();
+    await flush();
+    expect(badge()).toBeNull();
+    expect(clips().map((item) => item.id)).toEqual(['recording-old']);
+  });
+
+  it('does not open a competing report until the host closes the pending request', async () => {
+    const late = Promise.withResolvers<MediaStream>();
+    requestRecordingStream.mockImplementationOnce(() => late.promise);
+    await renderClosedApp(quick);
+    (await recordingAction()).click();
+    await flush();
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    button('Report issue')?.click();
+    await flush();
+    expect(dialogProps).toBeNull();
+    document.dispatchEvent(new window.CustomEvent('bugpin:close'));
+    document.dispatchEvent(new window.CustomEvent('bugpin:open'));
+    late.resolve(makeStream(track));
+    await flush();
+    expect(track.stopCount).toBe(1);
+    expect(dialog()).not.toBeNull();
+    expect(clips()).toEqual([]);
+  });
+
+  it('preserves unread attachments on preparation and retries the read before saving the clip', async () => {
+    await draftStorage.save(
+      config.apiKey,
+      draftFields,
+      'details',
+      [attachment],
+      quick.reporterEmail
+    );
+    spyOn(draftStorage, 'load').mockResolvedValueOnce({
+      formData: draftFields,
+      activeTab: 'details',
+      media: [],
+      mediaUnavailable: true,
+    });
+    const save = spyOn(draftStorage, 'save');
+    await renderClosedApp(quick);
+    (await recordingAction()).click();
+    await beginFromBar();
+    expect(save).not.toHaveBeenCalled();
+    current.resolveFinished(makeResult(100));
+    await flush();
+    expect(clips().map((item) => item.id)).toEqual(['existing', 'recording-recording-session']);
+    expect((await draftStorage.load(config.apiKey, quick.reporterEmail))?.media).toHaveLength(2);
+  });
+
+  it('releases an abandoned picker without interfering with a newer request', async () => {
+    const late = Promise.withResolvers<MediaStream>();
+    requestRecordingStream.mockImplementationOnce(() => late.promise);
+    await renderClosedApp(quick);
+    (await recordingAction()).click();
+    await flush();
+    document.dispatchEvent(new window.CustomEvent('bugpin:close'));
+    await flush();
+    expect(document.activeElement).toBe(launcher());
+    (await recordingAction()).click();
+    await flush();
+    const abandoned = new FakeTrack();
+    late.resolve(makeStream(abandoned));
+    await flush();
+    expect(abandoned.stopCount).toBe(1);
+    expect(track.stopCount).toBe(0);
+    expect(button(t('recording.record'))).not.toBeNull();
+    expect(dialogProps).toBeNull();
+  });
+
+  for (const interrupt of ['close', 'unmount']) {
+    it(`stops acquired tracks on ${interrupt} during preparation and ignores the late draft`, async () => {
+      const read = Promise.withResolvers<null>();
+      spyOn(draftStorage, 'load').mockImplementationOnce(() => read.promise);
+      const save = spyOn(draftStorage, 'save');
+      await renderClosedApp(quick);
+      (await recordingAction()).click();
+      await flush();
+      expect(draftStorage.load).toHaveBeenCalled();
+      if (interrupt === 'close') document.dispatchEvent(new window.CustomEvent('bugpin:close'));
+      else render(null, container);
+      expect(track.stopCount).toBe(1);
+      read.resolve(null);
+      await flush();
+      expect(save).not.toHaveBeenCalled();
+      expect(bar()).toBeNull();
+      expect(dialogProps).toBeNull();
+    });
+  }
+
+  for (const operation of ['load', 'save'] as const) {
+    it(`stops tracks and preserves stored content on draft ${operation} failure`, async () => {
+      await draftStorage.save(
+        config.apiKey,
+        draftFields,
+        'media',
+        [attachment],
+        quick.reporterEmail
+      );
+      spyOn(draftStorage, operation).mockRejectedValueOnce(new Error('Unavailable'));
+      await renderClosedApp(quick);
+      (await recordingAction()).click();
+      await flush();
+      expect(track.stopCount).toBe(1);
+      expect(dialogProps).toBeNull();
+      expect(document.activeElement).toBe(launcher());
+      expect(toast()).toContain(t('toast.error.draftSave'));
+      expect(await draftStorage.load(config.apiKey, quick.reporterEmail)).toMatchObject({
+        formData: draftFields,
+        activeTab: 'media',
+        media: [attachment],
+      });
+    });
+  }
+});

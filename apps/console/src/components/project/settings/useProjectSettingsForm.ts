@@ -152,7 +152,16 @@ export function useProjectSettingsForm(projectId: string) {
       } else {
         await deleteNotificationMutation.mutateAsync();
       }
-      setState((current) => ({ ...current, baseline: form }));
+      // Clearing the last launcher field saves an inherited section. The project refetch
+      // can finish before or after this save, and edits made while saving must survive.
+      const resetLauncher = form.useCustomButton && !hasDefinedValue(form.buttonSettings);
+      setState((current) => ({
+        baseline: resetLauncher ? { ...form, useCustomButton: false } : form,
+        form:
+          resetLauncher && !hasDefinedValue(current.form.buttonSettings)
+            ? { ...current.form, useCustomButton: false }
+            : current.form,
+      }));
       toast.success('Settings saved successfully');
       return true;
     } catch (error) {

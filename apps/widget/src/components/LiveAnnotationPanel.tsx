@@ -1,7 +1,7 @@
 import { FunctionComponent } from 'preact';
 import { useState } from 'preact/hooks';
 import { MousePointerClick, Pencil, Trash2, X } from 'lucide-preact';
-import { PAGE_MARK_LIMITS, type PageMark } from '@shared/page-marks';
+import { PAGE_MARK_LIMITS } from '@shared/page-marks';
 import { Button } from './ui';
 import { LiveAnnotationNote } from './LiveAnnotationNote';
 import { MediaCaptureFeedback } from './MediaPanelShared';
@@ -36,14 +36,6 @@ interface LiveAnnotationPanelProps {
   onChangeMarks?: (id: string, pageMarks: CapturedPageMarks, persist: boolean) => void;
   oversizedPass?: OversizedPass | null;
   onDismissOversizedPass?: () => void;
-}
-
-function markTarget(mark: PageMark): string {
-  const element = mark.element;
-  if (!element) return t('liveAnnotation.pass.box');
-  if (element.testAttribute)
-    return `${element.testAttribute.name}="${element.testAttribute.value}"`;
-  return element.selector || element.tag;
 }
 
 const PassThumbnail: FunctionComponent<{ pass: CapturedPass; path: string }> = ({ pass, path }) => {
@@ -200,38 +192,29 @@ const PassCard: FunctionComponent<{
           {pass.pageMarks.marks.map((mark) => (
             <li key={mark.number} data-live-annotation-mark={mark.number} class="flex gap-2">
               <span
-                class="shrink-0 flex items-center justify-center w-6 h-6 mt-2 rounded-sm bg-primary text-primary-foreground text-xs font-semibold"
+                class="shrink-0 flex items-center justify-center w-6 h-6 mt-1 rounded-sm bg-primary text-primary-foreground text-xs font-semibold"
                 aria-hidden="true"
               >
                 {mark.number}
               </span>
-              <div class="min-w-0 flex-1 flex flex-col gap-1">
-                <LiveAnnotationNote
-                  number={mark.number}
-                  value={draft?.number === mark.number ? draft.text : (mark.note ?? '')}
-                  disabled={disabled}
-                  onInput={(event) =>
-                    setDraft({ number: mark.number, text: event.currentTarget.value })
-                  }
-                  onChange={(event) => {
-                    const next = setMarkNote(
-                      pass.pageMarks,
-                      mark.number,
-                      event.currentTarget.value
-                    );
-                    setDraft(null);
-                    if (next !== pass.pageMarks) onChangeMarks(pass.id, next, true);
-                  }}
-                  onBlur={() => setDraft(null)}
-                />
-                <span class="truncate text-xs text-muted-foreground" title={markTarget(mark)}>
-                  {markTarget(mark)}
-                </span>
-              </div>
+              <LiveAnnotationNote
+                number={mark.number}
+                value={draft?.number === mark.number ? draft.text : (mark.note ?? '')}
+                disabled={disabled}
+                onInput={(event) =>
+                  setDraft({ number: mark.number, text: event.currentTarget.value })
+                }
+                onChange={(event) => {
+                  const next = setMarkNote(pass.pageMarks, mark.number, event.currentTarget.value);
+                  setDraft(null);
+                  if (next !== pass.pageMarks) onChangeMarks(pass.id, next, true);
+                }}
+                onBlur={() => setDraft(null)}
+              />
               <Button
                 variant="ghost"
                 size="icon"
-                class="shrink-0 mt-0.5 hover:bg-destructive/10 hover:text-destructive"
+                class="shrink-0 hover:bg-destructive/10 hover:text-destructive"
                 disabled={disabled}
                 onClick={() => deleteMark(mark.number)}
                 title={t('liveAnnotation.pass.deleteMark', { number: mark.number })}

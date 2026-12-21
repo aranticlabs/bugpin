@@ -3,6 +3,11 @@ import type { WidgetCatalog } from '../catalog.js';
 const fr: WidgetCatalog = {
   'tooltip.launcher': 'Vous avez trouvé un bug ?',
 
+  'launcher.quickActions': 'Actions rapides',
+  'launcher.closeMenu': 'Fermer le menu',
+  'launcher.report': 'Signaler',
+  'launcher.recording': 'Enregistrement',
+
   'aria.launcher': 'Signaler un bug',
   'aria.close': 'Fermer',
 
@@ -124,7 +129,6 @@ const fr: WidgetCatalog = {
     'Ce rapport contient déjà {max} marques, le maximum. Supprimez des marques pour ajouter une autre session.',
   'liveAnnotation.pass.label': 'Session d’annotation en direct {number}',
   'liveAnnotation.pass.alt': 'Capture de {path} avec des marques numérotées',
-  'liveAnnotation.pass.box': 'Cadre',
   'liveAnnotation.pass.delete': 'Supprimer la session',
   'liveAnnotation.pass.deleteConfirm': 'Supprimer cette session et toutes ses marques ?',
   'liveAnnotation.pass.deleteButton': 'Supprimer',
@@ -203,6 +207,7 @@ const fr: WidgetCatalog = {
   'toast.success.submit': 'Rapport de bug envoyé avec succès !',
   'toast.error.submit': "Échec de l'envoi du rapport",
   'toast.error.capture': "Échec de la capture d'écran",
+  'toast.error.draftLoad': 'Impossible de charger le brouillon en entier.',
   'toast.error.draftSave':
     "Impossible d'enregistrer le brouillon. Gardez le widget ouvert et réessayez.",
 

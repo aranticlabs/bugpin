@@ -588,6 +588,8 @@ widget.get('/config/:apiKey', async (c) => {
   const buttonSizeUnit = projButton?.buttonSizeUnit ?? globalButton.buttonSizeUnit;
   const enableHoverScaleEffect =
     projButton?.enableHoverScaleEffect ?? globalButton.enableHoverScaleEffect;
+  const enableQuickActions =
+    projButton?.enableQuickActions ?? globalButton.enableQuickActions ?? false;
   const tooltipEnabled = projButton?.tooltipEnabled ?? globalButton.tooltipEnabled;
 
   const buttonTextBundle: LauncherTextBundle = {
@@ -772,6 +774,7 @@ widget.get('/config/:apiKey', async (c) => {
       dialogDarkTabTextColor,
       dialogDarkTabTextHoverColor,
       enableHoverScaleEffect,
+      enableQuickActions,
       tooltipEnabled,
       tooltipText: tooltipTextBundle,
       dialogTitle: dialogTextBundle('title'),
