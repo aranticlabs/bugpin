@@ -504,7 +504,7 @@ it('keeps detail DTOs allowlisted and separates original files from visible mess
     'referrer.example.com',
     'Private user agent',
     'Private console error',
-    '1234',
+    'pageLoadTime',
   ])
     expect(JSON.stringify(result)).not.toContain(secret);
   expect(JSON.stringify(result)).not.toContain(hiddenFile.id);
