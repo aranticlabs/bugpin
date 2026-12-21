@@ -1,3 +1,4 @@
+import { Disclosure } from '../Disclosure';
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { CopySectionButton } from '../report/CopySectionButton';
@@ -185,10 +186,7 @@ function InvitationDialog({
               />
             </div>
           </div>
-          <details className="space-y-3">
-            <summary className="cursor-pointer text-sm font-medium">
-              Translations and invitation ID
-            </summary>
+          <Disclosure label="Translations and invitation ID">
             <div className="flex gap-2">
               <Select value={locale} onValueChange={(v) => setLocale(v as LocaleCode)}>
                 <SelectTrigger aria-label="Question language">
@@ -232,7 +230,7 @@ function InvitationDialog({
               Leave blank to generate an ID from the name. The ID stays the same for code and
               analytics.
             </p>
-          </details>
+          </Disclosure>
           <SettingRow label="Public category">
             <Select
               value={category?.id ?? ''}
@@ -313,10 +311,7 @@ function InvitationDialog({
               </p>
             </>
           )}
-          <details className="space-y-2">
-            <summary className="cursor-pointer text-sm font-medium">
-              Visitor options and timing
-            </summary>
+          <Disclosure label="Visitor options and timing" contentClassName="space-y-2">
             <SettingRow label="Offer “Maybe later”" htmlFor="invitation-later">
               <Switch
                 id="invitation-later"
@@ -341,7 +336,7 @@ function InvitationDialog({
               defaults={defaults}
               onChange={(timing) => patch({ timing })}
             />
-          </details>
+          </Disclosure>
           {error && (
             <p className="text-sm text-destructive" role="alert">
               {error}
@@ -619,8 +614,7 @@ export function InvitationEditor({
                 </Button>
               </div>
             )}
-            <details className="space-y-3 text-sm">
-              <summary className="cursor-pointer font-medium">Trigger from your site</summary>
+            <Disclosure label="Trigger from your site" contentClassName="text-sm">
               {effective.invitations.map((p) => {
                 const category = choices.find((c) => c.id === p.categoryId);
                 if (!category) return null;
@@ -650,14 +644,11 @@ export function InvitationEditor({
                   code={`BugPin.open({ category: ${JSON.stringify(c.id)} })`}
                 />
               ))}
-            </details>
+            </Disclosure>
           </>
         )}
         {(!!choices.length || !!effective.invitations.length || !valid) && (
-          <details className="space-y-3">
-            <summary className="cursor-pointer text-sm font-medium">
-              Default invitation timing in days
-            </summary>
+          <Disclosure label="Default invitation timing in days">
             <p className="text-xs text-muted-foreground">
               {project
                 ? 'Leave fields empty to inherit global timing.'
@@ -669,7 +660,7 @@ export function InvitationEditor({
               defaults={project ? global.timing : DEFAULT_INVITATION_TIMING}
               onChange={(next) => setDraft({ ...layer, timing: next })}
             />
-          </details>
+          </Disclosure>
         )}
         {!valid && (
           <p role="alert" className="mt-2 text-sm text-destructive">

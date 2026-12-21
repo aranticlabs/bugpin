@@ -1,3 +1,4 @@
+import { Disclosure } from '../../components/Disclosure';
 import { ReportCategoryBadge } from '../../components/report/ReportCategoryBadge';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useParams, useNavigate } from 'react-router-dom';
@@ -719,11 +720,19 @@ export function ReportDetail() {
                 {report.description || 'No description provided'}
               </p>
               {report.promotedAt && (
-                <details className="mt-4 text-sm">
-                  <summary className="cursor-pointer">Original feedback</summary>
-                  <p className="mt-2 font-medium">{report.originalTitle}</p>
-                  <p className="whitespace-pre-wrap break-words">{report.originalDescription}</p>
-                </details>
+                <Disclosure
+                  label="Original feedback"
+                  className="mt-4 border-t pt-3"
+                  contentClassName="space-y-1 text-sm"
+                >
+                  {report.originalTitle &&
+                    !report.originalDescription?.startsWith(report.originalTitle) && (
+                      <p className="font-medium">{report.originalTitle}</p>
+                    )}
+                  <p className="whitespace-pre-wrap break-words text-muted-foreground">
+                    {report.originalDescription}
+                  </p>
+                </Disclosure>
               )}
             </CardContent>
           </Card>
