@@ -25,7 +25,7 @@ import {
   SelectValue,
 } from '../../components/ui/select';
 import { Spinner } from '../../components/ui/spinner';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { LoadError } from '../../components/dashboard/LoadError';
 import type {
   FeedbackEntry,
@@ -33,22 +33,12 @@ import type {
   FeedbackPage as Page,
   FeedbackRatingFilter,
   FeedbackStatus,
-  FeedbackTab,
 } from '@shared/feedback';
 import type { ProjectSummary, ReportSource } from '@shared/types';
 
-const TABS: Record<FeedbackTab, [string, string]> = {
-  feedback: ['Feedback', 'Messages and ratings sent to Feedback.'],
-  ratings: ['Ratings', 'Every scored submission, including ratings attached to reports.'],
-  features: [
-    'Feature Requests',
-    'Submissions currently classified as feature requests across Reports and Feedback.',
-  ],
-};
 const STATUS_TABS: [FeedbackStatus, string][] = [
   ['new', 'Needs review'],
   ['reviewed', 'Reviewed'],
-  ['promoted', 'Promoted'],
   ['all', 'All'],
 ];
 const SOURCES: Record<ReportSource, string> = {
@@ -271,13 +261,10 @@ export function Feedback({ category, review, pending }: Props) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const [selected, setSelected] = useState<string[]>([]);
-  const tab = pick(params.get('tab'), ['feedback', 'ratings', 'features'] as const) ?? 'feedback';
   const projectId = params.get('projectId') || undefined;
   const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
   const status: FeedbackStatus =
-    tab === 'feedback'
-      ? (pick(params.get('status'), ['all', 'new', 'reviewed', 'promoted'] as const) ?? 'new')
-      : 'all';
+    pick(params.get('status'), ['all', 'new', 'reviewed'] as const) ?? 'new';
   const rating = pick(params.get('rating'), ['1', '2', '3', '4', '5', 'none'] as const);
   const categoryId = params.get('category') || undefined;
   const source = pick(params.get('source'), ['widget', 'portal', 'manual'] as const);
@@ -301,7 +288,7 @@ export function Feedback({ category, review, pending }: Props) {
     queryFn: async () =>
       (await api.get<{ projects: ProjectSummary[] }>('/projects/summaries')).data.projects,
   });
-  const filters = { projectId, tab, page, status, rating, categoryId, source, search };
+  const filters = { projectId, page, status, rating, categoryId, source, search };
   const query = useQuery({
     queryKey: ['feedback', 'submissions', user?.id, filters],
     queryFn: async () =>
@@ -342,84 +329,67 @@ export function Feedback({ category, review, pending }: Props) {
   const categoryName = (id: string) =>
     id === 'uncategorized' ? 'Uncategorized' : (categoryNames.get(id) ?? id);
   return (
-    <Tabs
-      value={tab}
-      onValueChange={(value) => change({ tab: value, status: undefined })}
-      className="min-w-0 space-y-4"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Feedback</h1>
-        <Select
-          value={projectId ?? 'all'}
-          onValueChange={(value) => change({ projectId: value === 'all' ? undefined : value })}
-        >
-          <SelectTrigger aria-label="Filter by project" className="w-48">
-            <SelectValue>{unavailable ? 'Project unavailable' : undefined}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All projects</SelectItem>
-            {projects
-              .filter((p) => !p.licenseLocked)
-              .map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
+    <div className="min-w-0 space-y-6">
+      <div className="space-y-1">
+        <h1 className="text-2xl font-bold">Feedback</h1>
+        <p className="text-muted-foreground">
+          Messages, ratings and ideas visitors sent to Feedback.
+        </p>
       </div>
-      <TabsList aria-label="Feedback workspace">
-        {Object.entries(TABS).map(([key, [label]]) => (
-          <TabsTrigger key={key} value={key}>
-            {label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      <TabsContent value={tab} className="space-y-4">
-        <p className="text-sm text-muted-foreground">{TABS[tab][1]}</p>
-        <div
-          className={cn(
-            'flex flex-wrap items-end gap-2',
-            tab === 'feedback' && 'justify-between shadow-[inset_0_-1px_0_var(--border)]'
-          )}
-        >
-          {tab === 'feedback' && (
-            <Tabs
-              value={status}
-              onValueChange={(value) => change({ status: value === 'new' ? undefined : value })}
-            >
-              <TabsList variant="line" aria-label="Review status" className="w-auto shadow-none">
-                {STATUS_TABS.map(([value, label]) => (
-                  <TabsTrigger
-                    key={value}
-                    value={value}
-                    aria-label={facets ? `${label} (${facets.status[value]})` : undefined}
-                  >
-                    {label}
-                    {facets && (
-                      <span className="ml-1.5 text-xs tabular-nums text-muted-foreground">
-                        {facets.status[value]}
-                      </span>
-                    )}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-          )}
-          <form
-            onSubmit={submitSearch}
-            className={cn('relative min-w-48 flex-1 sm:max-w-72', tab === 'feedback' && 'pb-2')}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2 shadow-[inset_0_-1px_0_var(--border)]">
+          <Tabs
+            value={status}
+            onValueChange={(value) => change({ status: value === 'new' ? undefined : value })}
           >
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="search"
-              aria-label="Search feedback"
-              placeholder="Search feedback"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              className="pl-10"
-            />
-          </form>
+            <TabsList variant="line" aria-label="Review status" className="w-auto shadow-none">
+              {STATUS_TABS.map(([value, label]) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  aria-label={facets ? `${label} (${facets.status[value]})` : undefined}
+                >
+                  {label}
+                  {facets && (
+                    <span className="ml-1.5 text-xs tabular-nums text-muted-foreground">
+                      {facets.status[value]}
+                    </span>
+                  )}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 pb-2">
+            <form onSubmit={submitSearch} className="relative min-w-48 flex-1 sm:max-w-72">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                aria-label="Search feedback"
+                placeholder="Search feedback"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                className="pl-10"
+              />
+            </form>
+            <Select
+              value={projectId ?? 'all'}
+              onValueChange={(value) => change({ projectId: value === 'all' ? undefined : value })}
+            >
+              <SelectTrigger aria-label="Filter by project" className="w-44">
+                <SelectValue>{unavailable ? 'Project unavailable' : undefined}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All projects</SelectItem>
+                {projects
+                  .filter((p) => !p.licenseLocked)
+                  .map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         {(facets || narrowed) && (
           <div className={cn('flex flex-wrap items-center gap-2', !narrowed && 'lg:hidden')}>
@@ -482,11 +452,7 @@ export function Feedback({ category, review, pending }: Props) {
           )
         ) : data.collection && !data.entries.length ? (
           <div className="rounded-xl border bg-card">
-            <FeedbackSetup
-              collection={data.collection}
-              projectId={projectId}
-              ratings={tab === 'ratings'}
-            />
+            <FeedbackSetup collection={data.collection} projectId={projectId} />
           </div>
         ) : (
           <div className="flex min-w-0 gap-6">
@@ -512,15 +478,11 @@ export function Feedback({ category, review, pending }: Props) {
                 ) : (
                   <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
                     <Inbox className="size-8 text-muted-foreground" aria-hidden />
-                    <h2 className="font-medium">No matching {TABS[tab][0].toLowerCase()}</h2>
+                    <h2 className="font-medium">No matching feedback</h2>
                     <p className="max-w-md text-sm text-muted-foreground">
                       {narrowed
                         ? 'Try removing a filter or changing the search.'
-                        : tab === 'ratings'
-                          ? 'Ratings from the widget, Reporter Portal and manual submissions will appear here.'
-                          : tab === 'features'
-                            ? 'Submissions with a Feature Request category will appear here.'
-                            : 'Choose Feedback as the destination for a category to collect submissions here.'}
+                        : 'Choose Feedback as the destination for a category to collect submissions here.'}
                     </p>
                     {!narrowed && user?.role === 'admin' && (
                       <Button asChild size="sm" variant="outline" className="mt-2">
@@ -616,18 +578,6 @@ export function Feedback({ category, review, pending }: Props) {
                                 <>
                                   <span aria-hidden>·</span>
                                   <span>Moved from {item.originalCategoryLabel}</span>
-                                </>
-                              )}
-                              {item.review === 'promoted' && (
-                                <>
-                                  <span aria-hidden>·</span>
-                                  <Link
-                                    to={path}
-                                    state={origin}
-                                    className="font-medium text-primary hover:underline"
-                                  >
-                                    View report
-                                  </Link>
                                 </>
                               )}
                             </div>
@@ -730,8 +680,8 @@ export function Feedback({ category, review, pending }: Props) {
             </div>
           </div>
         )}
-      </TabsContent>
-    </Tabs>
+      </div>
+    </div>
   );
 }
 

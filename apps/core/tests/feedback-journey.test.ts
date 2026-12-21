@@ -52,11 +52,10 @@ it('counts a retried invitation once through team review and promotion', async (
           invitationId: payload.invitationId,
         })
       );
-    const ratings = async () =>
+    const inbox = async () =>
       Result.unwrap(
         await feedbackDashboardService.submissions({
           projectId,
-          tab: 'ratings',
           status: 'all',
           page: 1,
         })
@@ -68,21 +67,14 @@ it('counts a retried invitation once through team review and promotion', async (
     expect((await reportsRepo.find({ projectId })).total).toBe(0);
     expect(Result.unwrap(feedbackReviewService.review([id], true, 'editor'))).toBe(1);
     expect((await summary()).outstanding).toBe(0);
-    expect((await ratings()).entries[0]?.review).toBe('reviewed');
+    expect((await inbox()).entries[0]?.review).toBe('reviewed');
     const promote = () =>
       reportsService.promote(id, { title: 'Make the cart easier to find' }, 'editor');
     const results = await Promise.all([promote(), promote()]);
     expect(results.filter((result) => result.success)).toHaveLength(1);
     expect(await send()).toBe(id);
     expect((await reportsRepo.find({ projectId })).total).toBe(1);
-    expect((await ratings()).total).toBe(1);
-    expect((await ratings()).entries[0]).toMatchObject({
-      id,
-      rating: 4,
-      review: 'promoted',
-      invitationId: 'checkout',
-      invitationQuestion: payload.invitationQuestion,
-    });
+    expect((await inbox()).total).toBe(0);
     expect((await summary()).current).toEqual(metrics);
     expect((await summary()).outstanding).toBe(0);
   } finally {
@@ -105,7 +97,6 @@ it('reports collection status for the selected project before its first submissi
       Result.unwrap(
         await feedbackDashboardService.submissions({
           projectId,
-          tab: 'feedback',
           status: 'all',
           page: 1,
         })

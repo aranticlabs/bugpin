@@ -8,21 +8,18 @@ import { Button } from '../ui/button';
 export function FeedbackSetup({
   collection,
   projectId,
-  ratings = false,
   overview = false,
 }: {
   collection: FeedbackCollection;
   projectId?: string;
-  ratings?: boolean;
   overview?: boolean;
 }) {
   const { user } = useAuth();
   const admin = user?.role === 'admin';
-  const readyProject = ratings
-    ? collection.ratingsProjectId
-    : (collection.feedbackProjectId ?? (overview ? collection.ratingsProjectId : undefined));
-  const routed = !readyProject && !ratings && collection.routedToReports;
-  const subject = ratings ? 'ratings' : 'feedback';
+  const readyProject =
+    collection.feedbackProjectId ?? (overview ? collection.ratingsProjectId : undefined);
+  const routed = !readyProject && collection.routedToReports;
+  const subject = 'feedback';
   const title = !collection.hasProjects
     ? 'Create a project to collect feedback'
     : readyProject
@@ -38,9 +35,7 @@ export function FeedbackSetup({
         : `Visitors can use the launcher on your site. Their ${subject} will appear here.`
       : routed
         ? 'Choose Feedback as the destination for a public category to see submissions here.'
-        : ratings
-          ? 'Turn on Product Rating or add a rating field to a public form.'
-          : 'Turn on General Feedback or Product Rating to add a form to the launcher.';
+        : 'Turn on General Feedback or Product Rating to add a form to the launcher.';
   return (
     <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
       <Inbox className="size-8 text-muted-foreground" aria-hidden />

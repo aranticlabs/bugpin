@@ -88,7 +88,18 @@ function Delta({
   );
 }
 
-function EntryList({ entries, empty }: { entries: FeedbackEntry[]; empty: string }) {
+const REVIEW_LABELS = { new: 'Needs review', reviewed: 'Reviewed' };
+
+function EntryList({
+  entries,
+  empty,
+  inbox = false,
+}: {
+  entries: FeedbackEntry[];
+  empty: string;
+  /** Shows which inbox each entry lives in */
+  inbox?: boolean;
+}) {
   if (!entries.length) return <p className="px-6 py-3 text-sm text-muted-foreground">{empty}</p>;
   return (
     <div className="divide-y border-t">
@@ -106,6 +117,13 @@ function EntryList({ entries, empty }: { entries: FeedbackEntry[]; empty: string
             </p>
           </div>
           {item.rating !== null && <RatingStars rating={item.rating} />}
+          {inbox && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {item.review === null || item.review === 'promoted'
+                ? 'Reports'
+                : `Feedback · ${REVIEW_LABELS[item.review]}`}
+            </span>
+          )}
         </Link>
       ))}
     </div>
@@ -341,6 +359,23 @@ export function FeedbackOverview({
     '/feedback' +
     (selection.projectId ? '?projectId=' + encodeURIComponent(selection.projectId) : '');
   const ratings = data?.current.ratings ?? 0;
+  const scope: Record<string, string> = selection.projectId
+    ? { projectId: selection.projectId }
+    : {};
+  const requestLinks = data?.featureRequests.categoryId
+    ? {
+        reports:
+          '/reports?' +
+          new URLSearchParams({ ...scope, categoryId: data.featureRequests.categoryId }),
+        feedback:
+          '/feedback?' +
+          new URLSearchParams({
+            ...scope,
+            status: 'all',
+            category: data.featureRequests.categoryId,
+          }),
+      }
+    : null;
   const sentiment = data
     ? {
         positive: data.distribution[3] + data.distribution[4],
@@ -398,6 +433,31 @@ export function FeedbackOverview({
                     {data.previous ? ' · vs previous period' : ''}
                   </span>
                 </div>
+                {data.ratingOrigins.reports.ratings > 0 && (
+                  <dl
+                    aria-label="Where the ratings came from"
+                    className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 pt-1 text-xs"
+                  >
+                    {(
+                      [
+                        ['feedback', 'Feedback forms'],
+                        ['reports', 'Report forms'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <div key={key} className="contents">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="tabular-nums">
+                          {data.ratingOrigins[key].average === null
+                            ? '—'
+                            : `${data.ratingOrigins[key].average.toFixed(2)} ★`}{' '}
+                          <span className="text-muted-foreground">
+                            · {data.ratingOrigins[key].ratings}
+                          </span>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </div>
               <div className="min-w-0 space-y-3">
                 {ratings ? (
@@ -517,7 +577,34 @@ export function FeedbackOverview({
               <EntryList entries={data.praise} empty="No five-star messages in this period." />
             </Card>
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+            <Card className="min-w-0 gap-0 pb-0 lg:col-span-2 2xl:col-span-1">
+              <CardHeader className="pb-4">
+                <CardTitle>Feature requests</CardTitle>
+                <CardDescription className="flex flex-wrap gap-x-4 gap-y-1">
+                  {requestLinks ? (
+                    <>
+                      <Link to={requestLinks.reports} className="text-primary hover:underline">
+                        {data.featureRequests.reports} in Reports →
+                      </Link>
+                      <Link to={requestLinks.feedback} className="text-primary hover:underline">
+                        {data.featureRequests.feedback} in Feedback →
+                      </Link>
+                    </>
+                  ) : (
+                    <span>
+                      {data.featureRequests.reports} in Reports · {data.featureRequests.feedback} in
+                      Feedback
+                    </span>
+                  )}
+                </CardDescription>
+              </CardHeader>
+              <EntryList
+                entries={data.featureRequests.latest}
+                empty="No feature requests in this period."
+                inbox
+              />
+            </Card>
             <Card className="min-w-0">
               <CardHeader>
                 <CardTitle>By original category</CardTitle>

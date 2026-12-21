@@ -61,9 +61,22 @@ const overview: FeedbackOverview = {
   outstanding: 1,
   followUp: [{ ...entry, id: 'low', rating: 1, message: 'Hard to find the invoice' }],
   praise: [entry],
+  ratingOrigins: {
+    feedback: { ratings: 2, average: 4.5 },
+    reports: { ratings: 1, average: 1 },
+  },
+  featureRequests: {
+    feedback: 1,
+    reports: 2,
+    categoryId: 'feature-request',
+    latest: [
+      { ...entry, id: 'idea', message: 'Add dark mode', rating: null, review: null },
+      { ...entry, id: 'wish', message: 'Export to PDF', rating: null },
+    ],
+  },
 };
 const facets: FeedbackFacets = {
-  status: { all: 3, new: 1, reviewed: 1, promoted: 1 },
+  status: { all: 2, new: 1, reviewed: 1 },
   ratings: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 3, none: 0 },
   categories: [],
   sources: [{ source: 'manual', count: 3 }],
@@ -107,19 +120,17 @@ describe('Feedback workspace', () => {
       'href',
       '/reports/r1'
     );
-    expect(
-      within(screen.getByRole('tablist', { name: 'Feedback workspace' })).getAllByRole('tab')
-    ).toHaveLength(3);
+    expect(screen.queryByRole('tablist', { name: 'Feedback workspace' })).toBeNull();
     expect(screen.getByText('Moved from Original feedback')).toBeInTheDocument();
     expect(screen.getByText('Invited · checkout')).toBeInTheDocument();
     expect(screen.getByText('feature')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '5 out of 5 stars' })).toBeInTheDocument();
-    expect(Object.fromEntries(requests[0])).toEqual({ tab: 'feedback', status: 'new', page: '1' });
+    expect(Object.fromEntries(requests[0])).toEqual({ status: 'new', page: '1' });
     expect(screen.getByRole('tab', { name: 'Needs review (1)' })).toHaveAttribute(
       'aria-selected',
       'true'
     );
-    await user.click(screen.getByRole('tab', { name: 'All (3)' }));
+    await user.click(screen.getByRole('tab', { name: 'All (2)' }));
     await waitFor(() => expect(requests[requests.length - 1]?.get('status')).toBe('all'));
     await user.click(screen.getByRole('button', { name: '5 stars (3)' }));
     await waitFor(() => expect(requests[requests.length - 1]?.get('rating')).toBe('5'));
@@ -127,10 +138,6 @@ describe('Feedback workspace', () => {
     await waitFor(() => expect(requests[requests.length - 1]?.get('search')).toBe('menu'));
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(requests[requests.length - 1]?.has('rating')).toBe(false));
-    await user.click(screen.getByRole('tab', { name: 'Ratings' }));
-    await waitFor(() => expect(requests[requests.length - 1]?.get('tab')).toBe('ratings'));
-    await user.click(screen.getByRole('tab', { name: 'Feature Requests' }));
-    await waitFor(() => expect(requests[requests.length - 1]?.get('tab')).toBe('features'));
     expect(review).not.toHaveBeenCalled();
   });
   it('only reviews explicitly selected items', async () => {
@@ -147,13 +154,10 @@ describe('Feedback workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Return to New' }));
     expect(review).toHaveBeenCalledWith({ ids: ['r3'], reviewed: false });
   });
-  it('shows promoted links and leaves viewers read-only', async () => {
-    workspace([entry, { ...entry, id: 'other', review: 'promoted' }], true);
-    expect(await screen.findByRole('link', { name: 'View report' })).toHaveAttribute(
-      'href',
-      '/reports/other'
-    );
-    expect(screen.getAllByText('Promoted').some((node) => node.closest('article'))).toBe(true);
+  it('has no Promoted view and leaves viewers read-only', async () => {
+    workspace([entry], true);
+    expect(await screen.findByRole('tab', { name: 'All (2)' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Promoted/ })).toBeNull();
     expect(screen.queryByText('Mark reviewed')).not.toBeInTheDocument();
   });
   it('recovers from a project that is no longer available without dropping the review filter', async () => {
@@ -230,6 +234,21 @@ describe('Dashboard feedback', () => {
     expect(screen.getByText('Hard to find the invoice').closest('a')).toHaveAttribute(
       'href',
       '/reports/low'
+    );
+    expect(screen.getByLabelText('Where the ratings came from')).toHaveTextContent(
+      'Feedback forms4.50 ★ · 2Report forms1.00 ★ · 1'
+    );
+    expect(screen.getByRole('link', { name: '2 in Reports →' })).toHaveAttribute(
+      'href',
+      '/reports?projectId=project-1&categoryId=feature-request'
+    );
+    expect(screen.getByRole('link', { name: '1 in Feedback →' })).toHaveAttribute(
+      'href',
+      '/feedback?projectId=project-1&status=all&category=feature-request'
+    );
+    expect(screen.getByText('Add dark mode').closest('a')).toHaveTextContent('Reports');
+    expect(screen.getByText('Export to PDF').closest('a')).toHaveTextContent(
+      'Feedback · Needs review'
     );
     const table = screen.getByRole('table', { name: 'Average rating over time' });
     expect(within(table).getByText('Mar 1')).toBeInTheDocument();

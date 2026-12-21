@@ -97,7 +97,11 @@ export function CategoryActions({ report, users }: { report: Submission; users: 
       ])
         void client.invalidateQueries({ queryKey: [key] });
       setOpen(false);
-      toast.success(action === 'promote' ? 'Feedback promoted to a report' : 'Category updated');
+      toast.success(
+        action === 'promote'
+          ? 'Promoted to Reports. It no longer appears in Feedback.'
+          : 'Category updated'
+      );
     },
     onError: (error) => toast.error(getApiErrorMessage(error, 'Could not update submission')),
   });

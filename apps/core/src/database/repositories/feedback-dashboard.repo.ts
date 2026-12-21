@@ -5,7 +5,6 @@ import type {
   FeedbackFilters,
   FeedbackListFilters,
   FeedbackRatingFilter,
-  FeedbackTab,
 } from '@shared/feedback';
 import type { ReportSource } from '@shared/types';
 
@@ -63,23 +62,14 @@ type Facet = 'status' | 'rating' | 'category' | 'source';
 
 interface ListQuery {
   projectIds: string[];
-  tab: FeedbackTab;
   filters: FeedbackListFilters;
-  featureCategories: Record<string, string[]>;
 }
 
 /** Builds the list selection; `skip` leaves one filter out so its facet counts every value. */
-function listSelection({ projectIds, tab, filters, featureCategories }: ListQuery, skip?: Facet) {
+function listSelection({ projectIds, filters }: ListQuery, skip?: Facet) {
   const where = selection({ projectIds });
-  if (tab === 'feedback') {
-    where.sql += " AND r.original_destination = 'feedback'";
-  } else if (tab === 'ratings') {
-    where.sql += ' AND r.rating IS NOT NULL';
-  } else {
-    where.sql +=
-      ' AND EXISTS (SELECT 1 FROM json_each(?) categories, json_each(categories.value) category WHERE categories.key=r.project_id AND category.value=r.category_id)';
-    where.params.push(JSON.stringify(featureCategories));
-  }
+  // Promoted submissions are handled in Reports from then on.
+  where.sql += " AND r.original_destination = 'feedback' AND r.promoted_at IS NULL";
   if (filters.search) {
     where.sql +=
       " AND (instr(lower(r.title), lower(?)) > 0 OR instr(lower(COALESCE(r.original_description, '')), lower(?)) > 0)";
@@ -122,11 +112,10 @@ function facets(query: ListQuery): FeedbackFacets {
       )
       .all(...where.params);
   };
-  const status: FeedbackFacets['status'] = { all: 0, new: 0, reviewed: 0, promoted: 0 };
+  const status: FeedbackFacets['status'] = { all: 0, new: 0, reviewed: 0 };
   for (const row of group('status', REVIEW)) {
     status.all += row.count;
-    if (row.value === 'new' || row.value === 'reviewed' || row.value === 'promoted')
-      status[row.value] += row.count;
+    if (row.value === 'new' || row.value === 'reviewed') status[row.value] += row.count;
   }
   const ratings: FeedbackFacets['ratings'] = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, none: 0 };
   for (const row of group('rating', 'r.rating')) {
@@ -168,14 +157,8 @@ const HISTORICAL =
   " AND (r.original_destination = 'feedback' OR r.rating IS NOT NULL OR r.original_category_preset IN ('feedback', 'rating', 'feature-request'))";
 
 export const feedbackDashboardRepo = {
-  list(
-    projectIds: string[],
-    tab: FeedbackTab,
-    filters: FeedbackListFilters,
-    pageNumber: number,
-    featureCategories: Record<string, string[]>
-  ) {
-    const query = { projectIds, tab, filters, featureCategories };
+  list(projectIds: string[], filters: FeedbackListFilters, pageNumber: number) {
+    const query = { projectIds, filters };
     const size = 25;
     return {
       ...page(listSelection(query), size, (pageNumber - 1) * size),

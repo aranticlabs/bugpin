@@ -123,20 +123,25 @@ describe('feedback analytics', () => {
     expect(overview({ source: 'manual' }).followUp.map((item) => item.id)).toEqual(['bug']);
     expect(overview({ source: 'manual' }).current).toMatchObject({ ratings: 1, written: 1 });
     expect(overview({ source: 'portal' }).current.written).toBe(1);
-    const list = (
-      tab: 'ratings' | 'features' | 'feedback',
-      filters: Partial<FeedbackListFilters> = {}
-    ) =>
-      feedbackDashboardRepo.list(['a', 'b'], tab, { status: 'all', ...filters }, 1, {
-        a: ['feature'],
-        b: [],
-      });
-    expect(list('features').entries.map((item) => item.id)).toEqual(['bug']);
-    expect(list('ratings').total).toBe(5);
+    expect(overview().ratingOrigins).toEqual({
+      feedback: { ratings: 2, average: 3 },
+      reports: { ratings: 3, average: 11 / 3 },
+    });
+    expect(overview().featureRequests).toMatchObject({ feedback: 1, reports: 0, categoryId: null });
+    expect(overview().featureRequests.latest.map((item) => item.id)).toEqual(['request']);
+    const withRequests = feedbackOverview({ range: 7, timeZone: 'Europe/Berlin' }, projects, now, [
+      { id: 'old-ideas', label: 'Old ideas', preset: 'feature-request', archived: true },
+      { id: 'ideas', label: 'Ideas', preset: 'feature-request' },
+    ]);
+    expect(withRequests.featureRequests.categoryId).toBe('ideas');
+    const list = (_inbox: 'feedback', filters: Partial<FeedbackListFilters> = {}) =>
+      feedbackDashboardRepo.list(['a', 'b'], { status: 'all', ...filters }, 1);
+    expect(list('feedback').entries.some((item) => item.review === null)).toBe(false);
     expect(list('feedback', { status: 'new' }).total).toBe(2);
-    expect(list('feedback').entries.find((item) => item.id === 'request')?.review).toBe('promoted');
+    expect(list('feedback').entries.map((item) => item.id)).not.toContain('request');
+    expect(overview().followUp.map((item) => item.id)).toContain('request');
     expect(list('feedback', { status: 'new' }).facets).toEqual({
-      status: { all: 3, new: 2, reviewed: 0, promoted: 1 },
+      status: { all: 2, new: 2, reviewed: 0 },
       ratings: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 1, none: 1 },
       categories: [
         { id: 'question', projectId: 'b', count: 1 },
@@ -147,14 +152,14 @@ describe('feedback analytics', () => {
         { source: 'widget', count: 1 },
       ],
     });
-    expect(list('feedback', { rating: '1' }).entries.map((item) => item.id)).toEqual(['request']);
+    expect(list('feedback', { rating: '1' }).total).toBe(0);
     expect(list('feedback', { rating: 'none' }).entries.map((item) => item.id)).toEqual(['custom']);
     expect(list('feedback', { search: 'IDEA' }).entries.map((item) => item.id)).toEqual(['custom']);
     expect(list('feedback', { categoryId: 'question' }).total).toBe(1);
-    expect(list('ratings', { source: 'portal' }).entries.map((item) => item.id)).toEqual([
-      'comment',
+    expect(list('feedback', { source: 'manual' }).entries.map((item) => item.id)).toEqual([
+      'custom',
     ]);
-    expect(list('ratings', { categoryId: 'uncategorized' }).total).toBe(0);
+    expect(list('feedback', { categoryId: 'uncategorized' }).total).toBe(0);
     expect(overview().outstanding).toBe(2);
   });
 
@@ -201,13 +206,11 @@ describe('feedback analytics', () => {
       invitationProjectId: 'b',
     });
     expect(filtered.current.ratings).toBe(0);
-    const newItems = feedbackDashboardRepo.list(['b'], 'feedback', { status: 'new' }, 1, {});
+    const newItems = feedbackDashboardRepo.list(['b'], { status: 'new' }, 1);
     expect(filtered.outstanding).toBe(newItems.total);
     expect(newItems.entries.map((item) => item.id)).toContain('old');
     expect(feedbackOverview({ range: 'all' }, projects, now).previous).toBeNull();
     expect(feedbackOverview({ range: 'all' }, [], now).followUp).toEqual([]);
-    expect(feedbackDashboardRepo.list(['a', 'd'], 'ratings', { status: 'all' }, 1, {}).total).toBe(
-      3
-    );
+    expect(feedbackDashboardRepo.list(['a', 'd'], { status: 'all' }, 1).total).toBe(3);
   });
 });

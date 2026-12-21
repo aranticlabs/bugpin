@@ -1,7 +1,6 @@
 import type { DashboardPeriod, ReportSource } from './types';
 
-export type FeedbackTab = 'feedback' | 'ratings' | 'features';
-export type FeedbackStatus = 'all' | 'new' | 'reviewed' | 'promoted';
+export type FeedbackStatus = 'all' | 'new' | 'reviewed';
 export type FeedbackRatingFilter = '1' | '2' | '3' | '4' | '5' | 'none';
 
 export interface FeedbackListFilters {
@@ -94,6 +93,23 @@ export interface FeedbackOverview {
   followUp: FeedbackEntry[];
   /** Newest five-star ratings with a written message in the period */
   praise: FeedbackEntry[];
+  /** Ratings in the period, split by the inbox they arrived in */
+  ratingOrigins: Record<'feedback' | 'reports', FeedbackRatingOrigin>;
+  featureRequests: FeedbackRequests;
+}
+
+export interface FeedbackRatingOrigin {
+  ratings: number;
+  average: number | null;
+}
+
+export interface FeedbackRequests {
+  /** Feature requests in the period, split by the inbox they arrived in */
+  feedback: number;
+  reports: number;
+  /** Feature request category used to open the Reports and Feedback lists filtered */
+  categoryId: string | null;
+  latest: FeedbackEntry[];
 }
 
 export interface FeedbackTrendPoint {

@@ -424,18 +424,10 @@ describe('dashboardService.getOverview', () => {
     expect(reports.kpis.resolveHours.value).toBe(48);
     const list = { projectId, page: 1, status: 'all' as const };
     expect(
-      Result.unwrap(
-        await feedbackDashboardService.submissions({ ...list, tab: 'feedback', status: 'new' })
-      ).total
+      Result.unwrap(await feedbackDashboardService.submissions({ ...list, status: 'new' })).total
     ).toBe(0);
-    expect(
-      Result.unwrap(await feedbackDashboardService.submissions({ ...list, tab: 'ratings' })).total
-    ).toBe(1);
+    expect(Result.unwrap(await feedbackDashboardService.submissions(list)).total).toBe(0);
     getDb().run("UPDATE reports SET category_id='feature-request' WHERE id=?", [item.id]);
-    expect(
-      Result.unwrap(await feedbackDashboardService.submissions({ ...list, tab: 'features' }))
-        .entries[0].id
-    ).toBe(item.id);
     expect(
       Result.unwrap(await feedbackDashboardService.overview(january, NOW)).current.requests
     ).toBe(0);

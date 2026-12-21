@@ -138,7 +138,6 @@ describe('dashboard routes', () => {
     signedIn = userWithRole('viewer');
     feedbackDashboardService.submissions = async (query) => {
       expect(query).toEqual({
-        tab: 'ratings',
         status: 'new',
         rating: '4',
         search: 'menu',
@@ -149,7 +148,7 @@ describe('dashboard routes', () => {
         pageSize: 25,
         total: 0,
         facets: {
-          status: { all: 0, new: 0, reviewed: 0, promoted: 0 },
+          status: { all: 0, new: 0, reviewed: 0 },
           ratings: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, none: 0 },
           categories: [],
           sources: [],
@@ -170,7 +169,6 @@ describe('dashboard routes', () => {
       (await request('/dashboard/submissions?tab=ratings&status=new&rating=4&search=%20menu%20'))
         .status
     ).toBe(200);
-    expect((await request('/dashboard/submissions?tab=invalid')).status).toBe(400);
     expect((await request('/dashboard/submissions?rating=6')).status).toBe(400);
     expect((await request('/dashboard/submissions?status=archived')).status).toBe(400);
     expect((await request('/dashboard/feedback?range=custom')).status).toBe(400);

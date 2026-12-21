@@ -14,6 +14,7 @@ import type {
   FeedbackFilters,
   FeedbackMetrics,
   FeedbackOverview,
+  FeedbackRatingOrigin,
   FeedbackTrendPoint,
 } from '@shared/feedback';
 import type { ReportSource } from '@shared/types';
@@ -60,7 +61,7 @@ function metrics(total: Totals): FeedbackMetrics {
 export interface FeedbackProject {
   id: string;
   name: string;
-  categories: { id: string; label: string; preset: string }[];
+  categories: { id: string; label: string; preset: string; archived?: boolean }[];
 }
 
 function categoryOptions(
@@ -128,13 +129,21 @@ export function feedbackOverview(
   const sources = new Map<ReportSource, number>();
   const followUp: string[] = [];
   const praise: string[] = [];
+  const origins = { feedback: { ratings: 0, stars: 0 }, reports: { ratings: 0, stars: 0 } };
+  const requests = { feedback: 0, reports: 0, latest: [] as string[] };
   for (const row of rows) {
     const day = key(row.createdAt);
     if (previous(day)) add(row, prior);
     const bucket = index(day);
     if (bucket < 0) continue;
     add(row, current);
+    if (row.preset === 'feature-request') {
+      requests[row.destination]++;
+      if (requests.latest.length < 5) requests.latest.push(row.id);
+    }
     if (row.rating !== null) {
+      origins[row.destination].ratings++;
+      origins[row.destination].stars += row.rating;
       distribution[row.rating - 1]++;
       trend[bucket].ratings++;
       trend[bucket].stars += row.rating;
@@ -147,6 +156,20 @@ export function feedbackOverview(
   }
   const { byId, invitations } = categoryOptions(projects, query.projectId ? [] : globalCategories);
   const categoryOptionsList = [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
+  const origin = ({
+    ratings,
+    stars,
+  }: {
+    ratings: number;
+    stars: number;
+  }): FeedbackRatingOrigin => ({
+    ratings,
+    average: ratings ? stars / ratings : null,
+  });
+  const requestCategory = [
+    ...(query.projectId ? [] : globalCategories),
+    ...projects.flatMap((project) => project.categories),
+  ].find((item) => item.preset === 'feature-request' && !item.archived);
   return {
     period,
     current: metrics(current),
@@ -165,5 +188,12 @@ export function feedbackOverview(
     outstanding: feedbackDashboardRepo.outstanding(scope.projectIds),
     followUp: feedbackDashboardRepo.recent(scope, followUp),
     praise: feedbackDashboardRepo.recent(scope, praise),
+    ratingOrigins: { feedback: origin(origins.feedback), reports: origin(origins.reports) },
+    featureRequests: {
+      feedback: requests.feedback,
+      reports: requests.reports,
+      categoryId: requestCategory?.id ?? null,
+      latest: feedbackDashboardRepo.recent(scope, requests.latest),
+    },
   };
 }

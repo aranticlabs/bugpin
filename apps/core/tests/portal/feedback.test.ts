@@ -60,7 +60,6 @@ async function expectReviewQueue(expected: string[], projectId?: string) {
   const queue = Result.unwrap(
     await feedbackDashboardService.submissions({
       projectId,
-      tab: 'feedback',
       page: 1,
       status: 'new',
     })

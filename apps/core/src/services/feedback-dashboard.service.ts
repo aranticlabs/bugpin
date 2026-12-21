@@ -11,12 +11,10 @@ import type {
   FeedbackListFilters,
   FeedbackOverview,
   FeedbackPage,
-  FeedbackTab,
 } from '@shared/feedback';
 
 interface SubmissionsQuery extends FeedbackListFilters {
   projectId?: string;
-  tab: FeedbackTab;
   page: number;
 }
 
@@ -59,28 +57,14 @@ export const feedbackDashboardService = {
     const projects = await dashboardProjects(query.projectId);
     if (!projects.success) return projects;
     const projectIds = projects.value.map((project) => project.id);
-    const features: Record<string, string[]> = {};
-    if (query.tab === 'features') {
-      await Promise.all(
-        projectIds.map(async (id) => {
-          const { categories } = await categoriesService.resolve(id);
-          features[id] = categories
-            .filter((item) => item.preset === 'feature-request')
-            .map((item) => item.id);
-        })
-      );
-    }
-    const { tab, status, rating, categoryId, source, search } = query;
+    const { status, rating, categoryId, source, search } = query;
     const page = feedbackDashboardRepo.list(
       projectIds,
-      tab,
       { status, rating, categoryId, source, search },
-      query.page,
-      features
+      query.page
     );
     const narrowed = rating || categoryId || source || search;
-    if (page.facets.status.all || tab === 'features' || narrowed || query.page !== 1)
-      return Result.ok(page);
+    if (page.facets.status.all || narrowed || query.page !== 1) return Result.ok(page);
     const catalog = await Promise.all(
       projectIds.map(async (id) => ({
         id,
