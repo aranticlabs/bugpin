@@ -1951,15 +1951,13 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
             )}
           >
             <AnnotationCanvasComponent
-              screenshot={annotatingMedia.dataUrl}
+              screenshot={editSource?.source ?? annotatingMedia.dataUrl}
+              initial={editSource?.annotations}
               marks={
                 config.enableLiveAnnotation && !annotatingMedia.baked
                   ? annotatingMedia.pageMarks?.marks
                   : undefined
               }
-              screenshot={editSource?.source ?? annotatingMedia.dataUrl}
-              initial={editSource?.annotations}
-              marks={config.enableLiveAnnotation ? annotatingMedia.pageMarks?.marks : undefined}
               isMaximized={isAnnotationMaximized}
               onToggleMaximize={() => setIsAnnotationMaximized((value) => !value)}
               onSave={handleAnnotationSave}
