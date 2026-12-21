@@ -1,11 +1,11 @@
-import type { CategoryItem } from '@shared/categories';
+import type { CategoryDestination, CategoryItem } from '@shared/categories';
 import { categoryFormText } from '@shared/category-form-text';
 import { fieldRule } from '@shared/category-submission';
-import { withoutPageContext } from '@shared/page-marks';
+import { privateMedia as stripContext } from '../api/submit-form';
+import type { CapturedMedia } from '../components/ScreenshotManager';
 import { ratingError, type Rating } from '@shared/ratings';
 import type { SubmitReportInput } from '../api/submit';
 import type { FormData } from '../components/WidgetDialog';
-import type { CapturedMedia } from '../components/ScreenshotManager';
 import type { WidgetConfig } from '../config';
 import {
   captureContext,
@@ -59,13 +59,29 @@ export function completed(
 }
 
 export function publicForms(config: WidgetConfig, mediaOnly = false) {
-  return config.categories?.filter(
-    (c) => c.public && !c.archived && (!mediaOnly || c.fields.media !== 'hidden')
-  );
+  return config.categories
+    ?.filter((c) => c.public && !c.archived && (!mediaOnly || c.fields.media !== 'hidden'))
+    .map((c) => (c.destination === 'reports' ? c : { ...c, diagnostics: false }));
 }
 
-export function configureDiagnostics(config: WidgetConfig) {
-  const diagnostics = publicForms(config)?.some((c) => c.diagnostics) ?? !config.configUnavailable;
+export function privateMedia(items: CapturedMedia[]): CapturedMedia[] {
+  return stripContext(items);
+}
+
+// Suspending an embedded form must not opt an uninitialized host into collection on close.
+let configured: WidgetConfig | undefined;
+
+export function configureDiagnostics(config: WidgetConfig, destination?: CategoryDestination) {
+  const initialized = configured === config;
+  if (destination !== 'feedback') configured = config;
+  const diagnostics =
+    destination !== 'feedback' &&
+    !config.configUnavailable &&
+    (config.profile
+      ? !!config.profile.reports?.categories.some(
+          (c) => c.public && !c.archived && c.destination === 'reports' && c.diagnostics
+        )
+      : (publicForms(config)?.some((c) => c.diagnostics) ?? true));
   startErrorCapture({
     consoleCapture: diagnostics && config.enableConsoleCapture,
     networkCapture: diagnostics && config.enableNetworkCapture,
@@ -76,6 +92,7 @@ export function configureDiagnostics(config: WidgetConfig) {
     stopUserActivityCapture();
     clearUserActivity();
   }
+  return initialized;
 }
 
 export function validateFields(
@@ -113,12 +130,6 @@ export function validateFields(
   return errors;
 }
 
-export function privateMedia(items: CapturedMedia[]): CapturedMedia[] {
-  return items.map(({ imagePixelRatio: _ratio, ...item }) =>
-    item.pageMarks ? { ...item, pageMarks: withoutPageContext(item.pageMarks) } : item
-  );
-}
-
 export function categoryInput(
   config: WidgetConfig,
   category: CategoryItem | undefined,
@@ -128,6 +139,7 @@ export function categoryInput(
 ): SubmitReportInput {
   return {
     apiKey: config.apiKey,
+    profiled: config.profile && true,
     ownerEmail: config.reporterEmail?.trim().toLowerCase() || undefined,
     serverUrl: config.serverUrl,
     categoryId: category?.id,
@@ -148,7 +160,11 @@ export function categoryInput(
         : undefined,
     rating: fieldRule(category, 'rating') !== 'hidden' ? form.rating : undefined,
     metadata:
-      capture && (category ? category.diagnostics : !config.categories && !config.configUnavailable)
+      capture &&
+      !config.configUnavailable &&
+      (category
+        ? category.destination === 'reports' && category.diagnostics
+        : !config.categories && !config.profile)
         ? capture({
             consoleCapture: config.enableConsoleCapture,
             networkCapture: config.enableNetworkCapture,

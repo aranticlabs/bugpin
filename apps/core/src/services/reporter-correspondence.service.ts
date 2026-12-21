@@ -1,3 +1,4 @@
+import { resolveCorrespondenceLanguage } from '@shared/widget-profiles';
 import { reportersRepo } from '../database/repositories/reporters.repo.js';
 import { reporterAuthService } from './reporter-auth.service.js';
 import { reporterSuppressionService } from './reporter-suppression.service.js';
@@ -26,7 +27,12 @@ export const reporterCorrespondenceService = {
   ): ReporterEmailOptions {
     const owner = report.reporterId ? reportersRepo.findById(report.reporterId) : null;
     const options: ReporterEmailOptions = {
-      locale: normalizeLocale(owner?.locale ?? report.reporterLocale) ?? 'en',
+      locale: resolveCorrespondenceLanguage({
+        reporter: normalizeLocale(owner?.locale),
+        submission: normalizeLocale(report.reporterLocale),
+        project: project.settings.correspondenceLanguage,
+        global: settings.correspondenceLanguage,
+      }),
       portalUrl: '',
       reportPortalUrl: '',
       loginUrl: '',

@@ -31,6 +31,7 @@ export function useStaffEvents(enabled: boolean) {
         for (const queryKey of [
           ['settings', 'categories'],
           ['project-categories'],
+          ['widget-profiles'],
           ['reports'],
           ['dashboard'],
         ]) {

@@ -59,7 +59,6 @@ beforeEach(() => {
       session: baseSession,
     });
 
-  brandingService.updateWidgetPrimaryColors = async () => Result.ok(undefined);
   brandingService.getBrandingConfig = async () =>
     Result.ok({
       primaryColor: '#000000',
@@ -70,7 +69,6 @@ beforeEach(() => {
       faviconLightVersion: 'v1',
       faviconDarkVersion: 'v1',
       consoleThemeColors: { primary: '#000000', hover: '#111111' } as never,
-      widgetPrimaryColors: { primary: '#000000', hover: '#111111' } as never,
     });
 });
 
@@ -127,115 +125,6 @@ describe('branding routes - CE features (should work)', () => {
       };
       const app = createApp();
       const res = await app.request('http://localhost/branding/config');
-      expect(res.status).toBe(500);
-    });
-  });
-
-  describe('PUT /branding/widget-primary-colors', () => {
-    it('updates widget primary colors', async () => {
-      const app = createApp();
-      const res = await app.request('http://localhost/branding/widget-primary-colors', {
-        method: 'PUT',
-        headers: {
-          cookie: 'session=sess_1',
-          origin: 'http://localhost',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ lightButtonColor: '#123456', darkButtonColor: '#654321' }),
-      });
-      expect(res.status).toBe(200);
-    });
-
-    it('rejects unknown keys, null and empty or malformed colors', async () => {
-      let calls = 0;
-      brandingService.updateWidgetPrimaryColors = async () => {
-        calls++;
-        return Result.ok(undefined);
-      };
-      const app = createApp();
-      for (const body of [
-        { primary: '#123456' },
-        { lightButtonColor: null },
-        { lightButtonColor: '' },
-        { lightButtonColor: '#12345' },
-        { lightButtonColor: 'transparent' },
-      ]) {
-        const res = await app.request('http://localhost/branding/widget-primary-colors', {
-          method: 'PUT',
-          headers: {
-            cookie: 'session=sess_1',
-            origin: 'http://localhost',
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify(body),
-        });
-        expect(res.status).toBe(400);
-      }
-      expect(calls).toBe(0);
-    });
-
-    it('rejects viewers', async () => {
-      authService.validateSession = async () =>
-        Result.ok({ user: { ...baseUser, role: 'viewer' }, session: baseSession });
-      const app = createApp();
-      const res = await app.request('http://localhost/branding/widget-primary-colors', {
-        method: 'PUT',
-        headers: {
-          cookie: 'session=sess_1',
-          origin: 'http://localhost',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ lightButtonColor: '#123456' }),
-      });
-      expect(res.status).toBe(403);
-    });
-
-    it('returns 500 when the widget primary colors write fails', async () => {
-      brandingService.updateWidgetPrimaryColors = async () =>
-        Result.fail('Failed to update widget dialog colors', 'UPDATE_FAILED');
-      const app = createApp();
-      const res = await app.request('http://localhost/branding/widget-primary-colors', {
-        method: 'PUT',
-        headers: {
-          cookie: 'session=sess_1',
-          origin: 'http://localhost',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ lightButtonColor: '#123456' }),
-      });
-      expect(res.status).toBe(500);
-    });
-
-    it('returns 400 when the service rejects the colors', async () => {
-      brandingService.updateWidgetPrimaryColors = async () =>
-        Result.fail('Invalid hex color format', 'INVALID_COLOR');
-      const app = createApp();
-      const res = await app.request('http://localhost/branding/widget-primary-colors', {
-        method: 'PUT',
-        headers: {
-          cookie: 'session=sess_1',
-          origin: 'http://localhost',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ lightButtonColor: '#123456', darkButtonColor: '#654321' }),
-      });
-      expect(res.status).toBe(400);
-    });
-
-    it('returns 500 when widget primary colors update throws', async () => {
-      brandingService.updateWidgetPrimaryColors = async () => {
-        throw new Error('Boom');
-      };
-      const app = createApp();
-      const res = await app.request('http://localhost/branding/widget-primary-colors', {
-        method: 'PUT',
-        headers: {
-          cookie: 'session=sess_1',
-          origin: 'http://localhost',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ lightButtonColor: '#123456', darkButtonColor: '#654321' }),
-      });
       expect(res.status).toBe(500);
     });
   });

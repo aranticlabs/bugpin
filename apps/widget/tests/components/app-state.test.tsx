@@ -106,7 +106,7 @@ const baseConfig: WidgetConfig = {
   dialogDarkTabTextColor: '#a3a3a3',
   dialogDarkTabTextHoverColor: '#fafafa',
   enableHoverScaleEffect: true,
-  enableQuickActions: false,
+  showCaptureItems: false,
   tooltipEnabled: false,
   tooltipText: { project: undefined, global: null, builtin: null },
   dialogTitle: { project: undefined, global: null, builtin: null },
@@ -797,7 +797,7 @@ describe('Screenshot bar and capture API', () => {
       throw new Error('Declined');
     });
     const container = await renderApp(
-      { enableQuickActions: true, useScreenCaptureAPI: true },
+      { showCaptureItems: true, useScreenCaptureAPI: true },
       { openScreenCaptureSession }
     );
     const launcher = () => container.querySelector('[aria-haspopup="menu"]');
@@ -854,7 +854,7 @@ describe('Screenshot bar and capture API', () => {
     const pending = Promise.withResolvers<typeof session>();
     const openScreenCaptureSession = mock(() => pending.promise);
     const container = await renderApp(
-      { enableQuickActions: true, useScreenCaptureAPI: true },
+      { showCaptureItems: true, useScreenCaptureAPI: true },
       { openScreenCaptureSession }
     );
     clickLauncher(container);
@@ -873,7 +873,7 @@ describe('Screenshot bar and capture API', () => {
   for (const action of ['open', 'close', 'capture', 'shortcut']) {
     it(`dismisses the menu on external ${action} and keeps instant capture separate`, async () => {
       const container = await renderApp({
-        enableQuickActions: true,
+        showCaptureItems: true,
         captureShortcut: 'Alt+Shift+S',
       });
       clickLauncher(container);
@@ -905,7 +905,7 @@ describe('Screenshot bar and capture API', () => {
   it('leaves corrupt JSON untouched on open and lets the reporter explicitly save a new draft', async () => {
     const key = `bugpin-draft-${baseConfig.apiKey}`;
     localStorage.setItem(key, '{');
-    const container = await renderApp({ enableQuickActions: true });
+    const container = await renderApp({ showCaptureItems: true });
     try {
       document.dispatchEvent(new window.CustomEvent('bugpin:open'));
       await settle();
@@ -932,7 +932,7 @@ describe('Screenshot bar and capture API', () => {
   });
 
   it('ignores a stale Screenshot item once Report opens in the same event turn', async () => {
-    const container = await renderApp({ enableQuickActions: true });
+    const container = await renderApp({ showCaptureItems: true });
     clickLauncher(container);
     await settle();
     const [report, screenshot] = container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
@@ -947,7 +947,7 @@ describe('Screenshot bar and capture API', () => {
   it('preserves new edits and saved fields when draft loading finishes after capture', async () => {
     const read = Promise.withResolvers<Awaited<ReturnType<typeof draftStorage.load>>>();
     const load = spyOn(draftStorage, 'load').mockImplementationOnce(() => read.promise);
-    const container = await renderApp({ enableQuickActions: true });
+    const container = await renderApp({ showCaptureItems: true });
     try {
       await selectScreenshot(container);
       clickCapture(container);
@@ -981,7 +981,7 @@ describe('Screenshot bar and capture API', () => {
       async (): ReturnType<typeof recordingStore.recover> => null
     ).mockImplementationOnce(() => recovery.promise);
     const container = await renderApp(
-      { enableQuickActions: true, enableScreenRecording: true },
+      { showCaptureItems: true, enableScreenRecording: true },
       {
         isRecordingSupported: () => true,
         recordingStore: {

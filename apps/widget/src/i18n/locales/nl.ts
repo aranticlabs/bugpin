@@ -9,7 +9,8 @@ const nl: WidgetCatalog = {
   'invitation.later': 'Misschien later',
   'invitation.never': 'Niet meer vragen',
 
-  'launcher.quickActions': 'Snelle acties',
+  'launcher.choose': 'Hoe kunnen we helpen?',
+  'launcher.feedback': 'Feedback en beoordelingen',
   'launcher.closeMenu': 'Menu sluiten',
   'launcher.report': 'Melden',
   'launcher.recording': 'Opname',

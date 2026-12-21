@@ -1,3 +1,8 @@
+import type { AppSettings } from '@shared/types';
+import { resolveCorrespondenceLanguage, resolveUploadLimits } from '@shared/widget-profiles';
+import { CorrespondenceLanguage } from '../../settings/CorrespondenceLanguage';
+import { LoadError } from '../../dashboard/LoadError';
+import { UploadLimitsCard } from '../../settings/UploadLimitsCard';
 import { UserAvatar } from '../../ui/user-avatar';
 import { Label } from '../../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
@@ -12,9 +17,13 @@ export function ProjectGeneralSection({
   form,
   update,
   assignableUsers,
+  globalSettings,
+  onRetrySettings,
 }: {
   form: ProjectSettingsForm;
   update: UpdateProjectSettingsForm;
+  globalSettings?: AppSettings;
+  onRetrySettings: () => void;
   assignableUsers: AssignableUser[] | undefined;
 }) {
   const { defaultAssigneeUserId } = form;
@@ -98,6 +107,26 @@ export function ProjectGeneralSection({
           ) : null}
         </div>
       </SettingsCard>
+      {globalSettings ? (
+        <>
+          <SettingsCard title="Reporter Emails">
+            <CorrespondenceLanguage
+              value={form.correspondenceLanguage}
+              globalLanguage={resolveCorrespondenceLanguage({
+                global: globalSettings.correspondenceLanguage,
+              })}
+              onChange={(correspondenceLanguage) => update({ correspondenceLanguage })}
+            />
+          </SettingsCard>
+          <UploadLimitsCard
+            limits={resolveUploadLimits(undefined, globalSettings.uploadLimits)}
+            onChange={(key, value) => update({ [key]: value })}
+            project={{ overrides: form, onInherit: (key) => update({ [key]: undefined }) }}
+          />
+        </>
+      ) : (
+        <LoadError what="upload limits and correspondence language" onRetry={onRetrySettings} />
+      )}
       <SettingsCard
         title="Allowed Domains"
         description="Only websites from these domains can use the project's widget."

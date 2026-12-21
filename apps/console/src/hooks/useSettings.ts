@@ -11,8 +11,7 @@ const settingsKeys = {
 };
 
 // Saved whole by the server, so a save always sends the complete object.
-type WholeSettingsKeys =
-  'passwordPolicy' | 'language' | 'workflow' | 'priorities' | 'channels' | 'categories';
+type WholeSettingsKeys = 'passwordPolicy' | 'workflow' | 'priorities' | 'channels' | 'categories';
 
 /** PUT /settings body: the server merges nested objects, so nested fields may be partial. */
 export type SettingsUpdate = {

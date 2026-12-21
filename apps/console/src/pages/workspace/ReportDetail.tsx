@@ -406,12 +406,12 @@ export function ReportDetail() {
   const projectActive = portal?.projectActive ?? projectData?.isActive;
   const maxImageMb =
     portal?.maxImageMb ??
-    projectData?.settings?.screenshot?.maxImageUploadSizeMb ??
-    settingsData?.screenshot?.maxImageUploadSizeMb;
+    projectData?.settings?.uploadLimits?.maxImageUploadSizeMb ??
+    settingsData?.uploadLimits?.maxImageUploadSizeMb;
   const maxVideoMb =
     portal?.maxVideoMb ??
-    projectData?.settings?.screenshot?.maxVideoUploadSizeMb ??
-    settingsData?.screenshot?.maxVideoUploadSizeMb;
+    projectData?.settings?.uploadLimits?.maxVideoUploadSizeMb ??
+    settingsData?.uploadLimits?.maxVideoUploadSizeMb;
 
   const hasRecipient = Boolean(report.reporterId || report.claimableEmail || report.reporterEmail);
 

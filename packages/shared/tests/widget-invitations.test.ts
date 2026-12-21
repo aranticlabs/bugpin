@@ -5,7 +5,6 @@ import {
   mergePreferences,
   publicInvitations,
   recordInvitationAction,
-  resolveInvitations,
   type Invitation,
   type InvitationCategory,
   type InvitationPreferences,
@@ -34,25 +33,9 @@ const fresh: InvitationPreferences = { firstVisit: 0, pauses: [] };
 const choose = (days: number, prefs = fresh, request?: InvitationRequest) =>
   chooseInvitation(settings, categories, prefs, 'de', days * day, request);
 
-it('inherits independent invitations, priority and timing while allowing overrides and reverts', () => {
-  const local = { ...written, id: 'local' };
-  const override = { ...rating, enabled: false };
-  const global = { ...settings, invitations: [rating, { ...other, name: 'New' }, written] };
-  const resolved = resolveInvitations(global, {
-    order: ['local', 'obsolete', 'checkout'],
-    invitations: [override, local],
-    timing: { initialDays: 0 },
-  });
-  expect(resolved.invitations.map((p) => p.name)).toEqual([
-    local.name,
-    rating.name,
-    'New',
-    written.name,
-  ]);
-  expect(resolved.timing).toEqual({ ...DEFAULT_INVITATION_TIMING, initialDays: 0 });
-  expect(chooseInvitation(resolved, categories, fresh, 'fr', 0)?.invitation.id).toBe('other');
-  expect(resolveInvitations(global, { invitations: [] })).toEqual(global);
-  expect(publicInvitations({ ...settings, invitations: [override] }, categories)).toBeUndefined();
+it('omits empty and disabled invitations from public settings', () => {
+  const disabled = { ...rating, enabled: false };
+  expect(publicInvitations({ ...settings, invitations: [disabled] }, categories)).toBeUndefined();
   expect(publicInvitations({ ...settings, invitations: [] }, categories)).toBeUndefined();
 });
 

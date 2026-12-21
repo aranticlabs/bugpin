@@ -220,7 +220,7 @@ describe('projects routes', () => {
     expect(res.status).toBe(200);
   });
 
-  it('accepts a valid language settings block on PATCH', async () => {
+  it('accepts a correspondence language on PATCH', async () => {
     const app = createApp();
     const res = await app.request('http://localhost/projects/prj_1', {
       method: 'PATCH',
@@ -230,31 +230,16 @@ describe('projects routes', () => {
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        settings: { language: { mode: 'manual', defaultLanguage: 'de' } },
+        settings: { correspondenceLanguage: 'de' },
       }),
     });
     expect(res.status).toBe(200);
     expect(lastUpdateBody).toEqual({
-      settings: { language: { mode: 'manual', defaultLanguage: 'de' } },
+      settings: { correspondenceLanguage: 'de' },
     });
   });
 
-  it('accepts null language on PATCH to clear the project override', async () => {
-    const app = createApp();
-    const res = await app.request('http://localhost/projects/prj_1', {
-      method: 'PATCH',
-      headers: {
-        cookie: 'session=sess_1',
-        origin: 'http://localhost',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ settings: { language: null } }),
-    });
-    expect(res.status).toBe(200);
-    expect(lastUpdateBody).toEqual({ settings: { language: null } });
-  });
-
-  it('rejects an invalid language defaultLanguage on PATCH', async () => {
+  it('rejects an invalid correspondence language on PATCH', async () => {
     const app = createApp();
     const res = await app.request('http://localhost/projects/prj_1', {
       method: 'PATCH',
@@ -264,7 +249,7 @@ describe('projects routes', () => {
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        settings: { language: { mode: 'manual', defaultLanguage: 'xx' } },
+        settings: { correspondenceLanguage: 'xx' },
       }),
     });
     expect(res.status).toBe(400);
@@ -272,32 +257,12 @@ describe('projects routes', () => {
     expect(body.error).toBe('VALIDATION_ERROR');
   });
 
-  it('rejects an invalid language mode on PATCH', async () => {
-    const app = createApp();
-    const res = await app.request('http://localhost/projects/prj_1', {
-      method: 'PATCH',
-      headers: {
-        cookie: 'session=sess_1',
-        origin: 'http://localhost',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        settings: { language: { mode: 'invalid', defaultLanguage: 'en' } },
-      }),
-    });
-    expect(res.status).toBe(400);
-  });
-
   it('accepts null on PATCH for every clearable project override', async () => {
     const settings = {
-      widgetDialog: null,
-      widgetDialogContent: null,
-      widgetLauncherButton: null,
-      screenshot: null,
-      activityCapture: null,
-      consoleCapture: null,
-      networkCapture: null,
-      storageKeysCapture: null,
+      correspondenceLanguage: null,
+      uploadLimits: null,
+      defaultAssigneeUserId: null,
+      reporterPortal: null,
       security: null,
       reporterNotifications: null,
     };
@@ -315,9 +280,13 @@ describe('projects routes', () => {
     expect(lastUpdateBody).toEqual({ settings });
   });
 
-  it('rejects malformed project colors on PATCH', async () => {
+  it('rejects retired widget settings on PATCH', async () => {
     const app = createApp();
-    for (const color of ['', 'blue', '#123']) {
+    for (const settings of [
+      { widgetDialog: { lightButtonColor: '#123456' } },
+      { language: null },
+      { activityCapture: false },
+    ]) {
       const res = await app.request('http://localhost/projects/prj_1', {
         method: 'PATCH',
         headers: {
@@ -325,7 +294,7 @@ describe('projects routes', () => {
           origin: 'http://localhost',
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ settings: { widgetDialog: { lightButtonColor: color } } }),
+        body: JSON.stringify({ settings }),
       });
       expect(res.status).toBe(400);
     }

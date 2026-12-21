@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
+import { configureWidget } from '../fixtures/widget-profile';
 import { getDb } from '../../src/database/database';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { projectsRepo } from '../../src/database/repositories/projects.repo';
@@ -104,6 +105,35 @@ it('prefers the owner mailbox and locale over claimable and contact values', asy
   expect(context.options.locale).toBe('fr');
   expect(context.options.loginToken).toBeUndefined();
   expect(context.options.reportPortalUrl).toBe(`${portalOrigin}/reporter-portal/reports/report`);
+});
+
+it('uses saved preference, submission, project, instance and English in order', async () => {
+  configureWidget((config) => {
+    config.language = { mode: 'manual', defaultLanguage: 'ja' };
+  });
+  await settingsRepo.updateAll({ correspondenceLanguage: 'it' });
+  settingsCacheService.invalidate();
+  projectsRepo.mutateSettings('project', (settings) => ({
+    ...settings,
+    correspondenceLanguage: 'es',
+  }));
+  const recipient = reportersRepo.resolve('bob@example.com', 'Bob', new Date().toISOString());
+  expect((await prepare()).options.locale).toBe('de');
+  getDb().run("UPDATE reports SET reporter_id = ? WHERE id = 'report'", [recipient.id]);
+  getDb().run("UPDATE reporters SET locale = 'fr' WHERE id = ?", [recipient.id]);
+  expect((await prepare()).options.locale).toBe('fr');
+  getDb().run("UPDATE reporters SET locale = 'unsupported' WHERE id = ?", [recipient.id]);
+  expect((await prepare()).options.locale).toBe('de');
+  getDb().run("UPDATE reports SET reporter_locale = 'unsupported' WHERE id = 'report'");
+  expect((await prepare()).options.locale).toBe('es');
+  projectsRepo.mutateSettings('project', (settings) => ({
+    ...settings,
+    correspondenceLanguage: null,
+  }));
+  expect((await prepare()).options.locale).toBe('it');
+  await settingsRepo.set('correspondence_language', 'unsupported');
+  settingsCacheService.invalidate();
+  expect((await prepare()).options.locale).toBe('en');
 });
 
 it('suppresses all update categories, including confirmation and message, while requested login still sends', async () => {
@@ -402,7 +432,7 @@ it('chains one-click unsubscribe to a suppressed update and continued login deli
 });
 
 for (const source of ['confirmation', 'invitation'] as const) {
-  it(`resends an expired ${source} in the page locale without an account, then honors the account locale`, async () => {
+  it(`resends an expired ${source} in the submission locale without an account, then honors the account locale`, async () => {
     const token = Result.unwrap(
       reporterAuthService.mintLoginToken('bob@example.com', source, 'report')
     );
@@ -412,7 +442,7 @@ for (const source of ['confirmation', 'invitation'] as const) {
     );
     await reporterAuthService.resend(token.secret, 'ja');
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(sent[0].subject).toBe(reporterCopy.ja.login);
+    expect(sent[0].subject).toBe(reporterCopy.de.login);
     await reporterAuthService.resend(token.secret);
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(sent[1].subject).toBe(reporterCopy.de.login);

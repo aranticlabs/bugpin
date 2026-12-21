@@ -1,5 +1,7 @@
 import { expect, it } from 'bun:test';
-import { defaultCategorySettings } from '@shared/categories';
+import { defaultWidgetProfileConfig } from '@shared/widget-profiles';
+import { widgetProfilesRepo } from '../src/database/repositories/widget-profiles.repo';
+import { configureWidget } from './fixtures/widget-profile';
 import { getDb } from '../src/database/database';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
@@ -15,9 +17,14 @@ it('counts a retried invitation once through team review and promotion', async (
   try {
     getDb().exec(`INSERT INTO users (id, email, password_hash, name, role) VALUES
       ('editor','editor@example.com','hash','Editor','editor')`);
-    const categories = defaultCategorySettings();
-    categories.categories.find((category) => category.id === 'rating')!.public = true;
-    const project = await projectsRepo.create({ name: 'Checkout', settings: { categories } });
+    configureWidget((config) => {
+      config.feedback.enabled = true;
+      config.feedback.forms = {
+        categoryIds: ['feedback', 'rating'],
+        defaultCategoryId: 'feedback',
+      };
+    });
+    const project = await projectsRepo.create({ name: 'Checkout' });
     const projectId = project.id;
     const payload = {
       categoryId: 'rating',
@@ -85,14 +92,17 @@ it('counts a retried invitation once through team review and promotion', async (
 it('reports collection status for the selected project before its first submission', async () => {
   const close = await openPortalDatabase();
   try {
-    const categories = defaultCategorySettings();
-    const rating = categories.categories[3];
-    rating.public = true;
-    rating.destination = 'reports';
-    categories.categories[2].public = true;
-    categories.categories[2].archived = true;
-    const project = await projectsRepo.create({ name: 'Reviews', settings: { categories } });
-    const other = await projectsRepo.create({ name: 'Default', settings: {} });
+    configureWidget(({ feedback }) => {
+      feedback.enabled = true;
+      feedback.forms = { categoryIds: ['rating'], defaultCategoryId: 'rating' };
+    });
+    const project = await projectsRepo.create({ name: 'Reviews' });
+    const other = await projectsRepo.create({ name: 'Reports only' });
+    const reports = widgetProfilesRepo.create({
+      name: 'Reports only',
+      config: defaultWidgetProfileConfig(),
+    });
+    widgetProfilesRepo.assign(other.id, reports.id);
     const empty = async (projectId: string) =>
       Result.unwrap(
         await feedbackDashboardService.submissions({
@@ -103,12 +113,11 @@ it('reports collection status for the selected project before its first submissi
       );
     expect((await empty(project.id)).collection).toEqual({
       hasProjects: true,
+      feedbackProjectId: project.id,
       ratingsProjectId: project.id,
-      routedToReports: true,
     });
     expect((await empty(other.id)).collection).toEqual({
       hasProjects: true,
-      routedToReports: false,
     });
     const summary = Result.unwrap(
       await feedbackDashboardService.overview({ timeZone: 'UTC', range: 30, projectId: project.id })

@@ -50,7 +50,6 @@ export interface FeedbackCollection {
   hasProjects: boolean;
   feedbackProjectId?: string;
   ratingsProjectId?: string;
-  routedToReports: boolean;
 }
 
 export interface FeedbackPage {

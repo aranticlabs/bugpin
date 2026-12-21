@@ -1,3 +1,5 @@
+import { resolveCorrespondenceLanguage } from '@shared/widget-profiles';
+import { projectsRepo } from '../database/repositories/projects.repo.js';
 import type { ReportOwnerChangedEvent } from '@shared/types';
 import { reporterAuthTokensRepo } from '../database/repositories/reporter-auth-tokens.repo.js';
 import { reporterSessionsRepo } from '../database/repositories/reporter-sessions.repo.js';
@@ -60,7 +62,7 @@ export const reporterAuthService = {
     return Result.ok({ email, secret, expiresAt });
   },
 
-  async requestLogin(email: string, locale: LocaleCode = 'en'): Promise<Result<void>> {
+  async requestLogin(email: string, locale?: LocaleCode): Promise<Result<void>> {
     try {
       const settings = await settingsCacheService.getAll();
       if (
@@ -83,7 +85,7 @@ export const reporterAuthService = {
     return Result.ok(undefined);
   },
 
-  async sendLoginLink(email: string, locale: LocaleCode = 'en'): Promise<Result<void>> {
+  async sendLoginLink(email: string, locale?: LocaleCode): Promise<Result<void>> {
     try {
       const settings = await settingsCacheService.getAll();
       const baseUrl = securePortalBaseUrl(settings);
@@ -95,7 +97,11 @@ export const reporterAuthService = {
       const sent = await emailService.sendReporterLoginEmail(minted.value.email, {
         loginUrl: loginUrl.href,
         loginToken: minted.value,
-        locale: normalizeLocale(reportersRepo.findByEmail(minted.value.email)?.locale) ?? locale,
+        locale: resolveCorrespondenceLanguage({
+          reporter: normalizeLocale(reportersRepo.findByEmail(minted.value.email)?.locale),
+          submission: locale,
+          global: settings.correspondenceLanguage,
+        }),
       });
       if (sent.success) return Result.ok(undefined);
     } catch {
@@ -141,9 +147,16 @@ export const reporterAuthService = {
     if (target.success && target.value) {
       const token = reporterAuthTokensRepo.findByHash(hashToken(secret));
       const report = token?.reportId ? await reportsRepo.findById(token.reportId) : null;
+      if (!report) return this.requestLogin(target.value, locale);
+      const project = await projectsRepo.findById(report.projectId);
+      const settings = await settingsCacheService.getAll();
       await this.requestLogin(
         target.value,
-        locale ?? normalizeLocale(report?.reporterLocale) ?? 'en'
+        resolveCorrespondenceLanguage({
+          submission: normalizeLocale(report.reporterLocale),
+          project: project?.settings.correspondenceLanguage,
+          global: settings.correspondenceLanguage,
+        })
       );
     }
     return Result.ok(undefined);

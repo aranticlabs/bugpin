@@ -1,6 +1,7 @@
 import { dataUrlToBlob, getExtensionFromDataUrl } from '../lib/data-url.js';
 import {
   PAGE_MARK_LIMITS,
+  withoutPageContext,
   type SubmittedCanvasAnnotation,
   type SubmittedPageMarkGroup,
   type SubmittedReportAnnotations,
@@ -121,7 +122,27 @@ export function buildReportAnnotations(
   return annotations;
 }
 
+export function privateMedia<T extends MediaItem>(items: T[]): T[] {
+  return items.map((item) => {
+    const copy = { ...item };
+    delete copy.imagePixelRatio;
+    if (item.pageMarks) copy.pageMarks = withoutPageContext(item.pageMarks);
+    return copy;
+  });
+}
+
+export function sanitizeSubmission<T extends SubmitFormDataInput>(input: T, force = false): T {
+  if (
+    !force &&
+    input.expectedDestination !== 'feedback' &&
+    (!input.categoryId || input.expectedDestination === 'reports')
+  )
+    return input;
+  return { ...input, metadata: undefined, media: input.media && privateMedia(input.media) };
+}
+
 export function buildSubmitFormData(input: SubmitFormDataInput): BuiltSubmitFormData {
+  input = sanitizeSubmission(input);
   const formData = new FormData();
   const media = input.media ?? [];
   const filenames = media.map((item, index) => {

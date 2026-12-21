@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { buildSubmitFormData } from '../../apps/widget/src/api/submit-form';
 import { Hono } from '../../apps/core/node_modules/hono';
+import { categoriesRepo } from '../../apps/core/src/database/repositories/categories.repo';
+import { widgetProfilesRepo } from '../../apps/core/src/database/repositories/widget-profiles.repo';
+import { testWidgetProfile } from '../../apps/core/tests/fixtures/widget-profile';
+import { buildSubmitFormData } from '../../apps/widget/src/api/submit-form';
 import { settingsCacheService } from '../../apps/core/src/services/settings-cache.service';
 import { widgetRoutes } from '../../apps/core/src/routes/widget/submit';
 import { projectsRepo } from '../../apps/core/src/database/repositories/projects.repo';
@@ -29,9 +32,6 @@ const baseProject: Project = {
       allowedOrigins: [],
     },
     branding: {},
-    widgetLauncherButton: {},
-    widgetDialog: {},
-    screenshot: {},
   },
   reportsCount: 0,
   isActive: true,
@@ -65,66 +65,11 @@ const baseSettings: Partial<AppSettings> = {
     ...DEFAULT_BRANDING,
     primaryColor: '#000000',
   },
-  widgetLauncherButton: {
-    theme: 'auto',
-    position: 'bottom-right',
-    buttonText: { en: 'Report Bug' },
-    buttonShape: 'round',
-    buttonIcon: 'bug',
-    buttonIconSize: 20,
-    buttonIconStroke: 2,
-    buttonOffsetX: 0,
-    buttonOffsetY: 0,
-    buttonSizeUnit: 'px',
-    enableHoverScaleEffect: true,
-    enableQuickActions: false,
-    tooltipEnabled: true,
-    tooltipText: { en: 'Report a bug' },
-    lightButtonColor: '#000000',
-    lightTextColor: '#ffffff',
-    lightButtonHoverColor: '#333333',
-    lightTextHoverColor: '#ffffff',
-    darkButtonColor: '#ffffff',
-    darkTextColor: '#000000',
-    darkButtonHoverColor: '#cccccc',
-    darkTextHoverColor: '#000000',
-  },
-  widgetDialog: {
-    lightButtonColor: '#000000',
-    lightTextColor: '#ffffff',
-    lightButtonHoverColor: '#333333',
-    lightTextHoverColor: '#ffffff',
-    darkButtonColor: '#ffffff',
-    darkTextColor: '#000000',
-    darkButtonHoverColor: '#cccccc',
-    darkTextHoverColor: '#000000',
-  },
-  widgetDialogContent: {
-    title: null,
-    titlePlaceholder: null,
-    descriptionPlaceholder: null,
-    submitButtonText: null,
-    showPriority: true,
-  },
-  screenshot: {
-    useScreenCaptureAPI: false,
-    maxScreenshotSize: 10,
-    maxImageUploadSizeMb: 10,
-    maxVideoUploadSizeMb: 50,
-    maxVideoUploadMbPerDay: 2048,
-    enableScreenRecording: false,
-    enableLiveAnnotation: true,
-    liveAnnotationSelectorAttributes: ['data-testid', 'data-cy', 'data-test', 'data-qa'],
-    allowRecordingMicrophone: false,
-    maxRecordingDurationSeconds: 180,
-    recordingQuality: 'standard',
-  },
-  language: {
-    mode: 'auto',
-    defaultLanguage: 'en',
-  },
 };
 
+let profile = testWidgetProfile();
+const originalFindDefault = widgetProfilesRepo.findDefault;
+const originalCategoriesRepo = { ...categoriesRepo };
 const originalProjectsRepo = { ...projectsRepo };
 const originalSettingsRepo = { ...settingsRepo };
 const originalReportsService = { ...reportsService };
@@ -139,12 +84,17 @@ let warningMessages: string[] = [];
 
 beforeEach(() => {
   projectResult = baseProject;
+  profile = testWidgetProfile();
+  widgetProfilesRepo.findDefault = () => profile;
   observedWidgetVersions = [];
   warningMessages = [];
 
   // Invalidate settings cache so mocked settingsRepo.getAll takes effect
   settingsCacheService.invalidate();
 
+  categoriesRepo.lockedDestination = () => undefined;
+  categoriesRepo.lockedPreset = () => undefined;
+  categoriesRepo.presetConstraints = () => [];
   projectsRepo.findByApiKey = async () => projectResult;
   settingsRepo.getAll = async () => baseSettings as AppSettings;
   reportsService.create = async () => Result.ok(baseReport);
@@ -163,7 +113,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Object.assign(categoriesRepo, originalCategoriesRepo);
   Object.assign(projectsRepo, originalProjectsRepo);
+  widgetProfilesRepo.findDefault = originalFindDefault;
   Object.assign(settingsRepo, originalSettingsRepo);
   Object.assign(reportsService, originalReportsService);
   Object.assign(settingsService, originalSettingsService);
@@ -232,7 +184,7 @@ describe('widget submit request body limit', () => {
       ...baseProject,
       settings: {
         ...baseProject.settings,
-        screenshot: { maxVideoUploadSizeMb: 100, maxScreenshotSize: 50, maxImageUploadSizeMb: 50 },
+        uploadLimits: { maxVideoUploadSizeMb: 100, maxImageUploadSizeMb: 50 },
       },
     };
   });
@@ -636,10 +588,7 @@ describe('widget routes', () => {
     it.each([2000.4, 61234.7])(
       'accepts the widget-built payload for a recovered duration of %s ms',
       async (durationMs) => {
-        projectResult = {
-          ...baseProject,
-          settings: { screenshot: { enableScreenRecording: true } },
-        };
+        profile.config.reports.capture.enableScreenRecording = true;
         let submittedFiles: Parameters<typeof reportsService.create>[0]['files'];
         reportsService.create = async (input) => {
           submittedFiles = input.files;
@@ -672,7 +621,7 @@ describe('widget routes', () => {
     );
 
     it('matches attachment metadata by filename and keeps quality only for recordings', async () => {
-      projectResult = { ...baseProject, settings: { screenshot: { enableScreenRecording: true } } };
+      profile.config.reports.capture.enableScreenRecording = true;
       let submittedFiles: Parameters<typeof reportsService.create>[0]['files'];
       reportsService.create = async (input) => {
         submittedFiles = input.files;
@@ -808,13 +757,7 @@ describe('widget routes', () => {
     });
 
     it('marks only files from the recording field for remuxing', async () => {
-      projectResult = {
-        ...baseProject,
-        settings: {
-          ...baseProject.settings,
-          screenshot: { enableScreenRecording: true },
-        },
-      };
+      profile.config.reports.capture.enableScreenRecording = true;
       let submittedFiles: Array<{ filename: string; isRecording?: boolean }> = [];
       reportsService.create = async (input) => {
         submittedFiles =
@@ -871,7 +814,7 @@ describe('widget routes', () => {
         ...baseProject,
         settings: {
           ...baseProject.settings,
-          screenshot: { maxVideoUploadMbPerDay: 1 },
+          uploadLimits: { maxVideoUploadMbPerDay: 1 },
         },
       };
       filesRepo.getVideoSizeByProjectSince = () => 1024 * 1024;
@@ -897,7 +840,7 @@ describe('widget routes', () => {
         ...baseProject,
         settings: {
           ...baseProject.settings,
-          screenshot: { maxVideoUploadMbPerDay: 0 },
+          uploadLimits: { maxVideoUploadMbPerDay: 0 },
         },
       };
       let quotaChecked = false;
@@ -921,7 +864,7 @@ describe('widget routes', () => {
         ...baseProject,
         settings: {
           ...baseProject.settings,
-          screenshot: { maxVideoUploadMbPerDay: 1 },
+          uploadLimits: { maxVideoUploadMbPerDay: 1 },
         },
       };
       filesRepo.getVideoSizeByProjectSince = () => 0;
@@ -964,7 +907,7 @@ describe('widget routes', () => {
         ...baseProject,
         settings: {
           ...baseProject.settings,
-          screenshot: { maxVideoUploadMbPerDay: 1 },
+          uploadLimits: { maxVideoUploadMbPerDay: 1 },
         },
       };
       filesRepo.getVideoSizeByProjectSince = () => 512 * 1024;
@@ -983,11 +926,11 @@ describe('widget routes', () => {
         ...baseProject,
         settings: {
           ...baseProject.settings,
-          screenshot: { maxVideoUploadMbPerDay: 1 },
+          uploadLimits: { maxVideoUploadMbPerDay: 1 },
         },
       };
       filesRepo.getVideoSizeByProjectSince = () => 0;
-      settingsService.getAll = async () => {
+      reportsService.create = async () => {
         throw new Error('database unavailable');
       };
 
@@ -998,7 +941,7 @@ describe('widget routes', () => {
       });
       expect(first.status).toBe(500);
 
-      settingsService.getAll = async () => Result.ok(baseSettings as AppSettings);
+      reportsService.create = async () => Result.ok(baseReport);
       const second = await createApp().request('http://localhost/widget/submit', {
         method: 'POST',
         headers: { 'x-api-key': 'test_api_key_123' },
@@ -1008,98 +951,9 @@ describe('widget routes', () => {
       expect(second.status).toBe(201);
     });
 
-    it('removes user activity when EU Privacy Mode disables capture', async () => {
-      settingsRepo.getAll = async () =>
-        ({
-          ...baseSettings,
-          privacy: {
-            euPrivacyMode: true,
-          },
-        }) as AppSettings;
-      settingsCacheService.invalidate();
-
-      let capturedMetadata: Report['metadata'] | undefined;
-      reportsService.create = async (input) => {
-        capturedMetadata = input.metadata;
-        return Result.ok(baseReport);
-      };
-
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/submit', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': 'test_api_key_123',
-        },
-        body: JSON.stringify({
-          ...validSubmitBody,
-          metadata: {
-            ...validSubmitBody.metadata,
-            userActivity: [
-              {
-                type: 'button',
-                text: 'Save',
-                timestamp: new Date().toISOString(),
-              },
-            ],
-          },
-        }),
-      });
-
-      expect(res.status).toBe(201);
-      expect(capturedMetadata?.userActivity).toBeUndefined();
-    });
-
-    it('keeps activity when EU Privacy Mode is off', async () => {
-      settingsRepo.getAll = async () =>
-        ({
-          ...baseSettings,
-          privacy: {
-            euPrivacyMode: false,
-          },
-        }) as AppSettings;
-      settingsCacheService.invalidate();
-
-      let capturedMetadata: Report['metadata'] | undefined;
-      reportsService.create = async (input) => {
-        capturedMetadata = input.metadata;
-        return Result.ok(baseReport);
-      };
-
-      const activity = {
-        type: 'button' as const,
-        text: 'Save',
-        timestamp: new Date().toISOString(),
-      };
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/submit', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': 'test_api_key_123',
-        },
-        body: JSON.stringify({
-          ...validSubmitBody,
-          metadata: {
-            ...validSubmitBody.metadata,
-            userActivity: [activity],
-          },
-        }),
-      });
-
-      expect(res.status).toBe(201);
-      expect(capturedMetadata?.userActivity).toEqual([activity]);
-    });
-
     describe('reporter locale capture', () => {
       it('persists the normalized claimed locale for an auto-mode project', async () => {
-        projectResult = {
-          ...baseProject,
-          settings: {
-            ...baseProject.settings,
-            language: { mode: 'auto', defaultLanguage: 'en' },
-          },
-        };
+        profile.config.language = { mode: 'auto', defaultLanguage: 'en' };
 
         let capturedLocale: string | undefined;
         reportsService.create = async (input) => {
@@ -1122,13 +976,7 @@ describe('widget routes', () => {
       });
 
       it('overwrites the claimed locale with the project default in manual mode', async () => {
-        projectResult = {
-          ...baseProject,
-          settings: {
-            ...baseProject.settings,
-            language: { mode: 'manual', defaultLanguage: 'de' },
-          },
-        };
+        profile.config.language = { mode: 'manual', defaultLanguage: 'de' };
 
         let capturedLocale: string | undefined;
         reportsService.create = async (input) => {
@@ -1151,13 +999,7 @@ describe('widget routes', () => {
       });
 
       it('falls back to project default when claimed locale is unsupported in auto mode', async () => {
-        projectResult = {
-          ...baseProject,
-          settings: {
-            ...baseProject.settings,
-            language: { mode: 'auto', defaultLanguage: 'es' },
-          },
-        };
+        profile.config.language = { mode: 'auto', defaultLanguage: 'es' };
 
         let capturedLocale: string | undefined;
         reportsService.create = async (input) => {
@@ -1179,7 +1021,7 @@ describe('widget routes', () => {
         expect(capturedLocale).toBe('es');
       });
 
-      it('falls back to en when no language block exists and no claimed locale', async () => {
+      it('falls back to en when the default profile receives no claimed locale', async () => {
         projectResult = {
           ...baseProject,
           settings: { ...baseProject.settings },
@@ -1203,34 +1045,6 @@ describe('widget routes', () => {
 
         expect(res.status).toBe(201);
         expect(capturedLocale).toBe('en');
-      });
-
-      it('uses the global language when the project has no override', async () => {
-        projectResult = { ...baseProject, settings: {} };
-        settingsRepo.getAll = async () =>
-          ({
-            ...baseSettings,
-            language: { mode: 'manual', defaultLanguage: 'de' },
-          }) as AppSettings;
-
-        let capturedLocale: string | undefined;
-        reportsService.create = async (input) => {
-          capturedLocale = input.reporterLocale;
-          return Result.ok(baseReport);
-        };
-
-        const app = createApp();
-        const res = await app.request('http://localhost/widget/submit', {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'x-api-key': 'test_api_key_123',
-          },
-          body: JSON.stringify({ ...validSubmitBody, locale: 'fr' }),
-        });
-
-        expect(res.status).toBe(201);
-        expect(capturedLocale).toBe('de');
       });
     });
   });
@@ -1400,222 +1214,42 @@ describe('widget routes', () => {
       expect(body.config.maxRecordingDurationSeconds).toBe(180);
     });
 
-    it('keeps Quick Actions off when older settings omit the flag', async () => {
-      const launcher = { ...baseSettings.widgetLauncherButton };
-      delete launcher.enableQuickActions;
-      settingsRepo.getAll = async () =>
-        ({ ...baseSettings, widgetLauncherButton: launcher }) as AppSettings;
-
+    it('projects a single active purpose into the flat v2 response', async () => {
+      const { reports } = profile.config;
+      Object.assign(reports.capture, {
+        enableScreenRecording: true,
+        allowRecordingMicrophone: true,
+        maxRecordingDurationSeconds: 90,
+      });
+      Object.assign(reports.launcher, {
+        position: 'bottom-left',
+        theme: 'dark',
+        buttonIcon: null,
+        buttonText: { en: 'Custom Text' },
+        tooltipText: null,
+        absentTexts: ['tooltipText'],
+      });
+      reports.dialogContent.showPriority = false;
+      reports.dialogContent.title = { en: 'Report', de: 'Melden' };
+      profile.config.language = { mode: 'manual', defaultLanguage: 'de' };
       const res = await createApp().request('http://localhost/widget/config/test_api_key_123');
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ config: { enableQuickActions: false } });
-    });
-
-    it('resolves project screen recording settings over global settings', async () => {
-      projectResult = {
-        ...baseProject,
-        settings: {
-          ...baseProject.settings,
-          screenshot: {
-            enableScreenRecording: true,
-            allowRecordingMicrophone: true,
-            maxRecordingDurationSeconds: 90,
-          },
-        },
-      };
-
-      const res = await createApp().request('http://localhost/widget/config/test_api_key_123');
-      const body = (await res.json()) as {
+      expect(await res.json()).toMatchObject({
         config: {
-          features: { screenRecording: boolean; recordingMicrophone: boolean };
-          maxRecordingDurationSeconds: number;
-        };
-      };
-
-      expect(res.status).toBe(200);
-      expect(body.config.features.screenRecording).toBe(true);
-      expect(body.config.features.recordingMicrophone).toBe(true);
-      expect(body.config.maxRecordingDurationSeconds).toBe(90);
-    });
-
-    it('returns project-specific settings when available', async () => {
-      projectResult = {
-        ...baseProject,
-        settings: {
-          ...baseProject.settings,
-          widgetLauncherButton: {
-            theme: 'dark',
-            position: 'bottom-left',
-            buttonText: { en: 'Custom Text' },
-          },
+          features: { screenRecording: true, recordingMicrophone: true },
+          maxRecordingDurationSeconds: 90,
+          buttonIcon: null,
+          buttonText: { global: { en: 'Custom Text' } },
+          tooltipText: { project: null },
+          position: 'bottom-left',
+          theme: 'dark',
+          dialogTitle: { global: { en: 'Report', de: 'Melden' }, builtin: null },
+          dialogShowPriority: false,
+          language: profile.config.language,
+          categories: [{ id: 'bug-report', public: true }],
+          profile: { reports: { launcher: { buttonIcon: null, position: 'bottom-left' } } },
         },
-      };
-
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/config/test_api_key_123');
-
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        config: { theme: string; position: string; buttonText: { project: unknown } };
-      };
-      expect(body.config.theme).toBe('dark');
-      expect(body.config.position).toBe('bottom-left');
-      expect(body.config.buttonText.project).toEqual({ en: 'Custom Text' });
-    });
-
-    it('preserves explicit null for nullable fields in project settings', async () => {
-      projectResult = {
-        ...baseProject,
-        settings: {
-          ...baseProject.settings,
-          widgetLauncherButton: {
-            buttonIcon: null,
-            buttonText: null,
-            tooltipText: null,
-          },
-        },
-      };
-
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/config/test_api_key_123');
-
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        config: {
-          buttonIcon: unknown;
-          buttonText: { project: unknown };
-          tooltipText: { project: unknown };
-        };
-      };
-      expect(body.config.buttonIcon).toBeNull();
-      expect(body.config.buttonText.project).toBeNull();
-      expect(body.config.tooltipText.project).toBeNull();
-    });
-
-    it('falls back to global settings when project settings not set', async () => {
-      projectResult = {
-        ...baseProject,
-        settings: {},
-      };
-      settingsRepo.getAll = async () =>
-        ({
-          ...baseSettings,
-          screenshot: {
-            ...baseSettings.screenshot,
-            enableScreenRecording: true,
-            allowRecordingMicrophone: true,
-            maxRecordingDurationSeconds: 240,
-          },
-        }) as AppSettings;
-
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/config/test_api_key_123');
-
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        config: {
-          theme: string;
-          position: string;
-          features: { screenRecording: boolean; recordingMicrophone: boolean };
-          maxRecordingDurationSeconds: number;
-        };
-      };
-      expect(body.config.theme).toBe('auto');
-      expect(body.config.position).toBe('bottom-right');
-      expect(body.config.features.screenRecording).toBe(true);
-      expect(body.config.features.recordingMicrophone).toBe(true);
-      expect(body.config.maxRecordingDurationSeconds).toBe(240);
-    });
-
-    it('sends dialog texts as bundles and lets the project hide the priority field', async () => {
-      projectResult = {
-        ...baseProject,
-        settings: {
-          widgetDialogContent: { title: { en: 'Send Feedback' }, showPriority: false },
-        },
-      };
-      settingsRepo.getAll = async () =>
-        ({
-          ...baseSettings,
-          widgetDialogContent: {
-            title: { en: 'Global Title' },
-            titlePlaceholder: null,
-            descriptionPlaceholder: { en: 'What happened?' },
-            submitButtonText: null,
-            showPriority: true,
-          },
-        }) as AppSettings;
-
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/config/test_api_key_123');
-
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        config: {
-          dialogTitle: unknown;
-          dialogDescriptionPlaceholder: unknown;
-          dialogShowPriority: boolean;
-        };
-      };
-      expect(body.config.dialogTitle).toEqual({
-        project: { en: 'Send Feedback' },
-        global: { en: 'Global Title' },
-        builtin: null,
       });
-      expect(body.config.dialogDescriptionPlaceholder).toEqual({
-        global: { en: 'What happened?' },
-        builtin: null,
-      });
-      expect(body.config.dialogShowPriority).toBe(false);
-    });
-
-    it('exposes the global language block when project has no override', async () => {
-      projectResult = { ...baseProject, settings: {} };
-      settingsRepo.getAll = async () =>
-        ({
-          ...baseSettings,
-          language: { mode: 'manual', defaultLanguage: 'de' },
-        }) as AppSettings;
-
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/config/test_api_key_123');
-
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as { config: { language: unknown } };
-      expect(body.config.language).toEqual({ mode: 'manual', defaultLanguage: 'de' });
-    });
-
-    it('treats a cleared (null) project language as no override', async () => {
-      projectResult = { ...baseProject, settings: { language: null } };
-      settingsRepo.getAll = async () =>
-        ({
-          ...baseSettings,
-          language: { mode: 'auto', defaultLanguage: 'fr' },
-        }) as AppSettings;
-
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/config/test_api_key_123');
-
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as { config: { language: unknown } };
-      expect(body.config.language).toEqual({ mode: 'auto', defaultLanguage: 'fr' });
-    });
-
-    it('exposes configured language block when project has one', async () => {
-      projectResult = {
-        ...baseProject,
-        settings: {
-          ...baseProject.settings,
-          language: { mode: 'manual', defaultLanguage: 'de' },
-        },
-      };
-
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/config/test_api_key_123');
-
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as { config: { language: unknown } };
-      expect(body.config.language).toEqual({ mode: 'manual', defaultLanguage: 'de' });
     });
   });
 });

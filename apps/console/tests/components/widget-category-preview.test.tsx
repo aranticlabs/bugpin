@@ -2,22 +2,24 @@ import { expect, it } from 'vitest';
 import { defaultCategorySettings, localizeCategory } from '@shared/categories';
 import { categoryFormText } from '@shared/category-form-text';
 import { renderWithQueryAndRouter, screen, userEvent } from '../utils';
-import {
-  WidgetDialogPreview,
-  DEFAULT_WIDGET_COLORS,
-} from '../../src/components/WidgetDialogSettingsForm';
+import { WidgetDialogPreview } from '../../src/components/WidgetDialogSettingsForm';
 
-it('previews the localized public choices and the selected rating fields', async () => {
+import { resolveDialogContentPreview } from '../../src/components/WidgetDialogContentForm';
+import { defaultWidgetProfileConfig } from '@shared/widget-profiles';
+it('previews the localized widget choices and the selected rating fields', async () => {
   const user = userEvent.setup();
   const settings = defaultCategorySettings();
   const rating = settings.categories.find((c) => c.preset === 'rating')!;
-  rating.public = true;
-  settings.defaultCategoryId = rating.id;
+
   renderWithQueryAndRouter(
     <WidgetDialogPreview
-      colors={DEFAULT_WIDGET_COLORS}
+      colors={defaultWidgetProfileConfig().reports.dialogColors}
       mode="dark"
-      categories={settings}
+      content={resolveDialogContentPreview(
+        defaultWidgetProfileConfig().reports.dialogContent,
+        'de'
+      )}
+      forms={[rating, settings.categories[0]]}
       locale="de"
     />
   );

@@ -86,3 +86,11 @@ it('keeps enabled diagnostics and accepts legacy reports without a category', ()
     value: { title: data.title, metadata },
   });
 });
+
+it('strips technical context from custom Feedback even with diagnostics enabled', () => {
+  const category = { ...bug, preset: 'custom' as const, destination: 'feedback' as const };
+  const result = normalizeCategorySubmission(category, { title: 'Feedback', metadata }, false);
+  if (!result.success) throw new Error(result.error);
+  expect(result.value.originalDestination).toBe('feedback');
+  expect(Object.keys(result.value.metadata)).toEqual(['timestamp']);
+});

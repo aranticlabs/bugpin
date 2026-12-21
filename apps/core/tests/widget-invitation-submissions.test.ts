@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
-import { defaultCategorySettings } from '@shared/categories';
+import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { DEFAULT_INVITATION_TIMING, type Invitation } from '@shared/widget-invitations';
+import { configureWidget } from './fixtures/widget-profile';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { widgetRoutes } from '../src/routes/widget/submit';
-import { widgetInvitationsService } from '../src/services/widget-invitations.service';
 import { openPortalDatabase } from './portal/helpers';
 
 const invitation: Invitation = {
@@ -22,12 +21,14 @@ const response = { ...original, categoryId: 'rating', rating: 5, expectedDestina
 let close: () => void;
 let apiKey: string;
 let projectId: string;
-const categories = defaultCategorySettings();
-categories.categories = categories.categories.map((c) => ({ ...c, public: true }));
-
 beforeEach(async () => {
   close = await openPortalDatabase();
-  const project = await projectsRepo.create({ name: 'Shop', settings: { categories } });
+  configureWidget((config) => {
+    config.feedback.enabled = true;
+    config.feedback.forms = { categoryIds: ['feedback', 'rating'], defaultCategoryId: 'feedback' };
+    config.reports.forms.categoryIds.push('feature-request');
+  });
+  const project = await projectsRepo.create({ name: 'Shop' });
   apiKey = project.apiKey;
   projectId = project.id;
 });
@@ -46,36 +47,32 @@ function submit(body: unknown) {
   });
 }
 
-it('skips loading invitation settings when the project only offers the default bug form', async () => {
-  projectsRepo.mutateSettings(projectId, (settings) => ({
-    ...settings,
-    categories: defaultCategorySettings(),
-  }));
-  const read = spyOn(widgetInvitationsService, 'global');
-  try {
-    const defaults = await config();
-    expect(defaults).not.toHaveProperty('invitationSettings');
-    expect(defaults).not.toHaveProperty('projectId');
-    expect(read).not.toHaveBeenCalled();
-  } finally {
-    read.mockRestore();
-  }
+it('omits saved invitations when the feedback purpose is disabled', async () => {
+  configureWidget(({ feedback }) => {
+    feedback.enabled = false;
+    feedback.invitations.invitations = [invitation];
+  });
+  const defaults = await config();
+  expect(defaults).not.toHaveProperty('invitationSettings');
+  expect(defaults).not.toHaveProperty('projectId');
+  expect(JSON.stringify(defaults)).not.toContain(invitation.question.en);
 });
 
 it('omits empty settings, limits public invitation data and retains historical details on queue delivery', async () => {
   expect(await config()).not.toHaveProperty('invitationSettings');
   const settings = { invitations: [invitation], timing: DEFAULT_INVITATION_TIMING };
-  expect((await widgetInvitationsService.save(settings)).success).toBe(true);
+  configureWidget(({ feedback }) => {
+    feedback.invitations = settings;
+  });
   const offered = await config();
   expect(offered).toMatchObject({
     projectId,
     invitationSettings: { invitations: [{ id: invitation.id, maybeLater: true, neverAsk: true }] },
   });
   expect(JSON.stringify(offered)).not.toContain(invitation.name);
-  await widgetInvitationsService.save(
-    { invitations: [{ ...invitation, enabled: false }] },
-    projectId
-  );
+  configureWidget(({ feedback }) => {
+    feedback.invitations.invitations[0]!.enabled = false;
+  });
   expect(await config()).not.toHaveProperty('invitationSettings');
   const payload = { ...response, submissionId: 'delivery-1' };
   const delivery = await submit(payload);
@@ -87,9 +84,8 @@ it('omits empty settings, limits public invitation data and retains historical d
     categoryId: 'rating',
   });
   expect(await (await submit(payload)).json()).toMatchObject({ reportId: result.reportId });
-  await widgetInvitationsService.save({
-    ...settings,
-    invitations: [{ ...invitation, question: { en: 'New question' } }],
+  configureWidget(({ feedback }) => {
+    feedback.invitations.invitations = [{ ...invitation, question: { en: 'New question' } }];
   });
   expect(
     (await submit({ ...original, categoryId: 'feedback', description: 'Nice checkout' })).status
@@ -107,10 +103,9 @@ it('applies current field, destination, visibility and rating constraints to que
   ]) {
     expect((await submit(body)).status).toBe(400);
   }
-  projectsRepo.mutateSettings(projectId, (settings) => ({
-    ...settings,
-    categories: defaultCategorySettings(),
-  }));
+  configureWidget((config) => {
+    config.feedback.enabled = false;
+  });
   expect((await submit(response)).status).toBe(400);
 });
 

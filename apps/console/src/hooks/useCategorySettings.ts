@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import type { CategoryItem, CategorySettings } from '@shared/categories';
+import type { CatalogCategory, CategoryCatalog } from '@shared/categories';
 import { api } from '../api/client';
 import { useUpdateSettings } from './useSettings';
 import { apiErrorMessage } from '../lib/apiError';
 
 interface CategoryBundle {
-  categories: CategorySettings;
-  builtinCategories?: CategoryItem[];
-  globalCategories?: CategorySettings;
+  categories: CategoryCatalog;
+  builtinCategories?: CatalogCategory[];
+  globalCategories?: CategoryCatalog;
   lockedIds: string[];
   customProjectIds?: string[];
   isCustom?: boolean;
@@ -24,12 +24,12 @@ export function useCategorySettings(projectId?: string) {
   });
   const settings = useUpdateSettings({ successMessage: 'Categories saved' });
   function refresh() {
-    for (const key of ['feedback', 'dashboard', 'reports'])
+    for (const key of ['feedback', 'dashboard', 'reports', 'widget-profiles'])
       void client.invalidateQueries({ queryKey: [key] });
     if (projectId) void client.invalidateQueries({ queryKey: ['project', projectId] });
   }
   const project = useMutation({
-    mutationFn: async (next: CategorySettings | null) =>
+    mutationFn: async (next: CategoryCatalog | null) =>
       (next ? await api.put<CategoryBundle>(path, next) : await api.delete<CategoryBundle>(path))
         .data,
     onSuccess: (next) => {
@@ -42,7 +42,7 @@ export function useCategorySettings(projectId?: string) {
     },
     onError: (error) => toast.error(apiErrorMessage(error, 'Could not update categories')),
   });
-  async function save(categories: CategorySettings) {
+  async function save(categories: CategoryCatalog) {
     if (projectId) await project.mutateAsync(categories);
     else {
       const saved = await settings.mutateAsync({ categories });
@@ -53,5 +53,14 @@ export function useCategorySettings(projectId?: string) {
       refresh();
     }
   }
-  return { data, isError, refetch, project, save };
+  const mutation = projectId ? project : settings;
+  return {
+    data,
+    isError,
+    refetch,
+    project,
+    save,
+    saveError: mutation.error,
+    resetError: mutation.reset,
+  };
 }

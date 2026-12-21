@@ -4,9 +4,11 @@ import {
   CATEGORY_ICONS,
   CATEGORY_FIELDS,
   CATEGORY_PRESETS,
+  PRESET_DESTINATIONS,
+  matchesPresetDestination,
   categoryForm,
   localizeCategory,
-  type CategoryItem,
+  type CatalogCategory,
   type CategoryPreset,
 } from '@shared/categories';
 import { SUPPORTED_LOCALES, type LocaleCode } from '@shared/types';
@@ -46,7 +48,9 @@ export const presetLabels: Record<CategoryPreset, string> = {
   custom: 'Custom',
 };
 
-export function CategoryIcon({ item }: { item: CategoryItem }) {
+export { icons as categoryIcons };
+
+export function CategoryIcon({ item }: { item: Pick<CatalogCategory, 'color' | 'icon'> }) {
   const Icon = icons[item.icon];
   return <Icon className={`size-5 shrink-0 ${WORKFLOW_COLOR_TEXT[item.color]}`} aria-hidden />;
 }
@@ -67,7 +71,14 @@ function Choice<T extends string>({
   names?: Record<T, string>;
 }) {
   return (
-    <Select value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled}>
+    <Select
+      value={value}
+      onValueChange={(v) => {
+        const selected = choices.find((choice) => choice === v);
+        if (selected) onChange(selected);
+      }}
+      disabled={disabled}
+    >
       <SelectTrigger aria-label={label}>
         <SelectValue />
       </SelectTrigger>
@@ -82,9 +93,9 @@ function Choice<T extends string>({
   );
 }
 
-function cleanTranslations(translations: CategoryItem['translations']) {
+function cleanTranslations(translations: CatalogCategory['translations']) {
   if (!translations) return undefined;
-  const cleaned: CategoryItem['translations'] = {};
+  const cleaned: CatalogCategory['translations'] = {};
   for (const locale of SUPPORTED_LOCALES) {
     if (locale === 'en') continue;
     const label = translations[locale]?.label?.trim();
@@ -104,17 +115,22 @@ export function CategoryDialog({
   onClose,
   onApply,
 }: {
-  initial: CategoryItem;
+  initial: CatalogCategory;
   creating: boolean;
   locked: boolean;
   isDefault: boolean;
   onClose: () => void;
-  onApply: (item: CategoryItem, makeDefault: boolean) => void;
+  onApply: (item: CatalogCategory, makeDefault: boolean) => void;
 }) {
-  const [item, setItem] = useState(initial);
+  const [item, setItem] = useState(() =>
+    initial.preset === 'rating'
+      ? { ...initial, fields: { ...initial.fields, media: 'hidden' as const } }
+      : initial
+  );
   const [makeDefault, setDefault] = useState(isDefault);
   const [locale, setLocale] = useState<LocaleCode>('en');
-  const update = (patch: Partial<CategoryItem>) => setItem((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<CatalogCategory>) =>
+    setItem((current) => ({ ...current, ...patch }));
   const minimum = categoryForm(item.preset).fields;
   const fallback = localizeCategory({ ...item, translations: undefined }, locale);
   const text = locale === 'en' ? item : item.translations?.[locale];
@@ -131,7 +147,8 @@ export function CategoryDialog({
         <DialogHeader>
           <DialogTitle>{creating ? 'Add' : 'Edit'} Category</DialogTitle>
           <DialogDescription>
-            Changes apply to new submissions. Existing submissions keep their destination.
+            Only new custom categories can choose a destination. To change it later, duplicate the
+            category and choose a compatible preset.
           </DialogDescription>
         </DialogHeader>
         <DialogBody contentClassName="space-y-5 py-1">
@@ -198,11 +215,24 @@ export function CategoryDialog({
               <Label>Form preset</Label>
               <Choice
                 label="Form preset"
-                choices={CATEGORY_PRESETS}
+                choices={
+                  creating
+                    ? CATEGORY_PRESETS
+                    : CATEGORY_PRESETS.filter((preset) =>
+                        matchesPresetDestination({ preset, destination: initial.destination })
+                      )
+                }
                 names={presetLabels}
                 disabled={locked}
                 value={item.preset}
-                onChange={(preset) => update({ preset, ...categoryForm(preset) })}
+                onChange={(preset) =>
+                  update({
+                    preset,
+                    destination:
+                      preset === 'custom' ? item.destination : PRESET_DESTINATIONS[preset],
+                    ...categoryForm(preset),
+                  })
+                }
               />
             </div>
             <div className="space-y-2">
@@ -211,6 +241,7 @@ export function CategoryDialog({
                 label="Destination"
                 choices={['reports', 'feedback'] as const}
                 value={item.destination}
+                disabled={!creating || item.preset !== 'custom'}
                 onChange={(destination) => update({ destination })}
               />
             </div>
@@ -222,31 +253,33 @@ export function CategoryDialog({
           </p>
           <div className="space-y-3">
             <Label className="flex items-center justify-between">
-              Public
+              Show in Reporter Portal
               <Switch
-                aria-label="Public"
+                aria-label="Show in Reporter Portal"
                 disabled={makeDefault}
-                checked={item.public}
-                onCheckedChange={(value) => update({ public: value })}
+                checked={item.portalVisible}
+                onCheckedChange={(value) => update({ portalVisible: value })}
               />
             </Label>
             <Label className="flex items-center justify-between">
-              Default category
+              Default portal category
               <Switch
-                aria-label="Default category"
-                disabled={isDefault || item.archived || !item.public}
+                aria-label="Default portal category"
+                disabled={isDefault || item.archived || !item.portalVisible}
                 checked={makeDefault}
                 onCheckedChange={setDefault}
               />
             </Label>
-            <Label className="flex items-center justify-between">
-              Collect diagnostics
-              <Switch
-                aria-label="Collect diagnostics"
-                checked={item.diagnostics}
-                onCheckedChange={(diagnostics) => update({ diagnostics })}
-              />
-            </Label>
+            {item.destination === 'reports' && (
+              <Label className="flex items-center justify-between">
+                Collect diagnostics
+                <Switch
+                  aria-label="Collect diagnostics"
+                  checked={item.diagnostics}
+                  onCheckedChange={(diagnostics) => update({ diagnostics })}
+                />
+              </Label>
+            )}
           </div>
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Form fields</h3>
@@ -258,7 +291,10 @@ export function CategoryDialog({
                     label={field}
                     choices={['hidden', 'optional', 'required'] as const}
                     value={item.fields[field]}
-                    disabled={minimum[field] === 'required'}
+                    disabled={
+                      minimum[field] === 'required' ||
+                      (item.preset === 'rating' && field === 'media')
+                    }
                     onChange={(value) => update({ fields: { ...item.fields, [field]: value } })}
                   />
                 </div>
@@ -282,6 +318,7 @@ export function CategoryDialog({
               onApply(
                 {
                   ...item,
+                  diagnostics: item.destination === 'reports' && item.diagnostics,
                   label: item.label.trim(),
                   description: item.description.trim(),
                   translations: cleanTranslations(item.translations),

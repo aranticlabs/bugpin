@@ -17,7 +17,7 @@ import {
   type WorkflowSortOrder,
 } from '../database/repositories/reports.repo.js';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
-import { filesRepo } from '../database/repositories/files.repo.js';
+import { filesRepo, type CreateFileData } from '../database/repositories/files.repo.js';
 import {
   saveFile,
   deleteFile,
@@ -31,7 +31,9 @@ import {
 } from '../storage/files.js';
 import { settingsCacheService } from './settings-cache.service.js';
 import { Result } from '../utils/result.js';
-import { resolveSubmitLocale } from '../utils/locale.js';
+import { resolveCorrespondenceLanguage, type UploadLimits } from '@shared/widget-profiles';
+import { effectiveUploadLimits } from '../utils/upload-limits.js';
+import { videoQuotaService } from './video-quota.service.js';
 import { normalizeEmail } from '../utils/email-normalize.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
@@ -62,7 +64,7 @@ import { workflowService } from './workflow.service.js';
 import { prioritiesService } from './priorities.service.js';
 import { channelsService } from './channels.service.js';
 import { privacyPolicyService } from './privacy-policy.service.js';
-import { resolveLiveAnnotationSettings } from '../utils/live-annotation-settings.js';
+import { resolveWidgetSubmission } from './widget-submission.service.js';
 import type {
   Report,
   Submission,
@@ -78,7 +80,6 @@ import type {
   FileType,
   FileRecord,
   LocaleCode,
-  Project,
   SubmittedReportAnnotations,
 } from '@shared/types';
 import type { MediaMetadata } from '@shared/media-metadata';
@@ -109,6 +110,7 @@ export interface CreateManualReportInput extends SubmissionInput {
   projectId: string;
   priority?: ReportPriority;
   assignedTo?: string | null;
+  reporterLocale?: LocaleCode;
   reporterEmail?: string;
   reporterName?: string;
   url?: string;
@@ -178,30 +180,70 @@ function determineFileType(mimeType: string): FileType {
   return 'attachment';
 }
 
-async function validateSubmittedFiles(files: MediaFile[] | undefined): Promise<Result<void>> {
-  if (!files?.length) {
-    return Result.ok(undefined);
-  }
+function fileLimitMb(limits: UploadLimits, type: FileType): number {
+  return type === 'video' ? limits.maxVideoUploadSizeMb : limits.maxImageUploadSizeMb;
+}
 
-  const settings = await settingsCacheService.getAll();
-  const maxImageSizeMb = settings.screenshot.maxImageUploadSizeMb ?? 10;
-  const maxVideoSizeMb = settings.screenshot.maxVideoUploadSizeMb ?? 50;
-
-  for (const file of files) {
-    const fileType = determineFileType(file.mimeType);
-    const validation = validateFile({
-      data: file.data,
-      mimeType: file.mimeType,
-      type: fileType,
-      maxSizeMb: fileType === 'video' ? maxVideoSizeMb : maxImageSizeMb,
-    });
-
-    if (!validation.success) {
-      return Result.fail(validation.error, validation.code);
+function validateSubmittedFiles(
+  projectId: string,
+  files: MediaFile[] | undefined,
+  limits: UploadLimits,
+  source: ReportSource
+): Result<void> {
+  let videoBytes = 0;
+  for (const file of files ?? []) {
+    const type = determineFileType(file.mimeType);
+    const maxSizeMb = fileLimitMb(limits, type);
+    if (source === 'manual') {
+      const validation = validateFile({
+        data: file.data,
+        mimeType: file.mimeType,
+        type,
+        maxSizeMb,
+      });
+      if (!validation.success) return validation;
+    } else if (file.data.byteLength > maxSizeMb * 1024 * 1024) {
+      return Result.fail(`File exceeds the ${maxSizeMb}MB limit`, 'FILE_TOO_LARGE');
     }
+    if (type === 'video') videoBytes += file.data.byteLength;
   }
+  if (source === 'manual') return Result.ok(undefined);
+  // The widget route already holds a reservation for this batch.
+  return videoQuotaService.check(
+    projectId,
+    videoBytes,
+    limits.maxVideoUploadMbPerDay * 1024 * 1024,
+    source !== 'widget'
+  );
+}
 
-  return Result.ok(undefined);
+// Limits apply to the uploaded bytes; remuxing a recording can grow the stored file slightly.
+async function persistReportFile(
+  projectId: string,
+  file: CreateFileData,
+  source: ReportSource,
+  uploadedBytes: number
+): Promise<Result<FileRecord>> {
+  return runSettingsWrite(async () => {
+    const project = await projectsRepo.findById(projectId);
+    if (!project) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
+    const settings = await settingsCacheService.getAll();
+    const limits = effectiveUploadLimits(settings.uploadLimits, project.settings.uploadLimits);
+    const limit = fileLimitMb(limits, file.type);
+    if (uploadedBytes > limit * 1024 * 1024)
+      return Result.fail(`File exceeds the ${limit}MB limit`, 'FILE_TOO_LARGE');
+    if (file.type === 'video' && source !== 'manual') {
+      const quota = videoQuotaService.check(
+        projectId,
+        uploadedBytes,
+        limits.maxVideoUploadMbPerDay * 1024 * 1024,
+        source !== 'widget'
+      );
+      if (!quota.success) return quota;
+    }
+    if (isReportDeleting(file.reportId)) return Result.fail('Report not found', 'NOT_FOUND');
+    return Result.ok(await filesRepo.create(file));
+  });
 }
 
 interface RecordingPolicy {
@@ -212,25 +254,6 @@ interface RecordingPolicy {
 // Browsers stop recorders asynchronously and container timestamps round, so a recording stopped
 // exactly at the limit can measure slightly longer.
 const RECORDING_DURATION_TOLERANCE_SECONDS = 5;
-const DEFAULT_MAX_RECORDING_DURATION_SECONDS = 180;
-
-async function resolveRecordingPolicy(
-  project: Pick<Project, 'settings'>
-): Promise<RecordingPolicy> {
-  const settings = await settingsCacheService.getAll();
-  const projectScreenshot = project.settings?.screenshot;
-  const globalScreenshot = settings.screenshot;
-  return {
-    allowMicrophone:
-      projectScreenshot?.allowRecordingMicrophone ??
-      globalScreenshot?.allowRecordingMicrophone ??
-      false,
-    maxDurationSeconds:
-      projectScreenshot?.maxRecordingDurationSeconds ??
-      globalScreenshot?.maxRecordingDurationSeconds ??
-      DEFAULT_MAX_RECORDING_DURATION_SECONDS,
-  };
-}
 
 /**
  * Recordings the server cannot parse are kept, matching the remux fallback: the same bytes are
@@ -271,12 +294,13 @@ async function checkRecordingPolicy(
 }
 
 async function saveSubmittedFiles(
-  reportId: string,
+  report: Submission,
   files: MediaFile[] | undefined,
   strict: boolean,
   recordingPolicy: RecordingPolicy | undefined,
   requiresMedia: boolean
 ): Promise<Result<Map<string, string | null>>> {
+  const reportId = report.id;
   let savedMedia = false;
   const savedImageIds = new Map<string, string | null>();
   for (const file of files ?? []) {
@@ -315,6 +339,7 @@ async function saveSubmittedFiles(
       }
     }
 
+    let unrecordedPath: string | undefined;
     try {
       let data = file.data;
       if (file.isRecording) {
@@ -338,19 +363,31 @@ async function saveSubmittedFiles(
         data,
       });
 
-      const fileRecord = await filesRepo.create({
-        reportId,
-        type: fileType,
-        filename: savedFile.filename,
-        path: savedFile.path,
-        mimeType: savedFile.mimeType,
-        sizeBytes: savedFile.sizeBytes,
-        width: savedFile.width ?? file.width,
-        height: savedFile.height ?? file.height,
-        capturedAt: file.capturedAt,
-        durationMs: fileType === 'video' ? file.durationMs : undefined,
-        recordingQuality: file.isRecording ? file.recordingQuality : undefined,
-      });
+      unrecordedPath = savedFile.path;
+      const persisted = await persistReportFile(
+        report.projectId,
+        {
+          reportId,
+          type: fileType,
+          filename: savedFile.filename,
+          path: savedFile.path,
+          mimeType: savedFile.mimeType,
+          sizeBytes: savedFile.sizeBytes,
+          width: savedFile.width ?? file.width,
+          height: savedFile.height ?? file.height,
+          capturedAt: file.capturedAt,
+          durationMs: fileType === 'video' ? file.durationMs : undefined,
+          recordingQuality: file.isRecording ? file.recordingQuality : undefined,
+        },
+        report.source,
+        file.data.byteLength
+      );
+      if (!persisted.success) {
+        await deleteFile(savedFile.path);
+        return persisted;
+      }
+      unrecordedPath = undefined;
+      const fileRecord = persisted.value;
 
       if (fileType !== 'attachment') savedMedia = true;
       if (fileType === 'screenshot' && !file.isRecording) {
@@ -364,6 +401,7 @@ async function saveSubmittedFiles(
         type: fileType,
       });
     } catch (error) {
+      if (unrecordedPath) await deleteFile(unrecordedPath);
       logger.error('Failed to save submitted file', error, {
         reportId,
         filename: file.filename,
@@ -446,29 +484,8 @@ async function createForProject(
     assignedTo = options.requestedAssignee;
   }
 
-  if (options.strictFileValidation) {
-    const fileValidation = await validateSubmittedFiles(input.files);
-    if (!fileValidation.success) {
-      return fileValidation;
-    }
-  }
-
-  const appSettings = await settingsCacheService.getAll();
-  const portalEnabled = effectiveReporterPortal(project.settings, appSettings).enabled;
   let annotations: SubmittedReportAnnotations | undefined;
-  if (input.annotations) {
-    const { enableLiveAnnotation } = resolveLiveAnnotationSettings(
-      appSettings.screenshot,
-      project.settings?.screenshot
-    );
-    const enabledAnnotations = enableLiveAnnotation
-      ? input.annotations
-      : {
-          version: input.annotations.version,
-          canvasAnnotations: input.annotations.canvasAnnotations,
-        };
-    annotations = privacyPolicyService.sanitizeAnnotations(enabledAnnotations, appSettings.privacy);
-  }
+  let recordingPolicy: RecordingPolicy | undefined;
 
   // Queued with the settings writes, so the status, priority and channel cannot be deleted between
   // checking them and inserting the report.
@@ -487,16 +504,49 @@ async function createForProject(
         return Result.ok(previous);
       }
     }
-    const selected = await categoriesService.select(project.id, input.categoryId, options.source);
-    if (!selected.success) return selected;
-    const category = selected.value;
+    const currentSettings = await settingsCacheService.getAll();
+    const portalEnabled = effectiveReporterPortal(current.settings, currentSettings).enabled;
     const widget = options.source === 'widget';
+    let category: CategoryItem | undefined;
+    if (widget) {
+      if (!current.isActive) return Result.fail('Project is inactive', 'PROJECT_INACTIVE');
+      const policy = await resolveWidgetSubmission(current, input, input.files);
+      if (!policy.success) return policy;
+      category = policy.value.category;
+      const { capture, diagnostics } = policy.value;
+      recordingPolicy = {
+        allowMicrophone: capture.allowRecordingMicrophone,
+        maxDurationSeconds: capture.maxRecordingDurationSeconds,
+      };
+      if (diagnostics) {
+        input = {
+          ...input,
+          metadata: privacyPolicyService.applySubmissionPolicy(
+            input.metadata,
+            currentSettings.privacy,
+            diagnostics
+          ),
+        };
+      }
+      if (input.annotations && category.fields.media !== 'hidden') {
+        const enabled = capture.enableLiveAnnotation
+          ? input.annotations
+          : {
+              version: input.annotations.version,
+              canvasAnnotations: input.annotations.canvasAnnotations,
+            };
+        annotations = privacyPolicyService.sanitizeAnnotations(enabled, currentSettings.privacy);
+      }
+    } else {
+      const selected = await categoriesService.select(project.id, input.categoryId, options.source);
+      if (!selected.success) return selected;
+      category = selected.value;
+    }
     const legacyWidget = widget && input.categoryId === undefined;
     if (legacyWidget && category) {
       // Older clients always supply the old form fields and cannot know which ones are hidden.
       const fields = category.fields;
       if (fields.email === 'hidden') reporterEmail = undefined;
-      if (fields.media === 'hidden') annotations = undefined;
       input = {
         ...input,
         reporterEmail,
@@ -506,6 +556,12 @@ async function createForProject(
         files: fields.media === 'hidden' ? undefined : input.files,
       };
     }
+    const limits = effectiveUploadLimits(
+      currentSettings.uploadLimits,
+      current.settings.uploadLimits
+    );
+    const fileValidation = validateSubmittedFiles(project.id, input.files, limits, options.source);
+    if (!fileValidation.success) return fileValidation;
     const reportData: Omit<CreateReportData, 'status' | 'priority' | 'title'> = {
       projectId: project.id,
       source: options.source,
@@ -513,7 +569,11 @@ async function createForProject(
       metadata: input.metadata,
       reporterEmail,
       reporterName: normalizeOptionalText(input.reporterName),
-      reporterLocale: input.reporterLocale ?? 'en',
+      reporterLocale: resolveCorrespondenceLanguage({
+        submission: input.reporterLocale,
+        project: current.settings.correspondenceLanguage,
+        global: currentSettings.correspondenceLanguage,
+      }),
       claimableEmail:
         options.source === 'widget' && portalEnabled && reporterEmail
           ? normalizeEmail(reporterEmail)
@@ -529,14 +589,6 @@ async function createForProject(
         )
       : undefined;
     if (normalized && !normalized.success) return normalized;
-    if (options.source === 'manual') {
-      const language = current.settings.language ?? appSettings.language;
-      reportData.reporterLocale = resolveSubmitLocale({
-        claimed: input.reporterLocale,
-        projectMode: language?.mode,
-        projectDefault: language?.defaultLanguage,
-      });
-    }
     const intake = selectedIntake(
       category,
       input,
@@ -608,22 +660,17 @@ async function createForProject(
   if (!inserted.success || replay) return inserted;
   let report = inserted.value;
 
-  const recordingPolicy = input.files?.some((file) => file.isRecording)
-    ? await resolveRecordingPolicy(project)
-    : undefined;
   const saveFilesResult = await saveSubmittedFiles(
-    report.id,
+    report,
     input.files,
     options.strictFileValidation,
     recordingPolicy,
     requiresMedia
   );
   if (!saveFilesResult.success) {
-    if (options.strictFileValidation || requiresMedia) {
-      await deleteReportFiles(report.id);
-      await filesRepo.deleteByReportId(report.id);
-      await reportsRepo.delete(report.id);
-    }
+    await deleteReportFiles(report.id);
+    await filesRepo.deleteByReportId(report.id);
+    await reportsRepo.delete(report.id);
     return saveFilesResult;
   }
 
@@ -1137,6 +1184,7 @@ export const reportsService = {
         metadata,
         reporterEmail: input.reporterEmail,
         reporterName: input.reporterName,
+        reporterLocale: input.reporterLocale,
         files: input.files,
       },
       {
@@ -1603,12 +1651,11 @@ export const reportsService = {
     const access = checkProjectLicense(report.projectId);
     if (!access.success) return access;
 
-    // Validate file before saving
+    const project = await projectsRepo.findById(report.projectId);
+    if (!project) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
     const settings = await settingsCacheService.getAll();
-    const maxSizeMb =
-      file.type === 'video'
-        ? (settings.screenshot.maxVideoUploadSizeMb ?? 50)
-        : (settings.screenshot.maxImageUploadSizeMb ?? 10);
+    const limits = effectiveUploadLimits(settings.uploadLimits, project.settings.uploadLimits);
+    const maxSizeMb = fileLimitMb(limits, file.type);
     const validation = validateFile({
       data: file.data,
       mimeType: file.mimeType,
@@ -1630,22 +1677,26 @@ export const reportsService = {
         data: file.data,
       });
 
-      if (isReportDeleting(reportId)) {
-        await deleteFile(savedFile.path);
-        return Result.fail('Report not found', 'NOT_FOUND');
-      }
-
       unrecordedPath = savedFile.path;
-      await filesRepo.create({
-        reportId,
-        type: file.type,
-        filename: savedFile.filename,
-        path: savedFile.path,
-        mimeType: savedFile.mimeType,
-        sizeBytes: savedFile.sizeBytes,
-        width: savedFile.width,
-        height: savedFile.height,
-      });
+      const persisted = await persistReportFile(
+        report.projectId,
+        {
+          reportId,
+          type: file.type,
+          filename: savedFile.filename,
+          path: savedFile.path,
+          mimeType: savedFile.mimeType,
+          sizeBytes: savedFile.sizeBytes,
+          width: savedFile.width,
+          height: savedFile.height,
+        },
+        'manual',
+        file.data.byteLength
+      );
+      if (!persisted.success) {
+        await deleteFile(savedFile.path);
+        return persisted;
+      }
 
       unrecordedPath = undefined;
       logger.info('File added to report', { reportId, fileId: savedFile.id, type: file.type });

@@ -935,7 +935,7 @@ async function driveLauncher(page: Page) {
 
 const checks: Check[] = [
   {
-    entry: 'launcher-quick-actions.tsx',
+    entry: 'launcher-menu.tsx',
     passed:
       'Launcher actions fit every corner, support keyboard and touch, and open Screenshots after capture.',
     drive: driveLauncher,

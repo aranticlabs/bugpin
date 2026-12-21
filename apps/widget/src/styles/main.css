@@ -1,6 +1,5 @@
 /* Tailwind v4 - Shadow DOM provides style isolation */
-@import 'tailwindcss';
-@source not '../../dist';
+@import 'tailwindcss' source('..');
 
 /* Dark mode variant for .bugpin-theme-dark */
 /* @custom-variant is a Tailwind CSS v4 feature - ignore unknown at-rule warning */
@@ -405,6 +404,38 @@
     from {
       opacity: 0;
       scale: 0.965;
+    }
+  }
+
+  @keyframes bugpin-drawer-right {
+    from {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes bugpin-drawer-left {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+
+  @keyframes bugpin-sheet {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  /* An open drawer carries its edge tab along. Phones use a bottom sheet with its own close
+     button, so the tab stays put and steps aside. */
+  .bugpin-drawer-shift {
+    --bugpin-drawer-offset: min(560px, 100vw - 44px);
+  }
+
+  @media (max-width: 639.98px) {
+    .bugpin-drawer-shift {
+      --bugpin-drawer-offset: 0px;
+      opacity: 0;
+      pointer-events: none;
     }
   }
 

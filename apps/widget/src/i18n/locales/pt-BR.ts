@@ -9,7 +9,8 @@ const ptBR: WidgetCatalog = {
   'invitation.later': 'Talvez mais tarde',
   'invitation.never': 'Não perguntar novamente',
 
-  'launcher.quickActions': 'Ações rápidas',
+  'launcher.choose': 'Como podemos ajudar?',
+  'launcher.feedback': 'Feedback e avaliações',
   'launcher.closeMenu': 'Fechar menu',
   'launcher.report': 'Relatar',
   'launcher.recording': 'Gravação',

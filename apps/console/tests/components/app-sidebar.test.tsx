@@ -94,7 +94,7 @@ describe('AppSidebar', () => {
     for (const group of [
       'Account',
       'Workspace',
-      'Widget Defaults',
+      'Widget',
       'Team',
       'Security & Privacy',
       'System',
@@ -104,7 +104,10 @@ describe('AppSidebar', () => {
     expect(screen.getByRole('link', { name: 'General' })).toHaveAttribute('data-active', 'true');
     expect(screen.queryByRole('link', { name: /Reports/ })).not.toBeInTheDocument();
     expect(
-      within(screen.getByRole('link', { name: /Storage/ })).getByText('Enterprise feature')
+      within(screen.getByRole('link', { name: 'Storage' })).queryByText('Enterprise feature')
+    ).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('link', { name: /Branding/ })).getByText('Enterprise feature')
     ).toBeInTheDocument();
   });
 

@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Inbox } from 'lucide-react';
 import type { FeedbackCollection } from '@shared/feedback';
 import { useAuth } from '../../contexts/AuthContext';
-import { categorySettingsPath, feedbackSettingsPath } from '../../lib/feedbackSettings';
+import { feedbackSettingsPath } from '../../lib/feedbackSettings';
 import { Button } from '../ui/button';
 
 export function FeedbackSetup({
@@ -18,36 +18,25 @@ export function FeedbackSetup({
   const admin = user?.role === 'admin';
   const readyProject =
     collection.feedbackProjectId ?? (overview ? collection.ratingsProjectId : undefined);
-  const routed = !readyProject && collection.routedToReports;
   const subject = 'feedback';
   const title = !collection.hasProjects
     ? 'Create a project to collect feedback'
     : readyProject
       ? `Ready to receive ${subject}`
-      : routed
-        ? 'Feedback goes to Reports'
-        : `Start collecting ${subject}`;
+      : `Start collecting ${subject}`;
   const message = !collection.hasProjects
     ? 'Each project has its own widget installation.'
     : readyProject
       ? overview
-        ? 'No responses in this period. Visitors can use the launcher on your site.'
-        : `Visitors can use the launcher on your site. Their ${subject} will appear here.`
-      : routed
-        ? 'Choose Feedback as the destination for a public category to see submissions here.'
-        : 'Turn on General Feedback or Product Rating to add a form to the launcher.';
+        ? 'No responses in this period. The widget is configured.'
+        : `The widget is configured. Visitor ${subject} will appear here.`
+      : 'Enable Feedback & Ratings and choose forms in the widget profile.';
   return (
     <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
       <Inbox className="size-8 text-muted-foreground" aria-hidden />
-      <h2 className="font-medium">
-        {admin || readyProject || routed ? title : `No ${subject} yet`}
-      </h2>
+      <h2 className="font-medium">{admin || readyProject ? title : `No ${subject} yet`}</h2>
       <p className="max-w-md text-sm text-muted-foreground">
-        {admin || readyProject
-          ? message
-          : routed
-            ? 'Public feedback forms currently send responses to Reports.'
-            : `An administrator can set up ${subject} for the widget.`}
+        {admin || readyProject ? message : `An administrator can set up ${subject} for the widget.`}
       </p>
       {admin && (
         <div className="mt-2 flex flex-wrap justify-center gap-2">
@@ -58,7 +47,7 @@ export function FeedbackSetup({
           ) : readyProject ? (
             <>
               <Button asChild size="sm">
-                <Link to={feedbackSettingsPath(readyProject) + '#feedback-preview'}>
+                <Link to={feedbackSettingsPath(readyProject) + '#widget-preview'}>
                   Test the launcher
                 </Link>
               </Button>
@@ -74,9 +63,7 @@ export function FeedbackSetup({
             </>
           ) : (
             <Button asChild size="sm">
-              <Link to={routed ? categorySettingsPath(projectId) : feedbackSettingsPath(projectId)}>
-                {routed ? 'Manage destinations' : 'Set up Feedback & Ratings'}
-              </Link>
+              <Link to={feedbackSettingsPath(projectId)}>Set up Feedback &amp; Ratings</Link>
             </Button>
           )}
         </div>

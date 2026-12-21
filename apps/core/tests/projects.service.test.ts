@@ -1,5 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { reporterPortalSettingsService } from '../src/services/reporter-portal-settings.service';
+import { toCategoryCatalog } from '@shared/categories';
+import { categoriesService } from '../src/services/categories.service';
+import { widgetProfilesService } from '../src/services/widget-profiles.service';
 import { projectsService } from '../src/services/projects.service';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
@@ -109,7 +112,13 @@ describe('projectsService.create', () => {
   });
 
   it('creates project with trimmed name', async () => {
+    using global = spyOn(categoriesService, 'getGlobal').mockResolvedValue(toCategoryCatalog());
+    using validate = spyOn(widgetProfilesService, 'validateProjectCatalog').mockReturnValue(
+      Result.ok(undefined)
+    );
     const result = await projectsService.create({ name: ' Project ' });
+    expect(global).toHaveBeenCalledTimes(1);
+    expect(validate).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.value.name).toBe('Project');
@@ -227,30 +236,20 @@ describe('projectsService.update', () => {
     expect(result.success).toBe(false);
   });
 
-  it('clears an existing language override when language is null', async () => {
-    projectById = {
-      ...baseProject,
-      settings: { ...baseProject.settings, language: { mode: 'manual', defaultLanguage: 'de' } },
-    };
-
-    const result = await projectsService.update('prj_1', { settings: { language: null } });
-
-    expect(result.success).toBe(true);
-    expect(lastProjectUpdates?.settings).not.toHaveProperty('language');
+  it('rejects widget overrides before creating or updating a project', async () => {
+    const settings = { notifyReporter: false, invitationOverrides: { invitations: [] } };
+    const failure = { success: false, code: 'VALIDATION_ERROR' };
+    expect(await projectsService.create({ name: 'Test', settings })).toMatchObject(failure);
+    expect(await projectsService.update('prj_1', { settings })).toMatchObject(failure);
+    expect(lastProjectUpdates).toBeUndefined();
   });
 
   it('removes every project override that is set to null', async () => {
     projectById = {
       ...baseProject,
       settings: {
-        widgetDialog: { lightButtonColor: '#111111' },
-        widgetDialogContent: { showPriority: false },
-        widgetLauncherButton: { position: 'top-left' },
-        screenshot: { maxScreenshotSize: 5 },
-        activityCapture: false,
-        consoleCapture: false,
-        networkCapture: false,
-        storageKeysCapture: true,
+        uploadLimits: { maxVideoUploadSizeMb: 10 },
+        correspondenceLanguage: 'de',
         security: { allowedOrigins: ['example.com'] },
         reporterNotifications: { emailEnabled: false },
         fields: { titleRequired: true },
@@ -259,14 +258,8 @@ describe('projectsService.update', () => {
 
     const result = await projectsService.update('prj_1', {
       settings: {
-        widgetDialog: null,
-        widgetDialogContent: null,
-        widgetLauncherButton: null,
-        screenshot: null,
-        activityCapture: null,
-        consoleCapture: null,
-        networkCapture: null,
-        storageKeysCapture: null,
+        uploadLimits: null,
+        correspondenceLanguage: null,
         security: null,
         reporterNotifications: null,
       },
@@ -279,14 +272,14 @@ describe('projectsService.update', () => {
   it('keeps overrides that the update does not mention', async () => {
     projectById = {
       ...baseProject,
-      settings: { widgetDialog: { lightButtonColor: '#111111' }, activityCapture: false },
+      settings: { correspondenceLanguage: 'de', uploadLimits: { maxImageUploadSizeMb: 5 } },
     };
 
-    const result = await projectsService.update('prj_1', { settings: { activityCapture: null } });
+    const result = await projectsService.update('prj_1', { settings: { uploadLimits: null } });
 
     expect(result.success).toBe(true);
     expect(lastProjectUpdates).toEqual({
-      settings: { widgetDialog: { lightButtonColor: '#111111' } },
+      settings: { correspondenceLanguage: 'de' },
     });
   });
 

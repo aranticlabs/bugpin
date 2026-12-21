@@ -7,15 +7,12 @@ import {
   DEFAULT_CONSOLE_BUTTON,
 } from '../src/database/repositories/settings.repo';
 import { logger } from '../src/utils/logger';
-import { settingsCacheService } from '../src/services/settings-cache.service';
 
 let brandingService: typeof import('../src/services/branding.service').brandingService;
 
 const originalSettingsRepo = { ...settingsRepo };
 const originalLogger = { ...logger };
 const originalHasFeature = licenseService.hasFeature;
-
-let updateNestedCalls: Array<{ key: string; payload: unknown }> = [];
 
 beforeAll(async () => {
   const mod = await import('../src/services/branding.service');
@@ -24,12 +21,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   licenseService.hasFeature = () => true;
-  updateNestedCalls = [];
 
-  settingsRepo.updateNested = async (key, payload) => {
-    updateNestedCalls.push({ key, payload });
-    return settingsRepo.getAll();
-  };
   settingsRepo.getAll = async () =>
     ({
       branding: {
@@ -51,19 +43,8 @@ beforeEach(() => {
         darkButtonHoverColor: '#dddddd',
         darkTextHoverColor: '#000000',
       },
-      widgetDialog: {
-        lightButtonColor: '#111111',
-        lightTextColor: '#ffffff',
-        lightButtonHoverColor: '#222222',
-        lightTextHoverColor: '#ffffff',
-        darkButtonColor: '#eeeeee',
-        darkTextColor: '#000000',
-        darkButtonHoverColor: '#dddddd',
-        darkTextHoverColor: '#000000',
-      },
     }) as never;
 
-  logger.info = () => undefined;
   logger.error = () => undefined;
 });
 
@@ -93,7 +74,6 @@ describe('brandingService.getBrandingConfig', () => {
       expect(result.value.primaryColor).toBe(DEFAULT_BRANDING.primaryColor);
       expect(result.value.logoLightUrl).toBeNull();
       expect(result.value.consoleThemeColors).toEqual(DEFAULT_CONSOLE_BUTTON);
-      expect(result.value.widgetPrimaryColors).toEqual(settings.widgetDialog);
     }
     expect(settings).toEqual(snapshot);
   });
@@ -104,49 +84,5 @@ describe('brandingService.getBrandingConfig', () => {
     };
     const result = await brandingService.getBrandingConfig();
     expect(result).toMatchObject({ success: false, code: 'GET_FAILED' });
-  });
-});
-
-describe('brandingService.updateWidgetPrimaryColors', () => {
-  it('rejects invalid colors', async () => {
-    const result = await brandingService.updateWidgetPrimaryColors({ lightButtonColor: 'blue' });
-    expect(result.success).toBe(false);
-  });
-
-  it('rejects an empty color', async () => {
-    const result = await brandingService.updateWidgetPrimaryColors({ lightButtonColor: '' });
-    expect(result.success).toBe(false);
-    expect(updateNestedCalls).toHaveLength(0);
-  });
-
-  it('updates colors when valid', async () => {
-    const result = await brandingService.updateWidgetPrimaryColors({ lightButtonColor: '#112233' });
-    expect(result.success).toBe(true);
-    expect(updateNestedCalls[0]).toMatchObject({ key: 'widgetDialog' });
-  });
-
-  it('invalidates the settings cache after the write', async () => {
-    const originalInvalidate = settingsCacheService.invalidate;
-    let invalidations = 0;
-    settingsCacheService.invalidate = () => {
-      invalidations++;
-    };
-    try {
-      const result = await brandingService.updateWidgetPrimaryColors({
-        lightButtonColor: '#112233',
-      });
-      expect(result.success).toBe(true);
-      expect(invalidations).toBe(1);
-    } finally {
-      settingsCacheService.invalidate = originalInvalidate;
-    }
-  });
-
-  it('returns UPDATE_FAILED when update throws', async () => {
-    settingsRepo.updateNested = async () => {
-      throw new Error('boom');
-    };
-    const result = await brandingService.updateWidgetPrimaryColors({ lightButtonColor: '#112233' });
-    expect(result).toMatchObject({ success: false, code: 'UPDATE_FAILED' });
   });
 });

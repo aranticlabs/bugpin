@@ -237,19 +237,6 @@ describe('SettingsRouter', () => {
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
-  it('splits /settings/widget-defaults/capture into Screenshot, Recording, Diagnostics and Live annotation tabs', async () => {
-    renderSettings('/settings/widget-defaults/capture');
-
-    const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
-      'Screenshot',
-      'Recording',
-      'Diagnostics',
-      'Live annotation',
-    ]);
-    expect(screen.getByRole('tab', { name: 'Screenshot' })).toHaveAttribute('data-state', 'active');
-  });
-
   it.each([
     ['Community Edition', { eeAvailable: false, features: {} }],
     [
@@ -299,6 +286,19 @@ describe('SettingsRouter', () => {
     expect(await screen.findByRole('tab', { name: 'Account' })).toBeInTheDocument();
     expect(screen.getByLabelText('Current path')).toHaveTextContent('/settings/account/profile');
     expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['editor', '/settings/widget/profiles'],
+    ['viewer', '/settings/widget/profiles/main/dialog'],
+    ['editor', '/settings/widget-defaults/dialog'],
+  ] as const)('blocks %s access to %s', async (role, path) => {
+    signInAs(mockUsers[role]);
+    const get = vi.spyOn(api, 'get');
+    renderSettings(path);
+    expect(await screen.findByRole('tab', { name: 'Account' })).toBeVisible();
+    expect(screen.getByLabelText('Current path')).toHaveTextContent('/settings/account/profile');
+    expect(get).not.toHaveBeenCalledWith(expect.stringMatching(/^\/widget-profiles/));
   });
 
   it('keeps API tokens from users without API access', async () => {

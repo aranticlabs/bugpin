@@ -7,7 +7,8 @@ const en = {
   'invitation.later': 'Maybe later',
   'invitation.never': 'Don’t ask again',
 
-  'launcher.quickActions': 'Quick actions',
+  'launcher.choose': 'How can we help?',
+  'launcher.feedback': 'Feedback & Ratings',
   'launcher.closeMenu': 'Close menu',
   'launcher.report': 'Report',
   'launcher.recording': 'Recording',

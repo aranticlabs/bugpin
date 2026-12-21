@@ -1,11 +1,12 @@
+import { readProjectSettings } from './categories.repo.js';
 import { getDb, transaction } from '../database.js';
 import type {
+  CategoryCatalog,
   FileType,
   MessageAuthorKind,
   ReportAnnotations,
   Report,
   ReportStatus,
-  ProjectSettings,
 } from '@shared/types';
 import type { PortalReportSort } from '@shared/portal-types';
 import type { PortalReportCursor } from '../../utils/portal-schemas.js';
@@ -93,7 +94,7 @@ export interface ListRow extends SummaryRow {
 
 interface DetailRow extends Omit<SummaryRow, 'status'> {
   status: string | null;
-  categories: string | null;
+  categories: CategoryCatalog | null;
   description: string | null;
   metadata: string | null;
   annotations?: ReportAnnotations;
@@ -105,7 +106,7 @@ interface DetailRow extends Omit<SummaryRow, 'status'> {
 }
 
 interface ProjectRow {
-  categories: string | null;
+  categories: CategoryCatalog | null;
   priorities: string | null;
   id: string;
   name: string;
@@ -157,6 +158,12 @@ function listFilter(
   return { where, params };
 }
 
+type StoredCatalog<T> = Omit<T, 'categories'> & { categories: string | null };
+
+function portalCatalog(json: string | null): CategoryCatalog | null {
+  return json ? (JSON.parse(json) as CategoryCatalog) : null;
+}
+
 export const portalReportsRepo = {
   visibleScope(reporterId: string): { id: string; projectId: string }[] {
     return getDb()
@@ -195,22 +202,23 @@ export const portalReportsRepo = {
       AND EXISTS (SELECT 1 FROM reports r WHERE r.project_id = p.id AND r.reporter_id = a.id)`
       )
       .get(reporterId, projectId);
-    return row ? { ...row, settings: JSON.parse(row.settings) as ProjectSettings } : null;
+    return row ? { ...row, settings: readProjectSettings(row.settings) } : null;
   },
 
   projects(scope: PortalScope): ProjectRow[] {
     const { where, params } = scoped(scope);
     return getDb()
-      .query<ProjectRow, string[]>(
+      .query<StoredCatalog<ProjectRow>, string[]>(
         `SELECT DISTINCT p.id, p.name,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
       json_extract(p.settings, '$.categories') AS categories,
       json_extract(p.settings, '$.priorities') AS priorities,
-      json_extract(p.settings, '$.screenshot.maxImageUploadSizeMb') AS maxImageMb,
-      json_extract(p.settings, '$.screenshot.maxVideoUploadSizeMb') AS maxVideoMb
+      json_extract(p.settings, '$.uploadLimits.maxImageUploadSizeMb') AS maxImageMb,
+      json_extract(p.settings, '$.uploadLimits.maxVideoUploadSizeMb') AS maxVideoMb
       FROM ${reportTables} WHERE ${where} ORDER BY p.name, p.id`
       )
-      .all(...params);
+      .all(...params)
+      .map((row) => ({ ...row, categories: portalCatalog(row.categories) }));
   },
 
   feedback(reporterId: string, limit: number, cursor?: PortalReportCursor) {
@@ -293,7 +301,10 @@ export const portalReportsRepo = {
   detail(reportId: string, scope: PortalScope): DetailRow | null {
     const { where, params } = scoped(scope);
     const row = getDb()
-      .query<Omit<DetailRow, 'annotations'> & { annotations: string | null }, string[]>(
+      .query<
+        Omit<StoredCatalog<DetailRow>, 'annotations'> & { annotations: string | null },
+        string[]
+      >(
         `SELECT ${summaryColumns(scope)},
       json_extract(p.settings, '$.categories') AS categories,
       r.original_description AS description, r.metadata, r.annotations, ${handedOver} AS handedOver,
@@ -306,7 +317,13 @@ export const portalReportsRepo = {
       WHERE ${where} AND r.id = ?`
       )
       .get(...params, reportId);
-    return row && { ...row, annotations: readReportAnnotations(row.annotations) };
+    return (
+      row && {
+        ...row,
+        categories: portalCatalog(row.categories),
+        annotations: readReportAnnotations(row.annotations),
+      }
+    );
   },
 
   messages(reportId: string): MessageRow[] {

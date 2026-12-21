@@ -1,14 +1,19 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
 import { upgradeInvitationAttribution } from '@shared/widget-invitations';
-import { widgetInvitationsService } from '../../services/widget-invitations.service.js';
+import { effectiveInvitations } from '@shared/widget-profiles';
+import { RECORDING_QUALITIES } from '@shared/recording-quality';
+import { WORKFLOW_ID_PATTERN, getDefaultPriorityId, getVisiblePriorities } from '@shared/types';
+import { normalizeMimeType } from '@shared/mime';
+import { widgetProfilesService } from '../../services/widget-profiles.service.js';
+import { resolveWidgetSubmission } from '../../services/widget-submission.service.js';
+import { effectiveUploadLimits } from '../../utils/upload-limits.js';
+import { publicWidgetProfile } from '../../utils/public-widget-profile.js';
 import { projectPortalUrl } from '../../utils/portal-url.js';
 import { withEffectiveBranding } from '../../utils/effective-branding.js';
 import { getEEHooks } from '../../utils/ee-hooks.js';
-import { publicCategories } from '@shared/categories';
-import { Hono } from 'hono';
-import { z } from 'zod';
 import { reportsService, type MediaFile } from '../../services/reports.service.js';
 import { submissionFields } from '../../utils/submission-schema.js';
-import { RECORDING_QUALITIES } from '@shared/recording-quality';
 import { projectsService } from '../../services/projects.service.js';
 import { settingsService } from '../../services/settings.service.js';
 import { privacyPolicyService } from '../../services/privacy-policy.service.js';
@@ -18,22 +23,16 @@ import { ALLOWED_MEDIA_MIME_TYPES } from '../../storage/files.js';
 import { settingsCacheService } from '../../services/settings-cache.service.js';
 import { videoQuotaService } from '../../services/video-quota.service.js';
 import { resolveSubmitLocale } from '../../utils/locale.js';
-import { tooltipLauncherDefaults } from '../../i18n/tooltip-defaults.js';
 import { widgetPackageCompatibilityService } from '../../services/widget-package-compatibility.service.js';
 import { widgetConfigRequest } from '../../middleware/unsupported-widget.js';
-import {
-  WORKFLOW_ID_PATTERN,
-  getDefaultPriorityId,
-  getVisiblePriorities,
-  type LauncherTextBundle,
-  type ReportMetadata,
-} from '@shared/types';
 import { prioritiesService } from '../../services/priorities.service.js';
-import { normalizeMimeType } from '@shared/mime';
-import { resolveLiveAnnotationSettings } from '../../utils/live-annotation-settings.js';
 import { reportAnnotationsSchema } from '../../utils/report-annotations-schema.js';
 
 const widget = new Hono();
+
+function submissionStatus(code?: string) {
+  return code === 'SCREEN_RECORDING_DISABLED' || code === 'PROJECT_INACTIVE' ? 403 : 400;
+}
 
 const MAX_DISPLAY_LENGTH = 128;
 const CONTROL_CHARS_PATTERN = /[\x00-\x1F\x7F]/g;
@@ -206,19 +205,12 @@ widget.post(
     const projectResult = await projectsService.validateWidgetAccess(apiKey, origin);
 
     if (!projectResult.success) {
-      const statusCode =
-        projectResult.code === 'INVALID_API_KEY'
-          ? 401
-          : projectResult.code === 'ORIGIN_NOT_ALLOWED'
-            ? 403
-            : 403;
+      const statusCode = projectResult.code === 'INVALID_API_KEY' ? 401 : 403;
       return c.json(
         { success: false, error: projectResult.code, message: projectResult.error },
         statusCode
       );
     }
-
-    // Project validation successful (access validated, project is active, origin allowed)
 
     // Parse request body
     const contentType = c.req.header('content-type') ?? '';
@@ -330,40 +322,29 @@ widget.post(
     const releaseSubmission = submissionKey ? holdSubmission(submissionKey) : () => undefined;
 
     try {
-      // Filter and prepare media files data
-      const settings = await settingsCacheService.getAll();
-      if (!data.categoryId && mediaFiles.length) {
-        const categories = projectResult.value.settings?.categories ?? settings.categories;
-        const legacy = publicCategories(categories).find(
-          (item) => item.id === 'bug-report' && item.preset === 'bug-report'
-        );
-        if (legacy?.fields.media === 'hidden') mediaFiles = [];
-      }
-      const projScreenshot = projectResult.value.settings?.screenshot;
-      const globalScreenshot = settings.screenshot;
-      const maxScreenshotMb =
-        projScreenshot?.maxScreenshotSize ?? globalScreenshot.maxScreenshotSize ?? 10;
-      const maxImageMb =
-        projScreenshot?.maxImageUploadSizeMb ?? globalScreenshot.maxImageUploadSizeMb ?? 10;
-      const maxVideoMb =
-        projScreenshot?.maxVideoUploadSizeMb ?? globalScreenshot.maxVideoUploadSizeMb ?? 50;
-      const maxVideoUploadMbPerDay =
-        projScreenshot?.maxVideoUploadMbPerDay ?? globalScreenshot.maxVideoUploadMbPerDay ?? 2048;
-      const enableScreenRecording =
-        projScreenshot?.enableScreenRecording ?? globalScreenshot.enableScreenRecording ?? false;
-      if (!enableScreenRecording && mediaFiles.some((file) => file.isRecording)) {
+      // Reading a multipart body or waiting for another submission can outlive an assignment.
+      const current = await projectsService.validateWidgetAccess(apiKey, origin);
+      if (!current.success) {
         return c.json(
-          {
-            success: false,
-            error: 'SCREEN_RECORDING_DISABLED',
-            message: 'Screen recording is disabled for this project.',
-          },
-          403
+          { success: false, error: current.code, message: current.error },
+          current.code === 'INVALID_API_KEY' ? 401 : 403
         );
       }
-      const imageLimitMb = Math.max(maxScreenshotMb, maxImageMb);
-      const maxFileSizeBytes = imageLimitMb * 1024 * 1024;
-      const maxVideoSizeBytes = maxVideoMb * 1024 * 1024;
+      const policy = await resolveWidgetSubmission(current.value, data, mediaFiles);
+      if (!policy.success) {
+        return c.json(
+          { success: false, error: policy.code, message: policy.error },
+          submissionStatus(policy.code)
+        );
+      }
+      if (policy.value.category.fields.media === 'hidden') mediaFiles = [];
+      const settings = await settingsCacheService.getAll();
+      const limits = effectiveUploadLimits(
+        settings.uploadLimits,
+        current.value.settings.uploadLimits
+      );
+      const maxFileSizeBytes = limits.maxImageUploadSizeMb * 1024 * 1024;
+      const maxVideoSizeBytes = limits.maxVideoUploadSizeMb * 1024 * 1024;
       const allowedTypes: readonly string[] = ALLOWED_MEDIA_MIME_TYPES;
 
       const media: MediaFile[] = [];
@@ -443,9 +424,9 @@ widget.post(
         0
       );
       const reservationResult = videoQuotaService.reserve(
-        projectResult.value.id,
+        projectId,
         incomingVideoBytes,
-        maxVideoUploadMbPerDay * 1024 * 1024
+        limits.maxVideoUploadMbPerDay * 1024 * 1024
       );
       if (!reservationResult.success) {
         if (reservationResult.code === 'VIDEO_QUOTA_EXCEEDED') {
@@ -460,7 +441,7 @@ widget.post(
         }
 
         logger.error('Failed to check video upload quota', {
-          projectId: projectResult.value.id,
+          projectId,
           error: reservationResult.error,
         });
         return c.json(
@@ -474,15 +455,11 @@ widget.post(
       }
 
       try {
-        const globalSettingsResult = await settingsService.getAll();
-        const globalLanguage = globalSettingsResult.success
-          ? globalSettingsResult.value.language
-          : undefined;
-        const effectiveLanguage = projectResult.value.settings?.language ?? globalLanguage;
+        const effectiveLanguage = policy.value.language;
         const reporterLocale = resolveSubmitLocale({
           claimed: data.locale,
-          projectMode: effectiveLanguage?.mode,
-          projectDefault: effectiveLanguage?.defaultLanguage,
+          projectMode: effectiveLanguage.mode,
+          projectDefault: effectiveLanguage.defaultLanguage,
         });
 
         const result = await reportsService.create({
@@ -497,12 +474,7 @@ widget.post(
           priority: data.priority,
           files: media,
           annotations: data.annotations,
-          metadata: privacyPolicyService.applySubmissionPolicy(
-            (data.metadata ?? { timestamp: new Date().toISOString() }) as ReportMetadata,
-            settings.privacy,
-            projectResult.value.settings,
-            settings.diagnostics
-          ),
+          metadata: data.metadata ?? { timestamp: new Date().toISOString() },
           reporterEmail: data.reporterEmail || undefined,
           reporterName: data.reporterName || undefined,
           reporterLocale,
@@ -510,7 +482,10 @@ widget.post(
         });
 
         if (!result.success) {
-          return c.json({ success: false, error: result.code, message: result.error }, 400);
+          return c.json(
+            { success: false, error: result.code, message: result.error },
+            submissionStatus(result.code)
+          );
         }
 
         return c.json(
@@ -560,80 +535,46 @@ widget.get('/config/:apiKey', async (c) => {
   }
   const appSettings = withEffectiveBranding(settingsResult.value);
 
-  // Get branding primary color
-  const brandingPrimaryColor = appSettings.branding.primaryColor;
-
-  // Shortcuts for project and global settings
-  const projButton = project.settings?.widgetLauncherButton;
-  const projDialog = project.settings?.widgetDialog;
-  const projScreenshot = project.settings?.screenshot;
-  const projLanguage = project.settings?.language ?? appSettings.language;
-  const globalButton = appSettings.widgetLauncherButton;
-  const globalDialog = appSettings.widgetDialog;
-  const projDialogContent = project.settings?.widgetDialogContent;
-  const globalDialogContent = appSettings.widgetDialogContent;
-  const globalScreenshot = appSettings.screenshot;
-  const liveAnnotationSettings = resolveLiveAnnotationSettings(globalScreenshot, projScreenshot);
-  const diagnosticPolicy = privacyPolicyService.resolveDiagnosticPolicy(
+  const resolved = await widgetProfilesService.resolveForProject(project);
+  if (!resolved.success) {
+    logger.warn('Widget profile unavailable', {
+      projectId: project.id,
+      code: resolved.code,
+      issues: resolved.issues?.map((issue) => issue.kind),
+    });
+    return c.json(
+      {
+        success: false,
+        error: 'WIDGET_CONFIG_UNAVAILABLE',
+        message: 'Widget configuration unavailable.',
+      },
+      503
+    );
+  }
+  const {
+    profile: { config },
+    catalog,
+    forms,
+  } = resolved.value;
+  const profile = publicWidgetProfile(config, forms);
+  const invitationSettings = effectiveInvitations(config, catalog);
+  const limits = effectiveUploadLimits(appSettings.uploadLimits, project.settings.uploadLimits);
+  for (const purpose of [profile.reports, profile.feedback]) {
+    if (purpose)
+      purpose.capture.maxScreenshotSizeMb = Math.min(
+        purpose.capture.maxScreenshotSizeMb,
+        limits.maxImageUploadSizeMb
+      );
+  }
+  const diagnostics = privacyPolicyService.resolveDiagnosticPolicy(
     appSettings.privacy,
-    project.settings,
-    appSettings.diagnostics
+    forms.reports.categories.some((item) => item.diagnostics)
+      ? config.reports.diagnostics
+      : undefined
   );
-
-  // Use project-level settings if defined, otherwise fall back to global settings.
-  // For nullable fields (buttonIcon, buttonText, tooltipText), check for undefined specifically
-  // because null is a valid explicit value (e.g., "No Icon") and ?? would treat it as unset.
-  const useScreenCaptureAPI =
-    projScreenshot?.useScreenCaptureAPI ?? globalScreenshot.useScreenCaptureAPI;
-  const maxScreenshotSizeMb =
-    projScreenshot?.maxScreenshotSize ?? globalScreenshot.maxScreenshotSize;
-  const maxImageUploadSizeMb =
-    projScreenshot?.maxImageUploadSizeMb ?? globalScreenshot.maxImageUploadSizeMb;
-  const maxVideoUploadSizeMb =
-    projScreenshot?.maxVideoUploadSizeMb ?? globalScreenshot.maxVideoUploadSizeMb;
-  const enableScreenRecording =
-    projScreenshot?.enableScreenRecording ?? globalScreenshot.enableScreenRecording;
-  const allowRecordingMicrophone =
-    projScreenshot?.allowRecordingMicrophone ?? globalScreenshot.allowRecordingMicrophone;
-  const maxRecordingDurationSeconds =
-    projScreenshot?.maxRecordingDurationSeconds ?? globalScreenshot.maxRecordingDurationSeconds;
-  const recordingQuality = projScreenshot?.recordingQuality ?? globalScreenshot.recordingQuality;
-  const theme = projButton?.theme ?? globalButton.theme;
-  const position = projButton?.position ?? globalButton.position;
-  const buttonShape = projButton?.buttonShape ?? globalButton.buttonShape;
-  const buttonIcon =
-    projButton?.buttonIcon !== undefined ? projButton.buttonIcon : globalButton.buttonIcon;
-  const buttonIconSize = projButton?.buttonIconSize ?? globalButton.buttonIconSize;
-  const buttonIconStroke = projButton?.buttonIconStroke ?? globalButton.buttonIconStroke;
-  const buttonOffsetX = projButton?.buttonOffsetX ?? globalButton.buttonOffsetX;
-  const buttonOffsetY = projButton?.buttonOffsetY ?? globalButton.buttonOffsetY;
-  const buttonSizeUnit = projButton?.buttonSizeUnit ?? globalButton.buttonSizeUnit;
-  const enableHoverScaleEffect =
-    projButton?.enableHoverScaleEffect ?? globalButton.enableHoverScaleEffect;
-  const enableQuickActions =
-    projButton?.enableQuickActions ?? globalButton.enableQuickActions ?? false;
-  const tooltipEnabled = projButton?.tooltipEnabled ?? globalButton.tooltipEnabled;
-
-  const buttonTextBundle: LauncherTextBundle = {
-    project: projButton && 'buttonText' in projButton ? projButton.buttonText : undefined,
-    global: globalButton.buttonText,
-    builtin: null,
-  };
-
-  const tooltipTextBundle: LauncherTextBundle = {
-    project: projButton && 'tooltipText' in projButton ? projButton.tooltipText : undefined,
-    global: globalButton.tooltipText,
-    builtin: tooltipLauncherDefaults,
-  };
-
-  const dialogTextBundle = (
-    key: 'title' | 'titlePlaceholder' | 'descriptionPlaceholder' | 'submitButtonText'
-  ): LauncherTextBundle => ({
-    project: projDialogContent && key in projDialogContent ? projDialogContent[key] : undefined,
-    global: globalDialogContent[key],
-    builtin: null,
-  });
-  const dialogShowPriority = projDialogContent?.showPriority ?? globalDialogContent.showPriority;
+  // Flat clients cannot suspend Reports collectors when switching purposes.
+  const flat = profile.reports ?? profile.feedback;
+  const launcher = profile.combinedLauncher ?? flat.launcher;
   const priorityConfig = await prioritiesService.getForProjectSettings(project.settings);
   const dialogPriorities = getVisiblePriorities(priorityConfig).map(({ id, label }) => ({
     id,
@@ -641,88 +582,7 @@ widget.get('/config/:apiKey', async (c) => {
   }));
   const dialogDefaultPriority = getDefaultPriorityId(priorityConfig);
 
-  // Widget Button light mode colors
-  const lightButtonColor = projButton?.lightButtonColor ?? globalButton.lightButtonColor;
-  const lightTextColor = projButton?.lightTextColor ?? globalButton.lightTextColor;
-  const lightButtonHoverColor =
-    projButton?.lightButtonHoverColor ?? globalButton.lightButtonHoverColor;
-  const lightTextHoverColor = projButton?.lightTextHoverColor ?? globalButton.lightTextHoverColor;
-
-  // Widget Button dark mode colors
-  const darkButtonColor = projButton?.darkButtonColor ?? globalButton.darkButtonColor;
-  const darkTextColor = projButton?.darkTextColor ?? globalButton.darkTextColor;
-  const darkButtonHoverColor =
-    projButton?.darkButtonHoverColor ?? globalButton.darkButtonHoverColor;
-  const darkTextHoverColor = projButton?.darkTextHoverColor ?? globalButton.darkTextHoverColor;
-
-  // Widget Dialog colors (separate from launcher button)
-  const dialogLightButtonColor = projDialog?.lightButtonColor ?? globalDialog.lightButtonColor;
-  const dialogLightTextColor = projDialog?.lightTextColor ?? globalDialog.lightTextColor;
-  const dialogLightButtonHoverColor =
-    projDialog?.lightButtonHoverColor ?? globalDialog.lightButtonHoverColor;
-  const dialogLightTextHoverColor =
-    projDialog?.lightTextHoverColor ?? globalDialog.lightTextHoverColor;
-  const dialogLightBackgroundColor =
-    projDialog?.lightBackgroundColor ?? globalDialog.lightBackgroundColor;
-  const dialogLightSecondaryColor =
-    projDialog?.lightSecondaryColor ?? globalDialog.lightSecondaryColor;
-  const dialogLightInputColor = projDialog?.lightInputColor ?? globalDialog.lightInputColor;
-  const dialogLightForegroundColor =
-    projDialog?.lightForegroundColor ?? globalDialog.lightForegroundColor;
-  const dialogLightSecondaryButtonColor =
-    projDialog?.lightSecondaryButtonColor ?? globalDialog.lightSecondaryButtonColor;
-  const dialogLightSecondaryButtonTextColor =
-    projDialog?.lightSecondaryButtonTextColor ?? globalDialog.lightSecondaryButtonTextColor;
-  const dialogLightSecondaryButtonHoverColor =
-    projDialog?.lightSecondaryButtonHoverColor ?? globalDialog.lightSecondaryButtonHoverColor;
-  const dialogLightSecondaryButtonTextHoverColor =
-    projDialog?.lightSecondaryButtonTextHoverColor ??
-    globalDialog.lightSecondaryButtonTextHoverColor;
-  const dialogLightTabBarColor = projDialog?.lightTabBarColor ?? globalDialog.lightTabBarColor;
-  const dialogLightActiveTabColor =
-    projDialog?.lightActiveTabColor ?? globalDialog.lightActiveTabColor;
-  const dialogLightActiveTabTextColor =
-    projDialog?.lightActiveTabTextColor ?? globalDialog.lightActiveTabTextColor;
-  const dialogLightTabTextColor = projDialog?.lightTabTextColor ?? globalDialog.lightTabTextColor;
-  const dialogLightTabTextHoverColor =
-    projDialog?.lightTabTextHoverColor ?? globalDialog.lightTabTextHoverColor;
-  const dialogDarkButtonColor = projDialog?.darkButtonColor ?? globalDialog.darkButtonColor;
-  const dialogDarkTextColor = projDialog?.darkTextColor ?? globalDialog.darkTextColor;
-  const dialogDarkButtonHoverColor =
-    projDialog?.darkButtonHoverColor ?? globalDialog.darkButtonHoverColor;
-  const dialogDarkTextHoverColor =
-    projDialog?.darkTextHoverColor ?? globalDialog.darkTextHoverColor;
-  const dialogDarkBackgroundColor =
-    projDialog?.darkBackgroundColor ?? globalDialog.darkBackgroundColor;
-  const dialogDarkSecondaryColor =
-    projDialog?.darkSecondaryColor ?? globalDialog.darkSecondaryColor;
-  const dialogDarkInputColor = projDialog?.darkInputColor ?? globalDialog.darkInputColor;
-  const dialogDarkForegroundColor =
-    projDialog?.darkForegroundColor ?? globalDialog.darkForegroundColor;
-  const dialogDarkSecondaryButtonColor =
-    projDialog?.darkSecondaryButtonColor ?? globalDialog.darkSecondaryButtonColor;
-  const dialogDarkSecondaryButtonTextColor =
-    projDialog?.darkSecondaryButtonTextColor ?? globalDialog.darkSecondaryButtonTextColor;
-  const dialogDarkSecondaryButtonHoverColor =
-    projDialog?.darkSecondaryButtonHoverColor ?? globalDialog.darkSecondaryButtonHoverColor;
-  const dialogDarkSecondaryButtonTextHoverColor =
-    projDialog?.darkSecondaryButtonTextHoverColor ?? globalDialog.darkSecondaryButtonTextHoverColor;
-  const dialogDarkTabBarColor = projDialog?.darkTabBarColor ?? globalDialog.darkTabBarColor;
-  const dialogDarkActiveTabColor =
-    projDialog?.darkActiveTabColor ?? globalDialog.darkActiveTabColor;
-  const dialogDarkActiveTabTextColor =
-    projDialog?.darkActiveTabTextColor ?? globalDialog.darkActiveTabTextColor;
-  const dialogDarkTabTextColor = projDialog?.darkTabTextColor ?? globalDialog.darkTabTextColor;
-  const dialogDarkTabTextHoverColor =
-    projDialog?.darkTabTextHoverColor ?? globalDialog.darkTabTextHoverColor;
-
   const whiteLabel = await getEEHooks().getWhiteLabelService()?.getConfig();
-  const categories = publicCategories(project.settings.categories ?? appSettings.categories);
-  const invitationSettings = await widgetInvitationsService.forWidget(
-    project.settings.invitationOverrides,
-    categories
-  );
-  // Return widget configuration
   return c.json({
     success: true,
     config: {
@@ -730,100 +590,21 @@ widget.get('/config/:apiKey', async (c) => {
       portalUrl: projectPortalUrl(project, appSettings),
       projectName: project.name,
       branding: project.settings?.branding || {},
-      brandingPrimaryColor,
-      features: {
-        screenshot: true, // Always enabled
-        annotation: true, // Always enabled for now
-        liveAnnotation: liveAnnotationSettings.enableLiveAnnotation,
-        attachments: false, // Not implemented yet
-        consoleCapture: diagnosticPolicy.consoleCapture,
-        networkCapture: diagnosticPolicy.networkCapture,
-        storageKeysCapture: diagnosticPolicy.storageKeysCapture,
-        userActivityCapture: diagnosticPolicy.userActivityCapture,
-        screenRecording: enableScreenRecording,
-        recordingMicrophone: enableScreenRecording && allowRecordingMicrophone,
-      },
-      liveAnnotationSelectorAttributes: liveAnnotationSettings.liveAnnotationSelectorAttributes,
-      theme,
-      position,
-      buttonText: buttonTextBundle,
-      buttonShape,
-      buttonIcon,
-      buttonIconSize,
-      buttonIconStroke,
-      buttonOffsetX,
-      buttonOffsetY,
-      buttonSizeUnit,
-      // Light mode colors
-      lightButtonColor,
-      lightTextColor,
-      lightButtonHoverColor,
-      lightTextHoverColor,
-      // Dark mode colors (launcher button)
-      darkButtonColor,
-      darkTextColor,
-      darkButtonHoverColor,
-      darkTextHoverColor,
-      // Dialog colors (light mode)
-      dialogLightButtonColor,
-      dialogLightTextColor,
-      dialogLightButtonHoverColor,
-      dialogLightTextHoverColor,
-      dialogLightBackgroundColor,
-      dialogLightSecondaryColor,
-      dialogLightInputColor,
-      dialogLightForegroundColor,
-      dialogLightSecondaryButtonColor,
-      dialogLightSecondaryButtonTextColor,
-      dialogLightSecondaryButtonHoverColor,
-      dialogLightSecondaryButtonTextHoverColor,
-      dialogLightTabBarColor,
-      dialogLightActiveTabColor,
-      dialogLightActiveTabTextColor,
-      dialogLightTabTextColor,
-      dialogLightTabTextHoverColor,
-      // Dialog colors (dark mode)
-      dialogDarkButtonColor,
-      dialogDarkTextColor,
-      dialogDarkButtonHoverColor,
-      dialogDarkTextHoverColor,
-      dialogDarkBackgroundColor,
-      dialogDarkSecondaryColor,
-      dialogDarkInputColor,
-      dialogDarkForegroundColor,
-      dialogDarkSecondaryButtonColor,
-      dialogDarkSecondaryButtonTextColor,
-      dialogDarkSecondaryButtonHoverColor,
-      dialogDarkSecondaryButtonTextHoverColor,
-      dialogDarkTabBarColor,
-      dialogDarkActiveTabColor,
-      dialogDarkActiveTabTextColor,
-      dialogDarkTabTextColor,
-      dialogDarkTabTextHoverColor,
-      enableHoverScaleEffect,
-      enableQuickActions,
-      tooltipEnabled,
-      tooltipText: tooltipTextBundle,
-      dialogTitle: dialogTextBundle('title'),
-      dialogTitlePlaceholder: dialogTextBundle('titlePlaceholder'),
-      dialogDescriptionPlaceholder: dialogTextBundle('descriptionPlaceholder'),
-      dialogSubmitButtonText: dialogTextBundle('submitButtonText'),
-      dialogShowPriority,
+      brandingPrimaryColor: appSettings.branding.primaryColor,
+      profile,
+      ...launcher,
+      ...flat.dialog,
+      ...flat.capture,
+      features: { ...flat.capture.features, attachments: false, ...diagnostics },
+      categories: [...flat.categories].sort(
+        (a, b) => Number(b.id === flat.defaultCategoryId) - Number(a.id === flat.defaultCategoryId)
+      ),
       dialogPriorities,
       dialogDefaultPriority,
-      categories,
       ...(invitationSettings && { invitationSettings, projectId: project.id }),
-      captureMethod: 'visible', // Default capture method
-      useScreenCaptureAPI,
-      maxScreenshotSizeMb,
-      maxImageUploadSizeMb,
-      maxVideoUploadSizeMb,
-      maxRecordingDurationSeconds,
-      recordingQuality,
-      language: {
-        mode: projLanguage.mode,
-        defaultLanguage: projLanguage.defaultLanguage,
-      },
+      maxImageUploadSizeMb: limits.maxImageUploadSizeMb,
+      maxVideoUploadSizeMb: limits.maxVideoUploadSizeMb,
+      language: config.language,
     },
   });
 });

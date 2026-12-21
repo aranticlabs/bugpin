@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '../../../api/client';
-import { brandingApi } from '../../../api/branding';
 import { useSettings } from '../../../hooks/useSettings';
+import { changedFields } from '../../../lib/changedFields';
+import { UPLOAD_LIMIT_FIELDS, validUploadLimits } from '../../../lib/uploadLimits';
 import { apiErrorMessage } from '../../../lib/apiError';
 import type { Project, ProjectNotificationDefaults, ProjectSettingsUpdate } from '@shared/types';
-import { dialogContentErrors } from '../../WidgetDialogContentForm';
 import {
+  buildProjectDefaultsUpdate,
   buildProjectSettingsUpdate,
   formToNotificationDefaults,
-  hasDefinedValue,
   mergeLoadedForm,
   projectSettingsToForm,
   sameForm,
@@ -46,14 +46,11 @@ export function useProjectSettingsForm(projectId: string) {
     },
   });
 
-  const { data: globalSettings, isLoading: isLoadingGlobal } = useSettings();
-
-  const { data: brandingConfig, isLoading: isLoadingBranding } = useQuery({
-    queryKey: ['branding-config'],
-    queryFn: brandingApi.getConfig,
-    // The branding config is managed globally, so it is never refetched here.
-    staleTime: Infinity,
-  });
+  const {
+    data: globalSettings,
+    isLoading: isLoadingGlobal,
+    refetch: refetchGlobalSettings,
+  } = useSettings();
 
   const { data: notificationDefaults, isLoading: isLoadingNotifications } = useQuery({
     queryKey: ['project-notification-defaults', projectId],
@@ -76,7 +73,6 @@ export function useProjectSettingsForm(projectId: string) {
     return { form: empty, baseline: empty };
   });
   const [loaded, setLoaded] = useState<LoadedData>({});
-  const [showDialogContentErrors, setShowDialogContentErrors] = useState(false);
   const [saveRequested, setSaveRequested] = useState(false);
 
   // New server data only replaces the fields the user has not edited, so a refetch never wipes
@@ -133,35 +129,34 @@ export function useProjectSettingsForm(projectId: string) {
   });
 
   const save = async (): Promise<boolean> => {
-    if (
-      form.useCustomDialogContent &&
-      hasDefinedValue(form.dialogContentSettings) &&
-      Object.keys(dialogContentErrors(form.dialogContentSettings)).length > 0
-    ) {
-      setShowDialogContentErrors(true);
-      toast.error('Custom dialog texts need an English text');
+    if (!validUploadLimits(form)) {
+      toast.error('Check the upload limits in General settings.');
       return false;
     }
-
     try {
-      await projectMutation.mutateAsync(
-        buildProjectSettingsUpdate(projectDetail?.settings, form, globalSettings?.diagnostics)
-      );
-      if (form.useCustomNotifications) {
-        await notificationMutation.mutateAsync(formToNotificationDefaults(form));
+      const changed = Object.keys(changedFields(form, state.baseline));
+      const defaultsOnly =
+        changed.length > 0 &&
+        changed.every(
+          (key) =>
+            key === 'correspondenceLanguage' ||
+            UPLOAD_LIMIT_FIELDS.some((field) => field.key === key)
+        );
+      if (defaultsOnly) {
+        await projectMutation.mutateAsync(
+          buildProjectDefaultsUpdate(projectDetail?.settings, form)
+        );
       } else {
-        await deleteNotificationMutation.mutateAsync();
+        await projectMutation.mutateAsync(
+          buildProjectSettingsUpdate(projectDetail?.settings, form)
+        );
+        if (form.useCustomNotifications) {
+          await notificationMutation.mutateAsync(formToNotificationDefaults(form));
+        } else {
+          await deleteNotificationMutation.mutateAsync();
+        }
       }
-      // Clearing the last launcher field saves an inherited section. The project refetch
-      // can finish before or after this save, and edits made while saving must survive.
-      const resetLauncher = form.useCustomButton && !hasDefinedValue(form.buttonSettings);
-      setState((current) => ({
-        baseline: resetLauncher ? { ...form, useCustomButton: false } : form,
-        form:
-          resetLauncher && !hasDefinedValue(current.form.buttonSettings)
-            ? { ...current.form, useCustomButton: false }
-            : current.form,
-      }));
+      setState((current) => ({ ...current, baseline: form }));
       toast.success('Settings saved successfully');
       return true;
     } catch (error) {
@@ -172,7 +167,6 @@ export function useProjectSettingsForm(projectId: string) {
 
   const discard = () => {
     setState((current) => ({ ...current, form: current.baseline }));
-    setShowDialogContentErrors(false);
   };
 
   // Runs after the render that applied a switched-off Custom switch, so the save sees it.
@@ -185,21 +179,15 @@ export function useProjectSettingsForm(projectId: string) {
 
   return {
     isLoading:
-      isLoadingProject ||
-      isLoadingGlobal ||
-      isLoadingNotifications ||
-      isLoadingBranding ||
-      isLoadingAssignableUsers,
+      isLoadingProject || isLoadingGlobal || isLoadingNotifications || isLoadingAssignableUsers,
     form,
     update,
     isDirty,
     save,
     discard,
     requestSave: () => setSaveRequested(true),
-    showDialogContentErrors,
-    hideDialogContentErrors: () => setShowDialogContentErrors(false),
     globalSettings,
-    brandingConfig,
+    refetchGlobalSettings,
     assignableUsers,
     project: projectDetail,
   };

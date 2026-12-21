@@ -1,3 +1,5 @@
+import { effectiveUploadLimits } from '../utils/upload-limits.js';
+import { resolveCorrespondenceLanguage } from '@shared/widget-profiles';
 import { intakeWorkflow, resolveIntake } from './submission-intake.service.js';
 import { normalizeLocale } from '../utils/locale.js';
 import { publishSubmission } from './submission-events.service.js';
@@ -77,6 +79,7 @@ export const portalSubmissionsService = {
         submissionId && reportsRepo.findIdBySubmission(projectId, submissionId, 'portal');
       if (previous)
         return portalReportsService.detail(previous, { kind: 'reporter', reporterId }, false);
+      const limits = effectiveUploadLimits(settings.uploadLimits, context.settings.uploadLimits);
       const uploads = files.map((file) => ({
         source: file,
         filename: 'data' in file ? file.filename : file.name,
@@ -85,10 +88,8 @@ export const portalSubmissionsService = {
       }));
       for (const file of uploads) {
         const limit = file.mimeType.startsWith('video/')
-          ? (context.settings.screenshot?.maxVideoUploadSizeMb ??
-            settings.screenshot.maxVideoUploadSizeMb)
-          : (context.settings.screenshot?.maxImageUploadSizeMb ??
-            settings.screenshot.maxImageUploadSizeMb);
+          ? limits.maxVideoUploadSizeMb
+          : limits.maxImageUploadSizeMb;
         if (
           !(ALLOWED_MEDIA_MIME_TYPES as readonly string[]).includes(file.mimeType) ||
           file.sizeBytes > limit * 1024 * 1024
@@ -107,10 +108,7 @@ export const portalSubmissionsService = {
           (n, file) => n + (file.mimeType.startsWith('video/') ? file.sizeBytes : 0),
           0
         ),
-        (context.settings.screenshot?.maxVideoUploadMbPerDay ??
-          settings.screenshot.maxVideoUploadMbPerDay) *
-          1024 *
-          1024
+        limits.maxVideoUploadMbPerDay * 1024 * 1024
       );
       if (!reservation.success) return reservation;
       releaseVideo = reservation.value;
@@ -125,12 +123,7 @@ export const portalSubmissionsService = {
         } catch {
           return Result.fail('Failed to read attached file', 'INVALID_FILE');
         }
-        const limit =
-          type === 'video'
-            ? (context.settings.screenshot?.maxVideoUploadSizeMb ??
-              settings.screenshot.maxVideoUploadSizeMb)
-            : (context.settings.screenshot?.maxImageUploadSizeMb ??
-              settings.screenshot.maxImageUploadSizeMb);
+        const limit = type === 'video' ? limits.maxVideoUploadSizeMb : limits.maxImageUploadSizeMb;
         const valid = validateFile({ data, mimeType: file.mimeType, type, maxSizeMb: limit });
         if (!valid.success) return Result.fail(valid.error, 'INVALID_FILE');
         const saved = await saveFile({
@@ -149,13 +142,15 @@ export const portalSubmissionsService = {
         const existing =
           submissionId && reportsRepo.findIdBySubmission(projectId, submissionId, 'portal');
         if (existing) return Result.ok(existing);
-        const intake = await resolveIntake(
-          projectId,
-          'portal',
-          parsed.data,
-          normalizeLocale(context.locale) ?? 'en',
-          { hasFiles: staged.length > 0, hasMedia: staged.length > 0 }
-        );
+        const reporterLocale = resolveCorrespondenceLanguage({
+          reporter: normalizeLocale(context.locale),
+          project: context.settings.correspondenceLanguage,
+          global: settings.correspondenceLanguage,
+        });
+        const intake = await resolveIntake(projectId, 'portal', parsed.data, reporterLocale, {
+          hasFiles: staged.length > 0,
+          hasMedia: staged.length > 0,
+        });
         if (!intake.success) return intake;
         return portalReportsRepo.transaction((): Result<string> => {
           if (submissionId && reportsRepo.findIdBySubmission(projectId, submissionId))
@@ -167,13 +162,15 @@ export const portalSubmissionsService = {
           if (!current) return Result.fail('Project not found', 'NOT_FOUND');
           const allowed = checkProjectLicense(projectId);
           if (!allowed.success) return allowed;
+          const currentLimits = effectiveUploadLimits(
+            settings.uploadLimits,
+            current.settings.uploadLimits
+          );
           for (const file of staged) {
             const limit =
               file.type === 'video'
-                ? (current.settings.screenshot?.maxVideoUploadSizeMb ??
-                  settings.screenshot.maxVideoUploadSizeMb)
-                : (current.settings.screenshot?.maxImageUploadSizeMb ??
-                  settings.screenshot.maxImageUploadSizeMb);
+                ? currentLimits.maxVideoUploadSizeMb
+                : currentLimits.maxImageUploadSizeMb;
             if (file.sizeBytes > limit * 1024 * 1024)
               return Result.fail('File exceeds the project size limit', 'INVALID_FILE');
           }
@@ -188,10 +185,7 @@ export const portalSubmissionsService = {
           const currentReservation = videoQuotaService.reserve(
             projectId,
             staged.reduce((n, file) => n + (file.type === 'video' ? file.sizeBytes : 0), 0),
-            (current.settings.screenshot?.maxVideoUploadMbPerDay ??
-              settings.screenshot.maxVideoUploadMbPerDay) *
-              1024 *
-              1024
+            currentLimits.maxVideoUploadMbPerDay * 1024 * 1024
           );
           if (!currentReservation.success) return currentReservation;
           releaseVideo = currentReservation.value;
@@ -221,7 +215,7 @@ export const portalSubmissionsService = {
               description,
               reporterEmail: current.email,
               reporterName: current.displayName,
-              reporterLocale: normalizeLocale(current.locale) ?? 'en',
+              reporterLocale,
               assignedTo: feedback ? undefined : (current.assignedTo ?? undefined),
               ...fields.value,
               metadata: { timestamp: now, portal: true },

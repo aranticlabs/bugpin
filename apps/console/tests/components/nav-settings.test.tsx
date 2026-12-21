@@ -10,7 +10,7 @@ import { server } from '../mocks/server';
 import { mockUsers } from '../mocks/handlers';
 import type { User } from '@shared/types';
 
-const ADMIN_GROUPS = ['Workspace', 'Widget Defaults', 'Team', 'Security & Privacy', 'System'];
+const ADMIN_GROUPS = ['Workspace', 'Widget', 'Team', 'Security & Privacy', 'System'];
 
 function signInAs(user: Partial<User> & Pick<User, 'id' | 'email' | 'name' | 'role'>) {
   server.use(

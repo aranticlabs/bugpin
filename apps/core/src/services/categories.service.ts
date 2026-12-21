@@ -1,10 +1,15 @@
 import {
   categoryForm,
-  defaultCategorySettings,
+  categoryDestinationConflicts,
+  matchesPresetDestination,
+  selectPortalCategory,
   type CategoryItem,
-  type CategorySettings,
+  toCategoryCatalog,
+  type CatalogCategory,
+  type CategoryCatalog,
 } from '@shared/categories';
-import type { ProjectSettings, ReportCategories, ReportSource } from '@shared/types';
+import { selectWidgetCategory, type WidgetProfileConfig } from '@shared/widget-profiles';
+import type { Project, ProjectSettings, ReportCategories, ReportSource } from '@shared/types';
 import { categoriesRepo } from '../database/repositories/categories.repo.js';
 import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { categorySettingsSchema } from '../utils/category-schema.js';
@@ -13,8 +18,9 @@ import { Result } from '../utils/result.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 import { realtimeService } from './realtime.service.js';
 import { settingsCacheService } from './settings-cache.service.js';
+import { widgetProfilesService, type ProfileResult } from './widget-profiles.service.js';
 
-function effective(global: CategorySettings, settings?: ProjectSettings): CategorySettings {
+function effective(global: CategoryCatalog, settings?: ProjectSettings): CategoryCatalog {
   if (settings?.categories) return settings.categories;
   if (!settings?.archivedCategories?.length) return global;
   const inherited = new Set(global.categories.map((item) => item.id));
@@ -22,9 +28,12 @@ function effective(global: CategorySettings, settings?: ProjectSettings): Catego
   return { ...global, categories: [...global.categories, ...archives] };
 }
 
-type PresetConstraint = Pick<CategoryItem, 'id' | 'preset'> & { projectName?: string | null };
+type PresetConstraint = Pick<CatalogCategory, 'id' | 'preset'> & { projectName?: string | null };
 
-function presetConflict(items: CategoryItem[], constraints: PresetConstraint[]) {
+function presetConflict(
+  items: Pick<CatalogCategory, 'id' | 'preset' | 'label'>[],
+  constraints: PresetConstraint[]
+) {
   const proposed = new Map(items.map((item) => [item.id, item]));
   for (const { id, preset, projectName } of constraints) {
     const item = proposed.get(id);
@@ -41,19 +50,38 @@ function presetConflict(items: CategoryItem[], constraints: PresetConstraint[]) 
   return undefined;
 }
 
-function lockedIds(items: CategoryItem[], constraints: PresetConstraint[]) {
+function lockedIds(items: CatalogCategory[], constraints: PresetConstraint[]) {
   const locked = new Set(constraints.map(({ id }) => id));
   return [...new Set(items.map(({ id }) => id).filter((id) => locked.has(id)))];
 }
 
-function builtinOptions(constraints: PresetConstraint[]): CategoryItem[] {
-  const options: CategoryItem[] = [];
-  for (const item of defaultCategorySettings().categories) {
+function destinationConflict(items: CatalogCategory[]) {
+  const [conflict] = categoryDestinationConflicts(items, categoriesRepo.destinationLocks());
+  if (conflict)
+    return Result.fail<never>(
+      `Category "${conflict.id}" must target ${conflict.expected}. Duplicate the category to change its destination.`,
+      'CATEGORY_ITEM_IN_USE'
+    );
+  return undefined;
+}
+
+function builtinOptions(constraints: PresetConstraint[]): CatalogCategory[] {
+  const options: CatalogCategory[] = [];
+  const locks = categoriesRepo.destinationLocks();
+  for (const item of toCategoryCatalog().categories) {
     const preset = constraints.find(({ id }) => id === item.id)?.preset ?? item.preset;
-    const restored = { ...item, preset, ...categoryForm(preset), public: false };
-    if (!presetConflict([restored], constraints)) options.push(restored);
+    const restored = { ...item, preset, ...categoryForm(preset), portalVisible: false };
+    if (
+      !presetConflict([restored], constraints) &&
+      !categoryDestinationConflicts([restored], locks).length
+    )
+      options.push(restored);
   }
   return options;
+}
+
+export function toIntakeCategory({ portalVisible, ...item }: CatalogCategory): CategoryItem {
+  return { ...item, public: portalVisible };
 }
 
 export function submissionCategory(item?: CategoryItem): ReportCategories {
@@ -67,12 +95,38 @@ export function submissionCategory(item?: CategoryItem): ReportCategories {
     : {};
 }
 
+interface ProjectCategoryBundle {
+  categories: CategoryCatalog;
+  globalCategories: CategoryCatalog;
+  isCustom: boolean;
+  lockedIds: string[];
+}
+
+function validateSelection(
+  projectId: string,
+  global: CategoryCatalog,
+  item: CategoryItem | undefined
+): Result<CategoryItem> {
+  if (item && matchesPresetDestination(item)) {
+    const destination = categoriesRepo.lockedDestination(item.id);
+    if (destination && destination !== item.destination)
+      return Result.fail('The category destination has changed.', 'INVALID_CATEGORY');
+    const locked = categoriesRepo.lockedPreset(item.id);
+    const inherited = global.categories.find((category) => category.id === item.id);
+    const matches = locked
+      ? locked === item.preset
+      : !presetConflict([item], categoriesRepo.presetConstraints(projectId));
+    if (matches && (!inherited || inherited.preset === item.preset)) return Result.ok(item);
+  }
+  return Result.fail('This category is unavailable. Choose another category.', 'INVALID_CATEGORY');
+}
+
 export const categoriesService = {
-  async getGlobal(): Promise<CategorySettings> {
-    return (await settingsCacheService.getAll()).categories ?? defaultCategorySettings();
+  async getGlobal(): Promise<CategoryCatalog> {
+    return (await settingsCacheService.getAll()).categories ?? toCategoryCatalog();
   },
 
-  async resolve(projectId: string): Promise<CategorySettings> {
+  async resolve(projectId: string): Promise<CategoryCatalog> {
     const project = await projectsRepo.findById(projectId);
     return effective(await this.getGlobal(), project?.settings);
   },
@@ -81,34 +135,49 @@ export const categoriesService = {
     projectId: string,
     categoryId: string | undefined,
     source: ReportSource
-  ): Promise<Result<CategoryItem | undefined>> {
+  ): Promise<Result<CategoryItem>> {
     const project = await projectsRepo.findById(projectId);
     if (!project) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
+    if (source === 'widget') {
+      const selection = await this.selectWidget(project, categoryId);
+      return selection.success ? Result.ok(selection.value.category) : selection;
+    }
     const global = await this.getGlobal();
     const config = effective(global, project.settings);
-    const legacy = source === 'widget' && categoryId === undefined;
-    const id = legacy ? 'bug-report' : (categoryId ?? config.defaultCategoryId);
-    const item = config.categories.find(
-      (item) => item.id === id && !item.archived && (source === 'manual' || item.public)
+    const category =
+      source === 'portal'
+        ? selectPortalCategory(config, categoryId)
+        : config.categories.find(
+            (entry) => entry.id === (categoryId ?? config.defaultCategoryId) && !entry.archived
+          );
+    return validateSelection(projectId, global, category && toIntakeCategory(category));
+  },
+
+  async selectWidget(
+    project: Project,
+    categoryId?: string
+  ): Promise<Result<{ category: CategoryItem; config: WidgetProfileConfig }>> {
+    const resolved = await widgetProfilesService.resolveForProject(project);
+    if (!resolved.success)
+      return Result.fail(
+        'This category is unavailable. Choose another category.',
+        'INVALID_CATEGORY'
+      );
+    const { profile, catalog } = resolved.value;
+    const global = project.settings.categories ? await this.getGlobal() : catalog;
+    const selected = validateSelection(
+      project.id,
+      global,
+      selectWidgetCategory(profile.config, catalog, categoryId)
     );
-    if (item && (!legacy || item.preset === 'bug-report')) {
-      const locked = categoriesRepo.lockedPreset(item.id);
-      const inherited = global.categories.find((category) => category.id === item.id);
-      const matches = locked
-        ? locked === item.preset
-        : !presetConflict([item], categoriesRepo.presetConstraints(projectId));
-      if (matches && (!inherited || inherited.preset === item.preset)) return Result.ok(item);
-    }
-    if (legacy) return Result.ok(undefined);
-    return Result.fail(
-      'This category is unavailable. Choose another category.',
-      'INVALID_CATEGORY'
-    );
+    return selected.success
+      ? Result.ok({ category: selected.value, config: profile.config })
+      : selected;
   },
 
   async getAllForClient() {
     const categories = await this.getGlobal();
-    const projectCategories: Record<string, CategorySettings> = {};
+    const projectCategories: Record<string, CategoryCatalog> = {};
     const customProjectIds: string[] = [];
     for (const project of await projectsRepo.findAll()) {
       if (project.settings.categories) customProjectIds.push(project.id);
@@ -143,11 +212,12 @@ export const categoriesService = {
     });
   },
 
-  async validateUpdate(
-    current: CategorySettings,
-    input: CategorySettings,
-    projectId?: string
-  ): Promise<Result<CategorySettings>> {
+  validateUpdate(
+    current: CategoryCatalog,
+    input: CategoryCatalog,
+    context?: { project: Pick<Project, 'id' | 'name' | 'widgetProfileId'>; global: CategoryCatalog }
+  ): ProfileResult<CategoryCatalog> {
+    const projectId = context?.project.id;
     const parsed = categorySettingsSchema.safeParse(input);
     if (!parsed.success)
       return Result.fail(
@@ -155,7 +225,9 @@ export const categoriesService = {
         'INVALID_CATEGORIES'
       );
     const next = parsed.data;
-    const inherited = projectId ? (await this.getGlobal()).categories : [];
+    const destination = destinationConflict(next.categories);
+    if (destination) return destination;
+    const inherited = context?.global.categories ?? [];
     const constraints = categoriesRepo.presetConstraints(projectId);
     const conflict = presetConflict(next.categories, [...inherited, ...constraints]);
     if (conflict) return conflict;
@@ -172,7 +244,7 @@ export const categoriesService = {
         );
     }
     const inheritedIds = new Set(inherited.map((item) => item.id));
-    const builtinIds = new Set(defaultCategorySettings().categories.map(({ id }) => id));
+    const builtinIds = new Set(toCategoryCatalog().categories.map(({ id }) => id));
     const reserved = new Set(constraints.map(({ id }) => id));
     let deletedIds: Set<string> | undefined;
     for (const { id } of next.categories) {
@@ -183,20 +255,46 @@ export const categoriesService = {
         return Result.fail(`Category ID "${id}" is already reserved.`, 'INVALID_CATEGORIES');
       }
     }
-    return Result.ok(next);
+    const valid = context
+      ? widgetProfilesService.validateProjectCatalog(context.project, next)
+      : widgetProfilesService.validateGlobalCatalog(next);
+    return valid.success ? Result.ok(next) : valid;
   },
 
-  saveProject(projectId: string, next: CategorySettings) {
+  validateRestore(project: Project, global: CategoryCatalog): ProfileResult<void> {
+    const catalog = effective(global, project.settings);
+    const stored =
+      project.settings.categories?.categories ?? project.settings.archivedCategories ?? [];
+    const conflict =
+      destinationConflict(stored) ??
+      presetConflict(stored, [
+        ...global.categories,
+        ...categoriesRepo.presetConstraints(project.id),
+      ]);
+    if (conflict) return conflict;
+    const parsed = categorySettingsSchema.safeParse(catalog);
+    if (!parsed.success)
+      return Result.fail(
+        parsed.error.issues[0]?.message ?? 'Invalid categories',
+        'INVALID_CATEGORIES'
+      );
+    return widgetProfilesService.validateProjectCatalog(project, parsed.data);
+  },
+
+  saveProject(
+    projectId: string,
+    next: CategoryCatalog
+  ): Promise<ProfileResult<ProjectCategoryBundle>> {
     return runSettingsWrite(async () => {
       const project = await projectsRepo.findById(projectId);
       if (!project) return Result.fail<never>('Project not found', 'NOT_FOUND');
       const access = checkProjectLicense(projectId);
       if (!access.success) return access;
-      const valid = await this.validateUpdate(
-        effective(await this.getGlobal(), project.settings),
-        next,
-        projectId
-      );
+      const global = await this.getGlobal();
+      const valid = this.validateUpdate(effective(global, project.settings), next, {
+        project,
+        global,
+      });
       if (!valid.success) return valid;
       const stored = projectsRepo.mutateSettings(
         projectId,
@@ -211,7 +309,7 @@ export const categoriesService = {
     });
   },
 
-  resetProject(projectId: string) {
+  resetProject(projectId: string): Promise<ProfileResult<ProjectCategoryBundle>> {
     return runSettingsWrite(async () => {
       const project = await projectsRepo.findById(projectId);
       if (!project) return Result.fail<never>('Project not found', 'NOT_FOUND');
@@ -223,12 +321,14 @@ export const categoriesService = {
         const used = categoriesRepo.referencedIds(projectId);
         const archivedCategories = project.settings.categories.categories
           .filter((item) => !inherited.has(item.id) && used.has(item.id))
-          .map((item) => ({ ...item, archived: true, public: false }));
-        const conflict = presetConflict(
-          [...global.categories, ...archivedCategories],
-          categoriesRepo.presetConstraints(projectId)
-        );
+          .map((item) => ({ ...item, archived: true, portalVisible: false }));
+        const next = { ...global, categories: [...global.categories, ...archivedCategories] };
+        const conflict =
+          destinationConflict(next.categories) ??
+          presetConflict(next.categories, categoriesRepo.presetConstraints(projectId));
         if (conflict) return conflict;
+        const valid = widgetProfilesService.validateProjectCatalog(project, next);
+        if (!valid.success) return valid;
         const stored = projectsRepo.mutateSettings(
           projectId,
           ({ categories: _categories, ...settings }) => ({

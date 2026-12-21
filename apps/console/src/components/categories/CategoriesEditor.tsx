@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Copy, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { categoryForm, type CategoryItem, type CategorySettings } from '@shared/categories';
+import { categoryForm, type CatalogCategory, type CategoryCatalog } from '@shared/categories';
 import { slugifyItemId } from '@shared/item-primitives';
+import { feedbackSettingsPath } from '../../lib/feedbackSettings';
 import { sameValue } from '../../lib/changedFields';
 import { canonical, RowActions, SortableItemList } from '../settings/ItemEditorControls';
 import {
@@ -42,26 +44,30 @@ export function CategoriesEditor({
   lockedIds,
   readOnly,
   onSave,
+  resetError,
 }: {
-  saved: CategorySettings;
+  saved: CategoryCatalog;
   projectId?: string;
-  builtinCategories?: CategoryItem[];
-  globalCategories?: CategorySettings;
+  builtinCategories?: CatalogCategory[];
+  globalCategories?: CategoryCatalog;
   lockedIds: string[];
   readOnly: boolean;
-  onSave: (categories: CategorySettings) => Promise<void>;
+  resetError: () => void;
+  onSave: (categories: CategoryCatalog) => Promise<void>;
 }) {
-  const [edits, setEdits] = useState<CategorySettings>();
-  const [deleting, setDeleting] = useState<CategoryItem>();
-  const [editor, setEditor] = useState<CategoryItem>();
+  const [edits, setEdits] = useState<CategoryCatalog>();
+  const [deleting, setDeleting] = useState<CatalogCategory>();
+  const [editor, setEditor] = useState<CatalogCategory>();
   const draft = edits ?? saved;
   const currentIds = new Set(draft.categories.map((item) => item.id));
   const missing = (globalCategories?.categories ?? builtinCategories)?.filter(
     (item) => !currentIds.has(item.id)
   );
-  const change = (categories: CategoryItem[], defaultCategoryId = draft.defaultCategoryId) =>
+  const change = (categories: CatalogCategory[], defaultCategoryId = draft.defaultCategoryId) => {
+    resetError();
     setEdits({ categories, defaultCategoryId });
-  const apply = (item: CategoryItem, makeDefault: boolean) => {
+  };
+  const apply = (item: CatalogCategory, makeDefault: boolean) => {
     const updated = item.id ? item : { ...item, id: newId(item.label) };
     const next = item.id
       ? draft.categories.map((previous) => (previous.id === updated.id ? updated : previous))
@@ -69,9 +75,9 @@ export function CategoriesEditor({
     change(next, makeDefault ? updated.id : draft.defaultCategoryId);
     setEditor(undefined);
   };
-  const remove = (item: CategoryItem, action: 'archive' | 'delete') => {
+  const remove = (item: CatalogCategory, action: 'archive' | 'delete') => {
     if (item.id === draft.defaultCategoryId) {
-      toast.error('Choose another public default category first.');
+      toast.error('Choose another default category for the Reporter Portal first.');
       return;
     }
     if (action === 'delete') setDeleting(item);
@@ -97,12 +103,24 @@ export function CategoriesEditor({
               return false;
             }
           }}
-          onDiscard={() => setEdits(undefined)}
+          onDiscard={() => {
+            resetError();
+            setEdits(undefined);
+          }}
         />
       )}
       <SettingsCard
         title="Categories"
-        description="Public categories appear in the widget and Reporter Portal, with the default first. The team can also use internal categories."
+        description={
+          <>
+            The Reporter Portal shows visible categories with the default first. Your team can use
+            all active categories. Choose widget forms in{' '}
+            <Link className="underline" to={feedbackSettingsPath(projectId)}>
+              {projectId ? 'the project’s widget profile' : 'Widget Profiles'}
+            </Link>
+            .
+          </>
+        }
         action={
           !readOnly && (
             <div className="flex flex-wrap gap-2">
@@ -138,7 +156,7 @@ export function CategoriesEditor({
                     destination: 'reports',
                     icon: 'tag',
                     color: 'sky',
-                    public: false,
+                    portalVisible: false,
                     ...categoryForm('custom'),
                   })
                 }
@@ -163,10 +181,14 @@ export function CategoriesEditor({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="break-all text-sm font-medium">{item.label}</span>
                     {item.id === draft.defaultCategoryId && (
-                      <Badge variant="secondary">Default</Badge>
+                      <Badge variant="secondary">Portal default</Badge>
                     )}
                     <Badge variant="outline">
-                      {item.archived ? 'Archived' : item.public ? 'Public' : 'Internal'}
+                      {item.archived
+                        ? 'Archived'
+                        : item.portalVisible
+                          ? 'Visible in portal'
+                          : 'Hidden from portal'}
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">
@@ -189,7 +211,7 @@ export function CategoriesEditor({
                         id: '',
                         label: `${item.label.slice(0, 53)} (copy)`,
                         archived: undefined,
-                        public: false,
+                        portalVisible: false,
                       })
                     }
                   >

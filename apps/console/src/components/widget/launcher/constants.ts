@@ -20,10 +20,10 @@ export const AVAILABLE_ICONS = [
 ] as const;
 
 // Mirrors the widget catalog without pulling the widget into the Admin Console.
-export const QUICK_ACTION_LABELS = {
+export const LAUNCHER_MENU_LABELS = {
   en: {
     launcher: 'Report Bug',
-    menu: 'Quick actions',
+    menu: 'How can we help?',
     close: 'Close menu',
     report: 'Report',
     screenshot: 'Screenshot',
@@ -32,7 +32,7 @@ export const QUICK_ACTION_LABELS = {
   },
   de: {
     launcher: 'Bug melden',
-    menu: 'Schnellaktionen',
+    menu: 'Wie können wir helfen?',
     close: 'Menü schließen',
     report: 'Melden',
     screenshot: 'Screenshot',
@@ -41,7 +41,7 @@ export const QUICK_ACTION_LABELS = {
   },
   es: {
     launcher: 'Informar de un error',
-    menu: 'Acciones rápidas',
+    menu: '¿Cómo podemos ayudarte?',
     close: 'Cerrar menú',
     report: 'Informar',
     screenshot: 'Captura de pantalla',
@@ -50,7 +50,7 @@ export const QUICK_ACTION_LABELS = {
   },
   fr: {
     launcher: 'Signaler un bug',
-    menu: 'Actions rapides',
+    menu: 'Comment pouvons-nous vous aider ?',
     close: 'Fermer le menu',
     report: 'Signaler',
     screenshot: "Capture d'écran",
@@ -59,7 +59,7 @@ export const QUICK_ACTION_LABELS = {
   },
   it: {
     launcher: 'Segnala bug',
-    menu: 'Azioni rapide',
+    menu: 'Come possiamo aiutarti?',
     close: 'Chiudi menu',
     report: 'Segnala',
     screenshot: 'Screenshot',
@@ -68,7 +68,7 @@ export const QUICK_ACTION_LABELS = {
   },
   ja: {
     launcher: 'バグを報告',
-    menu: 'クイックアクション',
+    menu: 'ご用件をお選びください',
     close: 'メニューを閉じる',
     report: '報告',
     screenshot: 'スクリーンショット',
@@ -77,7 +77,7 @@ export const QUICK_ACTION_LABELS = {
   },
   nl: {
     launcher: 'Bug melden',
-    menu: 'Snelle acties',
+    menu: 'Hoe kunnen we helpen?',
     close: 'Menu sluiten',
     report: 'Melden',
     screenshot: 'Schermafbeelding',
@@ -86,7 +86,7 @@ export const QUICK_ACTION_LABELS = {
   },
   'pt-BR': {
     launcher: 'Relatar problema',
-    menu: 'Ações rápidas',
+    menu: 'Como podemos ajudar?',
     close: 'Fechar menu',
     report: 'Relatar',
     screenshot: 'Captura de tela',
@@ -95,7 +95,7 @@ export const QUICK_ACTION_LABELS = {
   },
   zh: {
     launcher: '报告缺陷',
-    menu: '快捷操作',
+    menu: '请选择您需要的帮助',
     close: '关闭菜单',
     report: '报告',
     screenshot: '截图',

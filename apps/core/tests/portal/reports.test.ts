@@ -338,7 +338,7 @@ it('lists only enabled owned projects with upload limits and submission availabi
   await projectsRepo.update(projectId, {
     settings: {
       reporterPortal: { enabled: true, allowNewReports: true },
-      screenshot: { maxImageUploadSizeMb: 3, maxVideoUploadSizeMb: 7 },
+      uploadLimits: { maxImageUploadSizeMb: 3, maxVideoUploadSizeMb: 7 },
     },
   });
   const response = await request('/projects');
@@ -356,8 +356,8 @@ it('lists only enabled owned projects with upload limits and submission availabi
   const settings = await settingsCacheService.getAll();
   expect(body.projects[1]).toMatchObject({
     allowNewReports: false,
-    maxImageMb: settings.screenshot.maxImageUploadSizeMb,
-    maxVideoMb: settings.screenshot.maxVideoUploadSizeMb,
+    maxImageMb: settings.uploadLimits!.maxImageUploadSizeMb,
+    maxVideoMb: settings.uploadLimits!.maxVideoUploadSizeMb,
   });
 });
 

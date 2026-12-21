@@ -1,6 +1,8 @@
-import { categoriesRepo } from '../src/database/repositories/categories.repo';
 import { setSystemTime, afterEach, beforeEach, expect, it, mock, spyOn } from 'bun:test';
 import { Hono } from 'hono';
+import { categoryForm, toCategoryCatalog } from '@shared/categories';
+import { configureWidget } from './fixtures/widget-profile';
+import { categoriesRepo } from '../src/database/repositories/categories.repo';
 import { getDb } from '../src/database/database';
 import { DEFAULT_WORKFLOW_SCOPE } from '../src/database/workflow-sql';
 import { dashboardRepo } from '../src/database/repositories/dashboard.repo';
@@ -11,7 +13,6 @@ import { widgetRoutes } from '../src/routes/widget/submit';
 import { githubSyncService } from '../src/services/integrations/github-sync.service';
 import { notificationsService } from '../src/services/notifications.service';
 import { reportsService } from '../src/services/reports.service';
-import { defaultCategorySettings } from '@shared/categories';
 import { resolveIntake } from '../src/services/submission-intake.service';
 import { Result } from '../src/utils/result';
 import { openPortalDatabase } from './portal/helpers';
@@ -134,7 +135,7 @@ it('keeps a single immutable manual score across retries and permits a new inten
 });
 
 it('starts report intake and resolution timing at permanent promotion and retains the original submission', async () => {
-  const categories = defaultCategorySettings();
+  const categories = toCategoryCatalog();
   categories.categories.find((item) => item.id === 'feedback')!.fields.priority = 'optional';
   projectsRepo.mutateSettings(projectId, (settings) => ({ ...settings, categories }));
   const item = Result.unwrap(
@@ -226,13 +227,22 @@ it('starts report intake and resolution timing at permanent promotion and retain
   }
 });
 
-it('routes public widget stars to Reports with one effect on retry and validates scores before writing', async () => {
-  const categories = defaultCategorySettings();
-  const score = categories.categories.find((c) => c.id === 'rating')!;
-  score.public = true;
-  score.id = 'score';
-  score.destination = 'reports';
+it('routes widget-only star ratings to Reports with one effect on retry and validates scores before writing', async () => {
+  const categories = toCategoryCatalog();
+  const custom = categoryForm('custom');
+  categories.categories.push({
+    ...categories.categories.find((c) => c.id === 'bug-report')!,
+    ...custom,
+    fields: { ...custom.fields, rating: 'required' },
+    id: 'score',
+    label: 'Service Review',
+    preset: 'custom',
+    portalVisible: false,
+  });
   projectsRepo.mutateSettings(projectId, (settings) => ({ ...settings, categories }));
+  configureWidget((config) => {
+    config.reports.forms.categoryIds.push('score');
+  });
   const app = new Hono().route('/widget', widgetRoutes);
   const submit = (rating: unknown, expectedDestination = 'reports') =>
     app.request('/widget/submit', {
@@ -240,6 +250,7 @@ it('routes public widget stars to Reports with one effect on retry and validates
       headers: { 'x-api-key': apiKey, 'content-type': 'application/json' },
       body: JSON.stringify({
         categoryId: 'score',
+        title: 'Checkout review',
         expectedDestination,
         rating,
         submissionId: 'offline_01',
@@ -255,7 +266,7 @@ it('routes public widget stars to Reports with one effect on retry and validates
   expect((await submit(4)).status).toBe(200);
   const { data, total } = await reportsRepo.find({ projectId });
   expect(total).toBe(1);
-  expect(categoriesRepo.lockedPreset('score')).toBe('rating');
+  expect(categoriesRepo.lockedPreset('score')).toBe('custom');
   expect(data[0]).toMatchObject({
     rating: 4,
     originalDestination: 'reports',
@@ -280,7 +291,7 @@ it('honors configured stars on ordinary reports and keeps unrated feedback disti
   );
   expect(feedback.rating).toBeUndefined();
   expect(feedback.status).toBeNull();
-  const categories = defaultCategorySettings();
+  const categories = toCategoryCatalog();
   const bug = categories.categories.find((c) => c.id === 'bug-report')!;
   bug.fields.rating = 'required';
   projectsRepo.mutateSettings(projectId, (settings) => ({ ...settings, categories }));
@@ -307,10 +318,13 @@ it('honors configured stars on ordinary reports and keeps unrated feedback disti
   }
 });
 
-it('uses the project language for a generated manual rating title', async () => {
+it('uses the correspondence language for a generated manual rating title', async () => {
+  configureWidget((config) => {
+    config.language = { mode: 'manual', defaultLanguage: 'fr' };
+  });
   projectsRepo.mutateSettings(projectId, (settings) => ({
     ...settings,
-    language: { mode: 'manual', defaultLanguage: 'de' },
+    correspondenceLanguage: 'de',
   }));
   const result = await reportsService.createManual(
     { projectId, categoryId: 'rating', rating: 5 },

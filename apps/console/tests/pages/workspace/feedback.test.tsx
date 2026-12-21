@@ -434,13 +434,13 @@ describe('Feedback setup', () => {
       false,
       'Start collecting feedback',
       'Set up Feedback & Ratings',
-      '/projects/project-1?tab=feedback-ratings',
+      '/projects/project-1?tab=widget&profileTab=forms',
     ],
     [
       true,
       'Ready to receive feedback',
       'Test the launcher',
-      '/projects/project-1?tab=feedback-ratings#feedback-preview',
+      '/projects/project-1?tab=widget&profileTab=forms#widget-preview',
     ],
   ] as const)('uses project settings when ready is %s', async (ready, title, button, href) => {
     server.use(
@@ -452,7 +452,6 @@ describe('Feedback setup', () => {
             pageSize: 25,
             collection: {
               hasProjects: true,
-              routedToReports: false,
               feedbackProjectId: ready ? 'project-1' : undefined,
             },
           },
@@ -476,7 +475,7 @@ describe('Feedback setup', () => {
             entries: [],
             total: 0,
             pageSize: 25,
-            collection: { hasProjects: true, routedToReports: false },
+            collection: { hasProjects: true },
           },
         })
       )
@@ -498,14 +497,14 @@ describe('Feedback setup', () => {
             followUp: [],
             praise: [],
             sources: [],
-            collection: { hasProjects: true, routedToReports: false },
+            collection: { hasProjects: true },
           },
         })
       )
     );
     renderWithProviders(<FeedbackCharts selection={{ range: 7 }} />);
     const setup = await screen.findByRole('link', { name: 'Set up Feedback & Ratings' });
-    expect(setup).toHaveAttribute('href', '/settings/widget-defaults/feedback-ratings');
+    expect(setup).toHaveAttribute('href', '/settings/widget/profiles');
     await user.click(screen.getByLabelText('Submission source'));
     await user.click(screen.getByRole('option', { name: 'Widget' }));
     await waitFor(() => expect(setup).not.toBeInTheDocument());

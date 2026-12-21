@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import type { CategorySettings } from '@shared/categories';
+import type { CategoryCatalog } from '@shared/categories';
 import type { ProjectSummary, Submission } from '@shared/types';
 import { api } from '../api/client';
 
 interface CategoryBundle {
-  categories: CategorySettings;
-  projectCategories: Record<string, CategorySettings>;
+  categories: CategoryCatalog;
+  projectCategories: Record<string, CategoryCatalog>;
 }
 
 export function useReportCategories() {

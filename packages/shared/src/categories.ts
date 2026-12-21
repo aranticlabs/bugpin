@@ -71,7 +71,56 @@ export function categoryForm(preset: CategoryPreset): Pick<CategoryItem, 'fields
   };
 }
 
-type BuiltinId = 'bug-report' | 'feature-request' | 'feedback' | 'rating' | 'question';
+type BuiltinId = Exclude<CategoryPreset, 'custom'>;
+
+export const PRESET_DESTINATIONS = {
+  'bug-report': 'reports',
+  'feature-request': 'reports',
+  feedback: 'feedback',
+  rating: 'feedback',
+} as const satisfies Record<BuiltinId, CategoryDestination>;
+
+export type CategoryDestinationLock = Pick<CategoryItem, 'id' | 'destination'>;
+type CategoryIdentity = CategoryDestinationLock & Pick<CategoryItem, 'preset'>;
+
+export interface CategoryDestinationConflict extends CategoryIdentity {
+  reason: 'preset' | 'locked';
+  expected: CategoryDestination;
+}
+
+export function matchesPresetDestination({
+  preset,
+  destination,
+}: Pick<CategoryIdentity, 'preset' | 'destination'>): boolean {
+  return preset === 'custom' || PRESET_DESTINATIONS[preset] === destination;
+}
+
+// Include archived items and locks for IDs that have disappeared from every catalog.
+export function categoryDestinationConflicts(
+  items: readonly CategoryIdentity[],
+  locks: readonly CategoryDestinationLock[]
+): CategoryDestinationConflict[] {
+  const destinations = new Map(locks.map(({ id, destination }) => [id, destination]));
+  const conflicts: CategoryDestinationConflict[] = [];
+  for (const { id, preset, destination } of items) {
+    const expected = destinations.get(id);
+    if (expected && expected !== destination) {
+      conflicts.push({ id, preset, destination, reason: 'locked', expected });
+    } else if (preset !== 'custom' && PRESET_DESTINATIONS[preset] !== destination) {
+      conflicts.push({
+        id,
+        preset,
+        destination,
+        reason: 'preset',
+        expected: PRESET_DESTINATIONS[preset],
+      });
+    } else {
+      destinations.set(id, destination);
+    }
+  }
+  return conflicts;
+}
+
 type Copy = Record<LocaleCode, [string, string]>;
 const copy: Record<BuiltinId, Copy> = {
   'bug-report': {
@@ -118,21 +167,9 @@ const copy: Record<BuiltinId, Copy> = {
     'pt-BR': ['Avaliação do produto', 'Avalie sua experiência de uma a cinco estrelas.'],
     zh: ['产品评分', '请用一到五星评价您的体验。'],
   },
-  question: {
-    en: ['Question', 'Ask us about the product.'],
-    de: ['Frage', 'Stelle uns eine Frage zum Produkt.'],
-    fr: ['Question', 'Posez une question sur le produit.'],
-    nl: ['Vraag', 'Stel een vraag over het product.'],
-    es: ['Pregunta', 'Haznos una pregunta sobre el producto.'],
-    it: ['Domanda', 'Facci una domanda sul prodotto.'],
-    ja: ['質問', '製品についてご質問ください。'],
-    'pt-BR': ['Pergunta', 'Faça uma pergunta sobre o produto.'],
-    zh: ['提问', '询问有关产品的问题。'],
-  },
 };
 
 function builtin(id: BuiltinId, icon: CategoryItem['icon'], color: WorkflowColor): CategoryItem {
-  const preset = id === 'question' ? 'custom' : id;
   const [label, description] = copy[id].en;
   return {
     id,
@@ -141,9 +178,9 @@ function builtin(id: BuiltinId, icon: CategoryItem['icon'], color: WorkflowColor
     color,
     icon,
     public: id === 'bug-report',
-    preset,
-    destination: preset === 'feedback' || preset === 'rating' ? 'feedback' : 'reports',
-    ...categoryForm(preset),
+    preset: id,
+    destination: PRESET_DESTINATIONS[id],
+    ...categoryForm(id),
   };
 }
 
@@ -155,12 +192,14 @@ export function defaultCategorySettings(): CategorySettings {
       builtin('feature-request', 'lightbulb', 'violet'),
       builtin('feedback', 'message', 'sky'),
       builtin('rating', 'star', 'amber'),
-      builtin('question', 'question', 'emerald'),
     ],
   };
 }
 
-export function localizeCategory(category: CategoryItem, locale: LocaleCode): CategoryItem {
+export function localizeCategory<T extends CategoryItem | CatalogCategory>(
+  category: T,
+  locale: LocaleCode
+): T {
   if (locale === 'en') return category;
   const overrides = category.translations?.[locale];
   const builtinCopy = Object.prototype.hasOwnProperty.call(copy, category.id)
@@ -190,4 +229,42 @@ export function publicCategories(
       (a, b) =>
         Number(b.id === settings.defaultCategoryId) - Number(a.id === settings.defaultCategoryId)
     );
+}
+
+export type CatalogCategory = Omit<CategoryItem, 'public'> & { portalVisible: boolean };
+
+export interface CategoryCatalog {
+  categories: CatalogCategory[];
+  defaultCategoryId: string;
+}
+
+export function toCategoryCatalog(
+  settings: CategorySettings | CategoryCatalog = defaultCategorySettings()
+): CategoryCatalog {
+  return {
+    defaultCategoryId: settings.defaultCategoryId,
+    categories: settings.categories.map((category) => {
+      if ('portalVisible' in category) return category;
+      const { public: portalVisible, ...item } = category;
+      return { ...item, portalVisible };
+    }),
+  };
+}
+
+export function portalCategories(catalog: CategoryCatalog): CatalogCategory[] {
+  return catalog.categories
+    .filter((item) => item.portalVisible && !item.archived)
+    .sort(
+      (a, b) =>
+        Number(b.id === catalog.defaultCategoryId) - Number(a.id === catalog.defaultCategoryId)
+    );
+}
+
+export function selectPortalCategory(
+  catalog: CategoryCatalog,
+  categoryId = catalog.defaultCategoryId
+) {
+  return catalog.categories.find(
+    (item) => item.id === categoryId && item.portalVisible && !item.archived
+  );
 }

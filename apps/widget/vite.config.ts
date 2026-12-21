@@ -34,8 +34,22 @@ function compactCatalogs(): Plugin {
   };
 }
 
+// Each icon has a fixed list of SVG children. Their keys only need to be unique
+// among siblings, so use stable indices in place of the generated hashes.
+function compactIconKeys(): Plugin {
+  return {
+    name: 'bugpin-compact-icon-keys',
+    apply: 'build',
+    transform(code, id) {
+      if (!id.includes('/lucide-preact/dist/esm/icons/')) return;
+      let index = 0;
+      return code.replace(/key: "[a-z0-9]+"/g, () => 'key: ' + index++);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [preact(), tailwindcss(), compactCatalogs()],
+  plugins: [preact(), tailwindcss(), compactCatalogs(), compactIconKeys()],
   root: '.',
   resolve: { alias },
   build: {

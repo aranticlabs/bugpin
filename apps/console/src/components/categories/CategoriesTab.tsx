@@ -1,6 +1,9 @@
-import { useCategorySettings } from '../../hooks/useCategorySettings';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { isAxiosError } from 'axios';
+import type { WidgetProfileIssue } from '@shared/widget-profiles';
+import { useCategorySettings } from '../../hooks/useCategorySettings';
+import { issueMessage } from '../../lib/widgetProfileIssues';
 import { LoadError } from '../dashboard/LoadError';
 import { SettingsLoadingCard } from '../settings/ItemEditorControls';
 import { Alert, AlertDescription } from '../ui/alert';
@@ -20,13 +23,17 @@ import { CategoriesEditor } from './CategoriesEditor';
 
 export function CategoriesTab({ projectId }: { projectId?: string }) {
   const [confirm, setConfirm] = useState(false);
-  const { data, isError, refetch, project, save } = useCategorySettings(projectId);
+  const { data, isError, refetch, project, save, saveError, resetError } =
+    useCategorySettings(projectId);
   if (!data)
     return isError ? (
       <LoadError what="categories" onRetry={() => void refetch()} />
     ) : (
       <SettingsLoadingCard />
     );
+  const issues = isAxiosError<{ issues?: WidgetProfileIssue[] }>(saveError)
+    ? saveError.response?.data?.issues
+    : undefined;
   const readOnly = Boolean(projectId && !data.isCustom);
   const count = data.customProjectIds?.length ?? 0;
   return (
@@ -67,6 +74,19 @@ export function CategoriesTab({ projectId }: { projectId?: string }) {
           </Label>
         </div>
       )}
+      {!!issues?.length && (
+        <Alert variant="destructive">
+          <AlertDescription className="space-y-1 wrap-anywhere">
+            {issues.map((issue, index) => (
+              <p key={index}>{issueMessage(issue, [data.categories, data.globalCategories])}</p>
+            ))}
+            <p>
+              Keep a selected form active, select another form in the widget profile, or assign a
+              different profile first.
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
       <CategoriesEditor
         projectId={projectId}
         key={`${projectId}:${readOnly}`}
@@ -76,6 +96,7 @@ export function CategoriesTab({ projectId }: { projectId?: string }) {
         lockedIds={data.lockedIds}
         readOnly={readOnly}
         onSave={save}
+        resetError={resetError}
       />
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>

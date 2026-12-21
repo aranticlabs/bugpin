@@ -1,14 +1,17 @@
+import { isRetiredWidgetSetting } from '../../utils/retired-widget-settings.js';
+import { MAX_VIDEO_UPLOAD_LIMIT_MB } from '../../utils/request-limits.js';
 import { getEEProjectLicenseService } from '../../utils/ee.js';
 import { ProjectLicenseError } from '../../utils/project-license.js';
 import { getDb } from '../database.js';
 import { generateId, generateApiKey } from '../../utils/id.js';
 import { hashApiKey } from '../../utils/crypto.js';
 import type { CreateProjectData } from './interfaces.js';
-import type { Project, ProjectSettings, WidgetLauncherButtonSettings } from '@shared/types';
+import type { Project, ProjectSettings } from '@shared/types';
 import {
-  wrapLegacyLocalizedString,
-  wrapLegacyTooltipText,
-} from '../../utils/wrap-legacy-localized-string.js';
+  readProjectSettings,
+  reserveProjectCategories,
+  storeProjectSettings,
+} from './categories.repo.js';
 import { portalSetting } from '../reporter-portal-sql.js';
 
 // Database Row Type
@@ -16,6 +19,7 @@ import { portalSetting } from '../reporter-portal-sql.js';
 interface ProjectRow {
   id: string;
   name: string;
+  widget_profile_id: string | null;
   api_key_hash: string;
   api_key_prefix: string;
   api_key: string;
@@ -30,39 +34,28 @@ interface ProjectRow {
 
 // Row to Entity Mapping
 
-function applyLauncherButtonLegacyWrap(
-  launcher: WidgetLauncherButtonSettings | undefined
-): WidgetLauncherButtonSettings | undefined {
-  if (!launcher) return launcher;
-  const result: WidgetLauncherButtonSettings = { ...launcher };
-  if ('buttonText' in launcher) {
-    result.buttonText = wrapLegacyLocalizedString(launcher.buttonText as unknown);
-  }
-  if ('tooltipText' in launcher) {
-    result.tooltipText = wrapLegacyTooltipText(launcher.tooltipText as unknown, false);
-  }
-  return result;
-}
-
 function applySettingsDefaults(settings: ProjectSettings): ProjectSettings {
-  const next: ProjectSettings = { ...settings };
-  if (next.widgetLauncherButton) {
-    next.widgetLauncherButton = applyLauncherButtonLegacyWrap(next.widgetLauncherButton);
-  }
-  if (next.screenshot?.maxVideoUploadSizeMb !== undefined) {
-    next.screenshot = {
-      ...next.screenshot,
-      maxVideoUploadSizeMb: Math.min(next.screenshot.maxVideoUploadSizeMb, 100),
+  const next: ProjectSettings = Object.fromEntries(
+    Object.entries(settings).filter(([key]) => !isRetiredWidgetSetting(key))
+  );
+  if (next.uploadLimits?.maxVideoUploadSizeMb != null) {
+    next.uploadLimits = {
+      ...next.uploadLimits,
+      maxVideoUploadSizeMb: Math.min(
+        next.uploadLimits.maxVideoUploadSizeMb,
+        MAX_VIDEO_UPLOAD_LIMIT_MB
+      ),
     };
   }
   return next;
 }
 
 function mapRowToProject(row: ProjectRow): Project {
-  const parsed = JSON.parse(row.settings) as ProjectSettings;
+  const parsed = readProjectSettings(row.settings);
   return {
     id: row.id,
     name: row.name,
+    widgetProfileId: row.widget_profile_id ?? null,
     apiKey: row.api_key || row.api_key_prefix, // Full key if available, otherwise prefix for legacy projects
     settings: applySettingsDefaults(parsed),
     reportsCount: row.reports_count,
@@ -72,6 +65,13 @@ function mapRowToProject(row: ProjectRow): Project {
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at ?? undefined,
   };
+}
+
+function reserveProject(id: string) {
+  const reservation = getEEProjectLicenseService()?.reserveProject(id);
+  if (reservation && !reservation.success) {
+    throw new ProjectLicenseError(reservation.error, reservation.code ?? 'PROJECT_LIMIT_REACHED');
+  }
 }
 
 // Repository
@@ -95,22 +95,15 @@ export const projectsRepo = {
    * Create a new project
    * New projects are inserted at position 0 (top of the list)
    */
-  async create(data: CreateProjectData): Promise<Project> {
+  async create(data: CreateProjectData, id = generateId('proj')): Promise<Project> {
     const db = getDb();
-    const id = generateId('proj');
     const apiKey = generateApiKey();
     const apiKeyHash = hashApiKey(apiKey);
     const apiKeyPrefix = apiKey.substring(0, 12);
     const now = new Date().toISOString();
 
     db.transaction(() => {
-      const reservation = getEEProjectLicenseService()?.reserveProject(id);
-      if (reservation && !reservation.success) {
-        throw new ProjectLicenseError(
-          reservation.error,
-          reservation.code ?? 'PROJECT_LIMIT_REACHED'
-        );
-      }
+      reserveProject(id);
 
       // Shift all existing projects down by 1 position
       db.run(
@@ -127,7 +120,7 @@ export const projectsRepo = {
           apiKeyHash,
           apiKeyPrefix,
           apiKey,
-          JSON.stringify(data.settings ?? {}),
+          storeProjectSettings(data.settings ?? {}),
           now,
           now,
         ]
@@ -194,19 +187,20 @@ export const projectsRepo = {
       params.push(updates.name);
     }
 
-    if (updates.settings !== undefined) {
-      sets.push('settings = ?');
-      params.push(JSON.stringify(updates.settings));
-    }
-
     if (updates.isActive !== undefined) {
       sets.push('is_active = ?');
       params.push(updates.isActive ? 1 : 0);
     }
 
-    params.push(id);
-
-    db.run(`UPDATE projects SET ${sets.join(', ')} WHERE id = ? AND deleted_at IS NULL`, params);
+    db.transaction(() => {
+      if (updates.settings !== undefined) {
+        if (!db.query('SELECT 1 FROM projects WHERE id = ? AND deleted_at IS NULL').get(id)) return;
+        sets.push('settings = ?');
+        params.push(storeProjectSettings(updates.settings));
+      }
+      params.push(id);
+      db.run(`UPDATE projects SET ${sets.join(', ')} WHERE id = ? AND deleted_at IS NULL`, params);
+    }).immediate();
 
     return this.findById(id);
   },
@@ -225,9 +219,9 @@ export const projectsRepo = {
         .query('SELECT settings FROM projects WHERE id = ? AND deleted_at IS NULL')
         .get(id) as { settings: string } | null;
       if (!row) return null;
-      const next = update(JSON.parse(row.settings) as ProjectSettings);
+      const next = update(readProjectSettings(row.settings));
       db.run('UPDATE projects SET settings = ?, updated_at = ? WHERE id = ?', [
-        JSON.stringify(next),
+        storeProjectSettings(next),
         new Date().toISOString(),
         id,
       ]);
@@ -246,6 +240,31 @@ export const projectsRepo = {
       [now, id]
     );
     return result.changes > 0;
+  },
+
+  findDeleted(id: string): Project | null {
+    const row = getDb()
+      .query<ProjectRow, [string]>('SELECT * FROM projects WHERE id = ? AND deleted_at IS NOT NULL')
+      .get(id);
+    return row ? mapRowToProject(row) : null;
+  },
+
+  restore(id: string): Project | null {
+    const db = getDb();
+    return db
+      .transaction(() => {
+        const project = this.findDeleted(id);
+        if (!project) return null;
+        reserveProject(id);
+        reserveProjectCategories(project.settings);
+        const row = db
+          .query<ProjectRow, [string, string]>(
+            'UPDATE projects SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL RETURNING *'
+          )
+          .get(new Date().toISOString(), id);
+        return row ? mapRowToProject(row) : null;
+      })
+      .immediate();
   },
 
   /**

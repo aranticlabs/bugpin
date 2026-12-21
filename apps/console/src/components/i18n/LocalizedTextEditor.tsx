@@ -26,11 +26,11 @@ function isSupportedLocale(value: string): value is LocaleCode {
 const parseLegacyLocale = (raw: string) => (isSupportedLocale(raw) ? raw : undefined);
 
 export interface LocalizedTextEditorProps {
-  layer: 'project' | 'global';
-  value: LocalizedString | null | undefined;
-  onChange: (value: LocalizedString | null | undefined) => void;
+  value: LocalizedString | null;
+  onChange: (value: LocalizedString | null) => void;
   label: string;
   helpText?: string;
+  fallbackLabel?: string;
   builtInPreview?: Partial<Record<LocaleCode, string>>;
   disabled?: boolean;
   onActiveLocaleChange?: (locale: LocaleCode) => void;
@@ -38,16 +38,12 @@ export interface LocalizedTextEditorProps {
   error?: string;
 }
 
-function isCustom(value: LocalizedString | null | undefined): boolean {
-  return value !== undefined && value !== null;
-}
-
 export function LocalizedTextEditor({
-  layer,
   value,
   onChange,
   label,
   helpText,
+  fallbackLabel = '(no text, icon only)',
   builtInPreview,
   disabled = false,
   onActiveLocaleChange,
@@ -56,7 +52,7 @@ export function LocalizedTextEditor({
 }: LocalizedTextEditorProps) {
   const inputId = useId();
   const switchId = useId();
-  const customMode = isCustom(value);
+  const customMode = value !== null;
   const [activeLocale, setActiveLocale] = usePreference('editorLocale', 'en', {
     legacyKey: 'bugpin.admin.localizedTextEditor.preferredLocale',
     parseLegacy: parseLegacyLocale,
@@ -66,12 +62,12 @@ export function LocalizedTextEditor({
     onActiveLocaleChange?.(activeLocale);
   }, [activeLocale, onActiveLocaleChange]);
 
-  const customValue: LocalizedString = value && typeof value === 'object' ? value : { en: '' };
+  const customValue: LocalizedString = value ?? { en: '' };
 
   const handleToggleCustom = (next: boolean) => {
     if (next) {
       // Start from the text currently shown so turning custom on changes nothing until edited.
-      if (!value || typeof value !== 'object') {
+      if (!value) {
         const current: Record<string, string> = {};
         for (const code of SUPPORTED_LOCALES) {
           const text = builtInPreview?.[code];
@@ -81,12 +77,11 @@ export function LocalizedTextEditor({
       }
       return;
     }
-    // Off: project layer inherits (undefined), global layer falls back to built-in (null).
-    onChange(layer === 'project' ? undefined : null);
+    onChange(null);
   };
 
   const handleLocaleChange = (locale: LocaleCode, next: string) => {
-    const current: LocalizedString = value && typeof value === 'object' ? value : { en: '' };
+    const current: LocalizedString = value ?? { en: '' };
     if (locale === 'en') {
       onChange({ ...current, en: next });
       return;
@@ -102,7 +97,6 @@ export function LocalizedTextEditor({
 
   const isEn = activeLocale === 'en';
   const inheritedForLocale = builtInPreview?.[activeLocale] ?? '';
-  const noTextLabel = '(no text, icon only)';
   const enValue = customValue.en ?? '';
 
   const displayValue = customMode ? (customValue[activeLocale] ?? '') : inheritedForLocale;
@@ -112,10 +106,9 @@ export function LocalizedTextEditor({
       : enValue || builtInPreview?.[activeLocale] || ''
     : inheritedForLocale
       ? ''
-      : noTextLabel;
+      : fallbackLabel;
 
-  const switchAriaLabel =
-    layer === 'project' ? `Override ${label} at project level` : `Use custom ${label}`;
+  const switchAriaLabel = `Use custom ${label}`;
 
   return (
     <div className="space-y-3">
@@ -140,7 +133,7 @@ export function LocalizedTextEditor({
         </div>
       </div>
 
-      <div className="flex items-start gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         <Select
           value={activeLocale}
           onValueChange={(v) => setActiveLocale(v as LocaleCode)}
@@ -174,7 +167,7 @@ export function LocalizedTextEditor({
             })}
           </SelectContent>
         </Select>
-        <div className="flex-1 space-y-1">
+        <div className="min-w-32 flex-1 space-y-1">
           <Input
             id={inputId}
             value={displayValue}

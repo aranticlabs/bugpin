@@ -1158,8 +1158,8 @@ describe('App screen recording', () => {
   });
 });
 
-describe('Recording from Quick Actions', () => {
-  const quick = { enableQuickActions: true, reporterEmail: 'owner@example.com' };
+describe('Recording from the launcher menu', () => {
+  const quick = { showCaptureItems: true, reporterEmail: 'owner@example.com' };
   const draftFields = {
     title: 'Broken checkout',
     description: 'The card never loads',

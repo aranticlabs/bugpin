@@ -1,50 +1,27 @@
+import { UPLOAD_LIMIT_FIELDS } from '../../../lib/uploadLimits';
+import type { UploadLimits } from '@shared/widget-profiles';
 import type {
-  DiagnosticSettings,
+  LocaleCode,
   NotificationDefaultSettings,
-  ProjectLanguageSettings,
   ProjectNotificationDefaults,
   ProjectSettings,
   ProjectSettingsUpdate,
   ReporterNotificationSettings,
   ReporterPortalProjectSettings,
-  ScreenshotSettings,
-  ThemeColors,
-  WidgetDialogContentSettings,
-  WidgetLauncherButtonSettings,
 } from '@shared/types';
-import { DEFAULT_LANGUAGE_SETTINGS } from '../../LanguageSettingsForm';
-import { resolveDiagnosticSettings } from '../../DiagnosticsSettingsForm';
 
-export interface ProjectSettingsForm {
+export interface ProjectSettingsForm extends Partial<UploadLimits> {
+  correspondenceLanguage: LocaleCode | null;
   useCustomReporterPortal: boolean;
   reporterPortal: ReporterPortalProjectSettings;
-  useCustomWidgetDialog: boolean;
-  widgetDialogSettings: Partial<ThemeColors>;
-  useCustomDialogContent: boolean;
-  dialogContentSettings: WidgetDialogContentSettings;
-  useCustomButton: boolean;
-  buttonSettings: WidgetLauncherButtonSettings;
-  useCustomScreenshot: boolean;
-  screenshotSettings: ScreenshotSettings;
-  useCustomRecording: boolean;
-  recordingSettings: ScreenshotSettings;
-  useCustomLiveAnnotation: boolean;
-  liveAnnotationSettings: ScreenshotSettings;
-  useCustomDiagnostics: boolean;
-  diagnosticSettings: Partial<DiagnosticSettings>;
   useCustomNotifications: boolean;
   notificationSettings: Partial<NotificationDefaultSettings>;
   reporterSettings: Partial<ReporterNotificationSettings>;
   defaultAssigneeUserId: string | null;
   whitelistSettings: string[];
-  useCustomLanguage: boolean;
-  languageSettings: ProjectLanguageSettings;
 }
 
 export type UpdateProjectSettingsForm = (changes: Partial<ProjectSettingsForm>) => void;
-
-export const hasDefinedValue = (settings: object) =>
-  Object.values(settings).some((value) => value !== undefined);
 
 const hasKeys = (settings: object) => Object.keys(settings).length > 0;
 
@@ -61,51 +38,13 @@ export function projectSettingsToForm(
   settings: ProjectSettings | undefined,
   notificationDefaults: ProjectNotificationDefaults | null | undefined
 ): ProjectSettingsForm {
-  const widgetDialog = settings?.widgetDialog ?? {};
-  const widgetDialogContent = settings?.widgetDialogContent ?? {};
-  const widgetLauncherButton = settings?.widgetLauncherButton ?? {};
-  const screenshot = settings?.screenshot;
-  const screenshotSettings: ScreenshotSettings = {
-    useScreenCaptureAPI: screenshot?.useScreenCaptureAPI,
-    maxScreenshotSize: screenshot?.maxScreenshotSize,
-    maxImageUploadSizeMb: screenshot?.maxImageUploadSizeMb,
-  };
-  const recordingSettings: ScreenshotSettings = {
-    maxVideoUploadSizeMb: screenshot?.maxVideoUploadSizeMb,
-    maxVideoUploadMbPerDay: screenshot?.maxVideoUploadMbPerDay,
-    enableScreenRecording: screenshot?.enableScreenRecording,
-    allowRecordingMicrophone: screenshot?.allowRecordingMicrophone,
-    maxRecordingDurationSeconds: screenshot?.maxRecordingDurationSeconds,
-    recordingQuality: screenshot?.recordingQuality,
-  };
-  const liveAnnotationSettings: ScreenshotSettings = {
-    enableLiveAnnotation: screenshot?.enableLiveAnnotation,
-    liveAnnotationSelectorAttributes: screenshot?.liveAnnotationSelectorAttributes,
-  };
-  const diagnosticSettings: Partial<DiagnosticSettings> = {
-    activityCapture: settings?.activityCapture,
-    consoleCapture: settings?.consoleCapture,
-    networkCapture: settings?.networkCapture,
-    storageKeysCapture: settings?.storageKeysCapture,
-  };
-
   return {
+    correspondenceLanguage: settings?.correspondenceLanguage ?? null,
+    maxImageUploadSizeMb: settings?.uploadLimits?.maxImageUploadSizeMb,
+    maxVideoUploadSizeMb: settings?.uploadLimits?.maxVideoUploadSizeMb,
+    maxVideoUploadMbPerDay: settings?.uploadLimits?.maxVideoUploadMbPerDay,
     useCustomReporterPortal: !!settings?.reporterPortal,
     reporterPortal: normalizeReporterPortal(settings?.reporterPortal),
-    useCustomWidgetDialog: hasKeys(widgetDialog),
-    widgetDialogSettings: widgetDialog,
-    useCustomDialogContent: hasDefinedValue(widgetDialogContent),
-    dialogContentSettings: widgetDialogContent,
-    useCustomButton: hasDefinedValue(widgetLauncherButton),
-    buttonSettings: widgetLauncherButton,
-    useCustomScreenshot: hasDefinedValue(screenshotSettings),
-    screenshotSettings,
-    useCustomRecording: hasDefinedValue(recordingSettings),
-    recordingSettings,
-    useCustomLiveAnnotation: hasDefinedValue(liveAnnotationSettings),
-    liveAnnotationSettings,
-    useCustomDiagnostics: hasDefinedValue(diagnosticSettings),
-    diagnosticSettings,
     useCustomNotifications: !!notificationDefaults,
     notificationSettings: notificationDefaults
       ? {
@@ -122,8 +61,6 @@ export function projectSettingsToForm(
     reporterSettings: settings?.reporterNotifications ?? {},
     defaultAssigneeUserId: settings?.defaultAssigneeUserId ?? null,
     whitelistSettings: settings?.security?.allowedOrigins ?? [],
-    useCustomLanguage: !!settings?.language,
-    languageSettings: settings?.language ?? DEFAULT_LANGUAGE_SETTINGS,
   };
 }
 
@@ -142,10 +79,6 @@ export function mergeLoadedForm(
 ): ProjectSettingsForm {
   const merged = { ...form };
   for (const key of Object.keys(loaded) as (keyof ProjectSettingsForm)[]) {
-    // Keep unsaved launcher fields editable if a refetch removes the saved override.
-    if (key === 'useCustomButton' && !sameValue(form.buttonSettings, baseline.buttonSettings)) {
-      continue;
-    }
     if (sameValue(form[key], baseline[key])) {
       Object.assign(merged, { [key]: loaded[key] });
     }
@@ -153,17 +86,27 @@ export function mergeLoadedForm(
   return merged;
 }
 
-type OverrideKey =
-  | 'widgetDialog'
-  | 'widgetDialogContent'
-  | 'widgetLauncherButton'
-  | 'screenshot'
-  | 'activityCapture'
-  | 'consoleCapture'
-  | 'networkCapture'
-  | 'storageKeysCapture'
-  | 'security'
-  | 'reporterNotifications';
+export function buildProjectDefaultsUpdate(
+  saved: ProjectSettings | undefined,
+  form: ProjectSettingsForm
+): ProjectSettingsUpdate {
+  const update: ProjectSettingsUpdate = {};
+  if ((saved?.correspondenceLanguage ?? null) !== form.correspondenceLanguage)
+    update.correspondenceLanguage = form.correspondenceLanguage;
+
+  // The server replaces the entire override object. Omitted limits inherit independently.
+  if (UPLOAD_LIMIT_FIELDS.some(({ key }) => saved?.uploadLimits?.[key] !== form[key])) {
+    const limits: Partial<UploadLimits> = {};
+    for (const { key } of UPLOAD_LIMIT_FIELDS) {
+      if (form[key] !== undefined) limits[key] = form[key];
+    }
+    update.uploadLimits = hasKeys(limits) ? limits : null;
+  }
+
+  return update;
+}
+
+type OverrideKey = 'security' | 'reporterNotifications';
 
 /**
  * Builds the PATCH body for the project settings. The server merges the body into the stored
@@ -172,50 +115,13 @@ type OverrideKey =
  */
 export function buildProjectSettingsUpdate(
   saved: ProjectSettings | undefined,
-  form: ProjectSettingsForm,
-  defaultDiagnostics: DiagnosticSettings | undefined
+  form: ProjectSettingsForm
 ): ProjectSettingsUpdate {
-  const { reporterPortal: savedPortal, ...otherSettings } = saved ?? {};
-  const update: ProjectSettingsUpdate = { ...otherSettings };
-
+  const savedPortal = saved?.reporterPortal;
+  const update = buildProjectDefaultsUpdate(saved, form);
   const setOverride = <K extends OverrideKey>(key: K, value: ProjectSettings[K] | undefined) => {
     update[key] = value === undefined ? null : value;
   };
-
-  setOverride(
-    'widgetDialog',
-    form.useCustomWidgetDialog && hasKeys(form.widgetDialogSettings)
-      ? form.widgetDialogSettings
-      : undefined
-  );
-
-  setOverride(
-    'widgetDialogContent',
-    form.useCustomDialogContent && hasDefinedValue(form.dialogContentSettings)
-      ? form.dialogContentSettings
-      : undefined
-  );
-
-  setOverride(
-    'widgetLauncherButton',
-    form.useCustomButton && hasDefinedValue(form.buttonSettings) ? form.buttonSettings : undefined
-  );
-
-  // Screenshot, recording and Live annotation settings are stored together.
-  const captureSettings: ScreenshotSettings = {
-    ...(form.useCustomScreenshot ? form.screenshotSettings : {}),
-    ...(form.useCustomRecording ? form.recordingSettings : {}),
-    ...(form.useCustomLiveAnnotation ? form.liveAnnotationSettings : {}),
-  };
-  setOverride('screenshot', hasDefinedValue(captureSettings) ? captureSettings : undefined);
-
-  const diagnostics = form.useCustomDiagnostics
-    ? resolveDiagnosticSettings(form.diagnosticSettings, defaultDiagnostics)
-    : undefined;
-  setOverride('activityCapture', diagnostics?.activityCapture);
-  setOverride('consoleCapture', diagnostics?.consoleCapture);
-  setOverride('networkCapture', diagnostics?.networkCapture);
-  setOverride('storageKeysCapture', diagnostics?.storageKeysCapture);
 
   setOverride(
     'security',
@@ -236,7 +142,6 @@ export function buildProjectSettingsUpdate(
     : null;
   if (!sameValue(savedPortal ? normalizeReporterPortal(savedPortal) : null, reporterPortal))
     update.reporterPortal = reporterPortal;
-  update.language = form.useCustomLanguage ? form.languageSettings : null;
 
   return update;
 }

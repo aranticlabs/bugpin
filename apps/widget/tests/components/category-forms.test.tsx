@@ -1,12 +1,23 @@
 import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import { render } from 'preact';
-import { defaultCategorySettings, localizeCategory } from '@shared/categories';
+import {
+  CATEGORY_PRESETS,
+  categoryForm,
+  defaultCategorySettings,
+  localizeCategory,
+} from '@shared/categories';
 import { categoryFormText } from '@shared/category-form-text';
 import { SUPPORTED_LOCALES } from '@shared/types';
+import {
+  captureContext,
+  getUserActivity,
+  isUserActivityCaptureActive,
+} from '../../src/capture/context';
 import type { WidgetConfig } from '../../src/config';
 import { setLocale } from '../../src/i18n';
 import {
   categoryInput,
+  configureDiagnostics,
   openInvitation,
   privateMedia,
   publicForms,
@@ -18,6 +29,13 @@ import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
 
 const categories = defaultCategorySettings().categories.map((c) => ({ ...c, public: true }));
 const [bug, feature, feedback, rating] = categories;
+const survey = {
+  ...feedback,
+  id: 'survey',
+  label: 'Survey',
+  preset: 'custom' as const,
+  ...categoryForm('custom'),
+};
 let config: WidgetConfig;
 const submitReport = mock(async (_input: SubmitReportInput) => ({ success: true, queued: true }));
 let restore: () => void;
@@ -140,12 +158,93 @@ it('omits excluded values and skips context collection, including on direct rati
   }
 });
 
+it('keeps Feedback-only forms private even when the catalog enables diagnostics', () => {
+  const forms = [survey, feedback, rating].map((c) => ({ ...c, diagnostics: true }));
+  const onlyFeedback = { ...config, categories: forms, enableStorageKeysCapture: true };
+  const original = [console.error, console.warn, window.onerror, window.fetch];
+  configureDiagnostics(onlyFeedback);
+  expect([console.error, console.warn, window.onerror, window.fetch]).toEqual(original);
+  expect(isUserActivityCaptureActive()).toBe(false);
+  expect(publicForms(onlyFeedback)?.map((c) => c.diagnostics)).toEqual([false, false, false]);
+  const capture = mock((): never => {
+    throw new Error('Unexpected capture');
+  });
+  for (const form of forms) {
+    expect(categoryInput(onlyFeedback, form, {}, undefined, capture).metadata).toBeUndefined();
+  }
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it('clears and suspends installed collectors for mixed and Feedback-only flows', async () => {
+  const xhr = globalThis.XMLHttpRequest;
+  const { error, warn } = console;
+  const mixed: WidgetConfig = {
+    ...config,
+    enableConsoleCapture: true,
+    enableNetworkCapture: true,
+    userActivityCapture: 'disabled',
+  };
+  const onlyFeedback = { ...mixed, categories: [{ ...feedback, diagnostics: true }] };
+  window.fetch = Object.assign(async () => new Response(null, { status: 503 }), {
+    preconnect: fetch.preconnect,
+  });
+  globalThis.XMLHttpRequest = window.XMLHttpRequest;
+  try {
+    configureDiagnostics(mixed);
+    window.onerror?.('before');
+    await window.fetch('/before');
+    expect(captureContext().consoleErrors?.map((e) => e.message)).toEqual(['before']);
+    expect(captureContext().networkErrors?.map((e) => e.url)).toEqual(['/before']);
+
+    for (const destination of ['feedback', undefined] as const) {
+      configureDiagnostics(destination ? mixed : onlyFeedback, destination);
+      window.onerror?.('hidden');
+      await window.fetch('/hidden');
+      expect(captureContext().consoleErrors).toBeUndefined();
+      expect(captureContext().networkErrors).toBeUndefined();
+
+      configureDiagnostics(mixed, 'reports');
+      window.onerror?.('after');
+      await window.fetch('/after');
+      expect(captureContext().consoleErrors?.map((e) => e.message)).toEqual(['after']);
+      expect(captureContext().networkErrors?.map((e) => e.url)).toEqual(['/after']);
+    }
+  } finally {
+    configureDiagnostics(mixed, 'feedback');
+    globalThis.XMLHttpRequest = xhr;
+    console.error = error;
+    console.warn = warn;
+  }
+});
+
+it('clears activity on Feedback entry and resumes only for eligible Reports and policy', () => {
+  const mixed = { ...config, enableNetworkCapture: false, enableConsoleCapture: false };
+  const action = document.body.appendChild(document.createElement('button'));
+  try {
+    configureDiagnostics(mixed);
+    action.click();
+    expect(getUserActivity()).toHaveLength(1);
+    configureDiagnostics(mixed, 'feedback');
+    expect(isUserActivityCaptureActive()).toBe(false);
+    action.click();
+    expect(getUserActivity()).toEqual([]);
+    configureDiagnostics({ ...mixed, userActivityCapture: 'disabled' });
+    expect(isUserActivityCaptureActive()).toBe(false);
+    configureDiagnostics({ ...mixed, categories: [feature, feedback] });
+    expect(isUserActivityCaptureActive()).toBe(false);
+    configureDiagnostics(mixed, 'reports');
+    expect(getUserActivity()).toEqual([]);
+    action.click();
+    expect(getUserActivity()).toHaveLength(1);
+  } finally {
+    configureDiagnostics(mixed, 'feedback');
+  }
+});
+
 it('narrows capture choices and enforces minimums regardless of destination', () => {
   expect(publicForms(config, true)).toEqual(categories.filter((c) => c.fields.media !== 'hidden'));
   expect(publicForms({ ...config, categories: [rating] }, true)).toEqual([]);
-  expect(
-    validateFields({ ...feature, destination: 'feedback' }, { title: ' abc ' }, true).title
-  ).toBeTruthy();
+  expect(validateFields(survey, { title: ' abc ' }, true).title).toBeTruthy();
   expect(
     validateFields({ ...feedback, fields: { ...feedback.fields, description: 'hidden' } }, {}, true)
       .description
@@ -325,11 +424,16 @@ it('reloads changed online forms, preserves the submission ID and waits for expl
       success: true,
       config: {
         categories: [{ ...feature, destination: 'feedback' }],
+        position: 'bottom-right',
+        hidePoweredBy: false,
+        portalUrl: null,
         features: { userActivityCapture: 'disabled' },
       },
     })) as unknown as typeof fetch;
   try {
     config.portalUrl = 'https://portal.example.org';
+    config.position = 'top-left';
+    config.hidePoweredBy = true;
     await mount([feature]);
     open();
     await flush();
@@ -350,12 +454,15 @@ it('reloads changed online forms, preserves the submission ID and waits for expl
     button(feature.label).click();
     await flush();
     expect(submitReport).toHaveBeenCalledTimes(1);
+    expect(root.textContent).not.toContain('Powered by');
     expect(root.querySelector<HTMLInputElement>('#bugpin-title-input')?.value).toBe(
       'Better search'
     );
     submitReport.mockResolvedValueOnce({ success: true, queued: false });
     button(categoryFormText.en.sendRequest).click();
     await flush();
+    expect(root.querySelector('a')?.href).toBe(config.portalUrl + '/');
+    expect(root.querySelector<HTMLElement>('.fixed.z-top')?.style.top).toContain('20px');
     expect(submitReport.mock.calls[0][0].expectedDestination).toBe('reports');
     expect(submitReport.mock.calls[1][0]).toMatchObject({
       submissionId: submitReport.mock.calls[0][0].submissionId,
@@ -410,12 +517,14 @@ it('uses a distinct confirmation for each preset in every locale', async () => {
   const { submissionSuccess } = await import('../../src/lib/category-form');
   for (const locale of SUPPORTED_LOCALES) {
     setLocale(locale);
-    expect(new Set(categories.map((item) => submissionSuccess(item.preset))).size).toBe(5);
+    const confirmations = CATEGORY_PRESETS.map((preset) => submissionSuccess(preset));
+    expect(confirmations.every((message) => message.trim().length > 0)).toBe(true);
+    expect(new Set(confirmations).size).toBe(CATEGORY_PRESETS.length);
   }
 });
 
-it('opens a public form directly from Quick Actions and keeps capture shortcuts separate', async () => {
-  config.enableQuickActions = true;
+it('opens a public form directly from the launcher menu and keeps capture items separate', async () => {
+  config.showCaptureItems = true;
   config.enableScreenshot = true;
   await mount([bug, feedback, rating, { ...feature, public: false }]);
   const trigger = root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
@@ -434,7 +543,7 @@ it('opens a public form directly from Quick Actions and keeps capture shortcuts 
 });
 
 it('offers multiple localized forms even when none accepts a capture', async () => {
-  config.enableQuickActions = true;
+  config.showCaptureItems = true;
   setLocale('de');
   await mount([rating, { ...feedback, fields: { ...feedback.fields, media: 'hidden' } }]);
   root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click();

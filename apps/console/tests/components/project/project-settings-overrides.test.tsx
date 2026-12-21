@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { mockSettingsServer } from '../../pages/settings/settingsServer';
 import { server } from '../../mocks/server';
-import { renderWithQueryAndRouter, screen, userEvent, waitFor, within } from '../../utils';
+import {
+  fireEvent,
+  renderWithQueryAndRouter,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from '../../utils';
 import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
@@ -10,30 +16,11 @@ import {
 import type { Project, ProjectNotificationDefaults, ProjectSettings } from '@shared/types';
 
 const overrides: ProjectSettings = {
-  widgetDialog: { lightButtonColor: '#111111' },
-  widgetDialogContent: { showPriority: false },
-  widgetLauncherButton: { position: 'bottom-left' },
-  screenshot: { maxScreenshotSize: 5, enableScreenRecording: true },
-  activityCapture: false,
-  consoleCapture: true,
-  networkCapture: true,
-  storageKeysCapture: false,
   security: { allowedOrigins: ['example.com'] },
   reporterNotifications: { emailEnabled: true },
 };
 
-const OVERRIDE_KEYS = [
-  'widgetDialog',
-  'widgetDialogContent',
-  'widgetLauncherButton',
-  'screenshot',
-  'activityCapture',
-  'consoleCapture',
-  'networkCapture',
-  'storageKeysCapture',
-  'security',
-  'reporterNotifications',
-] as const;
+const OVERRIDE_KEYS = ['security', 'reporterNotifications'] as const;
 
 const notificationDefaults: ProjectNotificationDefaults = {
   id: 'defaults-1',
@@ -102,115 +89,101 @@ describe('ProjectSettingsPanel overrides', () => {
     patchBodies = [];
   });
 
-  it.each([true, false])(
-    'saves the opposite of the Quick Actions default (%s) and restores inheritance on reset',
-    async (enabled) => {
-      mockServer({}, null);
-      mockSettingsServer({ widgetLauncherButton: { enableQuickActions: enabled } });
-      server.use(
-        http.patch('/api/v2/projects/:id', async ({ request }) => {
-          const body = (await request.json()) as {
-            settings: { widgetLauncherButton: ProjectSettings['widgetLauncherButton'] | null };
-          };
-          patchBodies.push(body);
-          const launcher = body.settings.widgetLauncherButton;
-          storedProject = makeProject(launcher ? { widgetLauncherButton: launcher } : {});
-          return HttpResponse.json({ success: true, project: storedProject });
-        })
-      );
-      const user = userEvent.setup();
-      const custom = () =>
-        screen.findByRole('switch', { name: /use custom launcher button settings/i });
-      const quickActions = () => screen.getByRole('switch', { name: 'Quick Actions' });
-      const save = async () => {
-        await user.click(screen.getByRole('button', { name: 'Save changes' }));
-        await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
-      };
-      const first = renderPanel('launcher');
-      await user.click(await custom());
-      expect(quickActions()).toHaveAttribute('aria-checked', String(enabled));
-      await user.click(quickActions());
-      expect(quickActions()).toHaveAttribute('aria-checked', String(!enabled));
-      await save();
-      expect(lastPatchBody()).toHaveProperty('settings.widgetLauncherButton', {
-        enableQuickActions: !enabled,
-      });
-      first.unmount();
-
-      const second = renderPanel('launcher');
-      expect(await custom()).toBeChecked();
-      expect(quickActions()).toHaveAttribute('aria-checked', String(!enabled));
-      await user.click(
-        screen.getByRole('button', { name: 'Reset Quick Actions to the project default' })
-      );
-      expect(quickActions()).toHaveAttribute('aria-checked', String(enabled));
-      await save();
-      expect(lastPatchBody()).toHaveProperty('settings.widgetLauncherButton', null);
-      expect(await custom()).not.toBeChecked();
-      second.unmount();
-
-      renderPanel('launcher');
-      expect(await custom()).not.toBeChecked();
-      expect(quickActions()).toBeDisabled();
-      expect(quickActions()).toHaveAttribute('aria-checked', String(enabled));
-    }
-  );
-
-  it('keeps unsaved Quick Actions editable if a refetch clears the saved launcher', async () => {
-    mockServer({ widgetLauncherButton: { enableQuickActions: false } }, null);
+  it('waits for the global settings before offering inherited values', async () => {
+    mockServer({}, null);
+    server.use(http.get('/api/v2/settings', () => new HttpResponse(null, { status: 403 })));
     const user = userEvent.setup();
-    const { queryClient } = renderPanel('launcher');
-    const toggle = await screen.findByRole('switch', { name: 'Quick Actions' });
-    await user.click(toggle);
-    storedProject = makeProject({});
-    await queryClient.refetchQueries({ queryKey: ['project', 'project-1'] });
-    await user.click(screen.getByRole('button', { name: 'Report Bug' }));
-    expect(toggle).toBeEnabled();
-    expect(toggle).toBeChecked();
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Report',
-      'Screenshot',
-      'Live annotation',
-    ]);
-    await user.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(toggle).toBeDisabled();
-    expect(toggle).not.toBeChecked();
+    renderPanel('general');
+    expect(
+      await screen.findByText(/load upload limits and correspondence language/)
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Maximum image size (MB)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Correspondence Language')).not.toBeInTheDocument();
+    server.use(
+      http.get('/api/v2/settings', () =>
+        HttpResponse.json({
+          settings: { uploadLimits: { maxImageUploadSizeMb: 23 }, correspondenceLanguage: 'de' },
+        })
+      )
+    );
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Maximum image size (MB)')).toHaveValue(23);
+    expect(screen.getByRole('combobox', { name: 'Correspondence Language' })).toHaveTextContent(
+      'Global default (Deutsch)'
+    );
     expect(patchBodies).toHaveLength(0);
   });
 
-  it('previews unsaved capture settings on both launcher tabs and preserves unrelated launcher edits', async () => {
-    mockServer({ widgetLauncherButton: { enableQuickActions: true, buttonIcon: 'bug' } }, null);
-    const user = userEvent.setup();
-    const { rerender } = renderPanel('capture');
-    await user.click(await screen.findByRole('switch', { name: /use custom recording settings/i }));
-    await user.click(screen.getByRole('switch', { name: 'Enable Screen Recording' }));
-    await user.click(screen.getByRole('switch', { name: /use custom live annotation settings/i }));
-    await user.click(screen.getByRole('switch', { name: 'Live annotation' }));
-    rerender(<ProjectSettingsPanel projectId="project-1" section="launcher" />);
-    await user.click(screen.getByRole('switch', { name: 'Show Tooltip' }));
-    for (const tab of ['General', 'Colors']) {
-      await user.click(screen.getByRole('tab', { name: tab }));
-      await user.click(screen.getByRole('button', { name: 'Report Bug' }));
-      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-        'Report',
-        'Screenshot',
-        'Recording',
-      ]);
-    }
-    await user.click(screen.getByRole('tab', { name: 'General' }));
-    await user.click(
-      screen.getByRole('button', { name: 'Reset Quick Actions to the project default' })
+  it('inherits limits separately, keeps explicit values and saves a correspondence override', async () => {
+    mockServer({ uploadLimits: { maxImageUploadSizeMb: 30, maxVideoUploadMbPerDay: 0 } }, null);
+    server.use(
+      http.get('/api/v2/settings', () =>
+        HttpResponse.json({
+          settings: {
+            uploadLimits: {
+              maxImageUploadSizeMb: 12,
+              maxVideoUploadSizeMb: 80,
+              maxVideoUploadMbPerDay: 500,
+            },
+            correspondenceLanguage: 'de',
+          },
+        })
+      )
     );
-    expect(screen.getByRole('button', { name: 'Report Bug' })).not.toHaveAttribute('aria-haspopup');
+    const user = userEvent.setup();
+    renderPanel('general');
+    const video = await screen.findByLabelText('Maximum video size (MB)');
+    expect(video).toHaveValue(80);
+    expect(video).toBeDisabled();
+    expect(screen.getByLabelText('Daily video upload quota (MB)')).toHaveValue(0);
+    expect(screen.getByLabelText('Daily video upload quota (MB)')).toBeEnabled();
+    await user.click(screen.getByRole('switch', { name: 'Use custom maximum image size' }));
+    expect(screen.getByLabelText('Maximum image size (MB)')).toHaveValue(12);
+    expect(screen.getByLabelText('Maximum image size (MB)')).toBeDisabled();
+    await user.click(screen.getByRole('switch', { name: 'Use custom maximum video size' }));
+    expect(video).toBeEnabled();
+    fireEvent.change(video, { target: { value: '101' } });
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(patchBodies).toHaveLength(0);
+    fireEvent.change(video, { target: { value: '80' } });
+    const language = screen.getByRole('combobox', { name: 'Correspondence Language' });
+    expect(language).toHaveTextContent('Global default (Deutsch)');
+    await user.click(language);
+    await user.click(screen.getByRole('option', { name: 'Français' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(patchBodies).toHaveLength(1));
-    expect(lastPatchBody()).toHaveProperty('settings.widgetLauncherButton', {
-      buttonIcon: 'bug',
-      tooltipEnabled: true,
+    expect(lastPatchBody()).toEqual({
+      settings: {
+        uploadLimits: { maxVideoUploadSizeMb: 80, maxVideoUploadMbPerDay: 0 },
+        correspondenceLanguage: 'fr',
+      },
     });
-    expect(lastPatchBody()).toHaveProperty('settings.screenshot.enableScreenRecording', true);
-    expect(lastPatchBody()).toHaveProperty('settings.screenshot.enableLiveAnnotation', false);
+  });
+
+  it('sends null for the final limit and language when returning to global defaults', async () => {
+    mockServer({ uploadLimits: { maxVideoUploadMbPerDay: 0 }, correspondenceLanguage: 'fr' }, null);
+    let deleted = false;
+    server.use(
+      http.delete('/api/v2/notification-preferences/projects/:id/defaults', () => {
+        deleted = true;
+        return HttpResponse.json({ success: true });
+      })
+    );
+    const user = userEvent.setup();
+    renderPanel('general');
+    await user.click(
+      await screen.findByRole('switch', { name: 'Use custom daily video upload quota' })
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Correspondence Language' }));
+    await user.click(screen.getByRole('option', { name: /Global default/ }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+    );
+    expect(lastPatchBody()).toEqual({
+      settings: { uploadLimits: null, correspondenceLanguage: null },
+    });
+    expect(deleted).toBe(false);
   });
 
   it('saves the project reporter-reply default using its project field name', async () => {
@@ -235,31 +208,6 @@ describe('ProjectSettingsPanel overrides', () => {
     switches: RegExp[];
     cleared: (typeof OVERRIDE_KEYS)[number][];
   }>([
-    {
-      section: 'dialog',
-      switches: [/use custom dialog colors/i],
-      cleared: ['widgetDialog'],
-    },
-    {
-      section: 'dialog',
-      switches: [/use custom dialog texts and fields/i],
-      cleared: ['widgetDialogContent'],
-    },
-    {
-      section: 'launcher',
-      switches: [/use custom launcher button settings/i],
-      cleared: ['widgetLauncherButton'],
-    },
-    {
-      section: 'capture',
-      switches: [/use custom screenshot settings/i, /use custom recording settings/i],
-      cleared: ['screenshot'],
-    },
-    {
-      section: 'capture',
-      switches: [/use custom diagnostics settings/i],
-      cleared: ['activityCapture', 'consoleCapture', 'networkCapture', 'storageKeysCapture'],
-    },
     {
       section: 'notifications',
       switches: [/use custom notification settings/i],
@@ -290,6 +238,25 @@ describe('ProjectSettingsPanel overrides', () => {
     }
   );
 
+  it('keeps unsaved edits and adopts untouched fields when the project is refetched', async () => {
+    mockServer(overrides, notificationDefaults);
+    const user = userEvent.setup();
+    const { queryClient } = renderPanel('general');
+    const domainRow = (await screen.findByText('example.com')).parentElement;
+    if (!domainRow) throw new Error('Domain row not found');
+    await user.click(within(domainRow).getByRole('button'));
+    storedProject = makeProject({ ...overrides, defaultAssigneeUserId: 'updated-user' });
+    await queryClient.refetchQueries({ queryKey: ['project', 'project-1'] });
+
+    expect(await screen.findByText('Current assignee unavailable')).toBeVisible();
+    expect(screen.queryByText('example.com')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(patchBodies).toHaveLength(1));
+    expect(lastPatchBody()).toMatchObject({
+      settings: { security: null, defaultAssigneeUserId: 'updated-user' },
+    });
+  });
+
   it('sends null for the allowed domains when the last domain is removed', async () => {
     mockServer(overrides, notificationDefaults);
     const user = userEvent.setup();
@@ -303,67 +270,6 @@ describe('ProjectSettingsPanel overrides', () => {
 
     await waitFor(() => expect(patchBodies).toHaveLength(1));
     expect(lastPatchBody()).toHaveProperty(['settings', 'security'], null);
-    expect(lastPatchBody()).toHaveProperty(
-      ['settings', 'widgetLauncherButton'],
-      overrides.widgetLauncherButton
-    );
-  });
-
-  it('sends a new override and null for the overrides that stay off', async () => {
-    mockServer({}, null);
-    const user = userEvent.setup();
-
-    renderPanel('capture');
-
-    await user.click(
-      await screen.findByRole('switch', { name: /use custom screenshot settings/i })
-    );
-    await user.click(screen.getByRole('switch', { name: /use custom diagnostics settings/i }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() => expect(patchBodies).toHaveLength(1));
-    const body = lastPatchBody();
-    expect(body).toHaveProperty(['settings', 'screenshot'], {
-      useScreenCaptureAPI: false,
-      maxScreenshotSize: 5,
-      maxImageUploadSizeMb: 10,
-    });
-    expect(body).toHaveProperty(['settings', 'activityCapture'], true);
-    expect(body).toHaveProperty(['settings', 'networkCapture'], true);
-    for (const key of [
-      'widgetDialog',
-      'widgetDialogContent',
-      'widgetLauncherButton',
-      'security',
-      'reporterNotifications',
-    ]) {
-      expect(body).toHaveProperty(['settings', key], null);
-    }
-  });
-
-  it('keeps unsaved edits when the project is refetched', async () => {
-    mockServer(overrides, notificationDefaults);
-    const user = userEvent.setup();
-
-    const { queryClient } = renderPanel('capture');
-
-    const networkSwitch = await screen.findByRole('switch', { name: 'Network failures' });
-    expect(networkSwitch).toHaveAttribute('data-state', 'checked');
-    await user.click(networkSwitch);
-
-    storedProject = makeProject({ ...overrides, widgetLauncherButton: { position: 'top-left' } });
-    await queryClient.refetchQueries({ queryKey: ['project', 'project-1'] });
-
-    expect(screen.getByRole('switch', { name: 'Network failures' })).toHaveAttribute(
-      'data-state',
-      'unchecked'
-    );
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() => expect(patchBodies).toHaveLength(1));
-    expect(lastPatchBody()).toHaveProperty(['settings', 'networkCapture'], false);
-    expect(lastPatchBody()).toHaveProperty(['settings', 'widgetLauncherButton'], {
-      position: 'top-left',
-    });
+    expect(lastPatchBody()).not.toHaveProperty(['settings', 'widgetLauncherButton']);
   });
 });

@@ -6,7 +6,7 @@ import { t } from '../i18n/index.js';
 import { Button } from './ui';
 
 interface Props {
-  invitation: PublicInvitation;
+  invitation?: PublicInvitation;
   question: string;
   submitting: boolean;
   onInteract: () => void;
@@ -14,6 +14,7 @@ interface Props {
   onDismiss: (action: 'close' | 'later' | 'never') => void;
   onFeedback?: () => void;
   children?: ComponentChildren;
+  footer?: ComponentChildren;
 }
 
 export function InvitationPanel({
@@ -25,8 +26,12 @@ export function InvitationPanel({
   onDismiss,
   onFeedback,
   children,
+  footer,
 }: Props) {
   const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!invitation) card.current?.querySelector('input')?.focus();
+  }, []);
   function dismiss(action: 'close' | 'later' | 'never') {
     if (submitting) return;
     const element = card.current;
@@ -67,7 +72,8 @@ export function InvitationPanel({
         </Button>
       </div>
       {onFeedback ? <Button onClick={onFeedback}>{t('invitation.giveFeedback')}</Button> : children}
-      {(invitation.maybeLater || invitation.neverAsk) && (
+      {footer}
+      {invitation && (invitation.maybeLater || invitation.neverAsk) && (
         <div class="flex flex-wrap justify-between gap-1">
           {invitation.maybeLater && (
             <Button

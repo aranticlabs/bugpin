@@ -3,6 +3,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
 import { Hono } from '../node_modules/hono';
+import { defaultWidgetProfileConfig } from '@shared/widget-profiles';
+import { widgetProfilesRepo } from '../src/database/repositories/widget-profiles.repo';
+import { widgetProfilesService } from '../src/services/widget-profiles.service';
 import { config } from '../src/config';
 import { closeDatabase, initDatabase, initSchema, runMigrations } from '../src/database/database';
 import { projectsService } from '../src/services/projects.service';
@@ -50,35 +53,27 @@ afterAll(() => {
   settingsCacheService.invalidate();
 });
 
-describe('clearing project overrides', () => {
-  it('falls back to the instance defaults once an override is set to null', async () => {
-    const created = await projectsService.create({
-      name: 'Overrides',
-      settings: {
-        widgetDialog: { lightButtonColor: '#111111' },
-        widgetLauncherButton: { position: 'top-left' },
-        widgetDialogContent: { showPriority: false },
-        screenshot: { maxScreenshotSize: 5 },
-      },
-    });
+describe('clearing a project profile assignment', () => {
+  it('falls back to the instance defaults when the assignment is cleared', async () => {
+    const created = await projectsService.create({ name: 'Overrides' });
     expect(created.success).toBe(true);
     if (!created.success) return;
     const project = created.value;
 
+    const config = defaultWidgetProfileConfig();
+    config.reports.dialogColors.lightButtonColor = '#111111';
+    config.reports.launcher.position = 'top-left';
+    config.reports.dialogContent.showPriority = false;
+    config.reports.capture.maxScreenshotSize = 5;
+    const profile = widgetProfilesRepo.create({ name: 'Pinned', config });
+    expect((await widgetProfilesService.assign(project.id, profile.id)).success).toBe(true);
     const overridden = await widgetConfig(project.apiKey);
     expect(overridden.dialogLightButtonColor).toBe('#111111');
     expect(overridden.position).toBe('top-left');
     expect(overridden.dialogShowPriority).toBe(false);
     expect(overridden.maxScreenshotSizeMb).toBe(5);
 
-    const updated = await projectsService.update(project.id, {
-      settings: {
-        widgetDialog: null,
-        widgetLauncherButton: null,
-        widgetDialogContent: null,
-        screenshot: null,
-      },
-    });
+    const updated = await widgetProfilesService.assign(project.id, null);
     expect(updated.success).toBe(true);
     if (!updated.success) return;
     expect(updated.value.settings).toEqual({});

@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, spyOn
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
+import { widgetProfilesRepo } from '../src/database/repositories/widget-profiles.repo';
+import { testWidgetProfile } from './fixtures/widget-profile';
 import { reportsService } from '../src/services/reports.service';
 import * as videoRemuxService from '../src/services/video-remux.service';
 import { reporterOwnershipRepo } from '../src/database/repositories/reporter-ownership.repo';
@@ -23,13 +25,13 @@ import { Result } from '../src/utils/result';
 import { config } from '../src/config';
 import { resolveLocalFilePath } from '../src/storage/files';
 import { logger } from '../src/utils/logger';
+import { createDefaultHooks } from '../src/types/ee-plugin';
 import type {
   Report,
   ReportMetadata,
   Project,
   AppSettings,
 } from '../../../packages/shared/src/types';
-import { createDefaultHooks } from '../src/types/ee-plugin';
 import type { CreateFileData } from '../src/database/repositories/interfaces';
 
 // Valid file buffers with correct magic bytes for validation
@@ -94,6 +96,8 @@ const originalOwnershipRepo = { ...reporterOwnershipRepo };
 const originalInsertHistory = reportHistoryRepo.insert;
 const originalReportsRepo = { ...reportsRepo };
 const originalCategoriesRepo = { ...categoriesRepo };
+const originalDefaultProfile = widgetProfilesRepo.findDefault;
+let profile = testWidgetProfile();
 const originalProjectsRepo = { ...projectsRepo };
 const originalFilesRepo = { ...filesRepo };
 const originalNotificationsService = { ...notificationsService };
@@ -149,6 +153,7 @@ beforeEach(() => {
     warningCalls.push({ message, context });
   };
 
+  categoriesRepo.lockedDestination = () => undefined;
   categoriesRepo.lockedPreset = () => undefined;
   categoriesRepo.presetConstraints = () => [];
   projectsRepo.findByApiKey = async () => projectByApiKey;
@@ -172,6 +177,7 @@ beforeEach(() => {
   reportsRepo.getStats = async () =>
     ({ total: 1, byStatus: { open: 1 }, byPriority: { medium: 1 } }) as never;
 
+  filesRepo.getVideoSizeByProjectSince = () => 0;
   filesRepo.findByReportId = async () => [];
   filesRepo.findOriginalByReportId = async () => [];
   filesRepo.create = async (input) => {
@@ -238,15 +244,11 @@ beforeEach(() => {
 
   reportHistoryService.record = async () => undefined;
 
-  settingsCacheService.getAll = async () =>
-    ({
-      screenshot: {
-        maxScreenshotSize: 10,
-        useScreenCaptureAPI: false,
-        allowRecordingMicrophone: true,
-        maxRecordingDurationSeconds: 180,
-      },
-    }) as AppSettings;
+  profile = testWidgetProfile();
+  widgetProfilesRepo.findDefault = () => profile;
+  profile.config.reports.capture.enableScreenRecording = true;
+  profile.config.reports.capture.allowRecordingMicrophone = true;
+  settingsCacheService.getAll = async () => ({}) as AppSettings;
 });
 
 afterEach(() => {
@@ -255,6 +257,7 @@ afterEach(() => {
   Object.assign(reportsRepo, originalReportsRepo);
   Object.assign(categoriesRepo, originalCategoriesRepo);
   Object.assign(projectsRepo, originalProjectsRepo);
+  widgetProfilesRepo.findDefault = originalDefaultProfile;
   Object.assign(filesRepo, originalFilesRepo);
   Object.assign(notificationsService, originalNotificationsService);
   Object.assign(githubSyncService, originalGithubSyncService);
@@ -625,11 +628,8 @@ describe('reportsService.create', () => {
     });
   }
 
-  it('rejects a recording with audio when the global setting disallows the microphone', async () => {
-    settingsCacheService.getAll = async () =>
-      ({
-        screenshot: { allowRecordingMicrophone: false, maxRecordingDurationSeconds: 180 },
-      }) as AppSettings;
+  it('rejects a recording with audio when Reports disallows the microphone', async () => {
+    profile.config.reports.capture.allowRecordingMicrophone = false;
 
     const result = await submitRecording('chrome-vp9-opus.webm', 'video/webm');
 
@@ -645,10 +645,7 @@ describe('reportsService.create', () => {
   });
 
   it('keeps a silent recording when the microphone is disallowed', async () => {
-    projectByApiKey = {
-      ...baseProject,
-      settings: { screenshot: { allowRecordingMicrophone: false } },
-    };
+    profile.config.reports.capture.allowRecordingMicrophone = false;
 
     const result = await submitRecording('chrome-vp9.webm', 'video/webm');
 
@@ -656,13 +653,8 @@ describe('reportsService.create', () => {
     expect(fileCreateTypes).toEqual(['screenshot', 'video']);
   });
 
-  it('lets a project override allow microphone audio over the global setting', async () => {
-    projectByApiKey = {
-      ...baseProject,
-      settings: { screenshot: { allowRecordingMicrophone: true } },
-    };
-    settingsCacheService.getAll = async () =>
-      ({ screenshot: { allowRecordingMicrophone: false } }) as AppSettings;
+  it('allows microphone audio when enabled in Reports', async () => {
+    profile.config.reports.capture.allowRecordingMicrophone = true;
 
     const result = await submitRecording('chrome-with-audio.mp4', 'video/mp4');
 
@@ -674,10 +666,7 @@ describe('reportsService.create', () => {
     const recordingInspection = spyOn(videoRemuxService, 'inspectRecording').mockResolvedValue(
       Result.ok({ hasAudio: false, durationSeconds: 15.5 })
     );
-    projectByApiKey = {
-      ...baseProject,
-      settings: { screenshot: { maxRecordingDurationSeconds: 10 } },
-    };
+    profile.config.reports.capture.maxRecordingDurationSeconds = 10;
 
     try {
       const result = await submitRecording('chrome-vp9.webm', 'video/webm');
@@ -697,10 +686,7 @@ describe('reportsService.create', () => {
     const recordingInspection = spyOn(videoRemuxService, 'inspectRecording').mockResolvedValue(
       Result.ok({ hasAudio: false, durationSeconds: 14.5 })
     );
-    projectByApiKey = {
-      ...baseProject,
-      settings: { screenshot: { maxRecordingDurationSeconds: 10 } },
-    };
+    profile.config.reports.capture.maxRecordingDurationSeconds = 10;
 
     try {
       const result = await submitRecording('chrome-vp9.webm', 'video/webm');
@@ -713,8 +699,7 @@ describe('reportsService.create', () => {
   });
 
   it('does not inspect uploaded videos outside the recording field', async () => {
-    settingsCacheService.getAll = async () =>
-      ({ screenshot: { allowRecordingMicrophone: false } }) as AppSettings;
+    profile.config.reports.capture.allowRecordingMicrophone = false;
     const video = await Bun.file(
       path.join(import.meta.dir, './fixtures/video-remux/chrome-with-audio.mp4')
     ).bytes();
@@ -730,13 +715,37 @@ describe('reportsService.create', () => {
     expect(fileCreateTypes).toEqual(['video']);
   });
 
+  it('checks size limits against the uploaded recording, not the remuxed file', async () => {
+    const recording = await Bun.file(
+      path.join(import.meta.dir, './fixtures/video-remux/chrome-vp9.webm')
+    ).bytes();
+    const remux = spyOn(videoRemuxService, 'remuxRecording').mockResolvedValue(
+      Result.ok(new Uint8Array(recording.byteLength + 1024 * 1024))
+    );
+    const limitMb = Math.ceil(recording.byteLength / 1024 / 1024);
+    projectsRepo.findById = async () => ({
+      ...baseProject,
+      settings: { uploadLimits: { maxVideoUploadSizeMb: limitMb } },
+    });
+
+    try {
+      const result = await submitRecording('chrome-vp9.webm', 'video/webm');
+
+      expect(result.success).toBe(true);
+      expect(fileCreateTypes).toEqual(['screenshot', 'video']);
+    } finally {
+      remux.mockRestore();
+    }
+  });
+
   it('keeps videos allowed by a project override above the global limit', async () => {
     projectByApiKey = {
       ...baseProject,
-      settings: { screenshot: { maxVideoUploadSizeMb: 100 } },
+      settings: { uploadLimits: { maxVideoUploadSizeMb: 100 } },
     };
     settingsCacheService.getAll = async () =>
-      ({ screenshot: { maxVideoUploadSizeMb: 50 } }) as AppSettings;
+      ({ uploadLimits: { maxVideoUploadSizeMb: 50 } }) as AppSettings;
+    projectsRepo.findById = async () => projectByApiKey;
     const video = Buffer.alloc(51 * 1024 * 1024);
     validMp4Buffer.copy(video);
 
@@ -749,6 +758,47 @@ describe('reportsService.create', () => {
 
     expect(result.success).toBe(true);
     expect(fileCreateTypes).toEqual(['video']);
+  });
+
+  it('enforces current storage limits on widget, manual and additional uploads', async () => {
+    projectsRepo.findById = async () => ({
+      ...baseProject,
+      settings: {
+        uploadLimits: { maxImageUploadSizeMb: 1 },
+      },
+    });
+    const data = Buffer.alloc(1024 * 1024 + 1);
+    validPngBuffer.copy(data);
+    const file = { data, mimeType: 'image/png', filename: 'screen.png' };
+    const submission = { title: 'Large image', files: [file] };
+    expect(
+      await reportsService.create({ ...submission, apiKey: 'proj_key', metadata: baseMetadata })
+    ).toMatchObject({ code: 'FILE_TOO_LARGE' });
+    expect(
+      await reportsService.createManual({ ...submission, projectId: 'prj_1' }, 'usr_1')
+    ).toMatchObject({ code: 'FILE_TOO_LARGE' });
+    expect(await reportsService.addFile('rpt_1', { ...file, type: 'screenshot' })).toMatchObject({
+      code: 'FILE_TOO_LARGE',
+    });
+    expect(createdReportInput).toBeUndefined();
+    expect(fileCreateRecords).toEqual([]);
+  });
+
+  it('rejects video quota changes before the file record is inserted', async () => {
+    projectsRepo.findById = async () => ({
+      ...baseProject,
+      settings: { uploadLimits: { maxVideoUploadMbPerDay: 1 } },
+    });
+    let reads = 0;
+    filesRepo.getVideoSizeByProjectSince = () => (++reads === 1 ? 0 : 1024 * 1024);
+    const result = await reportsService.create({
+      apiKey: 'proj_key',
+      title: 'Video upload',
+      metadata: baseMetadata,
+      files: [{ data: validMp4Buffer, filename: 'clip.mp4', mimeType: 'video/mp4' }],
+    });
+    expect(result).toMatchObject({ code: 'VIDEO_QUOTA_EXCEEDED' });
+    expect(fileCreateRecords).toEqual([]);
   });
 
   it('creates manual reports without reporter submission confirmation', async () => {

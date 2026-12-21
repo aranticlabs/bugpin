@@ -47,7 +47,7 @@ export type CapturedMedia = CapturedMediaBase & MediaData;
 
 interface ScreenshotManagerProps {
   media: CapturedMedia[];
-  onCapture: () => void;
+  onCapture?: () => void;
   onUpload: (item: CapturedMedia) => void;
   onRemove: (id: string) => void;
   onAnnotate: (id: string) => void;
@@ -322,10 +322,12 @@ export const ScreenshotManager: FunctionComponent<ScreenshotManagerProps> = ({
       <div class="shrink-0 flex flex-col gap-4 px-6 pt-6 pb-4">
         {/* Action button */}
         <div class="flex gap-2">
-          <Button class="flex-1" onClick={onCapture} disabled={isCapturing}>
-            <Camera class="w-4.5 h-4.5" />
-            {isCapturing ? t('screenshot.capturing') : t('screenshot.capture')}
-          </Button>
+          {onCapture && (
+            <Button class="flex-1" onClick={onCapture} disabled={isCapturing}>
+              <Camera class="w-4.5 h-4.5" />
+              {isCapturing ? t('screenshot.capturing') : t('screenshot.capture')}
+            </Button>
+          )}
           <input
             ref={fileInputRef}
             type="file"

@@ -1,8 +1,15 @@
+import { portalUploadLimits } from '../utils/upload-limits.js';
 import { reporterCopy } from '../i18n/reporter-copy.js';
 import { normalizeLocale } from '../utils/locale.js';
 import { reportersRepo } from '../database/repositories/reporters.repo.js';
 import { getPriorityLabel } from '../i18n/labels.js';
-import { localizeCategory, publicCategories, type CategorySettings } from '@shared/categories';
+import { toIntakeCategory } from './categories.service.js';
+import {
+  localizeCategory,
+  portalCategories,
+  selectPortalCategory,
+  type CategoryCatalog,
+} from '@shared/categories';
 import {
   portalReportsRepo,
   type ListRow,
@@ -189,11 +196,11 @@ function visiblePriorities(settings: PrioritySettings, locale: LocaleCode) {
 }
 
 function portalCategory(
-  settings: CategorySettings | undefined,
+  settings: CategoryCatalog | undefined,
   id: string | null,
   locale: LocaleCode
 ) {
-  const item = settings?.categories.find((item) => item.id === id && item.public && !item.archived);
+  const item = settings && id ? selectPortalCategory(settings, id) : undefined;
   return item ? { label: localizeCategory(item, locale).label } : undefined;
 }
 
@@ -202,7 +209,7 @@ function toSummary(
   scope: PortalScope,
   workflowOf: WorkflowOf,
   locale: LocaleCode,
-  categories?: CategorySettings
+  categories?: CategoryCatalog
 ): PortalReportSummary {
   // The team view shows each report as its current owner sees it.
   const perspective = scope.kind === 'reporter' ? scope.reporterId : (row.ownerId ?? '');
@@ -329,15 +336,13 @@ export const portalReportsService = {
             : undefined,
         categories:
           scope.kind === 'reporter' && project.allowNewReports === 1
-            ? publicCategories(
-                project.categories
-                  ? (JSON.parse(project.categories) as CategorySettings)
-                  : settings.categories
-              )
+            ? portalCategories(project.categories ?? settings.categories).map(toIntakeCategory)
             : undefined,
         allowNewReports: scope.kind === 'reporter' && project.allowNewReports === 1,
-        maxImageMb: project.maxImageMb ?? settings.screenshot.maxImageUploadSizeMb,
-        maxVideoMb: project.maxVideoMb ?? settings.screenshot.maxVideoUploadSizeMb,
+        ...portalUploadLimits(settings.uploadLimits, {
+          maxImageUploadSizeMb: project.maxImageMb ?? undefined,
+          maxVideoUploadSizeMb: project.maxVideoMb ?? undefined,
+        }),
       }))
     );
   },
@@ -399,12 +404,7 @@ export const portalReportsService = {
     const locale = viewerLocale(scope);
     const global = (await settingsCacheService.getAll()).categories;
     const categories = new Map(
-      portalReportsRepo
-        .projects(scope)
-        .map((project) => [
-          project.id,
-          project.categories ? (JSON.parse(project.categories) as CategorySettings) : global,
-        ])
+      portalReportsRepo.projects(scope).map((project) => [project.id, project.categories ?? global])
     );
     const projectIds = [...categories.keys()].filter(
       (id) => !input.projectId || id === input.projectId
@@ -505,11 +505,7 @@ export const portalReportsService = {
         id: row.id,
         title: row.title,
         rating: row.rating ?? undefined,
-        category: portalCategory(
-          row.categories ? (JSON.parse(row.categories) as CategorySettings) : settings.categories,
-          row.categoryId,
-          locale
-        ),
+        category: portalCategory(row.categories ?? settings.categories, row.categoryId, locale),
         description: row.description,
         status: status.id,
         ...(row.status === null && { feedback: true }),

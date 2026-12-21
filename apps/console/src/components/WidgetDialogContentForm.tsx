@@ -1,24 +1,17 @@
-import type {
-  GlobalWidgetDialogContentSettings,
-  LocaleCode,
-  LocalizedString,
-  WidgetDialogContentSettings,
-} from '@shared/types';
+import type { LocaleCode } from '@shared/types';
+import type { CategoryItem } from '@shared/categories';
+import { fieldRule } from '@shared/category-submission';
+import type { ProfileDialogContent, WidgetPurpose } from '@shared/widget-profiles';
 import { LocalizedTextEditor } from './i18n/LocalizedTextEditor';
-import { Button } from './ui/button';
 import { SettingRow, SettingRows } from './ui/setting-row';
 import { Switch } from './ui/switch';
-import {
-  buildPerLocalePreview,
-  resolveForPreview,
-  type BuiltinTexts,
-} from '../lib/localizedPreview';
+import { resolveForPreview, type BuiltinTexts } from '../lib/localizedPreview';
 
 export type DialogTextKey =
   'title' | 'titlePlaceholder' | 'descriptionPlaceholder' | 'submitButtonText';
 
 // Copies of the widget's built-in translations, shown until a custom text is set.
-const DIALOG_TEXT_BUILTIN: Record<DialogTextKey, BuiltinTexts> = {
+const BUG_REPORT_TEXT: Record<DialogTextKey, BuiltinTexts> = {
   title: {
     en: 'Report a Bug',
     de: 'Bug melden',
@@ -84,17 +77,9 @@ const DIALOG_TEXT_FIELDS: { key: DialogTextKey; label: string; helpText: string 
   {
     key: 'submitButtonText',
     label: 'Submit Button Text',
-    helpText: 'Label of the button that sends the report.',
+    helpText: 'Label of the button that submits the form.',
   },
 ];
-
-export const DEFAULT_DIALOG_CONTENT: GlobalWidgetDialogContentSettings = {
-  title: null,
-  titlePlaceholder: null,
-  descriptionPlaceholder: null,
-  submitButtonText: null,
-  showPriority: true,
-};
 
 export interface DialogContentPreview {
   title: string;
@@ -105,30 +90,26 @@ export interface DialogContentPreview {
 }
 
 export function resolveDialogContentPreview(
-  value: WidgetDialogContentSettings,
-  global: GlobalWidgetDialogContentSettings | undefined,
+  value: ProfileDialogContent,
   locale: LocaleCode
 ): DialogContentPreview {
   const text = (key: DialogTextKey) => {
-    const builtin = DIALOG_TEXT_BUILTIN[key];
-    const project = global ? value[key] : undefined;
-    const fallback = global ? global[key] : (value[key] ?? null);
-    return (
-      resolveForPreview(project, fallback, builtin, locale) ?? builtin[locale] ?? builtin.en ?? ''
-    );
+    const builtin = BUG_REPORT_TEXT[key];
+    const custom = value.absentTexts?.includes(key) ? null : value[key];
+    return resolveForPreview(custom, builtin, locale) ?? '';
   };
   return {
     title: text('title'),
     titlePlaceholder: text('titlePlaceholder'),
     descriptionPlaceholder: text('descriptionPlaceholder'),
     submitButtonText: text('submitButtonText'),
-    showPriority: value.showPriority ?? global?.showPriority ?? true,
+    showPriority: value.showPriority,
   };
 }
 
 // A custom text needs its English value; the server rejects one without it.
 export function dialogContentErrors(
-  value: WidgetDialogContentSettings
+  value: ProfileDialogContent
 ): Partial<Record<DialogTextKey, string>> {
   const errors: Partial<Record<DialogTextKey, string>> = {};
   for (const { key } of DIALOG_TEXT_FIELDS) {
@@ -139,37 +120,44 @@ export function dialogContentErrors(
 }
 
 interface WidgetDialogContentFormProps {
-  value: WidgetDialogContentSettings;
-  onChange: (value: WidgetDialogContentSettings) => void;
-  globalContent?: GlobalWidgetDialogContentSettings;
+  purpose: WidgetPurpose;
+  forms: CategoryItem[];
+  value: ProfileDialogContent;
+  onChange: (value: ProfileDialogContent) => void;
   disabled?: boolean;
   errors?: Partial<Record<DialogTextKey, string>>;
   onPreviewLocaleChange?: (locale: LocaleCode) => void;
 }
 
 export function WidgetDialogContentForm({
+  purpose,
+  forms,
   value,
   onChange,
-  globalContent,
   disabled = false,
   errors,
   onPreviewLocaleChange,
 }: WidgetDialogContentFormProps) {
-  const isProjectLayer = Boolean(globalContent);
-  const showPriority = value.showPriority ?? globalContent?.showPriority ?? true;
+  const feedback = purpose === 'feedback';
+  const bugForms = forms.filter((form) => form.preset === 'bug-report');
+  const hasTitle = feedback || bugForms.some((form) => form.id === 'bug-report');
+  const hasText = feedback || bugForms.length > 0;
+  const hasPriority = forms.some((form) => fieldRule(form, 'priority') === 'optional');
   const editor = ({ key, label, helpText }: (typeof DIALOG_TEXT_FIELDS)[number]) => (
     <div key={key} className="py-3">
       <LocalizedTextEditor
-        layer={isProjectLayer ? 'project' : 'global'}
         value={value[key]}
-        onChange={(next: LocalizedString | null | undefined) => onChange({ ...value, [key]: next })}
+        onChange={(next) =>
+          onChange({
+            ...value,
+            [key]: next,
+            absentTexts: value.absentTexts?.filter((k) => k !== key),
+          })
+        }
         label={label}
         helpText={helpText}
-        builtInPreview={
-          globalContent
-            ? buildPerLocalePreview(globalContent[key], DIALOG_TEXT_BUILTIN[key])
-            : DIALOG_TEXT_BUILTIN[key]
-        }
+        fallbackLabel="Use the form’s default text"
+        builtInPreview={feedback ? undefined : BUG_REPORT_TEXT[key]}
         disabled={disabled}
         onActiveLocaleChange={onPreviewLocaleChange}
         error={errors?.[key]}
@@ -180,34 +168,34 @@ export function WidgetDialogContentForm({
 
   return (
     <SettingRows>
-      {DIALOG_TEXT_FIELDS.filter((field) => field !== submitField).map(editor)}
-      <SettingRow
-        label="Show Priority"
-        htmlFor="dialog-show-priority"
-        description="Let reporters pick a priority. When hidden, reports are created with Medium."
-      >
-        <div className="flex items-center gap-2">
-          {isProjectLayer && !disabled && value.showPriority !== undefined && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2 text-xs text-muted-foreground"
-              onClick={() => onChange({ ...value, showPriority: undefined })}
-              aria-label="Reset priority to the project default"
-            >
-              Reset
-            </Button>
-          )}
-          <Switch
-            id="dialog-show-priority"
-            checked={showPriority}
-            onCheckedChange={(checked) => onChange({ ...value, showPriority: checked })}
-            disabled={disabled}
-          />
-        </div>
-      </SettingRow>
-      {submitField && editor(submitField)}
+      <p className="py-3 text-sm text-muted-foreground">
+        {feedback
+          ? 'Each form uses its own text by default. Custom text applies to full Feedback & Ratings dialogs that show the field.'
+          : hasText
+            ? 'Placeholders and submit text apply to forms using the Bug Report preset. Only the original Bug Report uses the custom dialog title.'
+            : 'Each selected form uses its own dialog text.'}
+      </p>
+      {hasText &&
+        DIALOG_TEXT_FIELDS.filter(
+          (field) => field !== submitField && (hasTitle || field.key !== 'title')
+        ).map(editor)}
+      {hasPriority && (
+        <SettingRow
+          label="Show Priority"
+          htmlFor="dialog-show-priority"
+          description="Let visitors choose a priority on forms where it is optional."
+        >
+          <div className="flex items-center gap-2">
+            <Switch
+              id="dialog-show-priority"
+              checked={value.showPriority}
+              onCheckedChange={(checked) => onChange({ ...value, showPriority: checked })}
+              disabled={disabled}
+            />
+          </div>
+        </SettingRow>
+      )}
+      {hasText && submitField && editor(submitField)}
     </SettingRows>
   );
 }

@@ -1,7 +1,7 @@
 export function feedbackSettingsPath(projectId?: string) {
   return projectId
-    ? `/projects/${projectId}?tab=feedback-ratings`
-    : '/settings/widget-defaults/feedback-ratings';
+    ? `/projects/${projectId}?tab=widget&profileTab=forms`
+    : '/settings/widget/profiles';
 }
 
 export function categorySettingsPath(projectId?: string) {

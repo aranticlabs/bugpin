@@ -1,3 +1,4 @@
+import { resolveCorrespondenceLanguage } from '@shared/widget-profiles';
 import type { CategoryPreset } from '@shared/categories';
 import { categoriesRepo } from './categories.repo.js';
 import { getDb, transaction } from '../database.js';
@@ -353,8 +354,17 @@ interface ReportRow {
 
 // Row to Entity Mapping
 
-function mapRowLocale(value: string | null | undefined): LocaleCode {
-  return normalizeLocale(value) ?? 'en';
+function mapRowLocale(row: ReportRow): LocaleCode {
+  const submission = normalizeLocale(row.reporter_locale);
+  if (submission) return submission;
+  const defaults = getDb()
+    .query<{ project: string | null; global: string | null }, [string]>(
+      `SELECT json_extract(settings, '$.correspondenceLanguage') AS project,
+        (SELECT json_extract(value, '$') FROM settings WHERE key = 'correspondence_language') AS global
+       FROM projects WHERE id = ?`
+    )
+    .get(row.project_id);
+  return resolveCorrespondenceLanguage(defaults ?? {});
 }
 
 function mapRowToReport(row: ReportRow & { project_name?: string }): Report {
@@ -395,7 +405,7 @@ function mapRowToSubmission(row: ReportRow & { project_name?: string }): Submiss
     metadata: JSON.parse(row.metadata) as ReportMetadata,
     reporterEmail: row.reporter_email ?? undefined,
     reporterName: row.reporter_name ?? undefined,
-    reporterLocale: mapRowLocale(row.reporter_locale),
+    reporterLocale: mapRowLocale(row),
     invitationId: row.invitation_id ?? undefined,
     invitationQuestion: row.invitation_question ?? undefined,
     reporterId: row.reporter_id ?? undefined,

@@ -14,15 +14,13 @@ export class VideoQuotaService {
     private readonly now: () => number = Date.now
   ) {}
 
-  /**
-   * Checks stored usage and records the reservation without yielding to the event loop, so a
-   * concurrent upload cannot release its reservation between this check and this reservation
-   * while its stored file is still missing from the usage total this check read.
-   */
-  reserve(projectId: string, incomingBytes: number, limitBytes: number): ResultType<() => void> {
-    if (limitBytes <= 0 || incomingBytes <= 0) {
-      return Result.ok(() => undefined);
-    }
+  check(
+    projectId: string,
+    incomingBytes: number,
+    limitBytes: number,
+    includeReservations = true
+  ): ResultType<void> {
+    if (limitBytes <= 0 || incomingBytes <= 0) return Result.ok(undefined);
 
     const storedBytesResult = Result.try(
       () =>
@@ -36,7 +34,9 @@ export class VideoQuotaService {
       return storedBytesResult;
     }
 
-    const reservedBytes = this.reservedBytesByProject.get(projectId) ?? 0;
+    const reservedBytes = includeReservations
+      ? (this.reservedBytesByProject.get(projectId) ?? 0)
+      : 0;
     if (storedBytesResult.value + reservedBytes + incomingBytes > limitBytes) {
       return Result.fail(
         'The daily video upload limit has been reached for this project.',
@@ -44,6 +44,22 @@ export class VideoQuotaService {
       );
     }
 
+    return Result.ok(undefined);
+  }
+
+  /**
+   * Checks stored usage and records the reservation without yielding to the event loop, so a
+   * concurrent upload cannot release its reservation between this check and this reservation
+   * while its stored file is still missing from the usage total this check read.
+   */
+  reserve(projectId: string, incomingBytes: number, limitBytes: number): ResultType<() => void> {
+    if (limitBytes <= 0 || incomingBytes <= 0) {
+      return Result.ok(() => undefined);
+    }
+
+    const check = this.check(projectId, incomingBytes, limitBytes);
+    if (!check.success) return check;
+    const reservedBytes = this.reservedBytesByProject.get(projectId) ?? 0;
     this.reservedBytesByProject.set(projectId, reservedBytes + incomingBytes);
     let released = false;
 

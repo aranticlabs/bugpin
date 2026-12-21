@@ -1,134 +1,21 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { Hono } from 'hono';
-import {
-  DEFAULT_INVITATION_TIMING,
-  resolveInvitations,
-  type Invitation,
-  type InvitationPreferences,
-} from '@shared/widget-invitations';
-import { SUPPORTED_LOCALES } from '@shared/types';
+import type { InvitationPreferences } from '@shared/widget-invitations';
 import { getDb, runMigrations } from '../src/database/database';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
-import { sessionsRepo } from '../src/database/repositories/sessions.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
-import { widgetInvitationRoutes } from '../src/routes/api/widget-invitations';
 import { invitationPreferencesRoutes } from '../src/routes/widget/invitation-preferences';
 import { widgetInvitationsService } from '../src/services/widget-invitations.service';
 import { Result } from '../src/utils/result';
-import { openPortalDatabase, portalOrigin } from './portal/helpers';
+import { openPortalDatabase } from './portal/helpers';
 
-const app = new Hono()
-  .route('/api/v2/widget-invitations', widgetInvitationRoutes)
-  .route('/api/v2/widget', invitationPreferencesRoutes);
-const invitation: Invitation = {
-  id: 'checkout',
-  categoryId: 'rating',
-  name: 'Checkout',
-  enabled: true,
-  mode: 'automatic',
-  question: {
-    en: 'How was checkout?',
-    ...Object.fromEntries(SUPPORTED_LOCALES.map((l) => [l, l])),
-  },
-  maybeLater: true,
-  neverAsk: true,
-};
-const globalSettings = { timing: DEFAULT_INVITATION_TIMING, invitations: [invitation] };
+const app = new Hono().route('/api/v2/widget', invitationPreferencesRoutes);
 let close: () => void;
 beforeEach(async () => {
   close = await openPortalDatabase();
 });
 afterEach(() => close());
-
-async function login(role: 'admin' | 'editor') {
-  const user = await usersRepo.create({
-    name: role,
-    email: role + '@example.test',
-    passwordHash: 'unused',
-    role,
-  });
-  const session = await sessionsRepo.create({
-    userId: user.id,
-    expiresAt: new Date(Date.now() + 60000).toISOString(),
-  });
-  return (body?: unknown, projectId?: string) =>
-    app.request(portalOrigin + '/api/v2/widget-invitations' + (projectId ? '/' + projectId : ''), {
-      method: body ? 'PUT' : 'GET',
-      headers: {
-        cookie: 'session=' + session.id,
-        origin: portalOrigin,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
-}
-
-it('persists independent overrides, project-only invitations and reverting without affecting other projects', async () => {
-  const a = await projectsRepo.create({ name: 'First', settings: { activityCapture: false } });
-  const b = await projectsRepo.create({ name: 'Second' });
-  const admin = await login('admin');
-  expect(await (await admin()).json()).toEqual({
-    success: true,
-    global: { timing: DEFAULT_INVITATION_TIMING, invitations: [] },
-  });
-  expect((await admin(globalSettings)).status).toBe(200);
-  const local = { ...invitation, id: 'local' };
-  const overrides = {
-    invitations: [{ ...invitation, enabled: false }, local],
-    timing: { repeatDays: 50 },
-    order: ['local', 'checkout'],
-  };
-  expect((await admin(overrides, a.id)).status).toBe(200);
-  expect((await admin({ ...globalSettings, invitations: [invitation, local] })).status).toBe(400);
-  const changed = {
-    ...globalSettings,
-    invitations: [
-      { ...invitation, name: 'Updated' },
-      { ...invitation, id: 'new' },
-    ],
-  };
-  expect((await admin(changed)).status).toBe(200);
-  const bundle = Result.unwrap(await widgetInvitationsService.bundle(a.id));
-  expect(bundle).toEqual({ global: changed, project: overrides });
-  expect(resolveInvitations(bundle.global, bundle.project).invitations.map((p) => p.id)).toEqual([
-    'local',
-    'checkout',
-    'new',
-  ]);
-  expect(Result.unwrap(await widgetInvitationsService.bundle(b.id)).project).toEqual({
-    invitations: [],
-  });
-  expect((await admin({ invitations: [] }, a.id)).status).toBe(200);
-  expect((await projectsRepo.findById(a.id))?.settings.activityCapture).toBe(false);
-  expect((await admin(undefined, 'missing')).status).toBe(404);
-  expect((await admin({ invitations: [] }, 'missing')).status).toBe(404);
-});
-
-it('limits invitation editing to admins and rejects malformed IDs, timing, translations and duplicates', async () => {
-  const editor = await login('editor');
-  expect((await editor(globalSettings)).status).toBe(403);
-  expect((await editor()).status).toBe(403);
-  const admin = await login('admin');
-  for (const overrides of [
-    { id: '' },
-    { id: 'a/b' },
-    { question: { en: ' ' } },
-    { question: { en: 'a', xx: 'b' } },
-    { mode: 'always' },
-    { timing: { repeatDays: -1 } },
-    { question: { en: 'a'.repeat(301) } },
-  ]) {
-    expect(
-      (await admin({ ...globalSettings, invitations: [{ ...invitation, ...overrides }] })).status
-    ).toBe(400);
-  }
-  expect((await admin({ ...globalSettings, invitations: [invitation, invitation] })).status).toBe(
-    400
-  );
-
-  expect((await admin({ invitations: [], order: ['a', 'a'] }, 'x')).status).toBe(400);
-});
 
 it('synchronizes restrictions across devices only within the validated widget project and visitor', async () => {
   const a = await projectsRepo.create({
@@ -182,36 +69,10 @@ it('preserves invitation attribution across reads and migration replay without a
   expect((await reportsRepo.findById(manual.id))?.invitationQuestion).toBeUndefined();
 });
 
-it('drops retired global IDs from persisted order and stale editor saves', async () => {
-  const project = await projectsRepo.create({ name: 'Shop' });
-  const admin = await login('admin');
-  await admin(globalSettings);
-  const local = { ...invitation, id: 'local' };
-  const layer = { invitations: [local], order: ['local', 'checkout'] };
-  expect((await admin(layer, project.id)).status).toBe(200);
-  expect((await admin({ ...globalSettings, invitations: [] })).status).toBe(200);
-  expect(Result.unwrap(await widgetInvitationsService.bundle(project.id)).project?.order).toEqual([
-    'local',
-  ]);
-  expect((await admin(layer, project.id)).status).toBe(200);
-  expect((await projectsRepo.findById(project.id))?.settings.invitationOverrides?.order).toEqual([
-    'local',
-  ]);
-});
-
-it('preserves bounded historical attribution without depending on current invitation settings', async () => {
+it('preserves bounded historical attribution without depending on current invitation settings', () => {
   const selected = { id: 'rating', preset: 'rating', public: true } as const;
   const input = { invitationId: 'checkout', invitationQuestion: 'Wie war der Einkauf?' };
   expect(widgetInvitationsService.attribution(undefined, {})).toEqual(Result.ok({}));
-  await widgetInvitationsService.save(globalSettings);
-  expect(
-    (await widgetInvitationsService.forWidget(undefined, [selected]))?.invitations[0]
-  ).not.toHaveProperty('name');
-  await widgetInvitationsService.save({
-    ...globalSettings,
-    invitations: [{ ...invitation, enabled: false }],
-  });
-  expect(await widgetInvitationsService.forWidget(undefined, [selected])).toBeUndefined();
   expect(widgetInvitationsService.attribution(selected, input)).toEqual(Result.ok(input));
   expect(
     widgetInvitationsService.attribution({ ...selected, id: 'other', preset: 'feedback' }, input)

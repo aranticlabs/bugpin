@@ -442,7 +442,7 @@ it('rechecks access and size limits after file staging and leaves no partial rep
       if (change === 'size')
         await project({
           reporterPortal: { enabled: true, allowNewReports: true },
-          screenshot: { maxImageUploadSizeMb: 0.000001 },
+          uploadLimits: { maxImageUploadSizeMb: 0.000001 },
         });
       return png.buffer.slice(0) as ArrayBuffer;
     });
@@ -487,7 +487,7 @@ it('keeps the reporter daily upload cap atomic across concurrent new feedback an
 it('enforces the shared project video budget across feedback and replies', async () => {
   await project({
     reporterPortal: { enabled: true, allowNewReports: true },
-    screenshot: { maxVideoUploadMbPerDay: 1 },
+    uploadLimits: { maxVideoUploadMbPerDay: 1 },
   });
   const bytes = new Uint8Array(600 * 1024);
   bytes.set([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50]);
@@ -574,7 +574,7 @@ for (const usedBytes of [1024 * 1024, 768 * 1024]) {
     await limits({ uploadMbPerReporterPerDay: 1 });
     await project({
       reporterPortal: { enabled: true, allowNewReports: true },
-      screenshot: { maxImageUploadSizeMb: 50, maxVideoUploadSizeMb: 100 },
+      uploadLimits: { maxImageUploadSizeMb: 50, maxVideoUploadSizeMb: 100 },
     });
     await filesRepo.create({
       reportId,
@@ -652,7 +652,7 @@ it.each([
     await limits({ uploadMbPerReporterPerDay: quota });
     await project({
       reporterPortal: { enabled: true, allowNewReports: true },
-      screenshot: { maxImageUploadSizeMb: 1, maxVideoUploadSizeMb: 1 },
+      uploadLimits: { maxImageUploadSizeMb: 1, maxVideoUploadSizeMb: 1 },
     });
     const limit = Result.unwrap(await reportMessagesService.uploadBodyLimit(reportId, reporterId));
     expect(limit).toEqual({
@@ -885,7 +885,7 @@ it('refuses a third concurrent upload from one reporter and frees slots when upl
 
 it('accepts a localized star-only portal submission once, outside the report workflow', async () => {
   const { categories } = await settingsRepo.getAll();
-  categories.categories.find((item) => item.id === 'rating')!.public = true;
+  categories.categories.find((item) => item.id === 'rating')!.portalVisible = true;
   await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
   function rate(rating: string) {
     const form = new FormData();
@@ -928,9 +928,25 @@ it('accepts a localized star-only portal submission once, outside the report wor
   expect(notificationsService.notifyReporterActivity).not.toHaveBeenCalled();
 });
 
+it('lists portal-visible forms in default-first order independently of widget selection', async () => {
+  const { categories } = await settingsRepo.getAll();
+  categories.defaultCategoryId = 'rating';
+  categories.categories.find((item) => item.id === 'rating')!.portalVisible = true;
+  categories.categories.find((item) => item.id === 'bug-report')!.portalVisible = false;
+  categories.categories.find((item) => item.id === 'feature-request')!.portalVisible = true;
+  await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
+  const projects = Result.unwrap(
+    await portalReportsService.projects({ kind: 'reporter', reporterId })
+  );
+  const forms = projects.find((item) => item.id === projectId)?.categories;
+  expect(forms?.map((item) => item.id)).toEqual(['rating', 'feature-request']);
+  expect(forms?.every((item) => item.public && !('portalVisible' in item))).toBe(true);
+  expect((await submit({ categoryId: 'bug-report' })).status).toBe(400);
+});
+
 it('rejects explicit internal, archived and unknown categories in the portal', async () => {
   const { categories } = await settingsRepo.getAll();
-  categories.categories[1]!.public = true;
+  categories.categories[1]!.portalVisible = true;
   categories.categories[1]!.archived = true;
   await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
   for (const categoryId of ['rating', 'feature-request', 'unknown']) {
@@ -944,7 +960,7 @@ it('rejects explicit internal, archived and unknown categories in the portal', a
 it('applies public field rules and project priority defaults without exposing internal labels', async () => {
   const { categories } = await settingsRepo.getAll();
   const feature = categories.categories.find((item) => item.id === 'feature-request')!;
-  feature.public = true;
+  feature.portalVisible = true;
   feature.fields.media = 'required';
   feature.fields.priority = 'hidden';
   await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
@@ -967,7 +983,7 @@ it('applies public field rules and project priority defaults without exposing in
     priority: 'medium',
     reporterId,
   });
-  feature.public = false;
+  feature.portalVisible = false;
   await project({ reporterPortal: { enabled: true, allowNewReports: true }, categories });
   const detail = Result.unwrap(
     await portalReportsService.detail(report.id, { kind: 'reporter', reporterId })

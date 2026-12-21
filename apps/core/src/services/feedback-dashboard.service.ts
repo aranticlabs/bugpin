@@ -1,4 +1,5 @@
-import type { CategoryItem } from '@shared/categories';
+import type { Project } from '@shared/types';
+import { widgetProfilesService } from './widget-profiles.service.js';
 import { feedbackDashboardRepo } from '../database/repositories/feedback-dashboard.repo.js';
 import { Result } from '../utils/result.js';
 import { categoriesService } from './categories.service.js';
@@ -18,16 +19,21 @@ interface SubmissionsQuery extends FeedbackListFilters {
   page: number;
 }
 
-function collection(catalog: { id: string; categories: CategoryItem[] }[]): FeedbackCollection {
-  const result: FeedbackCollection = { hasProjects: catalog.length > 0, routedToReports: false };
-  for (const project of catalog) {
-    for (const item of project.categories) {
-      if (!item.public || item.archived) continue;
-      if (item.destination === 'feedback') result.feedbackProjectId ??= project.id;
-      else if (item.preset === 'feedback' || item.preset === 'rating')
-        result.routedToReports = true;
-      if (item.fields.rating !== 'hidden') result.ratingsProjectId ??= project.id;
-    }
+async function collection(projects: Project[]): Promise<FeedbackCollection> {
+  const result: FeedbackCollection = { hasProjects: projects.length > 0 };
+  for (const project of projects) {
+    const { id } = project;
+    const profile = await widgetProfilesService.resolveForProject(project);
+    if (!profile.success) continue;
+    const { reports, feedback } = profile.value.forms;
+    if (feedback.categories.length) result.feedbackProjectId ??= id;
+    if (
+      [...reports.categories, ...feedback.categories].some(
+        (item) => item.fields.rating !== 'hidden'
+      )
+    )
+      result.ratingsProjectId ??= id;
+    if (result.feedbackProjectId && result.ratingsProjectId) break;
   }
   return result;
 }
@@ -41,7 +47,8 @@ export const feedbackDashboardService = {
     if (!projects.success) return projects;
     const catalog = await Promise.all(
       projects.value.map(async (project) => ({
-        ...project,
+        id: project.id,
+        name: project.name,
         categories: (await categoriesService.resolve(project.id)).categories,
       }))
     );
@@ -50,7 +57,7 @@ export const feedbackDashboardService = {
       : (await categoriesService.getGlobal()).categories;
     return Result.ok({
       ...feedbackOverview(query, catalog, now, globalCategories),
-      collection: collection(catalog),
+      collection: await collection(projects.value),
     });
   },
   async submissions(query: SubmissionsQuery): Promise<Result<FeedbackPage>> {
@@ -65,12 +72,6 @@ export const feedbackDashboardService = {
     );
     const narrowed = rating || categoryId || source || search;
     if (page.facets.status.all || narrowed || query.page !== 1) return Result.ok(page);
-    const catalog = await Promise.all(
-      projectIds.map(async (id) => ({
-        id,
-        categories: (await categoriesService.resolve(id)).categories,
-      }))
-    );
-    return Result.ok({ ...page, collection: collection(catalog) });
+    return Result.ok({ ...page, collection: await collection(projects.value) });
   },
 };

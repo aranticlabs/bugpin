@@ -9,7 +9,8 @@ const fr: WidgetCatalog = {
   'invitation.later': 'Plus tard',
   'invitation.never': 'Ne plus demander',
 
-  'launcher.quickActions': 'Actions rapides',
+  'launcher.choose': 'Comment pouvons-nous vous aider ?',
+  'launcher.feedback': 'Avis et évaluations',
   'launcher.closeMenu': 'Fermer le menu',
   'launcher.report': 'Signaler',
   'launcher.recording': 'Enregistrement',

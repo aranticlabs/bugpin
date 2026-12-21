@@ -31,6 +31,43 @@ import type {
   LocaleCode,
 } from '@shared/types';
 
+import type { CategoryCatalog } from '@shared/categories';
+import type {
+  WidgetProfile,
+  UpdateWidgetProfile,
+  WidgetProfileUsage,
+  WidgetProfileSummary,
+} from '@shared/widget-profiles';
+
+export interface CreateWidgetProfileData extends Pick<WidgetProfile, 'name' | 'config'> {
+  createdFromProjectId?: string;
+  assignToProjectId?: string;
+}
+
+export interface WidgetProjectCatalog {
+  projectId: string;
+  projectName: string;
+  widgetProfileId: string | null;
+  deletedAt: string | null;
+  catalog: CategoryCatalog;
+  inheritsCatalog: boolean;
+}
+
+export interface IWidgetProfilesRepository {
+  transaction<T>(work: () => T extends PromiseLike<unknown> ? never : T): T;
+  findAll(): WidgetProfile[];
+  summaries(): WidgetProfileSummary[];
+  findById(id: string): WidgetProfile | null;
+  findDefault(): WidgetProfile;
+  catalogs(): { global: CategoryCatalog; projects: WidgetProjectCatalog[] };
+  usage(id: string, includeDeleted?: boolean): WidgetProfileUsage[];
+  create(data: CreateWidgetProfileData): WidgetProfile;
+  update(id: string, data: UpdateWidgetProfile): WidgetProfile | null;
+  setDefault(id: string): WidgetProfile;
+  assign(projectId: string, profileId: string | null): boolean;
+  delete(id: string, reassignTo?: string | null): boolean;
+}
+
 // Report Repository Interface
 
 export interface CreateReportData extends Pick<
@@ -96,7 +133,9 @@ export interface CreateProjectData {
 }
 
 export interface IProjectsRepository {
-  create(data: CreateProjectData): Promise<Project>;
+  create(data: CreateProjectData, id?: string): Promise<Project>;
+  findDeleted(id: string): Project | null;
+  restore(id: string): Project | null;
   findById(id: string): Promise<Project | null>;
   findByApiKey(apiKey: string): Promise<Project | null>;
   findAll(): Promise<Project[]>;

@@ -13,6 +13,7 @@ import {
   REPORT_MESSAGES_SCHEMA,
   FILE_MESSAGE_INDEXES,
 } from './portal-schema.js';
+import { migrateWidgetProfiles, widgetProfilesSatisfied } from './widget-profiles-migration.js';
 import { rebuildTable } from './table-rebuild.js';
 
 // SQLite retains this formatting in sqlite_schema, so keep it stable across upgrades.
@@ -331,6 +332,18 @@ const migrations: Record<string, Migration> = {
       hasColumn(db, 'reports', 'invitation_question') &&
       hasObjects(db, ['widget_invitation_preferences']),
     apply: addMissingColumns,
+  },
+  '030_widget_profiles.sql': {
+    isSatisfied: (db) =>
+      hasColumn(db, 'projects', 'widget_profile_id') &&
+      hasObjects(db, [
+        'widget_profiles',
+        'category_destination_locks',
+        'widget_profiles_single_default',
+        'projects_widget_profile',
+      ]) &&
+      widgetProfilesSatisfied(db),
+    apply: migrateWidgetProfiles,
   },
 };
 

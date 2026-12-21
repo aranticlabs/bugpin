@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { z, ZodSchema } from 'zod';
+import { uploadLimitsSchema } from '../utils/upload-limits.js';
 import { submissionFields } from '../utils/submission-schema.js';
 import { isValidHexColor, isValidUrl, normalizeUrl } from '../utils/validators.js';
 import { categorySettingsSchema } from '../utils/category-schema.js';
@@ -133,7 +134,7 @@ const webhookEventSchema = z.enum([
 
 const localeEnumValues = SUPPORTED_LOCALES as readonly [LocaleCode, ...LocaleCode[]];
 
-const projectLanguageSchema = z.object({
+export const projectLanguageSchema = z.object({
   mode: z.enum(['auto', 'manual'], {
     error: 'language.mode must be "auto" or "manual"',
   }),
@@ -162,8 +163,6 @@ const localizedStringSchema = z
     ...localizedStringShape,
   })
   .strict();
-
-const projectLocalizedTextField = z.union([z.null(), localizedStringSchema]).optional();
 
 // A WebAuthn credential as serialized by the browser; SimpleWebAuthn checks the details
 const webAuthnCredentialSchema = z.looseObject({
@@ -195,7 +194,7 @@ const launcherButtonCommonFields = {
   buttonSizeUnit: z.enum(['px', 'rem']).optional(),
   theme: themeEnum.optional(),
   enableHoverScaleEffect: z.boolean().optional(),
-  enableQuickActions: z.boolean().optional(),
+  showCaptureItems: z.boolean().optional(),
   tooltipEnabled: z.boolean().optional(),
   lightButtonColor: hexColor.optional(),
   lightTextColor: hexColor.optional(),
@@ -207,15 +206,7 @@ const launcherButtonCommonFields = {
   darkTextHoverColor: hexColor.optional(),
 };
 
-const widgetLauncherButtonProjectSchema = z
-  .object({
-    ...launcherButtonCommonFields,
-    buttonText: projectLocalizedTextField,
-    tooltipText: projectLocalizedTextField,
-  })
-  .strict();
-
-const widgetDialogColorsSchema = z
+export const widgetDialogColorsSchema = z
   .object({
     lightButtonColor: hexColor.optional(),
     lightTextColor: hexColor.optional(),
@@ -259,13 +250,10 @@ const liveAnnotationScreenshotFields = {
   liveAnnotationSelectorAttributes: liveAnnotationSelectorAttributesSchema.optional(),
 };
 
-const projectScreenshotSchema = z
+export const widgetCaptureSchema = z
   .object({
     useScreenCaptureAPI: z.boolean().optional(),
     maxScreenshotSize: z.number().int().min(1).max(50).optional(),
-    maxImageUploadSizeMb: z.number().int().min(1).max(50).optional(),
-    maxVideoUploadSizeMb: z.number().int().min(1).max(100).optional(),
-    maxVideoUploadMbPerDay: z.number().int().min(0).max(1048576).optional(),
     enableScreenRecording: z.boolean().optional(),
     ...liveAnnotationScreenshotFields,
     allowRecordingMicrophone: z.boolean().optional(),
@@ -325,25 +313,6 @@ const projectReporterNotificationsSchema = z
   })
   .strict();
 
-const projectLegacyWidgetSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    showOnMobile: z.boolean().optional(),
-    captureMethod: z.enum(['visible', 'fullpage', 'element']).optional(),
-    rateLimit: z.number().optional(),
-  })
-  .strict();
-
-const widgetDialogContentProjectSchema = z
-  .object({
-    title: projectLocalizedTextField,
-    titlePlaceholder: projectLocalizedTextField,
-    descriptionPlaceholder: projectLocalizedTextField,
-    submitButtonText: projectLocalizedTextField,
-    showPriority: z.boolean().optional(),
-  })
-  .strict();
-
 const projectSettingsSchema = z
   .object({
     reporterPortal: z
@@ -352,27 +321,19 @@ const projectSettingsSchema = z
       .nullable()
       .optional(),
     defaultAssigneeUserId: z.string().nullable().optional(),
-    language: projectLanguageSchema.nullable().optional(),
-    widgetLauncherButton: widgetLauncherButtonProjectSchema.nullable().optional(),
-    widgetDialog: widgetDialogColorsSchema.nullable().optional(),
-    widgetDialogContent: widgetDialogContentProjectSchema.nullable().optional(),
-    screenshot: projectScreenshotSchema.nullable().optional(),
-    activityCapture: z.boolean().nullable().optional(),
-    consoleCapture: z.boolean().nullable().optional(),
-    networkCapture: z.boolean().nullable().optional(),
-    storageKeysCapture: z.boolean().nullable().optional(),
+    uploadLimits: uploadLimitsSchema.nullable().optional(),
+    correspondenceLanguage: z.enum(SUPPORTED_LOCALES).nullable().optional(),
     security: projectSecuritySchema.nullable().optional(),
     branding: projectBrandingSchema.optional(),
     fields: projectFieldsSchema.optional(),
     notifyReporter: z.boolean().optional(),
     reporterNotifications: projectReporterNotificationsSchema.nullable().optional(),
-    widget: projectLegacyWidgetSchema.optional(),
   })
   .strict();
 
 const globalLocalizedTextField = z.union([z.null(), localizedStringSchema]);
 
-const widgetDialogContentGlobalSchema = z
+export const widgetDialogContentGlobalSchema = z
   .object({
     title: globalLocalizedTextField.optional(),
     titlePlaceholder: globalLocalizedTextField.optional(),
@@ -382,11 +343,20 @@ const widgetDialogContentGlobalSchema = z
   })
   .strict();
 
-const widgetLauncherButtonGlobalSchema = z
+export const widgetLauncherButtonGlobalSchema = z
   .object({
     ...launcherButtonCommonFields,
     buttonText: globalLocalizedTextField.optional(),
     tooltipText: globalLocalizedTextField.optional(),
+  })
+  .strict();
+
+export const widgetDiagnosticsSchema = z
+  .object({
+    activityCapture: z.boolean().optional(),
+    consoleCapture: z.boolean().optional(),
+    networkCapture: z.boolean().optional(),
+    storageKeysCapture: z.boolean().optional(),
   })
   .strict();
 
@@ -656,29 +626,7 @@ export const schemas = {
   // Create project request
   createProject: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-    // Workflow and report settings have dedicated endpoints.
-    settings: z
-      .looseObject({
-        screenshot: z.looseObject(liveAnnotationScreenshotFields).nullish(),
-        widgetLauncherButton: z
-          .looseObject({ enableQuickActions: launcherButtonCommonFields.enableQuickActions })
-          .nullish(),
-      })
-      .refine(
-        (settings) =>
-          !('workflow' in settings) &&
-          !('workflowLayout' in settings) &&
-          !('priorities' in settings) &&
-          !('channels' in settings) &&
-          !('categories' in settings) &&
-          !('archivedCategories' in settings) &&
-          !('invitationOverrides' in settings),
-        {
-          message:
-            'Set custom workflow, priorities, channels, categories or invitations after creating the project',
-        }
-      )
-      .optional(),
+    settings: projectSettingsSchema.optional(),
   }),
 
   // Update project request
@@ -726,6 +674,7 @@ export const schemas = {
     priority: workflowIdSchema.optional(),
     assignedTo: z.string().nullable().optional(),
     reporterName: z.string().optional(),
+    reporterLocale: z.enum(SUPPORTED_LOCALES).optional(),
     reporterEmail: z
       .string()
       .trim()
@@ -816,15 +765,10 @@ export const schemas = {
     })
     .strict(),
 
-  // Widget dialog colors; unknown keys, null and empty values are rejected
-  widgetDialogColors: widgetDialogColorsSchema,
-
   // Update settings request
   updateSettings: z
     .object({
       invitationExpirationDays: z.number().int().min(1).max(365).optional(),
-      widgetDialog: widgetDialogColorsSchema.optional(),
-      widgetDialogContent: widgetDialogContentGlobalSchema.optional(),
       enforceHttps: z.boolean().optional(),
       twoFactorPolicy: z.enum(['off', 'admins', 'everyone']).optional(),
       passwordPolicy: z
@@ -910,20 +854,10 @@ export const schemas = {
         })
         .strict()
         .optional(),
-      diagnostics: z
-        .object({
-          activityCapture: z.boolean().optional(),
-          consoleCapture: z.boolean().optional(),
-          networkCapture: z.boolean().optional(),
-          storageKeysCapture: z.boolean().optional(),
-        })
-        .strict()
-        .optional(),
       workflow: workflowSettingsSchema.optional(),
       priorities: prioritySettingsSchema.optional(),
       channels: channelSettingsSchema.optional(),
       categories: categorySettingsSchema.optional(),
-      widgetLauncherButton: widgetLauncherButtonGlobalSchema.optional(),
       smtpEnabled: z.boolean().optional(),
       smtpConfig: z
         .object({
@@ -958,24 +892,11 @@ export const schemas = {
         })
         .optional(),
       retentionDays: z.number().int().min(0).max(3650).optional(),
-      screenshot: z
-        .object({
-          useScreenCaptureAPI: z.boolean().optional(),
-          maxScreenshotSize: z.number().int().min(1).max(50).optional(),
-          maxImageUploadSizeMb: z.number().int().min(1).max(50).optional(),
-          maxVideoUploadSizeMb: z.number().int().min(1).max(100).optional(),
-          maxVideoUploadMbPerDay: z.number().int().min(0).max(1048576).optional(),
-          enableScreenRecording: z.boolean().optional(),
-          ...liveAnnotationScreenshotFields,
-          allowRecordingMicrophone: z.boolean().optional(),
-          maxRecordingDurationSeconds: z.number().int().min(10).max(600).optional(),
-          recordingQuality: z.enum(RECORDING_QUALITIES).optional(),
-        })
-        .optional(),
       rateLimitPerMinute: z.number().int().min(1).max(1000).optional(),
       sessionMaxAgeDays: z.number().int().min(1).max(365).optional(),
       updateCheckEnabled: z.boolean().optional(),
-      language: projectLanguageSchema.optional(),
+      uploadLimits: uploadLimitsSchema.optional(),
+      correspondenceLanguage: z.enum(SUPPORTED_LOCALES).optional(),
     })
     .strict(),
 

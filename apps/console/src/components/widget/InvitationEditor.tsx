@@ -9,14 +9,11 @@ import {
   DEFAULT_INVITATION_TIMING,
   isInvitationCategory,
   invitationKind,
-  resolveInvitations,
-  type ProjectInvitations,
   type Invitation,
   type InvitationCategory,
   type InvitationSettings,
   type InvitationTiming,
 } from '@shared/widget-invitations';
-import { UnsavedChangesGuard } from '../UnsavedChangesGuard';
 import { SortableItemList } from '../settings/ItemEditorControls';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -37,6 +34,13 @@ import { SettingRow } from '../ui/setting-row';
 import { Switch } from '../ui/switch';
 
 type InvitationChoice = InvitationCategory & Pick<CategoryItem, 'label' | 'destination'>;
+
+function newRatingId() {
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+  return 'product-rating-' + suffix;
+}
 
 function Example({ code, label }: { code: string; label: string }) {
   return (
@@ -67,6 +71,7 @@ function Timing({
   defaults: InvitationTiming;
   onChange: (next: Partial<InvitationTiming>) => void;
 }) {
+  const [cleared, setCleared] = useState<keyof InvitationTiming>();
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {(group === 'delay'
@@ -82,8 +87,10 @@ function Timing({
             min={key === 'initialDays' ? 0 : 1}
             max={3650}
             placeholder={String(defaults[key])}
-            value={value[key] ?? ''}
+            value={cleared === key ? '' : (value[key] ?? '')}
+            onBlur={() => setCleared(undefined)}
             onChange={(event) => {
+              setCleared(event.target.value === '' ? key : undefined);
               const next = { ...value };
               if (event.target.value === '') delete next[key];
               else next[key] = event.target.valueAsNumber;
@@ -96,7 +103,7 @@ function Timing({
   );
 }
 
-function validDays(timing: Partial<InvitationTiming>) {
+export function validDays(timing: Partial<InvitationTiming>) {
   return intervals.every(([key]) => {
     const n = timing[key];
     return (
@@ -147,7 +154,7 @@ function InvitationDialog({
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || (!initial && ids.includes(id)))
       return setError('Choose a unique ID using letters, numbers, underscores or hyphens.');
     if (draft.enabled && !invitationKind(draft, categories))
-      return setError('Choose an eligible public category.');
+      return setError('Choose an eligible Feedback or Rating form.');
     if (!validDays(draft.timing ?? {})) return setError('Check the number of days in Timing.');
     onApply({ ...draft, id, name });
   }
@@ -231,7 +238,7 @@ function InvitationDialog({
               analytics.
             </p>
           </Disclosure>
-          <SettingRow label="Public category">
+          <SettingRow label="Feedback form">
             <Select
               value={category?.id ?? ''}
               onValueChange={(categoryId) =>
@@ -244,7 +251,7 @@ function InvitationDialog({
                 })
               }
             >
-              <SelectTrigger aria-label="Public category">
+              <SelectTrigger aria-label="Feedback form">
                 <SelectValue placeholder="Choose a category" />
               </SelectTrigger>
               <SelectContent>
@@ -256,11 +263,7 @@ function InvitationDialog({
               </SelectContent>
             </Select>
           </SettingRow>
-          {category?.destination === 'reports' && (
-            <p role="status" className="text-sm">
-              Submissions will enter Reports and start the project workflow.
-            </p>
-          )}
+
           <SettingRow label="Enabled" htmlFor="invitation-enabled">
             <Switch
               id="invitation-enabled"
@@ -355,49 +358,40 @@ function InvitationDialog({
 }
 
 export function InvitationEditor({
-  global,
-  project,
+  value,
+  onChange,
   categories,
   onPreview,
   onResetPreview,
-  onSave,
 }: {
-  global: InvitationSettings;
-  project?: ProjectInvitations;
+  value: InvitationSettings;
+  onChange: (value: InvitationSettings) => void;
   categories: InvitationChoice[];
   onPreview?: (invitation: Invitation) => void;
   onResetPreview?: () => void;
-  onSave: (settings: ProjectInvitations | InvitationSettings) => Promise<void>;
 }) {
-  const [draft, setLayer] = useState<ProjectInvitations>();
-  function setDraft(next?: ProjectInvitations) {
-    onResetPreview?.();
-    setLayer(next);
-  }
-  const [projectSuffix] = useState(() =>
-    project ? crypto.getRandomValues(new Uint32Array(1))[0].toString(16) : ''
-  );
+  const [sampleId, setSampleId] = useState(newRatingId);
   const [editor, setEditor] = useState<{ initial?: Invitation }>();
-  const layer: ProjectInvitations = draft ?? project ?? global;
-  const timing = layer.timing ?? {};
-  const effective = project
-    ? resolveInvitations(global, layer)
-    : { timing: { ...DEFAULT_INVITATION_TIMING, ...timing }, invitations: layer.invitations };
+  function setDraft(next: InvitationSettings) {
+    onResetPreview?.();
+    onChange(next);
+  }
+  const timing = value.timing;
   const choices = categories.filter(isInvitationCategory);
   function update(invitation: Invitation) {
-    const invitations = layer.invitations.some((p) => p.id === invitation.id)
-      ? layer.invitations.map((p) => (p.id === invitation.id ? invitation : p))
-      : [...layer.invitations, invitation];
-    setDraft({ ...layer, invitations });
+    const invitations = value.invitations.some((p) => p.id === invitation.id)
+      ? value.invitations.map((p) => (p.id === invitation.id ? invitation : p))
+      : [...value.invitations, invitation];
+    setDraft({ ...value, invitations });
     setEditor(undefined);
   }
   const valid = validDays(timing);
   const rating = choices.find((c) => c.preset === 'rating');
-  const ids = effective.invitations.map((p) => p.id);
-  const full = layer.invitations.length >= 50;
+  const ids = value.invitations.map((p) => p.id);
+  const full = value.invitations.length >= 50;
   const sample: Invitation | undefined = rating
     ? {
-        id: slugifyItemId('product-rating-' + projectSuffix, ids),
+        id: slugifyItemId(sampleId, ids),
         categoryId: rating.id,
         enabled: true,
         mode: 'automatic',
@@ -407,33 +401,22 @@ export function InvitationEditor({
         neverAsk: true,
       }
     : undefined;
-  const automatic = effective.invitations.find(
+  const automatic = value.invitations.find(
     (p) =>
       p.mode === 'automatic' && choices.some((c) => c.id === p.categoryId && c.preset === 'rating')
   );
   const quickRating = automatic ?? sample;
-  const showQuickRating =
-    quickRating && (!automatic || effective.invitations.length === 1) && !full;
-  const delay = quickRating?.timing?.initialDays ?? effective.timing.initialDays;
+  const showQuickRating = quickRating && (!automatic || value.invitations.length === 1) && !full;
+  const delay = quickRating?.timing?.initialDays ?? value.timing.initialDays;
   return (
     <div className="max-w-4xl space-y-4">
-      <UnsavedChangesGuard
-        isDirty={!!draft}
-        onDiscard={() => setDraft(undefined)}
-        onSave={async () => {
-          if (!valid) return false;
-          await onSave(project ? layer : effective);
-          setDraft(undefined);
-          return true;
-        }}
-      />
       <SettingsCard
         title="Ask visitors directly"
         badge={<Badge variant="outline">Optional</Badge>}
         description={
           choices.length
-            ? 'Visitors can already use the launcher. Invitations let you ask first.'
-            : 'Turn on a form above to ask from your site. Ratings can also appear automatically.'
+            ? 'Invite visitors to give feedback or rate their experience.'
+            : 'Select a Feedback or Rating form under Forms to ask from your site. Ratings can also appear automatically.'
         }
         contentClassName="space-y-4"
       >
@@ -456,7 +439,10 @@ export function InvitationEditor({
               <Switch
                 id="automatic-rating"
                 checked={!!automatic?.enabled}
-                onCheckedChange={(enabled) => update({ ...quickRating, enabled })}
+                onCheckedChange={(enabled) => {
+                  update({ ...quickRating, enabled });
+                  if (!automatic) setSampleId(newRatingId());
+                }}
               />
             </SettingRow>
             {onPreview && (
@@ -466,30 +452,23 @@ export function InvitationEditor({
             )}
           </div>
         )}
-        {effective.invitations.length > 1 && (
+        {value.invitations.length > 1 && (
           <p className="text-sm text-muted-foreground">
             Drag invitations to set priority. The first eligible automatic rating appears beside the
             launcher.
           </p>
         )}
-        {!!effective.invitations.length && (
+        {!!value.invitations.length && (
           <SortableItemList
-            items={effective.invitations.map((p) => ({ id: p.id, label: p.name, invitation: p }))}
+            items={value.invitations.map((p) => ({ id: p.id, label: p.name, invitation: p }))}
             readOnly={false}
             onReorder={(entries) =>
-              setDraft(
-                project
-                  ? { ...layer, order: entries.map((e) => e.id) }
-                  : { ...layer, invitations: entries.map((e) => e.invitation) }
-              )
+              setDraft({ ...value, invitations: entries.map((e) => e.invitation) })
             }
           >
             {({ invitation: p }) => {
-              const inherited = project && global.invitations.some((item) => item.id === p.id);
-              const custom = layer.invitations.some((item) => item.id === p.id);
               const category = choices.find((c) => c.id === p.categoryId);
-              const days = p.timing?.initialDays ?? effective.timing.initialDays;
-              const canOverride = !full || custom;
+              const days = p.timing?.initialDays ?? value.timing.initialDays;
               return (
                 <>
                   <div className="min-w-0 space-y-1 text-sm">
@@ -502,16 +481,10 @@ export function InvitationEditor({
                             ? 'Unavailable'
                             : modes[p.mode]}
                       </Badge>
-                      {project && (
-                        <span className="text-xs text-muted-foreground">
-                          {inherited ? (custom ? 'Overridden' : 'Inherited') : 'Project only'}
-                        </span>
-                      )}
                     </div>
                     <div className="text-muted-foreground">
                       {category?.label ??
-                        'Form unavailable. Turn it on above or choose a different form.'}
-                      {category?.destination === 'reports' ? ' · Enters Reports' : ''}
+                        'Form unavailable. Select it under Forms or choose a different form.'}
                     </div>
                     <p className="wrap-anywhere">{p.question.en}</p>
                     {category && p.mode === 'automatic' && !showQuickRating && (
@@ -534,73 +507,38 @@ export function InvitationEditor({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    {!inherited && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Remove ${p.name}`}
-                        onClick={() =>
-                          setDraft({
-                            ...layer,
-                            invitations: layer.invitations.filter((item) => item.id !== p.id),
-                            ...(layer.order && { order: layer.order.filter((id) => id !== p.id) }),
-                          })
-                        }
-                      >
-                        Remove
-                      </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Remove ${p.name}`}
+                      onClick={() =>
+                        setDraft({
+                          ...value,
+                          invitations: value.invitations.filter((item) => item.id !== p.id),
+                        })
+                      }
+                    >
+                      Remove
+                    </Button>
+
+                    {!(showQuickRating && automatic === p) && (
+                      <Switch
+                        aria-label={`Enable ${p.name}`}
+                        checked={p.enabled}
+                        disabled={!p.enabled && !invitationKind({ ...p, enabled: true }, choices)}
+                        onCheckedChange={(enabled) => update({ ...p, enabled })}
+                      />
                     )}
-                    {inherited && custom && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          setDraft({
-                            ...layer,
-                            invitations: layer.invitations.filter((item) => item.id !== p.id),
-                          })
-                        }
-                      >
-                        Revert
-                      </Button>
-                    )}
-                    {canOverride && (
-                      <>
-                        {!(showQuickRating && automatic === p) && (
-                          <Switch
-                            aria-label={`Enable ${p.name}`}
-                            checked={p.enabled}
-                            disabled={
-                              !p.enabled && !invitationKind({ ...p, enabled: true }, choices)
-                            }
-                            onCheckedChange={(enabled) => update({ ...p, enabled })}
-                          />
-                        )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setEditor({ initial: p })}
-                        >
-                          Edit
-                        </Button>
-                      </>
-                    )}
+                    <Button variant="outline" size="sm" onClick={() => setEditor({ initial: p })}>
+                      Edit
+                    </Button>
                   </div>
                 </>
               );
             }}
           </SortableItemList>
         )}
-        {project && layer.order && (
-          <Button
-            className="mt-3"
-            variant="outline"
-            size="sm"
-            onClick={() => setDraft({ ...layer, order: undefined })}
-          >
-            Use global order
-          </Button>
-        )}
+
         {!!choices.length && (
           <>
             {!full && (
@@ -615,7 +553,7 @@ export function InvitationEditor({
               </div>
             )}
             <Disclosure label="Trigger from your site" contentClassName="text-sm">
-              {effective.invitations.map((p) => {
+              {value.invitations.map((p) => {
                 const category = choices.find((c) => c.id === p.categoryId);
                 if (!category) return null;
                 const method =
@@ -647,18 +585,19 @@ export function InvitationEditor({
             </Disclosure>
           </>
         )}
-        {(!!choices.length || !!effective.invitations.length || !valid) && (
+        {(!!choices.length || !!value.invitations.length || !valid) && (
           <Disclosure label="Default invitation timing in days">
             <p className="text-xs text-muted-foreground">
-              {project
-                ? 'Leave fields empty to inherit global timing.'
-                : 'The first invitation can appear immediately. Other intervals start at one day.'}
+              The first invitation can appear immediately. Other intervals start at one day. Clear a
+              field to restore its default.
             </p>
 
             <Timing
               value={timing}
-              defaults={project ? global.timing : DEFAULT_INVITATION_TIMING}
-              onChange={(next) => setDraft({ ...layer, timing: next })}
+              defaults={DEFAULT_INVITATION_TIMING}
+              onChange={(next) =>
+                setDraft({ ...value, timing: { ...DEFAULT_INVITATION_TIMING, ...next } })
+              }
             />
           </Disclosure>
         )}
@@ -673,7 +612,7 @@ export function InvitationEditor({
           initial={editor.initial}
           ids={ids}
           categories={choices}
-          defaults={effective.timing}
+          defaults={value.timing}
           onApply={update}
           onClose={() => setEditor(undefined)}
         />

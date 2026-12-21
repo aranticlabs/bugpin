@@ -9,7 +9,8 @@ const ja: WidgetCatalog = {
   'invitation.later': '後で',
   'invitation.never': '今後表示しない',
 
-  'launcher.quickActions': 'クイックアクション',
+  'launcher.choose': 'ご用件をお選びください',
+  'launcher.feedback': 'フィードバックと評価',
   'launcher.closeMenu': 'メニューを閉じる',
   'launcher.report': '報告',
   'launcher.recording': '録画',

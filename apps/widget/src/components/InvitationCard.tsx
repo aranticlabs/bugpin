@@ -1,5 +1,6 @@
+import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import type { CategoryItem } from '@shared/categories';
+import { localizeCategory, type CategoryItem } from '@shared/categories';
 import { categoryFormText } from '@shared/category-form-text';
 import { fieldRule } from '@shared/category-submission';
 import type { chooseInvitation } from '@shared/widget-invitations';
@@ -18,12 +19,14 @@ import type { FormData } from './WidgetDialog';
 interface Props {
   config: WidgetConfig;
   category: CategoryItem;
-  selection: NonNullable<ReturnType<typeof chooseInvitation>>;
+  selection: ReturnType<typeof chooseInvitation>;
   dismiss: (action: 'later' | 'close' | 'never') => void;
   interact: () => void;
+  onRate: () => void;
   focusLauncher: () => void;
   submitting: boolean;
   send: (input: SubmitReportInput, rating: Rating) => Promise<void>;
+  footer?: ComponentChildren;
 }
 
 export function InvitationCard({
@@ -35,9 +38,12 @@ export function InvitationCard({
   submitting,
   send,
   interact,
+  onRate,
+  footer,
 }: Props) {
-  const text = categoryFormText[useLocale()];
-  const { invitation, attribution, kind } = selection;
+  const locale = useLocale();
+  const text = categoryFormText[locale];
+  const attribution = selection?.attribution;
   const [form, setForm] = useState<Partial<FormData>>({
     reporterName: config.reporterName,
     reporterEmail: config.reporterEmail,
@@ -51,7 +57,7 @@ export function InvitationCard({
     category.fields.title !== 'hidden';
 
   function open(rating?: Rating) {
-    openInvitation(category.id, attribution, rating);
+    if (attribution) openInvitation(category.id, attribution, rating);
   }
 
   async function submit() {
@@ -71,13 +77,14 @@ export function InvitationCard({
 
   return (
     <InvitationPanel
-      invitation={invitation}
-      question={attribution.invitationQuestion}
+      invitation={selection?.invitation}
+      question={attribution?.invitationQuestion ?? localizeCategory(category, locale).label}
       submitting={submitting}
       onInteract={interact}
       onDismiss={dismiss}
       focusLauncher={focusLauncher}
-      onFeedback={kind === 'feedback' ? () => open() : undefined}
+      onFeedback={selection?.kind === 'feedback' ? () => open() : undefined}
+      footer={footer}
     >
       <div class="grid gap-3">
         <StarRating
@@ -89,7 +96,10 @@ export function InvitationCard({
           onChange={(rating) => {
             interact();
             if (complex) open(rating);
-            else setForm({ ...form, rating });
+            else {
+              onRate();
+              setForm({ ...form, rating });
+            }
           }}
         />
         {form.rating && (

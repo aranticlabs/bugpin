@@ -9,7 +9,8 @@ const zh: WidgetCatalog = {
   'invitation.later': '稍后再说',
   'invitation.never': '不再询问',
 
-  'launcher.quickActions': '快捷操作',
+  'launcher.choose': '请选择您需要的帮助',
+  'launcher.feedback': '反馈与评分',
   'launcher.closeMenu': '关闭菜单',
   'launcher.report': '报告',
   'launcher.recording': '录屏',

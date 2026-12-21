@@ -100,7 +100,7 @@ export function normalizeCategorySubmission(
       error: 'Title must be between 4 and 200 characters',
     } as const;
   }
-  const diagnostics = category?.diagnostics ?? true;
+  const diagnostics = category ? category.destination === 'reports' && category.diagnostics : true;
   const annotations = data.annotations;
   return {
     success: true,

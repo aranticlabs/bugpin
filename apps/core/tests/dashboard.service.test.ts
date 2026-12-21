@@ -15,7 +15,7 @@ import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { feedbackDashboardService } from '../src/services/feedback-dashboard.service';
-import { defaultCategorySettings } from '@shared/categories';
+import { toCategoryCatalog } from '@shared/categories';
 import * as license from '../src/utils/project-license';
 import { reportsService } from '../src/services/reports.service';
 import { dashboardService, median } from '../src/services/dashboard.service';
@@ -358,7 +358,7 @@ describe('buildProgress', () => {
 
 describe('dashboardService.getOverview', () => {
   it('keeps feedback in January and measures intake and resolution from February promotion', async () => {
-    const settings = defaultCategorySettings();
+    const settings = toCategoryCatalog();
     const survey = settings.categories.find((item) => item.preset === 'rating');
     if (!survey) throw new Error('Missing rating preset');
     settings.categories.push({

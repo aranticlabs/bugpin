@@ -35,7 +35,10 @@ const sharedWindow = {
   location: { href: 'https://example.com/page' },
   Event: BasicEvent,
   CustomEvent: BasicCustomEvent,
-  fetch: async () => ({ ok: true, status: 200, statusText: 'OK' }) as Response,
+  fetch: async (input: RequestInfo | URL) => {
+    if (input === '/reject') throw new Error('Offline');
+    return new Response(null, { status: 503 });
+  },
   addEventListener: (event: string, handler: (event: { reason?: unknown }) => void) => {
     const current = listeners.get(event) ?? [];
     current.push(handler);
@@ -118,14 +121,11 @@ beforeAll(async () => {
   globalThis.performance = sharedPerformance as unknown as typeof globalThis.performance;
 
   // Mock XMLHttpRequest
-  globalThis.XMLHttpRequest = class MockXMLHttpRequest {
-    _bugpinMethod?: string;
-    _bugpinUrl?: string;
-    status = 200;
-    statusText = 'OK';
+  globalThis.XMLHttpRequest = class MockXMLHttpRequest extends EventTarget {
+    status = 500;
+    statusText = 'Error';
     open() {}
     send() {}
-    addEventListener() {}
   } as unknown as typeof XMLHttpRequest;
 
   configureDom();
@@ -257,4 +257,34 @@ it('clears existing diagnostics and stops buffering when the last eligible form 
   startErrorCapture?.();
   sharedWindow.onerror?.('after');
   expect(captureContext?.().consoleErrors?.map((entry) => entry.message)).toEqual(['after']);
+});
+
+it('discards buffered and pending requests across suspension, including reused XHRs', async () => {
+  await window.fetch('/previous');
+  expect(captureContext?.().networkErrors?.[0].url).toBe('/previous');
+
+  const pending = window.fetch('/pending');
+  const rejected = window.fetch('/reject');
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/pending-xhr');
+  xhr.send();
+  startErrorCapture?.({ consoleCapture: false, networkCapture: false });
+  expect(captureContext?.().networkErrors).toBeUndefined();
+  const hidden = window.fetch('/hidden');
+  const hiddenXhr = new XMLHttpRequest();
+  hiddenXhr.open('GET', '/hidden-xhr');
+  hiddenXhr.send();
+
+  startErrorCapture?.();
+  await expect(rejected).rejects.toThrow('Offline');
+  await Promise.all([pending, hidden]);
+  xhr.dispatchEvent(new Event('load'));
+  hiddenXhr.dispatchEvent(new Event('load'));
+  expect(captureContext?.().networkErrors).toBeUndefined();
+
+  xhr.open('POST', '/current-xhr');
+  xhr.send();
+  xhr.dispatchEvent(new Event('load'));
+  await window.fetch('/current');
+  expect(captureContext?.().networkErrors?.map((e) => e.url)).toEqual(['/current-xhr', '/current']);
 });

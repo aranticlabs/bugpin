@@ -1,6 +1,5 @@
 import { ExternalLink, Info } from 'lucide-react';
 import {
-  DEFAULT_RECORDING_QUALITY,
   estimateRecordingSizeMb,
   RECORDING_QUALITIES,
   RECORDING_QUALITY_PRESETS,
@@ -13,7 +12,7 @@ import { Switch } from './ui/switch';
 import { SettingRow, SettingRows } from './ui/setting-row';
 import { SettingsNumberInput } from './SettingsNumberInput';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import type { ScreenshotSettings, GlobalScreenshotSettings } from '@shared/types';
+import type { ProfileCapture } from '@shared/widget-profiles';
 
 function qualityLabel(quality: RecordingQuality): string {
   const { height, frameRate } = RECORDING_QUALITY_PRESETS[quality];
@@ -22,45 +21,24 @@ function qualityLabel(quality: RecordingQuality): string {
 }
 
 interface RecordingSettingsFormProps {
-  value: ScreenshotSettings;
-  onChange: (value: ScreenshotSettings) => void;
-  globalSettings?: {
-    screenshot: GlobalScreenshotSettings;
-  };
+  value: ProfileCapture;
+  onChange: (value: ProfileCapture) => void;
+  maxVideoUploadSizeMb?: number;
   disabled?: boolean;
-}
-
-export function resolveRecordingSettings(
-  value: ScreenshotSettings,
-  globalSettings?: { screenshot: GlobalScreenshotSettings }
-) {
-  const global = globalSettings?.screenshot;
-  return {
-    maxVideoUploadSizeMb: value.maxVideoUploadSizeMb ?? global?.maxVideoUploadSizeMb ?? 50,
-    maxVideoUploadMbPerDay: value.maxVideoUploadMbPerDay ?? global?.maxVideoUploadMbPerDay ?? 2048,
-    enableScreenRecording: value.enableScreenRecording ?? global?.enableScreenRecording ?? false,
-    allowRecordingMicrophone:
-      value.allowRecordingMicrophone ?? global?.allowRecordingMicrophone ?? false,
-    maxRecordingDurationSeconds:
-      value.maxRecordingDurationSeconds ?? global?.maxRecordingDurationSeconds ?? 180,
-    recordingQuality:
-      value.recordingQuality ?? global?.recordingQuality ?? DEFAULT_RECORDING_QUALITY,
-  };
 }
 
 export function RecordingSettingsForm({
   value,
   onChange,
-  globalSettings,
+  maxVideoUploadSizeMb,
   disabled = false,
 }: RecordingSettingsFormProps) {
-  const effective = resolveRecordingSettings(value, globalSettings);
-  const recordingOff = !effective.enableScreenRecording;
+  const recordingOff = !value.enableScreenRecording;
   const fieldsDisabled = disabled || recordingOff;
   const dimmed = recordingOff && 'section-disabled';
 
   const estimatedSizeMb = Math.round(
-    estimateRecordingSizeMb(effective.recordingQuality, effective.maxRecordingDurationSeconds)
+    estimateRecordingSizeMb(value.recordingQuality, value.maxRecordingDurationSeconds)
   );
 
   return (
@@ -73,7 +51,7 @@ export function RecordingSettingsForm({
         >
           <Switch
             id="enable-screen-recording"
-            checked={effective.enableScreenRecording}
+            checked={value.enableScreenRecording}
             onCheckedChange={(checked) =>
               onChange({
                 ...value,
@@ -93,7 +71,7 @@ export function RecordingSettingsForm({
           controlClassName="@sm:w-96"
         >
           <Select
-            value={effective.recordingQuality}
+            value={value.recordingQuality}
             onValueChange={(quality) =>
               onChange({ ...value, recordingQuality: quality as RecordingQuality })
             }
@@ -123,7 +101,7 @@ export function RecordingSettingsForm({
             id="max-recording-duration"
             min={10}
             max={600}
-            value={effective.maxRecordingDurationSeconds}
+            value={value.maxRecordingDurationSeconds}
             onChange={(seconds) => onChange({ ...value, maxRecordingDurationSeconds: seconds })}
             disabled={fieldsDisabled}
           />
@@ -136,53 +114,21 @@ export function RecordingSettingsForm({
         >
           <Switch
             id="allow-recording-microphone"
-            checked={effective.allowRecordingMicrophone}
+            checked={value.allowRecordingMicrophone}
             onCheckedChange={(checked) => onChange({ ...value, allowRecordingMicrophone: checked })}
-            disabled={fieldsDisabled}
-          />
-        </SettingRow>
-
-        <SettingRow
-          label="Maximum Video Upload Size"
-          htmlFor="max-video-upload-size"
-          description="Per video. Between 1 and 100 MB."
-          className={cn(dimmed)}
-          controlClassName="@sm:w-28"
-        >
-          <SettingsNumberInput
-            id="max-video-upload-size"
-            min={1}
-            max={100}
-            value={effective.maxVideoUploadSizeMb}
-            onChange={(sizeMb) => onChange({ ...value, maxVideoUploadSizeMb: sizeMb })}
-            disabled={fieldsDisabled}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Daily Video Upload Limit"
-          htmlFor="max-video-upload-per-day"
-          description="MB per project in 24 hours. 0 disables the limit."
-          className={cn(dimmed)}
-          controlClassName="@sm:w-28"
-        >
-          <SettingsNumberInput
-            id="max-video-upload-per-day"
-            min={0}
-            max={1048576}
-            value={effective.maxVideoUploadMbPerDay}
-            onChange={(limitMb) => onChange({ ...value, maxVideoUploadMbPerDay: limitMb })}
             disabled={fieldsDisabled}
           />
         </SettingRow>
       </SettingRows>
 
-      {effective.enableScreenRecording && estimatedSizeMb > effective.maxVideoUploadSizeMb && (
-        <p className="text-xs text-warning">
-          A full-length recording at this quality is about {estimatedSizeMb} MB, above the{' '}
-          {effective.maxVideoUploadSizeMb} MB upload limit. Recordings stop early when they reach
-          the limit.
-        </p>
-      )}
+      {value.enableScreenRecording &&
+        maxVideoUploadSizeMb !== undefined &&
+        estimatedSizeMb > maxVideoUploadSizeMb && (
+          <p className="text-xs text-warning">
+            A full-length recording at this quality is about {estimatedSizeMb} MB, above the{' '}
+            {maxVideoUploadSizeMb} MB upload limit. Recordings stop early when they reach the limit.
+          </p>
+        )}
 
       <Alert
         aria-disabled={recordingOff || undefined}

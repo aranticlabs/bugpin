@@ -50,9 +50,9 @@ describe('settings navigation', () => {
     ['white-label', ['Branding']],
     ['rate limits', ['Reporter Portal']],
     ['  PRIORIT ', ['Report Settings']],
-    ['widget defaults', ['Launcher Button', 'Dialog', 'Feedback & Ratings', 'Capture', 'Language']],
-    ['invitations', ['Feedback & Ratings', 'Users']],
-    ['feedback & ratings', ['Feedback & Ratings']],
+    ['widget defaults', ['Profiles']],
+    ['invitations', ['Profiles', 'Users']],
+    ['feedback & ratings', ['Profiles']],
     ['nothing like this', []],
   ])('finds pages by their content when searching for %s', (query, titles) => {
     const found = searchSettingsNavigation(SETTINGS_NAVIGATION, query);

@@ -1,7 +1,7 @@
 import { dialogControls } from '@shared/dialog-controls';
 import { CategoryIcon } from './categories/CategoryDialog';
 import { StarRating } from '@shared-ui/components/StarRating';
-import { localizeCategory, publicCategories, type CategorySettings } from '@shared/categories';
+import { localizeCategory, type CategoryItem } from '@shared/categories';
 import { categoryFormText } from '@shared/category-form-text';
 import { fieldRule } from '@shared/category-submission';
 import type { Rating } from '@shared/ratings';
@@ -9,69 +9,20 @@ import type { LocaleCode } from '@shared/types';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { FileText, Image as ImageIcon, Video, X } from 'lucide-react';
 import { ThemeColorPicker, type ColorMode } from './ThemeColorPicker';
-import type { DialogContentPreview } from './WidgetDialogContentForm';
+import type { ProfileDialogContent } from '@shared/widget-profiles';
+import type { DialogTextKey, DialogContentPreview } from './WidgetDialogContentForm';
 import type { ThemeColors } from '@shared/types';
 import { cn } from '../lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 
-export const DEFAULT_WIDGET_COLORS: Required<ThemeColors> = {
-  lightButtonColor: '#02658D',
-  lightTextColor: '#ffffff',
-  lightButtonHoverColor: '#024F6F',
-  lightTextHoverColor: '#ffffff',
-  lightBackgroundColor: '#ffffff',
-  lightSecondaryColor: '#f5f5f5',
-  lightInputColor: '#ffffff',
-  lightForegroundColor: '#0a0a0a',
-  lightSecondaryButtonColor: '#ffffff',
-  lightSecondaryButtonTextColor: '#0a0a0a',
-  lightSecondaryButtonHoverColor: '#e5e5e5',
-  lightSecondaryButtonTextHoverColor: '#0a0a0a',
-  lightTabBarColor: '#f5f5f5',
-  lightActiveTabColor: '#ffffff',
-  lightActiveTabTextColor: '#0a0a0a',
-  lightTabTextColor: '#737373',
-  lightTabTextHoverColor: '#0a0a0a',
-  darkButtonColor: '#02658D',
-  darkTextColor: '#ffffff',
-  darkButtonHoverColor: '#036F9B',
-  darkTextHoverColor: '#ffffff',
-  darkBackgroundColor: '#0a0a0a',
-  darkSecondaryColor: '#262626',
-  darkInputColor: '#1a1a1a',
-  darkForegroundColor: '#fafafa',
-  darkSecondaryButtonColor: '#0a0a0a',
-  darkSecondaryButtonTextColor: '#fafafa',
-  darkSecondaryButtonHoverColor: '#404040',
-  darkSecondaryButtonTextHoverColor: '#fafafa',
-  darkTabBarColor: '#262626',
-  darkActiveTabColor: '#0a0a0a',
-  darkActiveTabTextColor: '#fafafa',
-  darkTabTextColor: '#a3a3a3',
-  darkTabTextHoverColor: '#fafafa',
-};
-
 interface WidgetDialogSettingsFormProps {
-  value: Partial<ThemeColors>;
-  onChange: (value: Partial<ThemeColors>) => void;
-  globalWidgetColors?: ThemeColors;
+  value: ThemeColors;
+  onChange: (value: ThemeColors) => void;
   disabled?: boolean;
   colorMode?: ColorMode;
   onColorModeChange?: (mode: ColorMode) => void;
 }
 
-export function resolveDialogColors(
-  value: Partial<ThemeColors>,
-  globalWidgetColors?: ThemeColors
-): ThemeColors {
-  const resolved: Required<ThemeColors> = { ...DEFAULT_WIDGET_COLORS };
-  for (const key of Object.keys(DEFAULT_WIDGET_COLORS) as Array<keyof ThemeColors>) {
-    resolved[key] = value[key] ?? globalWidgetColors?.[key] ?? DEFAULT_WIDGET_COLORS[key];
-  }
-  return resolved;
-}
-
-// Fixed widget theme tokens that the dialog colors do not override.
 const WIDGET_THEME_TOKENS = {
   light: { border: '#e5e5e5', mutedForeground: '#737373', destructive: '#ef4444' },
   dark: { border: '#262626', mutedForeground: '#a3a3a3', destructive: '#ef4444' },
@@ -110,34 +61,39 @@ const PREVIEW_TABS = [
   { id: 'recordings', label: 'dialog.tabs.recording', icon: Video },
 ] as const;
 
-const DEFAULT_PREVIEW_CONTENT: DialogContentPreview = {
-  title: 'Report a Bug',
-  titlePlaceholder: 'Brief description of the issue',
-  descriptionPlaceholder: 'Steps to reproduce, expected behavior, etc.',
-  submitButtonText: 'Submit Report',
-  showPriority: true,
-};
-
 export function WidgetDialogPreview({
-  categories,
+  forms,
+  initialCategoryId,
+  recording = true,
+  customTexts,
   locale = 'en',
   colors,
   mode,
-  content = DEFAULT_PREVIEW_CONTENT,
+  content,
+  surface,
+  className,
+  onClose,
 }: {
+  surface?: 'left' | 'right' | 'sheet';
+  className?: string;
+  onClose?: () => void;
   colors: ThemeColors;
   mode: 'light' | 'dark';
-  content?: DialogContentPreview;
-  categories?: CategorySettings;
+  content: DialogContentPreview;
+  forms: CategoryItem[];
+  initialCategoryId?: string;
+  recording?: boolean;
+  customTexts?: ProfileDialogContent;
   locale?: LocaleCode;
 }) {
   const [activeTab, setActiveTab] = useState<(typeof PREVIEW_TABS)[number]['id']>('details');
-  const [chosen, setChosen] = useState<string>();
+  const [chosen, setChosen] = useState<string | undefined>(initialCategoryId);
   const [score, setScore] = useState<Rating>();
-  const options = categories
-    ? publicCategories(categories).map((item) => localizeCategory(item, locale))
-    : [];
+  const options = forms.map((item) => localizeCategory(item, locale));
   const category = options.length === 1 ? options[0] : options.find((item) => item.id === chosen);
+  const feedbackOverride = (key: DialogTextKey) =>
+    category?.destination === 'feedback' &&
+    (customTexts?.[key]?.[locale] || customTexts?.[key]?.en);
   const preset = category?.preset ?? 'bug-report';
   const text = categoryFormText[locale];
   const controls = dialogControls[locale];
@@ -190,7 +146,18 @@ export function WidgetDialogPreview({
     <div
       aria-label="Dialog preview"
       style={style}
-      className="overflow-hidden rounded border border-[var(--wp-border)] bg-[var(--wp-background)] text-[var(--wp-foreground)] shadow-lg"
+      className={cn(
+        'overflow-hidden border-[var(--wp-border)] bg-[var(--wp-background)] text-[var(--wp-foreground)] shadow-lg',
+        surface === 'sheet'
+          ? 'max-h-[92%] w-full overflow-y-auto rounded-t-lg border-t'
+          : surface
+            ? [
+                'h-full w-[min(560px,calc(100%-44px))] shrink-0 overflow-y-auto',
+                surface === 'left' ? 'border-r' : 'border-l',
+              ]
+            : 'rounded border',
+        className
+      )}
     >
       {options.length > 1 && !category ? (
         <div className="flex flex-col gap-2 p-6">
@@ -220,7 +187,9 @@ export function WidgetDialogPreview({
         <>
           <div className="flex items-center justify-between border-b border-[var(--wp-border)] p-6">
             <span className="text-xl font-semibold">
-              {category && (!bug || category.id !== 'bug-report') ? category.label : content.title}
+              {!feedbackOverride('title') && category && (!bug || category.id !== 'bug-report')
+                ? category.label
+                : content.title}
             </span>
             {options.length > 1 && (
               <button
@@ -231,7 +200,19 @@ export function WidgetDialogPreview({
                 {text.change}
               </button>
             )}
-            <X className="h-5 w-5" aria-hidden="true" />
+            {onClose ? (
+              <button
+                type="button"
+                aria-hidden="true"
+                tabIndex={-1}
+                className="cursor-pointer rounded-md p-1 hover:bg-[var(--wp-muted)] focus-visible:focus-ring"
+                onClick={onClose}
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            ) : (
+              <X className="h-5 w-5" aria-hidden="true" />
+            )}
           </div>
 
           {rule('media') !== 'hidden' && (
@@ -240,27 +221,29 @@ export function WidgetDialogPreview({
                 role="tablist"
                 className="inline-flex max-w-full flex-wrap gap-1 rounded bg-[var(--wp-tab-bar)] p-1"
               >
-                {PREVIEW_TABS.map(({ id, label, icon: Icon }) => {
-                  const active = id === activeTab;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setActiveTab(id)}
-                      className={cn(
-                        'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-                        active
-                          ? 'bg-[var(--wp-active-tab)] text-[var(--wp-active-tab-foreground)] shadow-sm'
-                          : 'text-[var(--wp-tab-foreground)] hover:text-[var(--wp-tab-hover-foreground)]'
-                      )}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      {controls[label]}
-                    </button>
-                  );
-                })}
+                {PREVIEW_TABS.filter((tab) => recording || tab.id !== 'recordings').map(
+                  ({ id, label, icon: Icon }) => {
+                    const active = id === activeTab;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setActiveTab(id)}
+                        className={cn(
+                          'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                          active
+                            ? 'bg-[var(--wp-active-tab)] text-[var(--wp-active-tab-foreground)] shadow-sm'
+                            : 'text-[var(--wp-tab-foreground)] hover:text-[var(--wp-tab-hover-foreground)]'
+                        )}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {controls[label]}
+                      </button>
+                    );
+                  }
+                )}
               </div>
             </div>
           )}
@@ -284,7 +267,11 @@ export function WidgetDialogPreview({
                 <input
                   type="text"
                   placeholder={
-                    bug ? content.titlePlaceholder : feature ? text.request : text.subject
+                    bug || feedbackOverride('titlePlaceholder')
+                      ? content.titlePlaceholder
+                      : feature
+                        ? text.request
+                        : text.subject
                   }
                   className={cn(PREVIEW_INPUT_CLASS, 'h-10')}
                 />
@@ -303,7 +290,7 @@ export function WidgetDialogPreview({
               >
                 <textarea
                   placeholder={
-                    bug
+                    bug || feedbackOverride('descriptionPlaceholder')
                       ? content.descriptionPlaceholder
                       : feature
                         ? text.requestDetails
@@ -369,11 +356,23 @@ export function WidgetDialogPreview({
           </div>
 
           <div className="flex gap-3 border-t border-[var(--wp-border)] bg-[var(--wp-muted)] p-6">
-            <span className="flex h-10 flex-1 cursor-default items-center justify-center rounded-md border border-[var(--wp-border)] bg-[var(--wp-secondary-button)] text-sm font-medium text-[var(--wp-secondary-button-foreground)] transition-colors hover:bg-[var(--wp-secondary-button-hover)] hover:text-[var(--wp-secondary-button-hover-foreground)]">
-              {controls['dialog.buttons.cancel']}
-            </span>
+            {onClose ? (
+              <button
+                type="button"
+                className={
+                  'flex h-10 flex-1 cursor-pointer items-center justify-center rounded-md border border-[var(--wp-border)] bg-[var(--wp-secondary-button)] text-sm font-medium text-[var(--wp-secondary-button-foreground)] transition-colors hover:bg-[var(--wp-secondary-button-hover)] hover:text-[var(--wp-secondary-button-hover-foreground)] focus-visible:focus-ring'
+                }
+                onClick={onClose}
+              >
+                {controls['dialog.buttons.cancel']}
+              </button>
+            ) : (
+              <span className="flex h-10 flex-1 cursor-default items-center justify-center rounded-md border border-[var(--wp-border)] bg-[var(--wp-secondary-button)] text-sm font-medium text-[var(--wp-secondary-button-foreground)] transition-colors hover:bg-[var(--wp-secondary-button-hover)] hover:text-[var(--wp-secondary-button-hover-foreground)]">
+                {controls['dialog.buttons.cancel']}
+              </span>
+            )}
             <span className="flex h-10 flex-1 cursor-default items-center justify-center rounded-md bg-[var(--wp-primary)] text-sm font-medium text-[var(--wp-primary-foreground)] transition-colors hover:bg-[var(--wp-primary-hover)] hover:text-[var(--wp-primary-hover-foreground)]">
-              {bug
+              {bug || feedbackOverride('submitButtonText')
                 ? content.submitButtonText
                 : rating
                   ? text.sendRating
@@ -396,14 +395,13 @@ export function WidgetDialogPreview({
 export function WidgetDialogSettingsForm({
   value,
   onChange,
-  globalWidgetColors,
   disabled = false,
   colorMode,
   onColorModeChange,
 }: WidgetDialogSettingsFormProps) {
   return (
     <ThemeColorPicker
-      value={resolveDialogColors(value, globalWidgetColors)}
+      value={value}
       onChange={(colors) => onChange({ ...value, ...colors })}
       disabled={disabled}
       showSurfaceColors

@@ -4,6 +4,7 @@ import {
   CATEGORY_PRESETS,
   CATEGORY_FIELDS,
   categoryForm,
+  matchesPresetDestination,
 } from '@shared/categories';
 import { SUPPORTED_LOCALES, WORKFLOW_COLORS, WORKFLOW_ID_PATTERN } from '@shared/types';
 
@@ -25,7 +26,7 @@ const category = z
     id,
     label: label.min(1, 'Enter an English category label.'),
     description,
-    public: z.boolean(),
+    portalVisible: z.boolean(),
     archived: z.boolean().optional(),
     preset: z.enum(CATEGORY_PRESETS),
     color: z.enum(WORKFLOW_COLORS),
@@ -35,6 +36,7 @@ const category = z
     fields: z.record(z.enum(CATEGORY_FIELDS), z.enum(['hidden', 'optional', 'required'])),
     translations: z.partialRecord(z.enum(locales), translation).optional(),
   })
+  .refine(matchesPresetDestination, 'Choose a destination that matches the category preset.')
   .refine((item) => {
     const minimum = categoryForm(item.preset).fields;
     return CATEGORY_FIELDS.every(
@@ -61,7 +63,7 @@ export const categorySettingsSchema = z
   .refine(
     (settings) =>
       settings.categories.some(
-        (item) => item.id === settings.defaultCategoryId && item.public && !item.archived
+        (item) => item.id === settings.defaultCategoryId && item.portalVisible && !item.archived
       ),
-    'Choose an active public category as the default.'
+    'Choose an active category visible in the Reporter Portal as the default.'
   );

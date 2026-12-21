@@ -316,7 +316,7 @@ it('takes its snapshot before bootstrap writes and leaves existing rows and FTS 
   ]);
   expect(
     (await settingsRepo.getAll()).categories.categories
-      .filter((item) => item.public)
+      .filter((item) => item.portalVisible)
       .map((item) => item.id)
   ).toEqual(['bug-report']);
   expect((await reportsRepo.findById('first'))?.originalDescriptionBackfilled).toBe(true);

@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, Pin } from 'lucide-react';
+import { ProjectWidgetTab } from '../widget/profiles/ProjectWidgetTab';
+import { legacyProfileTab } from '../../lib/legacyRoutes';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { Alert, AlertDescription } from '../../components/ui/alert';
@@ -31,24 +33,24 @@ type ApiError = Error & { response?: { data?: { message?: string } } };
 
 const SETTINGS_TABS: { value: ProjectSettingsSection; label: string }[] = [
   { value: 'general', label: 'General' },
-  { value: 'launcher', label: 'Launcher Button' },
-  { value: 'dialog', label: 'Dialog' },
-  { value: 'feedback-ratings', label: 'Feedback & Ratings' },
-  { value: 'language', label: 'Language' },
-  { value: 'capture', label: 'Capture' },
   { value: 'notifications', label: 'Notifications' },
   { value: 'reporter-portal', label: 'Reporter Portal' },
 ];
 
 type ProjectTab =
-  'reports' | ProjectSettingsSection | 'workflow' | 'priorities-channels' | 'integrations';
+  | 'reports'
+  | 'widget'
+  | ProjectSettingsSection
+  | 'workflow'
+  | 'priorities-channels'
+  | 'integrations';
 
 function isSettingsTab(tab: ProjectTab): tab is ProjectSettingsSection {
   return SETTINGS_TABS.some((item) => item.value === tab);
 }
 
 function toProjectTab(value: string | null): ProjectTab {
-  if (value === 'prompts') return 'feedback-ratings';
+  if (value === 'widget' || legacyProfileTab(value)) return 'widget';
   if (value === 'integrations') return 'integrations';
   if (value === 'workflow') return 'workflow';
   if (value === 'priorities-channels') return 'priorities-channels';
@@ -102,6 +104,7 @@ export function ProjectDetail() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [searchParams, setSearchParams] = useSearchParams();
+  const { hash } = useLocation();
   const requestedTab = toProjectTab(searchParams.get('tab'));
   const tab: ProjectTab = isAdmin ? requestedTab : 'reports';
   // Mounted on first visit and kept afterwards, so unsaved drafts survive tab switches.
@@ -170,9 +173,17 @@ export function ProjectDetail() {
     );
   }
 
+  const legacy = legacyProfileTab(searchParams.get('tab'));
+  if (legacy) {
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', 'widget');
+    next.set('profileTab', legacy);
+    return <Navigate replace to={{ search: next.toString(), hash }} />;
+  }
   const tabList = (
     <TabsList variant="line">
       <TabsTrigger value="reports">Reports</TabsTrigger>
+      <TabsTrigger value="widget">Widget</TabsTrigger>
       {SETTINGS_TABS.map((item) => (
         <TabsTrigger key={item.value} value={item.value}>
           {item.label}
@@ -197,6 +208,9 @@ export function ProjectDetail() {
         {tab !== 'reports' && tabList}
         <TabsContent value="reports" className="mt-0">
           <Reports projectId={project.id} headerStart={tabList} />
+        </TabsContent>
+        <TabsContent value="widget" className="mt-6">
+          <ProjectWidgetTab key={project.id} projectId={project.id} />
         </TabsContent>
         <TabsContent value="integrations" className="mt-6 max-w-4xl space-y-6">
           <ProjectIntegrations projectId={project.id} />

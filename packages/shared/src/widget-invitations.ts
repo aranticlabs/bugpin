@@ -63,25 +63,6 @@ export interface InvitationSettings {
   timing: InvitationTiming;
 }
 
-export interface ProjectInvitations {
-  invitations: Invitation[];
-  timing?: Partial<InvitationTiming>;
-  order?: string[];
-}
-
-export function resolveInvitations(
-  global: InvitationSettings,
-  project?: ProjectInvitations
-): InvitationSettings {
-  const invitations = new Map(global.invitations.map((p) => [p.id, p]));
-  for (const invitation of project?.invitations ?? []) invitations.set(invitation.id, invitation);
-  const order = new Set([...(project?.order ?? []), ...invitations.keys()]);
-  return {
-    timing: { ...global.timing, ...project?.timing },
-    invitations: Array.from(order, (id) => invitations.get(id)).filter((p): p is Invitation => !!p),
-  };
-}
-
 export type InvitationCategory = Pick<CategoryItem, 'id' | 'preset' | 'public' | 'archived'>;
 
 export function isInvitationCategory(category: InvitationCategory): boolean {

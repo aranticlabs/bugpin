@@ -1,12 +1,12 @@
 import { upgradeInvitationAttribution } from '@shared/widget-invitations';
-import { withoutPageContext } from '@shared/page-marks';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import {
   buildSubmitFormData,
+  sanitizeSubmission,
   createSubmissionId,
   type SubmitFormDataInput,
 } from '../api/submit-form.js';
-import { WIDGET_API_PATH } from '../api/config-url.js';
+import { WIDGET_API_PATH, fetchWidgetConfig } from '../api/config-url.js';
 
 const DB_NAME = 'bugpin-reports';
 const DB_VERSION = 2; // Bump version for schema change
@@ -25,6 +25,7 @@ export interface PendingReport extends SubmitFormDataInput {
   apiKey: string;
   serverUrl: string;
   ownerEmail?: string;
+  profiled?: boolean;
   recoverUntil?: number;
   createdAt: string;
   retryCount: number;
@@ -112,8 +113,6 @@ function getRetryDelay(retryCount: number): number {
 export async function bufferReport(
   report: Omit<PendingReport, 'id' | 'createdAt' | 'retryCount'>
 ): Promise<string> {
-  const database = await initDB();
-
   const pendingReport: PendingReport = {
     ...report,
     id: report.submissionId
@@ -123,7 +122,7 @@ export async function bufferReport(
     retryCount: 0,
   };
 
-  await database.put(STORE_NAME, pendingReport);
+  await saveRecovery(pendingReport);
 
   // Try to sync if we're online
   if (isOnline()) {
@@ -142,7 +141,7 @@ export async function getPendingReports(): Promise<PendingReport[]> {
     const database = await initDB();
     const reports = await database.getAllFromIndex(STORE_NAME, 'by-created');
     for (const report of reports) upgradeInvitationAttribution(report);
-    return reports;
+    return reports.map((report) => sanitizeSubmission(report, report.recoverUntil !== undefined));
   } catch {
     return [];
   }
@@ -151,7 +150,8 @@ export async function getPendingReports(): Promise<PendingReport[]> {
 export async function nextRecovery(
   apiKey: string,
   serverUrl: string,
-  ownerEmail?: string
+  ownerEmail?: string,
+  purpose?: PendingReport['expectedDestination']
 ): Promise<PendingReport | undefined> {
   const reports = await getPendingReports();
   for (const report of reports) {
@@ -165,6 +165,7 @@ export async function nextRecovery(
       await removeBufferedReport(report.id);
       continue;
     }
+    if (purpose && report.expectedDestination !== purpose) continue;
     if (report.ownerEmail === (ownerEmail?.trim().toLowerCase() || undefined)) return report;
   }
   return undefined;
@@ -199,7 +200,7 @@ export async function removeBufferedReport(id: string): Promise<void> {
  */
 export async function saveRecovery(report: PendingReport): Promise<void> {
   const database = await initDB();
-  await database.put(STORE_NAME, report);
+  await database.put(STORE_NAME, sanitizeSubmission(report, report.recoverUntil !== undefined));
 }
 
 async function updateBufferedReport(report: PendingReport): Promise<void> {
@@ -213,8 +214,36 @@ async function updateBufferedReport(report: PendingReport): Promise<void> {
 /**
  * Submit a single report to the server
  */
-async function submitReport(report: PendingReport): Promise<boolean> {
+async function submitReport(
+  report: PendingReport,
+  configs: Map<string, ReturnType<typeof fetchWidgetConfig>>
+): Promise<boolean> {
   try {
+    if (report.profiled || (report.categoryId && report.expectedDestination === 'reports')) {
+      const key = JSON.stringify([report.serverUrl, report.apiKey]);
+      if (!configs.has(key)) configs.set(key, fetchWidgetConfig(report.apiKey, report.serverUrl));
+      const current = await configs.get(key)!;
+      const destination = report.expectedDestination;
+      const categories = current.profile
+        ? destination && current.profile[destination]?.categories
+        : current.categories;
+      const form = categories?.find(
+        (c) =>
+          c.id === report.categoryId && c.destination === destination && c.public && !c.archived
+      );
+      if (!form || (form.fields.media === 'hidden' && report.media?.length))
+        throw new BufferedSubmissionError('Form unavailable', 'INVALID_CATEGORY');
+      if (!form.diagnostics) report = sanitizeSubmission(report, true);
+      else if (report.metadata) {
+        const policy = current.features;
+        const metadata = { ...report.metadata } as Record<string, unknown>;
+        if (!policy?.consoleCapture) delete metadata.consoleErrors;
+        if (!policy?.networkCapture) delete metadata.networkErrors;
+        if (!policy?.storageKeysCapture) delete metadata.storageKeys;
+        if (policy?.userActivityCapture !== 'automatic') delete metadata.userActivity;
+        report = { ...report, metadata };
+      }
+    }
     // Build URL
     const url = new URL(`${WIDGET_API_PATH}/submit`, report.serverUrl);
 
@@ -252,11 +281,7 @@ async function submitReport(report: PendingReport): Promise<boolean> {
  * so a slow upload is not posted a second time while it is still in flight.
  */
 export async function syncPendingReports(): Promise<SyncResult> {
-  if (!isOnline()) {
-    console.log('[BugPin] Offline, skipping sync');
-    return { synced: 0, failed: 0 };
-  }
-  if (syncInFlight) return { synced: 0, failed: 0 };
+  if (!isOnline() || syncInFlight) return { synced: 0, failed: 0 };
 
   syncInFlight = true;
   try {
@@ -287,12 +312,7 @@ async function withSyncLock(task: () => Promise<SyncResult>): Promise<SyncResult
 async function syncAll(): Promise<SyncResult> {
   const pending = await getPendingReports();
 
-  if (pending.length === 0) {
-    return { synced: 0, failed: 0 };
-  }
-
-  console.log(`[BugPin] Syncing ${pending.length} pending reports...`);
-
+  const configs = new Map<string, ReturnType<typeof fetchWidgetConfig>>();
   let synced = 0;
   let failed = 0;
 
@@ -316,7 +336,7 @@ async function syncAll(): Promise<SyncResult> {
     }
 
     try {
-      await submitReport(report);
+      await submitReport(report, configs);
       await removeBufferedReport(report.id);
       synced++;
     } catch (error) {
@@ -331,7 +351,7 @@ async function syncAll(): Promise<SyncResult> {
         await updateBufferedReport(report);
 
         try {
-          await submitReport(report);
+          await submitReport(report, configs);
           await removeBufferedReport(report.id);
           synced++;
           continue;
@@ -349,11 +369,8 @@ async function syncAll(): Promise<SyncResult> {
           retryError.code === 'INVALID_CATEGORY')
       ) {
         report.recoverUntil = Date.now() + 7 * 24 * 60 * 60 * 1000;
-        delete report.metadata;
         delete report.error;
-        report.media = originalMedia?.map(({ imagePixelRatio: _ratio, ...item }) =>
-          item.pageMarks ? { ...item, pageMarks: withoutPageContext(item.pageMarks) } : item
-        );
+        report.media = originalMedia;
         await updateBufferedReport(report);
         continue;
       }
@@ -380,25 +397,10 @@ async function syncAll(): Promise<SyncResult> {
  * Start automatic sync when coming back online
  */
 export function startAutoSync(): void {
-  // Sync when coming back online
-  window.addEventListener('online', () => {
-    console.log('[BugPin] Back online, syncing pending reports...');
-    syncPendingReports().catch(console.error);
-  });
-
-  // Periodic sync every 30 seconds
-  if (!syncInterval) {
-    syncInterval = setInterval(() => {
-      if (isOnline()) {
-        syncPendingReports().catch(console.error);
-      }
-    }, 30000);
-  }
-
-  // Initial sync
-  if (isOnline()) {
-    syncPendingReports().catch(console.error);
-  }
+  const sync = () => syncPendingReports().catch(console.error);
+  window.addEventListener('online', sync);
+  syncInterval ??= setInterval(sync, 30000);
+  void sync();
 }
 
 /**

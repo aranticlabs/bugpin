@@ -225,7 +225,7 @@ settings.put('/', authorize(['admin']), validateSettingsUpdate, async (c) => {
 
   if (!result.success) {
     return c.json(
-      { success: false, error: result.code, message: result.error },
+      { success: false, error: result.code, message: result.error, issues: result.issues },
       result.code === 'FEATURE_NOT_LICENSED' ? 402 : errorStatus(result.code)
     );
   }

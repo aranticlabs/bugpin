@@ -1,3 +1,4 @@
+import { effectiveUploadLimits, portalUploadLimits } from '../utils/upload-limits.js';
 import { feedbackReviewService } from './feedback-review.service.js';
 import type { ReportOwnerChangedEvent } from '@shared/types';
 import { getEEHooks } from '../utils/ee-hooks.js';
@@ -177,9 +178,8 @@ async function writeMessage(
       !confirmPortalAccess
     )
       return Result.fail('Confirm that this message grants portal access', 'CONFIRMATION_REQUIRED');
-    const screenshot = access.value.settings.screenshot;
-    const maxImageMb = screenshot?.maxImageUploadSizeMb ?? settings.screenshot.maxImageUploadSizeMb;
-    const maxVideoMb = screenshot?.maxVideoUploadSizeMb ?? settings.screenshot.maxVideoUploadSizeMb;
+    const limits = effectiveUploadLimits(settings.uploadLimits, access.value.settings.uploadLimits);
+    const { maxImageUploadSizeMb: maxImageMb, maxVideoUploadSizeMb: maxVideoMb } = limits;
     const normalized = files.map((file) => ({
       source: file,
       filename: 'data' in file ? file.filename : file.name,
@@ -206,9 +206,7 @@ async function writeMessage(
           (sum, file) => sum + (file.mimeType.startsWith('video/') ? file.sizeBytes : 0),
           0
         ),
-        (screenshot?.maxVideoUploadMbPerDay ?? settings.screenshot.maxVideoUploadMbPerDay) *
-          1024 *
-          1024
+        limits.maxVideoUploadMbPerDay * 1024 * 1024
       );
       if (!reservation.success) return reservation;
       releaseVideo = reservation.value;
@@ -258,11 +256,14 @@ async function writeMessage(
           'Confirm that this message grants portal access',
           'CONFIRMATION_REQUIRED'
         );
-      const currentScreenshot = current.value.settings.screenshot;
+      const currentLimits = effectiveUploadLimits(
+        settings.uploadLimits,
+        current.value.settings.uploadLimits
+      );
       for (const file of staged) {
         const limit = file.mimeType.startsWith('video/')
-          ? (currentScreenshot?.maxVideoUploadSizeMb ?? settings.screenshot.maxVideoUploadSizeMb)
-          : (currentScreenshot?.maxImageUploadSizeMb ?? settings.screenshot.maxImageUploadSizeMb);
+          ? currentLimits.maxVideoUploadSizeMb
+          : currentLimits.maxImageUploadSizeMb;
         if (file.sizeBytes > limit * 1024 * 1024)
           return Result.fail('File exceeds the project size limit', 'INVALID_FILE');
       }
@@ -278,10 +279,7 @@ async function writeMessage(
         const reservation = videoQuotaService.reserve(
           current.value.projectId,
           staged.reduce((sum, file) => sum + (file.type === 'video' ? file.sizeBytes : 0), 0),
-          (currentScreenshot?.maxVideoUploadMbPerDay ??
-            settings.screenshot.maxVideoUploadMbPerDay) *
-            1024 *
-            1024
+          currentLimits.maxVideoUploadMbPerDay * 1024 * 1024
         );
         if (!reservation.success) return reservation;
         releaseVideo = reservation.value;
@@ -401,11 +399,11 @@ export const reportMessagesService = {
     const context = reportMessagesRepo.writeContext(reportId);
     if (!context) return Result.fail('Report not found', 'NOT_FOUND');
     const settings = await settingsCacheService.getAll();
-    const imageMb =
-      context.settings.screenshot?.maxImageUploadSizeMb ?? settings.screenshot.maxImageUploadSizeMb;
-    const videoMb =
-      context.settings.screenshot?.maxVideoUploadSizeMb ?? settings.screenshot.maxVideoUploadSizeMb;
-    let fileBytes = MAX_MESSAGE_FILES * Math.max(imageMb, videoMb) * 1024 * 1024;
+    const { maxImageMb, maxVideoMb } = portalUploadLimits(
+      settings.uploadLimits,
+      context.settings.uploadLimits
+    );
+    let fileBytes = MAX_MESSAGE_FILES * Math.max(maxImageMb, maxVideoMb) * 1024 * 1024;
     let errorCode: 'PAYLOAD_TOO_LARGE' | 'UPLOAD_QUOTA_EXCEEDED' = 'PAYLOAD_TOO_LARGE';
     if (reporterId) {
       const remaining = uploadQuotaService.remaining(
@@ -490,12 +488,7 @@ export const reportMessagesService = {
       portalEnabled,
       projectActive,
       messagingEnabled: messagingEnabled(project?.settings, settings),
-      maxImageMb:
-        project?.settings.screenshot?.maxImageUploadSizeMb ??
-        settings.screenshot.maxImageUploadSizeMb,
-      maxVideoMb:
-        project?.settings.screenshot?.maxVideoUploadSizeMb ??
-        settings.screenshot.maxVideoUploadSizeMb,
+      ...portalUploadLimits(settings.uploadLimits, project?.settings.uploadLimits),
       ownerEmail: owner?.email ?? null,
       correspondentEmail: email,
       ownerLastLoginAt: owner?.lastLoginAt ?? null,

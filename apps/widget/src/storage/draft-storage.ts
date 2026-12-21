@@ -1,4 +1,5 @@
 import { upgradeInvitationAttribution } from '@shared/widget-invitations';
+import { privateMedia } from '../api/submit-form';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import { FormData } from '../components/WidgetDialog.js';
 import { CapturedMedia } from '../components/ScreenshotManager.js';
@@ -261,11 +262,13 @@ async function loadDraft(
   }
 
   const media = formDraft.hasMedia === false ? [] : await loadMediaDraft(apiKey);
+  const fields: FormData & { metadata?: unknown } = formDraft.formData;
+  delete fields.metadata;
 
   return {
     formData: formDraft.formData,
     activeTab: formDraft.activeTab,
-    media: media ?? [],
+    media: media && fields.expectedDestination === 'feedback' ? privateMedia(media) : (media ?? []),
     ...(media === null && { mediaUnavailable: true }),
   };
 }

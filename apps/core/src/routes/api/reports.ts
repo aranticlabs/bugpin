@@ -266,6 +266,7 @@ reports.post('/', authorize(['admin', 'editor']), async (c) => {
       assignedTo:
         validation.data.assignedTo === undefined ? undefined : validation.data.assignedTo || null,
       reporterName: validation.data.reporterName || undefined,
+      reporterLocale: validation.data.reporterLocale,
       reporterEmail: validation.data.reporterEmail || undefined,
       url: validation.data.url || undefined,
       channel: validation.data.channel,

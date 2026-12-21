@@ -1,13 +1,5 @@
 import { redactSensitiveText } from '@shared/privacy';
 
-// Extend XMLHttpRequest for tracking
-declare global {
-  interface XMLHttpRequest {
-    _bugpinMethod?: string;
-    _bugpinUrl?: string;
-  }
-}
-
 export interface BrowserInfo {
   name: string;
   version: string;
@@ -85,7 +77,8 @@ const MAX_MESSAGE_LENGTH = 2048;
 let consoleInstalled = false;
 let networkInstalled = false;
 let consoleEnabled = false;
-let networkEnabled = false;
+// A new map on resume isolates both fetch and XHR completions from earlier requests.
+let networkRequests: WeakMap<XMLHttpRequest, { method: string; url: string }> | undefined;
 let userActivityListener: ((event: Event) => void) | null = null;
 
 export interface ErrorCaptureOptions {
@@ -129,14 +122,39 @@ function getUnhandledReason(event: PromiseRejectionEvent | Event): unknown {
   return (event as CustomEvent<{ reason?: unknown }>).detail?.reason;
 }
 
+function recordNetworkError(url: string, method: string, status: number, statusText: string) {
+  pushBounded(
+    capturedNetworkErrors,
+    {
+      url: truncateMessage(redactSensitiveText(url)),
+      method,
+      status,
+      statusText: truncateMessage(redactSensitiveText(statusText)),
+      timestamp: new Date().toISOString(),
+    },
+    MAX_NETWORK_ITEMS
+  );
+}
+
+function captureXHRLoad(this: XMLHttpRequest) {
+  const request = networkRequests?.get(this);
+  if (request && this.status >= 300) {
+    recordNetworkError(request.url, request.method, this.status, this.statusText);
+  }
+}
+
 /**
  * Start bounded console and network diagnostic capture.
  */
 export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
   consoleEnabled = options.consoleCapture ?? true;
-  networkEnabled = options.networkCapture ?? true;
   if (!consoleEnabled) capturedErrors.length = 0;
-  if (!networkEnabled) capturedNetworkErrors.length = 0;
+  if (options.networkCapture ?? true) {
+    networkRequests ??= new WeakMap();
+  } else {
+    networkRequests = undefined;
+    capturedNetworkErrors.length = 0;
+  }
 
   if (consoleEnabled && !consoleInstalled) {
     consoleInstalled = true;
@@ -208,7 +226,7 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
     });
   }
 
-  if (networkEnabled && !networkInstalled) {
+  if (networkRequests && !networkInstalled) {
     networkInstalled = true;
     const originalFetch = window.fetch.bind(window);
     (
@@ -216,7 +234,8 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
         fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
       }
     ).fetch = async function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-      if (!networkEnabled) return originalFetch(input, init);
+      const requests = networkRequests;
+      if (!requests) return originalFetch(input, init);
       const url =
         typeof input === 'string'
           ? input
@@ -227,71 +246,32 @@ export function startErrorCapture(options: ErrorCaptureOptions = {}): void {
 
       try {
         const response = await originalFetch(input, init);
-        if (networkEnabled && response.status >= 300) {
-          pushBounded(
-            capturedNetworkErrors,
-            {
-              url: truncateMessage(redactSensitiveText(url)),
-              method,
-              status: response.status,
-              statusText: truncateMessage(redactSensitiveText(response.statusText)),
-              timestamp: new Date().toISOString(),
-            },
-            MAX_NETWORK_ITEMS
-          );
+        if (requests === networkRequests && response.status >= 300) {
+          recordNetworkError(url, method, response.status, response.statusText);
         }
         return response;
       } catch (error) {
-        if (networkEnabled)
-          pushBounded(
-            capturedNetworkErrors,
-            {
-              url: truncateMessage(redactSensitiveText(url)),
-              method,
-              status: 0,
-              statusText: truncateMessage(
-                redactSensitiveText(error instanceof Error ? error.message : 'Network Error')
-              ),
-              timestamp: new Date().toISOString(),
-            },
-            MAX_NETWORK_ITEMS
+        if (requests === networkRequests) {
+          recordNetworkError(
+            url,
+            method,
+            0,
+            error instanceof Error ? error.message : 'Network Error'
           );
+        }
         throw error;
       }
     };
 
     const originalXHROpen = XMLHttpRequest.prototype.open;
-    const originalXHRSend = XMLHttpRequest.prototype.send;
-
     XMLHttpRequest.prototype.open = function (method: string, url: string | URL) {
-      this._bugpinMethod = networkEnabled ? method : undefined;
-      this._bugpinUrl = networkEnabled ? String(url) : undefined;
+      if (networkRequests) {
+        networkRequests.set(this, { method, url: String(url) });
+        this.addEventListener('load', captureXHRLoad, { once: true });
+      }
       return originalXHROpen.apply(
         this,
         arguments as unknown as Parameters<typeof originalXHROpen>
-      );
-    };
-
-    XMLHttpRequest.prototype.send = function () {
-      if (networkEnabled)
-        this.addEventListener('load', function () {
-          if (networkEnabled && this.status >= 300) {
-            pushBounded(
-              capturedNetworkErrors,
-              {
-                url: truncateMessage(redactSensitiveText(this._bugpinUrl || '')),
-                method: this._bugpinMethod || 'GET',
-                status: this.status,
-                statusText: truncateMessage(redactSensitiveText(this.statusText)),
-                timestamp: new Date().toISOString(),
-              },
-              MAX_NETWORK_ITEMS
-            );
-          }
-        });
-      return originalXHRSend.apply(
-        this,
-        arguments as unknown as Parameters<typeof originalXHRSend>
       );
     };
   }

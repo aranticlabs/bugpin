@@ -3,11 +3,11 @@ import type { MediaMetadata } from './media-metadata';
 import type { ReportAnnotations, SubmittedReportAnnotations } from './page-marks';
 import type { PasswordPolicy } from './password-policy';
 import type { ReportOwner } from './reporter-types';
-import type { ProjectInvitations } from './widget-invitations';
-import type { CategorySettings, CategoryItem, CategoryPreset } from './categories';
+import type { CategoryCatalog, CatalogCategory, CategoryPreset } from './categories';
 import type { ChannelSettings } from './channels';
 import type { PrioritySettings } from './priorities';
 import type { WorkflowLayout, WorkflowSettings, StatusCategory } from './workflow';
+import type { UploadLimits } from './widget-profiles';
 
 export * from './categories';
 export * from './channels';
@@ -194,7 +194,7 @@ export interface PrivacySettings {
   euPrivacyMode: boolean;
 }
 
-/** Which diagnostics the widget attaches to reports. Projects can override each value. */
+/** Which diagnostics the widget attaches to reports. */
 export interface DiagnosticSettings {
   activityCapture: boolean;
   consoleCapture: boolean;
@@ -408,7 +408,7 @@ export interface WidgetLauncherButtonSettings {
   buttonSizeUnit?: 'px' | 'rem';
   theme?: 'auto' | 'light' | 'dark';
   enableHoverScaleEffect?: boolean;
-  enableQuickActions?: boolean;
+  showCaptureItems?: boolean;
   tooltipEnabled?: boolean;
   tooltipText?: LocalizedString | null;
   // Colors
@@ -477,22 +477,7 @@ export interface WidgetDialogSettings {
   darkTabTextHoverColor?: string;
 }
 
-// Screenshot settings
-export interface ScreenshotSettings {
-  useScreenCaptureAPI?: boolean;
-  maxScreenshotSize?: number;
-  maxImageUploadSizeMb?: number;
-  maxVideoUploadSizeMb?: number;
-  maxVideoUploadMbPerDay?: number;
-  enableScreenRecording?: boolean;
-  enableLiveAnnotation?: boolean;
-  liveAnnotationSelectorAttributes?: string[];
-  allowRecordingMicrophone?: boolean;
-  maxRecordingDurationSeconds?: number;
-  recordingQuality?: RecordingQuality;
-}
-
-// Project language settings
+// Widget language settings
 export type ProjectLanguageMode = 'auto' | 'manual';
 
 export interface ProjectLanguageSettings {
@@ -503,7 +488,6 @@ export interface ProjectLanguageSettings {
 // Project Types
 
 export interface ProjectSettings {
-  invitationOverrides?: ProjectInvitations;
   // Missing or null: inherit the instance-wide Reporter Portal defaults. null clears an override on PATCH.
   reporterPortal?: ReporterPortalProjectSettings | null;
   // Missing: inherit the instance-wide workflow. Set and cleared through the workflow endpoints.
@@ -512,19 +496,11 @@ export interface ProjectSettings {
   // Missing: inherit the instance-wide priorities or channels. Set and cleared through their endpoints.
   priorities?: PrioritySettings | null;
   channels?: ChannelSettings | null;
-  categories?: CategorySettings;
-  archivedCategories?: CategoryItem[];
+  categories?: CategoryCatalog;
+  archivedCategories?: CatalogCategory[];
   defaultAssigneeUserId?: string | null;
-  widgetLauncherButton?: WidgetLauncherButtonSettings;
-  widgetDialog?: WidgetDialogSettings;
-  widgetDialogContent?: WidgetDialogContentSettings;
-  // Missing or null: inherit the instance-wide language setting. null clears an override on PATCH.
-  language?: ProjectLanguageSettings | null;
-  screenshot?: ScreenshotSettings;
-  activityCapture?: boolean;
-  consoleCapture?: boolean;
-  networkCapture?: boolean;
-  storageKeysCapture?: boolean;
+  uploadLimits?: Partial<UploadLimits> | null;
+  correspondenceLanguage?: LocaleCode | null;
   security?: {
     allowedOrigins?: string[];
   };
@@ -548,13 +524,6 @@ export interface ProjectSettings {
   };
   notifyReporter?: boolean;
   reporterNotifications?: Partial<ReporterNotificationSettings>;
-  // Legacy widget settings (for backward compatibility during migration)
-  widget?: {
-    enabled?: boolean;
-    showOnMobile?: boolean;
-    captureMethod?: 'visible' | 'fullpage' | 'element';
-    rateLimit?: number;
-  };
 }
 
 /** Project settings PATCH body: null removes a project override so the instance default applies. */
@@ -571,6 +540,7 @@ export interface CustomField {
 }
 
 export interface Project {
+  widgetProfileId?: string | null;
   reporterPortalPrerequisites?: string[];
   licenseLocked?: boolean;
   id: string;
@@ -869,7 +839,7 @@ export interface BrandingSettings {
   faviconDarkVersion: string;
 }
 
-// Required version of WidgetLauncherButtonSettings for global settings
+// Complete launcher settings used by widget profiles
 export interface GlobalWidgetLauncherButtonSettings {
   position: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
   buttonText: LocalizedString | null;
@@ -882,7 +852,7 @@ export interface GlobalWidgetLauncherButtonSettings {
   buttonSizeUnit: 'px' | 'rem';
   theme: 'auto' | 'light' | 'dark';
   enableHoverScaleEffect: boolean;
-  enableQuickActions: boolean;
+  showCaptureItems: boolean;
   tooltipEnabled: boolean;
   tooltipText: LocalizedString | null;
   lightButtonColor: string;
@@ -895,7 +865,7 @@ export interface GlobalWidgetLauncherButtonSettings {
   darkTextHoverColor: string;
 }
 
-// Required version of ScreenshotSettings for global settings
+// Profiles and Storage use separate subsets of these capture and upload fields.
 export interface GlobalScreenshotSettings {
   useScreenCaptureAPI: boolean;
   maxScreenshotSize: number;
@@ -913,6 +883,8 @@ export interface GlobalScreenshotSettings {
 // Settings Types
 
 export interface AppSettings {
+  uploadLimits?: UploadLimits;
+  correspondenceLanguage?: LocaleCode;
   // System settings
   appName: string;
   appUrl: string;
@@ -934,8 +906,6 @@ export interface AppSettings {
   passwordPolicy: PasswordPolicy;
   // Privacy settings
   privacy: PrivacySettings;
-  // Diagnostics defaults for every project
-  diagnostics: DiagnosticSettings;
   // SMTP settings
   smtpEnabled: boolean;
   smtpConfig: {
@@ -960,11 +930,6 @@ export interface AppSettings {
     secretAccessKeySet?: boolean;
     endpoint?: string;
   };
-  // Widget settings (nested structure - same as ProjectSettings)
-  widgetLauncherButton: GlobalWidgetLauncherButtonSettings;
-  widgetDialog: ThemeColors;
-  widgetDialogContent: GlobalWidgetDialogContentSettings;
-  screenshot: GlobalScreenshotSettings;
   // Notification defaults
   notifications: NotificationDefaultSettings;
   // Branding settings
@@ -977,15 +942,13 @@ export interface AppSettings {
   reporterPortal: ReporterPortalProjectSettings;
   // Email templates (optional - uses defaults if not set)
   emailTemplates?: EmailTemplates;
-  // Language settings (instance-wide default)
-  language: ProjectLanguageSettings;
   // Workflow settings (statuses and transitions)
   workflow: WorkflowSettings;
   // Report priority levels and default priority
   priorities: PrioritySettings;
   // Manual report source channels
   channels: ChannelSettings;
-  categories: CategorySettings;
+  categories: CategoryCatalog;
   // White-label settings (EE feature)
   whiteLabel?: WhiteLabelSettings;
 }

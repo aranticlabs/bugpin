@@ -633,6 +633,33 @@ describe('submitting passes', () => {
   });
 });
 
+it('submits custom Feedback images and notes without diagnostics or technical mark context', async () => {
+  const custom = {
+    ...defaultCategorySettings().categories[0],
+    id: 'survey',
+    preset: 'custom' as const,
+    destination: 'feedback' as const,
+    diagnostics: true,
+    public: true,
+  };
+  await renderApp({ categories: [custom] });
+  await openDialog();
+  const image = capturedPass('marked', 1);
+  image.imagePixelRatio = 2;
+  image.pageMarks = {
+    page,
+    marks: [{ number: 1, rect, note: 'Here', element: { selector: '#buy', tag: 'button' } }],
+  };
+  dialog().onSubmit(FORM, [image]);
+  await settle();
+  const [[input]] = submitReport.mock.calls;
+  expect(input.expectedDestination).toBe('feedback');
+  expect(input.metadata).toBeUndefined();
+  expect(input.media?.[0].dataUrl).toBe(BAKED);
+  expect(input.media?.[0].imagePixelRatio).toBeUndefined();
+  expect(input.media?.[0].pageMarks).toEqual({ marks: [{ number: 1, rect, note: 'Here' }] });
+});
+
 it('keeps unsent page marks through the chooser only for a diagnostic form', async () => {
   const categories = defaultCategorySettings()
     .categories.slice(0, 2)

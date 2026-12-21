@@ -22,6 +22,7 @@ interface GuardEntry {
   discard: () => void;
   /** Query parameters whose change also leaves the form, for state that belongs to one view */
   guardedSearchParams: () => readonly string[];
+  retainsDraft: (pathname: string) => boolean;
 }
 
 interface UnsavedChangesRegistry {
@@ -78,11 +79,13 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  // A change of path leaves the page. Query changes, such as switching tabs, keep the edits,
-  // except the parameters a dirty form names because its changes only apply to that view.
+  // A form can span several paths or belong to one query parameter, such as a project tab.
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     if (!isDirty) return false;
-    if (currentLocation.pathname !== nextLocation.pathname) return true;
+    if (currentLocation.pathname !== nextLocation.pathname)
+      return [...dirty.keys()].some(
+        (id) => !entries.current.get(id)?.retainsDraft(nextLocation.pathname)
+      );
     const current = new URLSearchParams(currentLocation.search);
     const next = new URLSearchParams(nextLocation.search);
     return [...dirty.keys()].some((id) =>
@@ -193,6 +196,7 @@ interface UnsavedChangesGuardProps {
   onDiscard?: () => void;
   /** Query parameters whose change asks about the unsaved changes like leaving the page does */
   guardedSearchParams?: readonly string[];
+  retainsDraft?: (pathname: string) => boolean;
 }
 
 /** Registers a form with the UnsavedChangesProvider. Renders nothing. */
@@ -201,17 +205,20 @@ export function UnsavedChangesGuard({
   onSave,
   onDiscard,
   guardedSearchParams,
+  retainsDraft,
 }: UnsavedChangesGuardProps) {
   const registry = useContext(UnsavedChangesContext);
   const id = useId();
   const latestSave = useRef(onSave);
   const latestDiscard = useRef(onDiscard);
+  const latestRetains = useRef(retainsDraft);
   const latestParams = useRef(guardedSearchParams);
   const inSaveBar = onDiscard !== undefined;
 
   useEffect(() => {
     latestSave.current = onSave;
     latestDiscard.current = onDiscard;
+    latestRetains.current = retainsDraft;
     latestParams.current = guardedSearchParams;
   });
 
@@ -221,6 +228,7 @@ export function UnsavedChangesGuard({
       save: () => latestSave.current(),
       discard: () => latestDiscard.current?.(),
       guardedSearchParams: () => latestParams.current ?? [],
+      retainsDraft: (pathname) => latestRetains.current?.(pathname) ?? false,
     });
     return () => registry.unregister(id);
   }, [registry, id]);

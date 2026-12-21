@@ -142,7 +142,11 @@ export function FeedbackPreview({
         <div className="space-y-3 rounded-lg bg-muted/50 p-3">
           {expanded && (
             <div className="space-y-3 rounded-lg border bg-background p-3 shadow-sm">
-              {item && sent !== undefined ? (
+              {asking && invitation && !item ? (
+                <p className="text-sm">
+                  The invitation form is unavailable in this preview catalog.
+                </p>
+              ) : item && sent !== undefined ? (
                 <div role="status" className="space-y-2 text-sm">
                   <h4 className="font-medium">Test complete</h4>
                   <p>

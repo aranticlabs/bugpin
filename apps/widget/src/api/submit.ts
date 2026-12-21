@@ -7,8 +7,6 @@ import {
   type SubmitFormDataInput,
 } from './submit-form.js';
 import { buildWidgetConfigUrl, WIDGET_API_PATH } from './config-url.js';
-import type { RecordingQuality } from '@shared/recording-quality.js';
-import type { UserActivityCapturePolicy } from '@shared/types';
 import { t } from '../i18n/index.js';
 
 // Start auto-sync on module load
@@ -21,6 +19,7 @@ export interface SubmitReportInput extends SubmitFormDataInput {
   serverUrl: string;
   metadata?: PageContext;
   ownerEmail?: string;
+  profiled?: boolean;
 }
 
 interface SubmitResponse {
@@ -204,48 +203,4 @@ export async function submitReport(
   }
 }
 
-/**
- * Fetch widget configuration from the server
- */
-export async function fetchWidgetConfig(
-  apiKey: string,
-  serverUrl: string,
-  signal?: AbortSignal
-): Promise<{
-  portalUrl?: string | null;
-  categories?: import('@shared/categories').CategoryItem[];
-  dialogPriorities?: import('../config').WidgetConfig['dialogPriorities'];
-  dialogDefaultPriority?: string;
-  dialogShowPriority?: boolean;
-  projectName: string;
-  branding: object;
-  features: {
-    screenshot: boolean;
-    annotation: boolean;
-    attachments: boolean;
-    consoleCapture: boolean;
-    networkCapture: boolean;
-    storageKeysCapture: boolean;
-    userActivityCapture: UserActivityCapturePolicy;
-    screenRecording?: boolean;
-    recordingMicrophone?: boolean;
-    liveAnnotation?: boolean;
-  };
-  liveAnnotationSelectorAttributes?: string[];
-  maxRecordingDurationSeconds?: number;
-  recordingQuality?: RecordingQuality;
-  theme: string;
-  position: string;
-}> {
-  const response = await fetch(buildWidgetConfigUrl(apiKey, serverUrl), {
-    cache: 'no-store',
-    signal,
-  });
-  const result = await response.json();
-
-  if (!response.ok || !result.success) {
-    throw new Error(result.message || 'Failed to fetch widget configuration');
-  }
-
-  return result.config;
-}
+export { fetchWidgetConfig } from './config-url.js';
