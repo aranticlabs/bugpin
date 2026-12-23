@@ -141,7 +141,40 @@ function SectionTrigger({
   );
 }
 
+function useReportUpdate(id: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (updates: {
+      status?: string;
+      priority?: string;
+      assignedTo?: string | null;
+      reason?: string;
+    }) => {
+      const response = await api.patch(`/reports/${id}`, updates);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['report', id] });
+      queryClient.invalidateQueries({ queryKey: ['report-history', id] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
+      queryClient.invalidateQueries({ queryKey: ['feedback'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      toast.success('Report updated successfully');
+    },
+    onError: (err: Error & { response?: { data?: { message?: string } } }) => {
+      toast.error(err.response?.data?.message || 'Failed to update report');
+    },
+  });
+}
+
+/** Starts fresh for every report, so an open dialog or unsaved text never carries over to another */
 export function ReportDetail() {
+  const { id } = useParams<{ id: string }>();
+  return <ReportDetailPage key={id} />;
+}
+
+function ReportDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const origin = readReportOrigin(useLocation().state);
@@ -245,14 +278,6 @@ export function ReportDetail() {
   const conversation = useReporterMessages(id ?? '');
   const resolutionSend = useSendReporterMessage(id ?? '');
 
-  useEffect(() => {
-    setResolveMessage('');
-    setConfirmResolutionAccess(false);
-    setResolveCcSender(false);
-    setShowResolveMessage(false);
-    setJustResolved(false);
-  }, [id]);
-
   const { data: reportHistory = [], isLoading: historyLoading } = useReportHistory(id);
 
   const forwardMutation = useForwardReport();
@@ -271,29 +296,10 @@ export function ReportDetail() {
     },
   });
 
-  const updateMutation = useMutation({
-    mutationFn: async (updates: {
-      status?: string;
-      priority?: string;
-      assignedTo?: string | null;
-      reason?: string;
-    }) => {
-      const response = await api.patch(`/reports/${id}`, updates);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['report', id] });
-      queryClient.invalidateQueries({ queryKey: ['report-history', id] });
-      queryClient.invalidateQueries({ queryKey: ['reports'] });
-      queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
-      queryClient.invalidateQueries({ queryKey: ['feedback'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-      toast.success('Report updated successfully');
-    },
-    onError: (err: Error & { response?: { data?: { message?: string } } }) => {
-      toast.error(err.response?.data?.message || 'Failed to update report');
-    },
-  });
+  // One mutation per field: callbacks passed to mutate() only run for a mutation's latest call.
+  const statusMutation = useReportUpdate(id);
+  const priorityMutation = useReportUpdate(id);
+  const assigneeMutation = useReportUpdate(id);
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -430,7 +436,7 @@ export function ReportDetail() {
       setResolveMessage('');
       setResolveCcSender(false);
     }
-    updateMutation.mutate(
+    statusMutation.mutate(
       { status: value, reason },
       {
         onError: (error) => {
@@ -459,7 +465,7 @@ export function ReportDetail() {
     if (value === report.priority) return;
     const previous = localPriority;
     setLocalPriority(value);
-    updateMutation.mutate(
+    priorityMutation.mutate(
       { priority: value },
       {
         onError: () => setLocalPriority(previous),
@@ -472,7 +478,7 @@ export function ReportDetail() {
     if ((report.assignedTo ?? null) === nextAssignedTo) return;
     const previous = localAssignedTo;
     setLocalAssignedTo(value);
-    updateMutation.mutate(
+    assigneeMutation.mutate(
       { assignedTo: nextAssignedTo },
       {
         onError: () => setLocalAssignedTo(previous),
@@ -1080,7 +1086,7 @@ export function ReportDetail() {
                               savedStatus={report.status ?? ''}
                               workflow={workflow}
                               projectId={reportProjectId}
-                              disabled={updateMutation.isPending}
+                              disabled={statusMutation.isPending}
                               onSelect={handleStatusChange}
                             />
                             {justResolved &&

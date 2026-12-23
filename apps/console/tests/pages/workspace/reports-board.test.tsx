@@ -759,7 +759,7 @@ describe('reports board with a custom workflow', () => {
       board.props?.onReorderGroup?.([report('report-1'), report('report-2')], placement);
     });
     const dialog = await screen.findByRole('dialog', { name: 'Move to Closed' });
-    expect(within(dialog).getByText(/1 of the 2 reports need/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/1 of the 2 reports needs/)).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText('Reason'), 'Duplicate');
     await user.click(within(dialog).getByRole('button', { name: 'Move to Closed' }));
     await waitFor(() =>
@@ -776,6 +776,102 @@ describe('reports board with a custom workflow', () => {
         },
       ])
     );
+  });
+
+  it('names only the blocked cards when a mixed group still waits for a reason', async () => {
+    const user = userEvent.setup();
+    const api = boardServer();
+    server.use(
+      http.get('/api/v2/settings/workflow', () =>
+        HttpResponse.json({
+          success: true,
+          workflow: {
+            ...DEFAULT_WORKFLOW_SETTINGS,
+            transitions: [
+              { id: 'reject', from: 'open', to: 'closed', label: 'Reject', requiresReason: true },
+            ],
+          },
+        })
+      )
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('button', { name: 'Actions for Button not working' });
+    await waitFor(() => expect(board.props?.onReorderGroup).toBeDefined());
+
+    const placement = { status: 'closed', previousId: null, nextId: null };
+    await waitFor(() => {
+      vi.mocked(toast.error).mockClear();
+      act(() => {
+        board.props?.onReorderGroup?.([report('report-1'), report('report-2')], placement);
+      });
+      expect(screen.getByRole('dialog', { name: 'Reject' })).toBeInTheDocument();
+    });
+    expect(vi.mocked(toast.error).mock.calls).toEqual([
+      ['Transition to Closed is not allowed for "Page layout broken"'],
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.moves).toEqual([]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('asks once for a bulk change across projects and reports the skipped ones', async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    boardServer();
+    const reject = { id: 'reject', from: 'open', to: 'closed', label: 'Reject' };
+    server.use(
+      http.get('/api/v2/reports', () =>
+        HttpResponse.json({
+          success: true,
+          data: [report('report-1'), { ...report('report-3'), projectId: 'project-2' }],
+          total: 2,
+          page: 1,
+          limit: 20,
+          totalPages: 1,
+          nextCursor: null,
+        })
+      ),
+      http.get('/api/v2/user-preferences/me', () =>
+        HttpResponse.json({ success: true, preferences: { reportsView: 'list' } })
+      ),
+      http.get('/api/v2/settings/workflow', () =>
+        HttpResponse.json({
+          success: true,
+          workflow: { ...DEFAULT_WORKFLOW_SETTINGS, transitions: [reject] },
+          projectWorkflows: {
+            'project-2': {
+              ...DEFAULT_WORKFLOW_SETTINGS,
+              transitions: [{ ...reject, requiresReason: true }],
+            },
+          },
+        })
+      ),
+      http.post('/api/v2/reports/bulk-update', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ success: true, updated: 1 });
+      })
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    const table = await screen.findByRole('table');
+    await within(table).findByText('Form validation issue');
+    await user.click(within(table).getAllByRole('checkbox')[1]!);
+    await user.click(within(table).getAllByRole('checkbox')[2]!);
+    await user.click(await screen.findByRole('button', { name: 'Set Status' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Closed' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject' });
+    expect(within(dialog).getByText(/1 of the 2 reports needs/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Reason'), 'Duplicate');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { ids: ['report-1', 'report-3'], updates: { status: 'closed', reason: 'Duplicate' } },
+      ])
+    );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('Updated status to "Closed" for 1 report')
+    );
+    expect(toast.error).toHaveBeenCalledWith('1 report was not updated. Check it and try again.');
   });
 
   it('gives every status a column except the ones hidden from the board', async () => {

@@ -434,11 +434,20 @@ export function Reports({
       };
     }) => {
       const response = await api.post('/reports/bulk-update', { ids, updates });
-      return { data: response.data, count: ids.length, updates };
+      const count: number = response.data.updated;
+      return { count, skipped: ids.length - count, updates };
     },
-    onSuccess: ({ count, updates }) => {
+    onSuccess: ({ count, skipped, updates }) => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       setSelectedIds(new Set());
+
+      // The server skips reports that changed, or whose workflow changed, while it was saving.
+      if (skipped > 0) {
+        toast.error(
+          `${skipped} ${skipped === 1 ? 'report was' : 'reports were'} not updated. Check ${skipped === 1 ? 'it' : 'them'} and try again.`
+        );
+      }
+      if (count === 0) return;
 
       // Show appropriate toast message
       const reportText = count === 1 ? 'report' : 'reports';

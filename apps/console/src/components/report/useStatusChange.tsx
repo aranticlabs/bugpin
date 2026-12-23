@@ -98,7 +98,7 @@ export function useStatusChange(): {
           : `Move to ${target ? getStatusLabelFromWorkflow(target, status) : status}`,
       description:
         reports.length > 1 && asking > 0 && asking < reports.length
-          ? `${asking} of the ${reports.length} reports need a reason. Only your team can see it.`
+          ? `${asking} of the ${reports.length} reports ${asking === 1 ? 'needs' : 'need'} a reason. Only your team can see it.`
           : 'Give a reason for this step. Only your team can see it.',
       submit,
     });

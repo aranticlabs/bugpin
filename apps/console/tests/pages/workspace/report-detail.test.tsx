@@ -443,6 +443,76 @@ describe('ReportDetail', () => {
     await waitFor(() => expect(sent).toEqual([{ status: 'closed', reason: 'Duplicate' }]));
   });
 
+  it('drops an open reason request when another report opens', async () => {
+    const workflow = structuredClone(mockWorkflow);
+    for (const transition of workflow.transitions) transition.requiresReason = true;
+    const sent: string[] = [];
+    server.use(
+      http.get('/api/v2/settings/workflow', () => HttpResponse.json({ success: true, workflow })),
+      http.patch('/api/v2/reports/:id', ({ params }) => {
+        sent.push(String(params.id));
+        return HttpResponse.json({ success: true, report: {} });
+      })
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <>
+        <Link to="/reports/report-1">First</Link>
+        <Link to="/reports/report-3">Third</Link>
+        <Routes>
+          <Route path="/reports/:id" element={<ReportDetail />} />
+        </Routes>
+      </>,
+      { initialEntries: ['/reports/report-3'] }
+    );
+    // Both reports are loaded once, so that switching shows no loading state in between.
+    await screen.findByRole('heading', { name: mockReports[2]!.title });
+    await user.click(screen.getByRole('link', { name: 'First' }));
+    await screen.findByRole('heading', { name: mockReports[0]!.title });
+    await chooseStep(user, /Close/);
+    await screen.findByRole('dialog', { name: 'Close' });
+
+    // The dialog covers the page, so this stands in for the browser's back button.
+    fireEvent.click(screen.getByRole('link', { name: 'Third', hidden: true }));
+    await screen.findByRole('heading', { name: mockReports[2]!.title });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it('rolls the status back and asks for the reason when another field changed meanwhile', async () => {
+    let answerStatus!: () => void;
+    const statusAnswered = new Promise<void>((resolve) => {
+      answerStatus = resolve;
+    });
+    const sent: unknown[] = [];
+    server.use(
+      http.patch('/api/v2/reports/:id', async ({ request }) => {
+        const body = (await request.json()) as { status?: string };
+        sent.push(body);
+        if (!body.status) return HttpResponse.json({ success: true, report: {} });
+        await statusAnswered;
+        return HttpResponse.json(
+          { success: false, error: 'TRANSITION_REASON_REQUIRED', message: 'Needs a reason' },
+          { status: 400 }
+        );
+      })
+    );
+    const user = userEvent.setup();
+    renderReportDetail();
+    await screen.findByRole('button', { name: 'Status: Open' });
+    await chooseStep(user, /Close/);
+    expect(await screen.findByRole('button', { name: 'Status: Closed' })).toBeInTheDocument();
+    await user.click(screen.getAllByRole('combobox')[0]!);
+    await user.click(await screen.findByText('Low'));
+    await waitFor(() => expect(sent).toEqual([{ status: 'closed' }, { priority: 'low' }]));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+
+    answerStatus();
+    const dialog = await screen.findByRole('dialog', { name: 'Close' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Status: Open' })).toBeInTheDocument();
+  });
+
   it('asks for a reason when only the server knows that the step needs one', async () => {
     const sent: unknown[] = [];
     server.use(

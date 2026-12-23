@@ -746,9 +746,12 @@ export function ReportsBoard({
         return;
       }
       const targetLabel = statusLabelFor(moves[0]!.report, targetStatus);
-      toast.success(`Moved ${moves.length} reports to ${targetLabel}`, {
-        description: manualNote,
-      });
+      toast.success(
+        `Moved ${moves.length} ${moves.length === 1 ? 'report' : 'reports'} to ${targetLabel}`,
+        {
+          description: manualNote,
+        }
+      );
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
@@ -867,10 +870,7 @@ export function ReportsBoard({
               toast.error(
                 blocked.length === 1
                   ? `Transition to ${targetLabel} is not allowed for "${blocked[0]!.title}"`
-                  : `Transition to ${targetLabel} is not allowed for ${blocked.length} of the selected reports`,
-                moves.length > 0
-                  ? { description: `Moved the other ${moves.length} reports.` }
-                  : undefined
+                  : `Transition to ${targetLabel} is not allowed for ${blocked.length} of the selected reports`
               );
             }
             if (moves.length === 0) return false;
