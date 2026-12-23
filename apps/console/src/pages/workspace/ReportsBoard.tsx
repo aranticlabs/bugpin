@@ -12,7 +12,8 @@ import { MoreHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   canTransitionStatus,
-  getAllowedNextStatusIds,
+  getNextSteps,
+  type NextStep,
   type WorkflowColor,
   type WorkflowStatusIcon,
 } from '@shared/workflow';
@@ -58,6 +59,8 @@ import {
   GitHubSyncIcon,
   formatRelativeDate,
 } from '../../components/report/ReportFields';
+import { NextStepLabel } from '../../components/report/NextStepLabel';
+import { useStatusChange } from '../../components/report/useStatusChange';
 import { ReportPriorityIcon } from '../../components/report/ReportStatusPriority';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 
@@ -313,17 +316,15 @@ function BoardCardContent({ report, showProject }: { report: Report; showProject
 
 function MoveToMenu({
   report,
-  targets,
-  statusLabel,
+  steps,
   onMove,
   onOpen,
   selected,
   onToggleSelected,
 }: {
   report: Report;
-  /** Statuses the report's workflow allows it to move to, including ones off the board */
-  targets: ReportStatus[];
-  statusLabel: (statusId: string) => string;
+  /** The steps the report's workflow offers, including ones to statuses off the board */
+  steps: NextStep[];
   onMove: (targetStatus: ReportStatus) => void;
   onOpen: () => void;
   selected: boolean;
@@ -345,12 +346,12 @@ function MoveToMenu({
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           Move to
         </DropdownMenuLabel>
-        {targets.length === 0 ? (
+        {steps.length === 0 ? (
           <DropdownMenuItem disabled>No allowed transitions</DropdownMenuItem>
         ) : (
-          targets.map((statusId) => (
-            <DropdownMenuItem key={statusId} onClick={() => onMove(statusId)}>
-              {statusLabel(statusId)}
+          steps.map((step) => (
+            <DropdownMenuItem key={step.transition.id} onClick={() => onMove(step.status.id)}>
+              <NextStepLabel step={step} projectId={report.projectId} />
             </DropdownMenuItem>
           ))
         )}
@@ -424,6 +425,7 @@ interface GroupMoveVariables {
   targetStatus: ReportStatus;
   placement: BoardPlacement;
   adoptSort?: ReportBoardMove['adoptSort'];
+  reason?: string;
 }
 
 interface MoveVariables {
@@ -431,6 +433,7 @@ interface MoveVariables {
   status: ReportStatus;
   neighbors?: Neighbors;
   adoptSort?: ReportBoardMove['adoptSort'];
+  reason?: string;
   /** Where Undo puts the report back */
   undo?: { status: ReportStatus; neighbors?: Neighbors };
 }
@@ -475,6 +478,7 @@ export function ReportsBoard({
   const scopeProjectId = filters.projectId || null;
   const { statusById, boardStatuses, workflowForProject } = useWorkflow(scopeProjectId);
   const { priorities: prioritySettings } = usePriorities(scopeProjectId);
+  const { changeStatus, retryWithReason, needsReason, reasonDialog } = useStatusChange();
   const [collapsed, setCollapsed] = usePreference('reportsBoardCollapsed', NO_COLLAPSED_COLUMNS);
 
   // Column order is the order of one workflow's statuses, so dragging columns needs the board to
@@ -601,12 +605,12 @@ export function ReportsBoard({
   }, [boardSignature]);
 
   const statusMutation = useMutation({
-    mutationFn: async ({ report, status, neighbors, adoptSort }: MoveVariables) => {
+    mutationFn: async ({ report, status, neighbors, adoptSort, reason }: MoveVariables) => {
       if (neighbors) {
-        const move: ReportBoardMove = { status, ...neighbors, adoptSort };
+        const move: ReportBoardMove = { status, ...neighbors, adoptSort, reason };
         await api.patch(`/reports/${report.id}/board-position`, move);
       } else {
-        await api.patch(`/reports/${report.id}`, { status });
+        await api.patch(`/reports/${report.id}`, { status, reason });
       }
     },
     onMutate: async ({ report, status, neighbors }) => {
@@ -620,7 +624,8 @@ export function ReportsBoard({
       );
       return { sourceKey, targetKey, origin };
     },
-    onError: (error, { report }, context) => {
+    onError: (error, variables, context) => {
+      const { report, status } = variables;
       // Only this card goes back, so moves made while this one was saving keep their place.
       if (context) {
         queryClient.setQueryData<ColumnData>(context.targetKey, (data) =>
@@ -632,7 +637,10 @@ export function ReportsBoard({
           );
         }
       }
-      toast.error(getApiErrorMessage(error, 'Failed to update the report status'));
+      const asked = retryWithReason(error, [report], status, (reason) =>
+        statusMutation.mutate({ ...variables, reason })
+      );
+      if (!asked) toast.error(getApiErrorMessage(error, 'Failed to update the report status'));
     },
     onSuccess: (_data, { report, status, adoptSort, undo }) => {
       if (adoptSort) onManualOrder();
@@ -663,13 +671,20 @@ export function ReportsBoard({
   });
 
   const groupMutation = useMutation({
-    mutationFn: async ({ moves, targetStatus, placement, adoptSort }: GroupMoveVariables) => {
+    mutationFn: async ({
+      moves,
+      targetStatus,
+      placement,
+      adoptSort,
+      reason,
+    }: GroupMoveVariables) => {
       await api.post('/reports/bulk-board-position', {
         ids: moves.map(({ report }) => report.id),
         status: targetStatus,
         previousId: placement.previousId,
         nextId: placement.nextId,
         adoptSort,
+        reason,
       });
     },
     onMutate: async ({ moves, targetStatus, placement }) => {
@@ -699,7 +714,8 @@ export function ReportsBoard({
       });
       return { origins, targetKey };
     },
-    onError: (error, { moves }, context) => {
+    onError: (error, variables, context) => {
+      const { moves, targetStatus } = variables;
       if (context) {
         for (const { report } of moves) {
           queryClient.setQueryData<ColumnData>(context.targetKey, (data) =>
@@ -714,7 +730,13 @@ export function ReportsBoard({
           );
         }
       }
-      toast.error(getApiErrorMessage(error, 'Failed to move the reports'));
+      const asked = retryWithReason(
+        error,
+        moves.map(({ report }) => report),
+        targetStatus,
+        (reason) => groupMutation.mutate({ ...variables, reason })
+      );
+      if (!asked) toast.error(getApiErrorMessage(error, 'Failed to move the reports'));
     },
     onSuccess: (_data, { moves, targetStatus, adoptSort }) => {
       if (adoptSort) onManualOrder();
@@ -736,7 +758,9 @@ export function ReportsBoard({
 
   const moveReport = (report: Report, move: Omit<MoveVariables, 'report'>) => {
     if (report.status === move.status && !move.neighbors) return;
-    statusMutation.mutate({ report, ...move });
+    changeStatus([report], move.status, (reason) =>
+      statusMutation.mutate({ report, ...move, reason })
+    );
   };
 
   /** Moves a card from its menu: to the top of the target column, with Undo back to its place */
@@ -794,8 +818,7 @@ export function ReportsBoard({
       return (
         <MoveToMenu
           report={report}
-          targets={getAllowedNextStatusIds(workflowForProject(report.projectId), report.status)}
-          statusLabel={(statusId) => statusLabelFor(report, statusId)}
+          steps={getNextSteps(workflowForProject(report.projectId), report.status)}
           onMove={(targetStatus) => moveToStatus(report, targetStatus)}
           onOpen={() => onOpenReport(report.id)}
           selected={selectedIds.has(report.id)}
@@ -825,6 +848,7 @@ export function ReportsBoard({
         />
       )}
       {sources}
+      {reasonDialog}
       {canManageReports ? (
         <DraggableReportBoard
           {...boardProps}
@@ -850,8 +874,12 @@ export function ReportsBoard({
               );
             }
             if (moves.length === 0) return false;
-            groupMutation.mutate({ moves, targetStatus, placement, adoptSort });
-            return true;
+            const movedReports = moves.map(({ report }) => report);
+            changeStatus(movedReports, targetStatus, (reason) =>
+              groupMutation.mutate({ moves, targetStatus, placement, adoptSort, reason })
+            );
+            // Cards waiting for a reason go back to their places until it is given.
+            return !needsReason(movedReports, targetStatus);
           }}
           onReorder={(report, placement, origin) => {
             if (!canMoveTo(report, placement.status)) {
@@ -869,7 +897,7 @@ export function ReportsBoard({
                 neighbors: { previousId: origin.previousId, nextId: origin.nextId },
               },
             });
-            return true;
+            return !needsReason([report], placement.status);
           }}
         />
       ) : (

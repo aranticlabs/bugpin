@@ -454,25 +454,25 @@ describe('moving several reports', () => {
     const third = await createReport('Third', 'resolved');
     await createReport('Stays open');
     const first = await createReport('First');
-    const lower = await createReport('Lower', 'in_progress');
-    const upper = await createReport('Upper', 'in_progress');
+    const lower = await createReport('Lower', 'closed');
+    const upper = await createReport('Upper', 'closed');
 
     const result = await reportsService.moveManyOnBoard([first.id, third.id], {
-      status: 'in_progress',
+      status: 'closed',
       previousId: upper.id,
       nextId: lower.id,
     });
 
     expect(result.success && result.value.map((report) => report.status)).toEqual([
-      'in_progress',
-      'in_progress',
+      'closed',
+      'closed',
     ]);
-    expect(await column('in_progress')).toEqual(['Upper', 'First', 'Third', 'Lower']);
+    expect(await column('closed')).toEqual(['Upper', 'First', 'Third', 'Lower']);
     expect(await column('open')).toEqual(['Stays open']);
     expect(await column('resolved')).toEqual([]);
     const history = await reportHistoryRepo.findByReportId(third.id);
     expect(history.map((entry) => [entry.oldValue, entry.newValue])).toEqual([
-      ['resolved', 'in_progress'],
+      ['resolved', 'closed'],
     ]);
   });
 

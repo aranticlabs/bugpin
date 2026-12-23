@@ -282,7 +282,7 @@ describe('reports board moves', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Actions for Form validation issue' })
     );
-    await user.click(await screen.findByRole('menuitem', { name: 'Closed' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Closed/ }));
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
 
     const [, options] = vi.mocked(toast.success).mock.calls[0];
@@ -327,13 +327,13 @@ describe('reports board selection', () => {
 
     expect(await screen.findByText('2 reports selected')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Set Status' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Closed' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Resolved' }));
 
     await waitFor(() =>
       expect(api.moves).toEqual([
         {
           id: 'bulk-update',
-          body: { ids: ['report-1', 'report-2'], updates: { status: 'closed' } },
+          body: { ids: ['report-1', 'report-2'], updates: { status: 'resolved' } },
         },
       ])
     );
@@ -688,7 +688,7 @@ describe('reports board with a custom workflow', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Actions for Form validation issue' })
     );
-    await user.click(await screen.findByRole('menuitem', { name: 'Review' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move to Review' }));
 
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
@@ -709,8 +709,8 @@ describe('reports board with a custom workflow', () => {
     renderWithProviders(<Reports />, { initialEntries: ['/reports?projectId=project-1'] });
 
     await user.click(await screen.findByRole('button', { name: 'Actions for Page layout broken' }));
-    expect(screen.queryByRole('menuitem', { name: 'In Progress' })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole('menuitem', { name: 'Triage' }));
+    expect(screen.queryByRole('menuitem', { name: 'Move to In Progress' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('menuitem', { name: 'Move to Triage' }));
 
     await waitFor(() =>
       expect(api.moves).toEqual([{ id: 'report-2', body: { status: 'triage' } }])
@@ -718,6 +718,63 @@ describe('reports board with a custom workflow', () => {
     expect(toast.success).toHaveBeenCalledWith(
       'Moved "Page layout broken" to Triage',
       expect.anything()
+    );
+  });
+
+  it('puts a dropped card back and asks for a reason when the step needs one', async () => {
+    const user = userEvent.setup();
+    const api = boardServer();
+    server.use(
+      http.get('/api/v2/settings/workflow', () =>
+        HttpResponse.json({
+          success: true,
+          workflow: {
+            ...DEFAULT_WORKFLOW_SETTINGS,
+            transitions: [
+              { id: 'reject', from: 'open', to: 'closed', label: 'Reject', requiresReason: true },
+              { id: 'stop', from: 'in_progress', to: 'closed', label: 'Stop' },
+            ],
+          },
+        })
+      )
+    );
+    renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('button', { name: 'Actions for Button not working' });
+    await waitFor(() => expect(board.props?.onReorder).toBeDefined());
+
+    const placement = { status: 'closed', previousId: null, nextId: null };
+    const origin = { status: 'open', previousId: null, nextId: null };
+    await waitFor(() => {
+      let accepted: boolean | void = true;
+      act(() => {
+        accepted = board.props?.onReorder(report('report-1'), placement, origin);
+      });
+      expect(accepted).toBe(false);
+      expect(screen.getByRole('dialog', { name: 'Reject' })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.moves).toEqual([]);
+
+    act(() => {
+      board.props?.onReorderGroup?.([report('report-1'), report('report-2')], placement);
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Move to Closed' });
+    expect(within(dialog).getByText(/1 of the 2 reports need/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Reason'), 'Duplicate');
+    await user.click(within(dialog).getByRole('button', { name: 'Move to Closed' }));
+    await waitFor(() =>
+      expect(api.moves).toEqual([
+        {
+          id: 'report-1,report-2',
+          body: {
+            ids: ['report-1', 'report-2'],
+            status: 'closed',
+            previousId: null,
+            nextId: null,
+            reason: 'Duplicate',
+          },
+        },
+      ])
     );
   });
 

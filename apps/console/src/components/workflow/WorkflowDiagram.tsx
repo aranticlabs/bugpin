@@ -49,6 +49,7 @@ import {
   setInitialStatus,
   setTransitionSides,
   sidesFromHandles,
+  setTransitionRequiresReason,
   toggleStatusArchived,
   updateTransitionLabel,
   type WorkflowFlowEdge,
@@ -484,6 +485,11 @@ function WorkflowDiagramInner({
           onDeleteTransition={deleteTransition}
           onLabelChange={(transitionId, label) =>
             onChange((current) => updateTransitionLabel(current, transitionId, label))
+          }
+          onRequiresReasonChange={(transitionId, requiresReason) =>
+            onChange((current) =>
+              setTransitionRequiresReason(current, transitionId, requiresReason)
+            )
           }
           onSetInitial={(statusId) => onChange((current) => setInitialStatus(current, statusId))}
           onEditStatus={() => {

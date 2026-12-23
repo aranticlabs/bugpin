@@ -59,9 +59,13 @@ export interface WorkflowTransition extends Partial<WorkflowEdgeSides> {
   from: string;
   /** Target status ID */
   to: string;
-  /** Optional display label shown on the diagram edge */
+  /** Name of the step, shown in the diagram and wherever a report's status is changed */
   label?: string;
+  /** A report only takes this transition with a written reason */
+  requiresReason?: boolean;
 }
+
+export const TRANSITION_REASON_MAX_LENGTH = 1000;
 
 /** Sides chosen for the edge from the start node; applies only while `statusId` is the initial status */
 export interface WorkflowStartEdge extends WorkflowEdgeSides {
@@ -121,14 +125,35 @@ export const DEFAULT_WORKFLOW_STATUSES: WorkflowStatus[] = [
   { id: 'closed', label: 'Closed', category: 'closed', color: 'slate', icon: 'circle-slash' },
 ];
 
-const DEFAULT_WORKFLOW_TRANSITIONS: WorkflowTransition[] = DEFAULT_WORKFLOW_STATUSES.map(
-  (status) => ({
-    id: `any_to_${status.id}`,
-    from: ANY_TRANSITION_SOURCE,
-    to: status.id,
-    label: 'From any',
-  })
-);
+function defaultTransition(
+  label: string,
+  from: string,
+  sourceSide: WorkflowSide,
+  to: string,
+  targetSide: WorkflowSide
+): WorkflowTransition {
+  return { id: `${from}_to_${to}`, from, to, label, sourceSide, targetSide };
+}
+
+// The sides keep the lines apart in DEFAULT_STATUS_POSITIONS.
+const DEFAULT_WORKFLOW_TRANSITIONS: WorkflowTransition[] = [
+  defaultTransition('Start work', 'open', 'right', 'in_progress', 'left'),
+  defaultTransition('Stop work', 'in_progress', 'top', 'open', 'top'),
+  defaultTransition('Resolve', 'in_progress', 'right', 'resolved', 'left'),
+  defaultTransition('Resolve', 'open', 'bottom', 'resolved', 'bottom'),
+  defaultTransition('Close', 'open', 'bottom', 'closed', 'left'),
+  defaultTransition('Close', 'resolved', 'right', 'closed', 'right'),
+  defaultTransition('Reopen', 'resolved', 'top', 'open', 'top'),
+  defaultTransition('Reopen', 'closed', 'bottom', 'open', 'left'),
+];
+
+/** Diagram coordinates of the default statuses, staggered so that their arrows do not overlap */
+const DEFAULT_STATUS_POSITIONS: Record<string, WorkflowPosition> = {
+  open: { x: 260, y: 110 },
+  in_progress: { x: 570, y: 110 },
+  resolved: { x: 880, y: 70 },
+  closed: { x: 880, y: 280 },
+};
 
 export const DEFAULT_WORKFLOW_SETTINGS: WorkflowSettings = {
   statuses: DEFAULT_WORKFLOW_STATUSES,
@@ -253,6 +278,7 @@ export function normalizeWorkflowSettings(raw: unknown): WorkflowSettings {
           ...(typeof item.label === 'string' && item.label.trim()
             ? { label: item.label.trim() }
             : {}),
+          ...(item.requiresReason === true ? { requiresReason: true } : {}),
           ...normalizeEdgeSides(item),
         }))
     : statuses.map((status) => ({
@@ -361,7 +387,45 @@ export function canTransitionStatus(
   );
 }
 
-export function getAllowedNextStatusIds(workflow: WorkflowSettings, fromStatus: string): string[] {
+/** The transition a move uses: an exact one wins over one from any status */
+export function findTransition(
+  workflow: WorkflowSettings,
+  fromStatus: string,
+  toStatus: string
+): WorkflowTransition | undefined {
+  if (fromStatus === toStatus) return undefined;
+  const candidates = workflow.transitions.filter((t) => t.to === toStatus);
+  return (
+    candidates.find((t) => t.from === fromStatus) ??
+    candidates.find((t) => t.from === ANY_TRANSITION_SOURCE)
+  );
+}
+
+const GENERATED_TRANSITION_LABELS = ['any', 'from any'];
+
+/** The name a transition was given, or undefined when it has none or only a generated one */
+export function getTransitionName(transition: WorkflowTransition): string | undefined {
+  const label = transition.label?.trim();
+  return label && !GENERATED_TRANSITION_LABELS.includes(label.toLowerCase()) ? label : undefined;
+}
+
+export interface NextStep {
+  transition: WorkflowTransition;
+  status: WorkflowStatus;
+  /** The transition's own name; without one the step reads "Move to {status}" */
+  name?: string;
+}
+
+/** The steps a report can take from a status, in the order of the workflow's transitions */
+export function getNextSteps(workflow: WorkflowSettings, fromStatus: string): NextStep[] {
+  return workflow.transitions.flatMap((transition) => {
+    if (findTransition(workflow, fromStatus, transition.to) !== transition) return [];
+    const status = workflow.statuses.find((s) => s.id === transition.to && !s.archived);
+    return status ? [{ transition, status, name: getTransitionName(transition) }] : [];
+  });
+}
+
+function getAllowedNextStatusIds(workflow: WorkflowSettings, fromStatus: string): string[] {
   return getVisibleStatuses(workflow)
     .map((s) => s.id)
     .filter((id) => id !== fromStatus && canTransitionStatus(workflow, fromStatus, id));
@@ -453,7 +517,10 @@ export function analyzeWorkflowHealth(workflow: WorkflowSettings): WorkflowHealt
   return { unreachableStatusIds, deadEndStatusIds };
 }
 
-/** Computes a neat default layout for New report and all statuses (horizontal on desktop, vertical on narrow screens) */
+/**
+ * Computes a neat default layout for New report and all statuses (horizontal on desktop, vertical
+ * on narrow screens). The default statuses have fixed places while the workflow has all of them.
+ */
 export function computeDefaultWorkflowLayout(
   statuses: readonly WorkflowStatus[],
   options: { vertical?: boolean } = {}
@@ -479,11 +546,20 @@ export function computeDefaultWorkflowLayout(
   // The horizontal step leaves room for a transition label between two statuses, and the
   // start node is offset vertically so its center lines up with the taller status nodes.
   const startPosition: WorkflowPosition = { x: -20, y: 116 };
-  visible.forEach((status, index) => {
-    statusPositions[status.id] = { x: 260 + index * 310, y: 110 };
+  const defaultIds = Object.keys(DEFAULT_STATUS_POSITIONS);
+  const hasDefaults = defaultIds.every((id) => statuses.some((s) => s.id === id));
+  if (hasDefaults) {
+    for (const id of defaultIds) statusPositions[id] = { ...DEFAULT_STATUS_POSITIONS[id]! };
+  }
+  const isPlaced = (status: WorkflowStatus) => status.id in statusPositions;
+  const firstX = hasDefaults ? 1190 : 260;
+  const row = visible.filter((status) => !isPlaced(status));
+  const archivedRow = archived.filter((status) => !isPlaced(status));
+  row.forEach((status, index) => {
+    statusPositions[status.id] = { x: firstX + index * 310, y: 110 };
   });
-  archived.forEach((status, index) => {
-    statusPositions[status.id] = { x: 260 + index * 310, y: 230 };
+  archivedRow.forEach((status, index) => {
+    statusPositions[status.id] = { x: firstX + index * 310, y: 230 };
   });
 
   return { startPosition, statusPositions };

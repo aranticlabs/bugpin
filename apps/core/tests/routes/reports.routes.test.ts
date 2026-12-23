@@ -615,6 +615,54 @@ describe('reports routes', () => {
     expect(res.status).toBe(200);
   });
 
+  it('passes a reason on and rejects one without a status', async () => {
+    const received: unknown[] = [];
+    const update = reportsService.update;
+    const bulkUpdate = reportsService.bulkUpdate;
+    const moveManyOnBoard = reportsService.moveManyOnBoard;
+    reportsService.update = async (_id, input) => {
+      received.push(input);
+      return Result.fail('Stop here', 'INVALID_STATUS');
+    };
+    reportsService.bulkUpdate = async (_ids, input) => {
+      received.push(input);
+      return Result.fail('Stop here', 'INVALID_STATUS');
+    };
+    reportsService.moveManyOnBoard = async (_ids, target) => {
+      received.push({ status: target.status, reason: target.reason });
+      return Result.fail('Stop here', 'INVALID_STATUS');
+    };
+    const send = async (path: string, method: string, body: unknown) => {
+      const response = await createApp().request(`http://localhost/reports/${path}`, {
+        method,
+        headers: {
+          cookie: 'session=sess_1',
+          origin: 'http://localhost',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+    };
+    try {
+      const change = { status: 'closed', reason: ' Duplicate ' };
+      await send('rpt_1', 'PATCH', change);
+      await send('bulk-update', 'POST', { ids: ['rpt_1'], updates: change });
+      await send('bulk-board-position', 'POST', { ids: ['rpt_1'], ...change });
+      const expected = { status: 'closed', reason: 'Duplicate' };
+      expect(received).toEqual([expected, expected, expected]);
+
+      await send('rpt_1', 'PATCH', { reason: 'No status' });
+      await send('bulk-update', 'POST', { ids: ['rpt_1'], updates: { reason: 'No status' } });
+      await send('rpt_1', 'PATCH', { status: 'closed', reason: 'x'.repeat(1001) });
+      expect(received).toHaveLength(3);
+    } finally {
+      reportsService.update = update;
+      reportsService.bulkUpdate = bulkUpdate;
+      reportsService.moveManyOnBoard = moveManyOnBoard;
+    }
+  });
+
   it('returns report stats', async () => {
     const app = createApp();
     const res = await app.request('http://localhost/reports/stats/overview', {

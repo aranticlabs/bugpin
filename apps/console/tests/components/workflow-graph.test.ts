@@ -18,6 +18,7 @@ import {
   reconnectTransition,
   setGlobalTransition,
   setInitialStatus,
+  setTransitionRequiresReason,
   setTransitionSides,
   sidesFromHandles,
   toggleStatusArchived,
@@ -286,7 +287,7 @@ describe('findFreePosition', () => {
 
 describe('transition edits', () => {
   it('excludes self, archived statuses, and existing pairs from targets', () => {
-    const workflow = workflowWith();
+    const workflow = workflowWith({ transitions: [] });
     workflow.statuses[3] = { ...workflow.statuses[3]!, archived: true };
     workflow.transitions.push({ id: 'open_to_resolved', from: 'open', to: 'resolved' });
     expect(getTransitionTargetOptions(workflow, 'open').map((s) => s.id)).toEqual(['in_progress']);
@@ -297,6 +298,18 @@ describe('transition edits', () => {
       from: 'open',
       to: 'in_progress',
     });
+  });
+
+  it('keeps the reason setting when a transition is moved, and drops it when turned off', () => {
+    const workflow = setTransitionRequiresReason(workflowWith(), 'open_to_closed', true);
+    const moved = reconnectTransition(workflow, 'open_to_closed', 'in_progress', 'closed', {
+      sourceSide: 'bottom',
+      targetSide: 'top',
+    });
+    const transition = moved?.workflow.transitions.find((t) => t.id === moved.transitionId);
+    expect(transition).toMatchObject({ from: 'in_progress', label: 'Close', requiresReason: true });
+    const off = setTransitionRequiresReason(workflow, 'open_to_closed', false);
+    expect(normalizeWorkflowSettings(off)).toEqual(cloneDefaultWorkflowSettings());
   });
 
   it('creates global transitions without a label', () => {

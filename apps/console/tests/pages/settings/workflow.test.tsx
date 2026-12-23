@@ -133,10 +133,10 @@ describe('Workflow settings page', () => {
 
     await user.click(screen.getByRole('button', { name: /add transition/i }));
     await user.click(screen.getByLabelText('From Status'));
-    await user.click(await screen.findByRole('option', { name: 'Open' }));
+    await user.click(await screen.findByRole('option', { name: 'Resolved' }));
     await user.click(screen.getByLabelText('To Status'));
     await user.click(await screen.findByRole('option', { name: 'In Progress' }));
-    await user.type(screen.getByLabelText('Label (optional)'), 'Start Work');
+    await user.type(screen.getByLabelText('Label (optional)'), 'Send back');
 
     const dialogButtons = screen.getAllByRole('button', { name: /add transition/i });
     await user.click(dialogButtons[dialogButtons.length - 1]!);
@@ -151,7 +151,7 @@ describe('Workflow settings page', () => {
     };
     expect(
       sent.workflow?.transitions?.some(
-        (t) => t.from === 'open' && t.to === 'in_progress' && t.label === 'Start Work'
+        (t) => t.from === 'resolved' && t.to === 'in_progress' && t.label === 'Send back'
       )
     ).toBe(true);
   });
@@ -254,7 +254,7 @@ describe('Workflow flow diagram', () => {
       icon: 'pause',
       archived: true,
     });
-    workflow.transitions.push({ id: 'open_to_in_progress', from: 'open', to: 'in_progress' });
+    workflow.transitions = [{ id: 'open_to_in_progress', from: 'open', to: 'in_progress' }];
     mockSettingsServer({ workflow });
     mockWorkflowServer(workflow);
     renderWithProviders(<Workflow />);
@@ -285,29 +285,35 @@ describe('Workflow flow diagram', () => {
     mockWorkflowServer();
     const { container } = renderWithProviders(<Workflow />);
 
-    fireEvent.click(await findDiagramNode(container, 'open'));
+    fireEvent.click(await findDiagramNode(container, 'in_progress'));
     const inspector = await screen.findByRole('region', { name: 'Status inspector' });
 
     await user.click(within(inspector).getByLabelText('Connect from here'));
-    await user.click(await screen.findByRole('option', { name: 'Resolved' }));
+    await user.click(await screen.findByRole('option', { name: 'Closed' }));
     await user.click(within(inspector).getByRole('button', { name: 'Connect' }));
 
     const transitionInspector = await screen.findByRole('region', {
       name: 'Transition inspector',
     });
-    expect(within(transitionInspector).getByText('Open → Resolved')).toBeInTheDocument();
+    expect(within(transitionInspector).getByText('In Progress → Closed')).toBeInTheDocument();
     expect(within(transitionInspector).getByLabelText('Transition Label')).toHaveValue('');
+    await user.click(within(transitionInspector).getByRole('switch', { name: 'Ask for a reason' }));
 
     await user.click(screen.getByRole('button', { name: /save changes/i }));
     await waitFor(() => {
       expect(api.puts.length).toBe(1);
     });
     const sent = api.puts[0] as {
-      workflow?: { transitions?: { from: string; to: string; label?: string }[] };
+      workflow?: {
+        transitions?: { from: string; to: string; label?: string; requiresReason?: boolean }[];
+      };
     };
-    const added = sent.workflow?.transitions?.find((t) => t.from === 'open' && t.to === 'resolved');
+    const added = sent.workflow?.transitions?.find(
+      (t) => t.from === 'in_progress' && t.to === 'closed'
+    );
     expect(added).toBeDefined();
     expect(added?.label).toBeUndefined();
+    expect(added?.requiresReason).toBe(true);
   });
 });
 

@@ -371,6 +371,7 @@ reports.patch(
       status?: ReportStatus;
       priority?: ReportPriority;
       assignedTo?: string | null;
+      reason?: string;
     };
 
     const result = await reportsService.update(id, body, user.id);
@@ -400,12 +401,13 @@ function boardMoveFor(
   body: z.infer<typeof schemas.moveReportOnBoard>,
   userId: string
 ): ReportBoardMove {
-  const { status, previousId, nextId, adoptSort } = body;
+  const { status, previousId, nextId, reason, adoptSort } = body;
   const scope = adoptSort?.scope;
   return {
     status,
     previousId,
     nextId,
+    reason,
     adoptSort: adoptSort && {
       ...adoptSort,
       scope: scope && {
@@ -498,7 +500,9 @@ reports.post(
   validate({ body: schemas.bulkUpdateReports }),
   async (c) => {
     const user = c.get('user');
-    const { ids, updates } = await c.req.json();
+    const { ids, updates } = c.get('validatedBody' as never) as z.infer<
+      typeof schemas.bulkUpdateReports
+    >;
 
     const result = await reportsService.bulkUpdate(ids, updates, user.id);
 

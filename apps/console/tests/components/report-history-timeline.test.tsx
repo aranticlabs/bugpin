@@ -43,6 +43,26 @@ describe('ReportHistoryTimeline', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it('shows the workflow step and the reason of a status change', () => {
+    const change = entry({
+      action: 'status_changed',
+      oldValue: 'resolved',
+      newValue: 'open',
+      details: { transitionId: 'resolved_to_open', label: 'Reopen', reason: 'Still broken' },
+    });
+    const unnamed = entry({
+      id: 'unnamed',
+      action: 'status_changed',
+      oldValue: 'open',
+      newValue: 'closed',
+      details: { transitionId: 'open_to_closed' },
+    });
+    render(<ReportHistoryTimeline entries={[change, unnamed]} isLoading={false} />);
+    expect(screen.getByText('Anna Staff used "Reopen": Resolved → Open')).toBeInTheDocument();
+    expect(screen.getByText('Reason: Still broken')).toBeInTheDocument();
+    expect(screen.getByText('Anna Staff changed status from Open to Closed')).toBeInTheDocument();
+  });
+
   it("names statuses the way the report's own project workflow does", () => {
     const custom = cloneDefaultWorkflowSettings();
     custom.statuses = custom.statuses.map((status) =>

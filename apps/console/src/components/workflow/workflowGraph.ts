@@ -272,6 +272,19 @@ export function updateTransitionLabel(
   };
 }
 
+export function setTransitionRequiresReason(
+  current: WorkflowSettings,
+  transitionId: string,
+  requiresReason: boolean
+): WorkflowSettings {
+  return {
+    ...current,
+    transitions: current.transitions.map((t) =>
+      t.id === transitionId ? { ...t, requiresReason: requiresReason || undefined } : t
+    ),
+  };
+}
+
 export function setTransitionSides(
   current: WorkflowSettings,
   transitionId: string,
@@ -285,7 +298,7 @@ export function setTransitionSides(
 
 /**
  * Moves an existing transition to the statuses and sides its ends were dragged to. The
- * label is kept; the ID follows the new pair of statuses. Returns null when the move is
+ * label and the reason setting are kept; the ID follows the new pair of statuses. Returns null when the move is
  * not allowed, such as onto an archived status or onto a pair that is already connected.
  */
 export function reconnectTransition(
@@ -301,14 +314,15 @@ export function reconnectTransition(
     return { workflow: setTransitionSides(current, transitionId, sides), transitionId };
   }
   const others = current.transitions.filter((t) => t.id !== transitionId);
-  const moved = buildTransition(
+  const built = buildTransition(
     { ...current, transitions: others },
     from,
     to,
     existing.label,
     sides
   );
-  if (!moved) return null;
+  if (!built) return null;
+  const moved = existing.requiresReason ? { ...built, requiresReason: true } : built;
   return {
     workflow: {
       ...current,
