@@ -22,11 +22,13 @@ import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 
 interface StatusChangeReport {
+  title?: string;
   projectId: string;
   status: string;
 }
 
 interface ReasonRequest {
+  id: number;
   title: string;
   description: string;
   /** Sends the change with the reason that was entered */
@@ -38,6 +40,54 @@ function stepName(workflow: WorkflowSettings, from: string, to: string): string 
   return (
     (transition && getTransitionName(transition)) ??
     `Move to ${getStatusLabelFromWorkflow(workflow, to)}`
+  );
+}
+
+function ReasonForm({
+  request,
+  onSubmit,
+  onCancel,
+}: {
+  request: ReasonRequest;
+  onSubmit: (reason: string) => void;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState('');
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    // The dialog is rendered inside the page, whose own forms must not react to this one.
+    event.stopPropagation();
+    const text = reason.trim();
+    if (text) onSubmit(text);
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <DialogHeader>
+        <DialogTitle>{request.title}</DialogTitle>
+        <DialogDescription>{request.description}</DialogDescription>
+      </DialogHeader>
+      <div className="space-y-2">
+        <Label htmlFor="transition-reason">Reason</Label>
+        <Textarea
+          id="transition-reason"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          maxLength={TRANSITION_REASON_MAX_LENGTH}
+          rows={4}
+          autoFocus
+        />
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!reason.trim()}>
+          {request.title}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 
@@ -64,8 +114,11 @@ export function useStatusChange(): {
 } {
   const queryClient = useQueryClient();
   const { workflowForProject } = useWorkflow();
-  const [request, setRequest] = useState<ReasonRequest | null>(null);
-  const [reason, setReason] = useState('');
+  // A server can ask for a reason while another dialog is open, so requests wait their turn.
+  const [requests, setRequests] = useState<readonly ReasonRequest[]>([]);
+  const nextId = useRef(0);
+  const request = requests[0] ?? null;
+  const closeRequest = () => setRequests((current) => current.slice(1));
   // Keeps the text on screen while the dialog fades out.
   const lastRequest = useRef<ReasonRequest | null>(null);
   if (request) lastRequest.current = request;
@@ -81,7 +134,8 @@ export function useStatusChange(): {
     reports: readonly StatusChangeReport[],
     asking: number,
     status: string,
-    submit: (reason: string) => void
+    submit: (reason: string) => void,
+    retriedTitle?: string
   ) => {
     const names = new Set(
       reports
@@ -90,8 +144,9 @@ export function useStatusChange(): {
     );
     const [first] = names;
     const target = reports[0] && workflowForProject(reports[0].projectId);
-    setReason('');
-    setRequest({
+    const id = nextId.current++;
+    const added: ReasonRequest = {
+      id,
       title:
         names.size === 1 && first
           ? first
@@ -99,19 +154,12 @@ export function useStatusChange(): {
       description:
         reports.length > 1 && asking > 0 && asking < reports.length
           ? `${asking} of the ${reports.length} reports ${asking === 1 ? 'needs' : 'need'} a reason. Only your team can see it.`
-          : 'Give a reason for this step. Only your team can see it.',
+          : retriedTitle
+            ? `"${retriedTitle}" needs a reason for this step. Only your team can see it.`
+            : 'Give a reason for this step. Only your team can see it.',
       submit,
-    });
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    // The dialog is rendered inside the page, whose own forms must not react to this one.
-    event.stopPropagation();
-    const text = reason.trim();
-    if (!text || !request) return;
-    setRequest(null);
-    request.submit(text);
+    };
+    setRequests((current) => [...current, added]);
   };
 
   return {
@@ -124,37 +172,24 @@ export function useStatusChange(): {
     retryWithReason: (error, reports, status, send) => {
       if (apiErrorCode(error) !== 'TRANSITION_REASON_REQUIRED') return false;
       void queryClient.invalidateQueries({ queryKey: workflowKeys.all });
-      ask(reports, 0, status, send);
+      ask(reports, 0, status, send, reports.length === 1 ? reports[0].title : undefined);
       return true;
     },
     reasonDialog: (
-      <Dialog open={request !== null} onOpenChange={(open) => !open && setRequest(null)}>
+      <Dialog open={request !== null} onOpenChange={(open) => !open && closeRequest()}>
         <DialogContent className="max-w-md">
-          <form onSubmit={submit} className="space-y-4">
-            <DialogHeader>
-              <DialogTitle>{shown?.title}</DialogTitle>
-              <DialogDescription>{shown?.description}</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-2">
-              <Label htmlFor="transition-reason">Reason</Label>
-              <Textarea
-                id="transition-reason"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                maxLength={TRANSITION_REASON_MAX_LENGTH}
-                rows={4}
-                autoFocus
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setRequest(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={!reason.trim()}>
-                {shown?.title}
-              </Button>
-            </DialogFooter>
-          </form>
+          {shown && (
+            <ReasonForm
+              key={shown.id}
+              request={shown}
+              onCancel={closeRequest}
+              onSubmit={(reason) => {
+                if (!request) return;
+                closeRequest();
+                request.submit(reason);
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
     ),

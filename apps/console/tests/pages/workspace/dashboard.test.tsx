@@ -7,6 +7,7 @@ import { Dashboard } from '../../../src/pages/workspace/Dashboard';
 import { server } from '../../mocks/server';
 import { mockDashboardOverview, mockDashboardPersonal, mockUsers } from '../../mocks/handlers';
 import { cloneDefaultPrioritySettings } from '@shared/priorities';
+import { DEFAULT_WORKFLOW_SETTINGS, type WorkflowSettings } from '@shared/workflow';
 import type { DashboardActivityItem, DashboardPersonal, UserPreferences } from '@shared/types';
 
 const withGamification: DashboardPersonal = {
@@ -444,6 +445,76 @@ describe('Dashboard Page', () => {
     expect(within(fast).getByRole('button', { name: /Resolve/ })).toHaveTextContent('+60 XP');
     const again = screen.getByText('Seen before').closest('.flex-col') as HTMLElement;
     expect(within(again).getByRole('button', { name: /Resolve/ })).not.toHaveTextContent('XP');
+  });
+
+  function assignedServer(transitions: WorkflowSettings['transitions'], status: string) {
+    const changes: unknown[] = [];
+    server.use(
+      http.get('/api/v2/settings/workflow', () =>
+        HttpResponse.json({
+          success: true,
+          workflow: { ...DEFAULT_WORKFLOW_SETTINGS, transitions },
+        })
+      ),
+      http.get('/api/v2/reports', () =>
+        HttpResponse.json({
+          success: true,
+          data: [
+            {
+              id: 'rpt_1',
+              projectId: 'project-1',
+              title: 'Broken cart',
+              status,
+              priority: 'high',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          total: 1,
+        })
+      ),
+      http.patch('/api/v2/reports/rpt_1', async ({ request }) => {
+        changes.push(await request.json());
+        return HttpResponse.json({ success: true });
+      })
+    );
+    return changes;
+  }
+
+  it('offers the workflow steps when an assigned report cannot be resolved yet', async () => {
+    const user = userEvent.setup();
+    const changes = assignedServer(DEFAULT_WORKFLOW_SETTINGS.transitions, 'open');
+    renderWithProviders(<Dashboard />);
+    await user.click(await screen.findByRole('tab', { name: /Assigned to you/ }));
+
+    await user.click(await screen.findByRole('button', { name: 'Status: Open' }));
+    expect(screen.queryByRole('button', { name: /Resolve/ })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('menuitem', { name: /Start work/ }));
+    await waitFor(() => expect(changes).toEqual([{ status: 'in_progress' }]));
+  });
+
+  it('asks for a reason before resolving an assigned report when the step needs one', async () => {
+    const user = userEvent.setup();
+    const changes = assignedServer(
+      [
+        {
+          id: 'resolve',
+          from: 'in_progress',
+          to: 'resolved',
+          label: 'Resolve',
+          requiresReason: true,
+        },
+      ],
+      'in_progress'
+    );
+    renderWithProviders(<Dashboard />);
+    await user.click(await screen.findByRole('tab', { name: /Assigned to you/ }));
+
+    await user.click(await screen.findByRole('button', { name: 'Resolve' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Resolve' });
+    expect(changes).toEqual([]);
+    await user.type(within(dialog).getByLabelText('Reason'), 'Fixed in 2.0');
+    await user.click(within(dialog).getByRole('button', { name: 'Resolve' }));
+    await waitFor(() => expect(changes).toEqual([{ status: 'resolved', reason: 'Fixed in 2.0' }]));
   });
 
   it('offers a retry when the assigned reports fail to load', async () => {

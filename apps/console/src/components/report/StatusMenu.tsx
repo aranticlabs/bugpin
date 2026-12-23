@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { getNextSteps, type WorkflowSettings } from '@shared/workflow';
+import { cn } from '../../lib/utils';
 import { Button } from '../ui/button';
 import {
   DropdownMenu,
@@ -18,6 +19,7 @@ interface StatusMenuProps {
   workflow: WorkflowSettings;
   projectId?: string | null;
   disabled?: boolean;
+  className?: string;
   onSelect: (statusId: string) => void;
 }
 
@@ -28,6 +30,7 @@ export function StatusMenu({
   workflow,
   projectId,
   disabled,
+  className,
   onSelect,
 }: StatusMenuProps) {
   const steps = getNextSteps(workflow, savedStatus);
@@ -38,7 +41,7 @@ export function StatusMenu({
         <Button
           type="button"
           variant="outline"
-          className="w-full justify-between px-3 font-normal"
+          className={cn('w-full justify-between px-3 font-normal', className)}
           disabled={disabled}
           aria-label={`Status: ${label}`}
         >

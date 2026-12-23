@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '../api/client';
+import { apiErrorMessage } from '../lib/apiError';
 import { browserTimeZone } from '../lib/dashboard';
 import { ASSIGNED_TO_ME_FILTER } from '@shared/types';
 import type {
@@ -149,10 +150,19 @@ export function useDashboardReports({
 interface ReportChange {
   id: string;
   status?: ReportStatus;
+  reason?: string;
   assignedTo?: string;
 }
 
-export function useUpdateDashboardReport() {
+function changeMessage(change: ReportChange): string {
+  if (change.status === undefined) return 'Report assigned';
+  return change.status === 'resolved' ? 'Report resolved' : 'Report status updated';
+}
+
+/** `handleError` returns true when it dealt with the error, so no message is shown */
+export function useUpdateDashboardReport(
+  handleError?: (error: unknown, change: ReportChange) => boolean
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...changes }: ReportChange) => {
@@ -162,10 +172,11 @@ export function useUpdateDashboardReport() {
       queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.invalidateQueries({ queryKey: ['report', change.id] });
-      toast.success(change.status === 'resolved' ? 'Report resolved' : 'Report assigned');
+      toast.success(changeMessage(change));
     },
-    onError: (error: Error & { response?: { data?: { message?: string } } }) => {
-      toast.error(error.response?.data?.message || 'Failed to update the report');
+    onError: (error, change) => {
+      if (handleError?.(error, change)) return;
+      toast.error(apiErrorMessage(error, 'Failed to update the report'));
     },
   });
 }
