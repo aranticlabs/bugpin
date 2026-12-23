@@ -3,7 +3,6 @@ import {
   analyzeWorkflowHealth,
   canTransitionStatus,
   cloneDefaultWorkflowSettings,
-  computeDefaultWorkflowLayout,
   findTransition,
   getNextSteps,
   normalizeWorkflowSettings,
@@ -12,17 +11,19 @@ import {
 describe('default workflow', () => {
   const workflow = cloneDefaultWorkflowSettings();
 
-  it('offers named steps from every status', () => {
+  it('offers the next step from every status and closing from anywhere', () => {
     const steps = Object.fromEntries(
       workflow.statuses.map((status) => [
         status.id,
-        getNextSteps(workflow, status.id).map((step) => `${step.name} → ${step.status.id}`),
+        getNextSteps(workflow, status.id).map(
+          (step) => `${step.name ?? 'Move'} → ${step.status.id}`
+        ),
       ])
     );
     expect(steps).toEqual({
-      open: ['Start work → in_progress', 'Resolve → resolved', 'Close → closed'],
-      in_progress: ['Stop work → open', 'Resolve → resolved'],
-      resolved: ['Close → closed', 'Reopen → open'],
+      open: ['Start work → in_progress', 'Move → closed'],
+      in_progress: ['Resolve → resolved', 'Move → closed'],
+      resolved: ['Close → closed'],
       closed: ['Reopen → open'],
     });
   });
@@ -32,21 +33,12 @@ describe('default workflow', () => {
       unreachableStatusIds: [],
       deadEndStatusIds: [],
     });
-    expect(canTransitionStatus(workflow, 'in_progress', 'closed')).toBe(false);
+    expect(canTransitionStatus(workflow, 'open', 'resolved')).toBe(false);
   });
 
   it('is what an installation without a saved workflow gets', () => {
     expect(normalizeWorkflowSettings(undefined)).toEqual(workflow);
     expect(normalizeWorkflowSettings(workflow)).toEqual(workflow);
-  });
-
-  it('keeps the default statuses in place when others are added', () => {
-    const before = computeDefaultWorkflowLayout(workflow.statuses).statusPositions;
-    const after = computeDefaultWorkflowLayout([
-      ...workflow.statuses,
-      { id: 'qa', label: 'QA', category: 'open', color: 'violet', icon: 'eye' },
-    ]).statusPositions;
-    expect(after).toEqual({ ...before, qa: { x: 1190, y: 110 } });
   });
 });
 

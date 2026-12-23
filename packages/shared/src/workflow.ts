@@ -125,35 +125,13 @@ export const DEFAULT_WORKFLOW_STATUSES: WorkflowStatus[] = [
   { id: 'closed', label: 'Closed', category: 'closed', color: 'slate', icon: 'circle-slash' },
 ];
 
-function defaultTransition(
-  label: string,
-  from: string,
-  sourceSide: WorkflowSide,
-  to: string,
-  targetSide: WorkflowSide
-): WorkflowTransition {
-  return { id: `${from}_to_${to}`, from, to, label, sourceSide, targetSide };
-}
-
-// The sides keep the lines apart in DEFAULT_STATUS_POSITIONS.
 const DEFAULT_WORKFLOW_TRANSITIONS: WorkflowTransition[] = [
-  defaultTransition('Start work', 'open', 'right', 'in_progress', 'left'),
-  defaultTransition('Stop work', 'in_progress', 'top', 'open', 'top'),
-  defaultTransition('Resolve', 'in_progress', 'right', 'resolved', 'left'),
-  defaultTransition('Resolve', 'open', 'bottom', 'resolved', 'bottom'),
-  defaultTransition('Close', 'open', 'bottom', 'closed', 'left'),
-  defaultTransition('Close', 'resolved', 'right', 'closed', 'right'),
-  defaultTransition('Reopen', 'resolved', 'top', 'open', 'top'),
-  defaultTransition('Reopen', 'closed', 'bottom', 'open', 'left'),
+  { id: 'open_to_in_progress', from: 'open', to: 'in_progress', label: 'Start work' },
+  { id: 'in_progress_to_resolved', from: 'in_progress', to: 'resolved', label: 'Resolve' },
+  { id: 'resolved_to_closed', from: 'resolved', to: 'closed', label: 'Close' },
+  { id: 'closed_to_open', from: 'closed', to: 'open', label: 'Reopen' },
+  { id: 'any_to_closed', from: ANY_TRANSITION_SOURCE, to: 'closed' },
 ];
-
-/** Diagram coordinates of the default statuses, staggered so that their arrows do not overlap */
-const DEFAULT_STATUS_POSITIONS: Record<string, WorkflowPosition> = {
-  open: { x: 260, y: 110 },
-  in_progress: { x: 570, y: 110 },
-  resolved: { x: 880, y: 70 },
-  closed: { x: 880, y: 280 },
-};
 
 export const DEFAULT_WORKFLOW_SETTINGS: WorkflowSettings = {
   statuses: DEFAULT_WORKFLOW_STATUSES,
@@ -517,10 +495,7 @@ export function analyzeWorkflowHealth(workflow: WorkflowSettings): WorkflowHealt
   return { unreachableStatusIds, deadEndStatusIds };
 }
 
-/**
- * Computes a neat default layout for New report and all statuses (horizontal on desktop, vertical
- * on narrow screens). The default statuses have fixed places while the workflow has all of them.
- */
+/** Computes a neat default layout for New report and all statuses (horizontal on desktop, vertical on narrow screens) */
 export function computeDefaultWorkflowLayout(
   statuses: readonly WorkflowStatus[],
   options: { vertical?: boolean } = {}
@@ -546,20 +521,11 @@ export function computeDefaultWorkflowLayout(
   // The horizontal step leaves room for a transition label between two statuses, and the
   // start node is offset vertically so its center lines up with the taller status nodes.
   const startPosition: WorkflowPosition = { x: -20, y: 116 };
-  const defaultIds = Object.keys(DEFAULT_STATUS_POSITIONS);
-  const hasDefaults = defaultIds.every((id) => statuses.some((s) => s.id === id));
-  if (hasDefaults) {
-    for (const id of defaultIds) statusPositions[id] = { ...DEFAULT_STATUS_POSITIONS[id]! };
-  }
-  const isPlaced = (status: WorkflowStatus) => status.id in statusPositions;
-  const firstX = hasDefaults ? 1190 : 260;
-  const row = visible.filter((status) => !isPlaced(status));
-  const archivedRow = archived.filter((status) => !isPlaced(status));
-  row.forEach((status, index) => {
-    statusPositions[status.id] = { x: firstX + index * 310, y: 110 };
+  visible.forEach((status, index) => {
+    statusPositions[status.id] = { x: 260 + index * 310, y: 110 };
   });
-  archivedRow.forEach((status, index) => {
-    statusPositions[status.id] = { x: firstX + index * 310, y: 230 };
+  archived.forEach((status, index) => {
+    statusPositions[status.id] = { x: 260 + index * 310, y: 230 };
   });
 
   return { startPosition, statusPositions };

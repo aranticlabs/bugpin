@@ -301,14 +301,14 @@ describe('transition edits', () => {
   });
 
   it('keeps the reason setting when a transition is moved, and drops it when turned off', () => {
-    const workflow = setTransitionRequiresReason(workflowWith(), 'open_to_closed', true);
-    const moved = reconnectTransition(workflow, 'open_to_closed', 'in_progress', 'closed', {
+    const workflow = setTransitionRequiresReason(workflowWith(), 'resolved_to_closed', true);
+    const moved = reconnectTransition(workflow, 'resolved_to_closed', 'in_progress', 'closed', {
       sourceSide: 'bottom',
       targetSide: 'top',
     });
     const transition = moved?.workflow.transitions.find((t) => t.id === moved.transitionId);
     expect(transition).toMatchObject({ from: 'in_progress', label: 'Close', requiresReason: true });
-    const off = setTransitionRequiresReason(workflow, 'open_to_closed', false);
+    const off = setTransitionRequiresReason(workflow, 'resolved_to_closed', false);
     expect(normalizeWorkflowSettings(off)).toEqual(cloneDefaultWorkflowSettings());
   });
 

@@ -9,7 +9,7 @@ import {
   mockConversationMessages,
   mockStaffConversationPortal,
 } from '../../mocks/reporter-messages';
-import { mockReports, mockUsers } from '../../mocks/handlers';
+import { mockReports, mockUsers, mockWorkflow } from '../../mocks/handlers';
 import { ANY_TRANSITION_SOURCE, cloneDefaultWorkflowSettings } from '@shared/workflow';
 
 vi.mock('sonner', () => ({
@@ -413,7 +413,7 @@ describe('ReportDetail', () => {
   });
 
   it('asks for a reason before a step that needs one', async () => {
-    const workflow = cloneDefaultWorkflowSettings();
+    const workflow = structuredClone(mockWorkflow);
     workflow.transitions = workflow.transitions.map((transition) =>
       transition.id === 'open_to_closed' ? { ...transition, requiresReason: true } : transition
     );

@@ -12,10 +12,13 @@ import {
 } from '../src/database/database';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { positionBetween, reportsService } from '../src/services/reports.service';
 import { notificationsService } from '../src/services/notifications.service';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { openWorkflow } from './fixtures/open-workflow';
 import { getEEProjectLicenseService } from '../src/utils/ee';
 import { logger } from '../src/utils/logger';
 import { Result } from '../src/utils/result';
@@ -81,9 +84,12 @@ beforeAll(async () => {
   await initDatabase();
   await initSchema();
   await runMigrations();
+  await settingsRepo.updateAll({ workflow: openWorkflow });
+  settingsCacheService.invalidate();
 });
 
 afterAll(() => {
+  settingsCacheService.invalidate();
   closeDatabase();
   fs.rmSync(tempDir, { recursive: true, force: true });
   Object.assign(config, originalConfig);

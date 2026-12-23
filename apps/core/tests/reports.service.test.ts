@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
 import { widgetProfilesRepo } from '../src/database/repositories/widget-profiles.repo';
+import { openWorkflow } from './fixtures/open-workflow';
 import { testWidgetProfile } from './fixtures/widget-profile';
 import { reportsService } from '../src/services/reports.service';
 import * as videoRemuxService from '../src/services/video-remux.service';
@@ -248,7 +249,7 @@ beforeEach(() => {
   widgetProfilesRepo.findDefault = () => profile;
   profile.config.reports.capture.enableScreenRecording = true;
   profile.config.reports.capture.allowRecordingMicrophone = true;
-  settingsCacheService.getAll = async () => ({}) as AppSettings;
+  settingsCacheService.getAll = async () => ({ workflow: openWorkflow }) as AppSettings;
 });
 
 afterEach(() => {
