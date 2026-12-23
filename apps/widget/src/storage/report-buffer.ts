@@ -407,7 +407,7 @@ export function startAutoSync(): void {
  * Stop automatic sync
  */
 export function stopAutoSync(): void {
-  if (syncInterval) {
+  if (syncInterval !== null) {
     clearInterval(syncInterval);
     syncInterval = null;
   }

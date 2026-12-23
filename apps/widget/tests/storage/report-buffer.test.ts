@@ -349,7 +349,9 @@ describe('report buffer', () => {
 
   it('starts and stops auto sync', async () => {
     const { startAutoSync, stopAutoSync } = await import('../../src/storage/report-buffer');
-    // Importing api/submit starts auto sync, so another test file may have left an interval running.
+    // The interval of beforeEach has the ID 0, which must stop like any other. Importing api/submit
+    // starts auto sync too, so another test file may have left one running.
+    startAutoSync();
     stopAutoSync();
 
     let intervalStarted = false;
