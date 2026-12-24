@@ -70,38 +70,42 @@ function PrimaryArrowMarker({ id }: { id: string }) {
   );
 }
 
+interface EdgeHover {
+  hovered: boolean;
+  end: EdgeEnd | null;
+}
+
+const NOT_HOVERED: EdgeHover = { hovered: false, end: null };
+
+function edgeEndOf(target: EventTarget | null): EdgeEnd | null {
+  if (!(target instanceof Element)) return null;
+  if (target.classList.contains('react-flow__edgeupdater-source')) return 'source';
+  if (target.classList.contains('react-flow__edgeupdater-target')) return 'target';
+  return null;
+}
+
 /**
- * End of the edge whose grab area is under the pointer. The grab areas are rendered by
- * React Flow as siblings of the edge, which does not report which of the two is hovered.
+ * Whether the pointer is on the edge, and on which of its grab areas. React Flow renders the
+ * grab areas as siblings of the edge, so the listeners are on the element around all of them.
  */
-function useHoveredEnd(edgeRef: RefObject<SVGGElement | null>): EdgeEnd | null {
-  const [hovered, setHovered] = useState<EdgeEnd | null>(null);
+function useEdgeHover(edgeRef: RefObject<SVGGElement | null>): EdgeHover {
+  const [hover, setHover] = useState<EdgeHover>(NOT_HOVERED);
 
   useEffect(() => {
     const wrapper = edgeRef.current?.parentElement;
     if (!wrapper) return;
-    const endOf = (target: EventTarget | null): EdgeEnd | null => {
-      if (!(target instanceof Element)) return null;
-      if (target.classList.contains('react-flow__edgeupdater-source')) return 'source';
-      if (target.classList.contains('react-flow__edgeupdater-target')) return 'target';
-      return null;
-    };
-    const handleOver = (event: MouseEvent) => {
-      const end = endOf(event.target);
-      if (end) setHovered(end);
-    };
-    const handleOut = (event: MouseEvent) => {
-      if (endOf(event.target)) setHovered(null);
-    };
+    const handleOver = (event: MouseEvent) =>
+      setHover({ hovered: true, end: edgeEndOf(event.target) });
+    const handleLeave = () => setHover(NOT_HOVERED);
     wrapper.addEventListener('mouseover', handleOver);
-    wrapper.addEventListener('mouseout', handleOut);
+    wrapper.addEventListener('mouseleave', handleLeave);
     return () => {
       wrapper.removeEventListener('mouseover', handleOver);
-      wrapper.removeEventListener('mouseout', handleOut);
+      wrapper.removeEventListener('mouseleave', handleLeave);
     };
   }, [edgeRef]);
 
-  return hovered;
+  return hover;
 }
 
 /** Center of the handle dot an edge end is attached to */
@@ -154,13 +158,17 @@ function TransitionEdge({
   const isCreate = Boolean(data?.isCreate);
   const label = isCreate ? undefined : data?.label;
 
-  // Hovering an end that can be dragged to another dot highlights the whole edge and
-  // marks that end with a grip dot.
+  // Hovering the line or its label highlights the whole edge. An end that can be dragged
+  // to another dot is also marked with a grip dot.
   const edgeRef = useRef<SVGGElement | null>(null);
-  const hoveredEnd = useHoveredEnd(edgeRef);
-  const highlighted = Boolean(selected) || hoveredEnd !== null;
+  const { hovered: lineHovered, end: hoveredEnd } = useEdgeHover(edgeRef);
+  const [labelHovered, setLabelHovered] = useState(false);
+  // Other edges stay quiet while a connection is dragged across them.
+  const connecting = useStore((state) => state.connection.inProgress);
+  const hovered = (lineHovered || labelHovered) && !connecting;
+  const highlighted = Boolean(selected) || hovered;
   const hoverMarkerId = `workflow-edge-hover-arrow-${id}`;
-  const useHoverMarker = hoveredEnd !== null && !selected;
+  const useHoverMarker = hovered && !selected;
   const grip =
     hoveredEnd === 'source'
       ? handleCenter(sourceX, sourceY, sourcePosition)
@@ -204,11 +212,13 @@ function TransitionEdge({
               pointerEvents: 'all',
             }}
             className="nodrag nopan"
+            onMouseEnter={() => setLabelHovered(true)}
+            onMouseLeave={() => setLabelHovered(false)}
           >
             <span
               className={cn(
                 'block rounded-sm bg-background/85 px-1 text-[11px] leading-none font-medium whitespace-nowrap transition-colors',
-                highlighted ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+                highlighted ? 'text-primary' : 'text-muted-foreground'
               )}
             >
               {label}
