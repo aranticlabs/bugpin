@@ -48,6 +48,13 @@ function useConnectionInProgress() {
   return useStore((state) => state.connection.inProgress);
 }
 
+const NODE_HANDLES = [
+  { id: 'left', position: Position.Left },
+  { id: 'right', position: Position.Right },
+  { id: 'top', position: Position.Top },
+  { id: 'bottom', position: Position.Bottom },
+] as const;
+
 function StartNode({ selected }: NodeProps<StartFlowNode>) {
   const connecting = useConnectionInProgress();
   const handleClass = handleClasses(Boolean(selected || connecting));
@@ -59,18 +66,18 @@ function StartNode({ selected }: NodeProps<StartFlowNode>) {
       )}
     >
       <span className="text-[13px] font-medium tracking-tight text-foreground">New report</span>
-      <Handle type="source" id="right" position={Position.Right} className={handleClass} />
-      <Handle type="source" id="bottom" position={Position.Bottom} className={handleClass} />
+      {NODE_HANDLES.map((handle) => (
+        <Handle
+          key={handle.id}
+          type="source"
+          id={handle.id}
+          position={handle.position}
+          className={handleClass}
+        />
+      ))}
     </div>
   );
 }
-
-const STATUS_HANDLES = [
-  { id: 'left', position: Position.Left },
-  { id: 'right', position: Position.Right },
-  { id: 'top', position: Position.Top },
-  { id: 'bottom', position: Position.Bottom },
-] as const;
 
 const ANY_CHIP_SIDES = ['top', 'left', 'right', 'bottom'] as const;
 type AnyChipSide = (typeof ANY_CHIP_SIDES)[number];
@@ -213,7 +220,7 @@ function StatusNode({ id, data, selected }: NodeProps<StatusFlowNode>) {
           </Tooltip>
         )}
 
-        {STATUS_HANDLES.map((handle) => (
+        {NODE_HANDLES.map((handle) => (
           <Fragment key={handle.id}>
             <Handle
               type="target"

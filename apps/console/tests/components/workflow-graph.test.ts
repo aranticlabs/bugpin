@@ -62,6 +62,14 @@ describe('pickCreateHandles', () => {
       sourceHandle: 'bottom',
       targetHandle: 'top-t',
     });
+    expect(pickCreateHandles({ x: 200, y: 20 }, { x: 0, y: 0 })).toEqual({
+      sourceHandle: 'left',
+      targetHandle: 'right-t',
+    });
+    expect(pickCreateHandles({ x: 10, y: 200 }, { x: 0, y: 0 })).toEqual({
+      sourceHandle: 'top',
+      targetHandle: 'bottom-t',
+    });
   });
 });
 
@@ -94,7 +102,10 @@ describe('connection sides', () => {
       sourceHandle: 'bottom',
       targetHandle: 'bottom-t',
     });
-    expect(handlesForSides({ sourceSide: 'top', targetSide: 'left' }, options)).toBeUndefined();
+    expect(handlesForSides({ sourceSide: 'top', targetSide: 'left' }, options)).toEqual({
+      sourceHandle: 'top',
+      targetHandle: 'left-t',
+    });
   });
 
   it('stores the sides on a new transition and moves an existing one', () => {

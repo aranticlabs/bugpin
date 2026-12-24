@@ -107,18 +107,22 @@ export function pickTransitionHandles(
     : { sourceHandle: 'right-s', targetHandle: 'right-t' };
 }
 
-/** New reports enter the initial status on the side that faces the start node */
+/** Connects the sides of the start node and the initial status that face each other */
 export function pickCreateHandles(
   start: WorkflowPosition,
   initial: WorkflowPosition
 ): { sourceHandle: string; targetHandle: string } {
-  const vertical = Math.abs(initial.y - start.y) > Math.abs(initial.x - start.x);
-  return vertical
-    ? { sourceHandle: 'bottom', targetHandle: 'top-t' }
-    : { sourceHandle: 'right', targetHandle: 'left-t' };
+  const dx = initial.x - start.x;
+  const dy = initial.y - start.y;
+  if (Math.abs(dy) > Math.abs(dx)) {
+    return dy > 0
+      ? { sourceHandle: 'bottom', targetHandle: 'top-t' }
+      : { sourceHandle: 'top', targetHandle: 'bottom-t' };
+  }
+  return dx >= 0
+    ? { sourceHandle: 'right', targetHandle: 'left-t' }
+    : { sourceHandle: 'left', targetHandle: 'right-t' };
 }
-
-const START_NODE_SIDES: readonly string[] = ['right', 'bottom'];
 
 /**
  * Sides of the two handles a connection was dragged between. Handle IDs start with their
@@ -142,7 +146,6 @@ export function handlesForSides(
 ): { sourceHandle: string; targetHandle: string } | undefined {
   if (!sides?.sourceSide || !sides.targetSide) return undefined;
   if (options?.fromStart) {
-    if (!START_NODE_SIDES.includes(sides.sourceSide)) return undefined;
     return { sourceHandle: sides.sourceSide, targetHandle: `${sides.targetSide}-t` };
   }
   return { sourceHandle: `${sides.sourceSide}-s`, targetHandle: `${sides.targetSide}-t` };
