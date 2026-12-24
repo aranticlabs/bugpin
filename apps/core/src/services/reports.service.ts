@@ -52,9 +52,10 @@ import { isValidEmail, normalizeUrl } from '../utils/validators.js';
 import { effectiveReporterPortal } from '@shared/reporter-portal';
 import { inspectRecording, remuxRecording } from './video-remux.service.js';
 import {
-  canTransitionStatus,
+  findTransition,
   getStatusCategory,
   getStatusLabelFromWorkflow,
+  getTransitionName,
   type StatusCategory,
   type WorkflowSettings,
 } from '@shared/workflow';
@@ -80,6 +81,7 @@ import type {
   FileType,
   FileRecord,
   LocaleCode,
+  StatusChangeDetails,
   SubmittedReportAnnotations,
 } from '@shared/types';
 import type { MediaMetadata } from '@shared/media-metadata';
@@ -125,6 +127,8 @@ export interface UpdateReportInput {
   priority?: ReportPriority;
   assignedTo?: string | null;
   resolvedBy?: string;
+  /** Stored in the history when the status transition asks for one */
+  reason?: string;
 }
 
 async function validateAssignee(assignedTo: string | null | undefined): Promise<Result<void>> {
@@ -901,11 +905,42 @@ function transitionNotAllowed<T>(workflow: WorkflowSettings, from: string, to: s
   );
 }
 
+/**
+ * Checks a status change against the report's workflow. Returns what the history keeps about the
+ * step, or nothing when the status stays the same.
+ */
+function checkStatusChange(
+  workflow: WorkflowSettings,
+  from: string,
+  to: string | undefined,
+  reason: string | undefined
+): Result<StatusChangeDetails | undefined> {
+  const statusValid = validateStatusField(workflow, to, from);
+  if (!statusValid.success) return statusValid;
+  if (to === undefined || to === from) return Result.ok(undefined);
+  const transition = findTransition(workflow, from, to);
+  if (!transition) return transitionNotAllowed(workflow, from, to);
+  const details: StatusChangeDetails = {
+    transitionId: transition.id,
+    label: getTransitionName(transition),
+  };
+  if (!transition.requiresReason) return Result.ok(details);
+  const given = reason?.trim();
+  if (!given) {
+    return Result.fail(
+      `Moving a report to "${getStatusLabelFromWorkflow(workflow, to)}" needs a reason`,
+      'TRANSITION_REASON_REQUIRED'
+    );
+  }
+  return Result.ok({ ...details, reason: given });
+}
+
 interface PlannedBoardMove {
   report: Report;
   status: string;
   category: StatusCategory;
   from: StatusCategory;
+  details?: StatusChangeDetails;
 }
 
 function validateStatusField(
@@ -1297,15 +1332,13 @@ export const reportsService = {
           if (!access.success) return access;
           if (!assignee.success) return assignee;
 
-          const statusValid = validateStatusField(workflow, input.status, existing.status);
-          if (!statusValid.success) return statusValid;
-          if (
-            input.status !== undefined &&
-            input.status !== existing.status &&
-            !canTransitionStatus(workflow, existing.status, input.status)
-          ) {
-            return transitionNotAllowed(workflow, existing.status, input.status);
-          }
+          const statusChange = checkStatusChange(
+            workflow,
+            existing.status,
+            input.status,
+            input.reason
+          );
+          if (!statusChange.success) return statusChange;
           const priorityValid = validatePriorityField(
             priorityConfig,
             input.priority,
@@ -1349,7 +1382,14 @@ export const reportsService = {
             const newValue = report[field] ?? null;
             if (oldValue === newValue) continue;
             changes[field] = { old: oldValue, new: newValue };
-            reportHistoryRepo.insert({ reportId: id, userId, action, oldValue, newValue });
+            reportHistoryRepo.insert({
+              reportId: id,
+              userId,
+              action,
+              oldValue,
+              newValue,
+              details: field === 'status' ? statusChange.value : undefined,
+            });
           }
           return Result.ok({ report, changes });
         });
@@ -1432,16 +1472,14 @@ export const reportsService = {
             if (!access.success) return access;
             const workflow = byProject.get(report.projectId) ?? global;
             const status = target.status;
-            const statusValid = validateStatusField(workflow, status, report.status);
-            if (!statusValid.success) return statusValid;
-            if (report.status !== status && !canTransitionStatus(workflow, report.status, status)) {
-              return transitionNotAllowed(workflow, report.status, status);
-            }
+            const statusChange = checkStatusChange(workflow, report.status, status, target.reason);
+            if (!statusChange.success) return statusChange;
             existing.push({
               report,
               status,
               category: getStatusCategory(workflow, status),
               from: getStatusCategory(workflow, report.status),
+              details: statusChange.value,
             });
           }
           if (adoptSort) {
@@ -1453,7 +1491,7 @@ export const reportsService = {
               scopeWorkflows
             );
           }
-          existing.forEach(({ report, status, category, from }, index) => {
+          existing.forEach(({ report, status, category, from, details }, index) => {
             if (report.status !== status) {
               reportsRepo.applyUpdate(
                 report.id,
@@ -1468,6 +1506,7 @@ export const reportsService = {
                 action: 'status_changed',
                 oldValue: report.status,
                 newValue: status,
+                details,
               });
             }
             const slot: ReportBoardMove =
@@ -1559,7 +1598,7 @@ export const reportsService = {
    */
   async bulkUpdate(
     ids: string[],
-    updates: Pick<UpdateReportInput, 'status' | 'priority' | 'assignedTo'>,
+    updates: Pick<UpdateReportInput, 'status' | 'priority' | 'assignedTo' | 'reason'>,
     userId?: string
   ): Promise<Result<number>> {
     if (ids.length === 0) {
@@ -1586,21 +1625,19 @@ export const reportsService = {
     for (const report of reports) {
       const workflow = wfScope.byProject.get(report.projectId) ?? wfScope.global;
       const priorityConfig = prioScope.byProject.get(report.projectId) ?? prioScope.global;
-      const statusValid = validateStatusField(workflow, updates.status, report.status);
-      if (!statusValid.success) return statusValid;
+      const statusChange = checkStatusChange(
+        workflow,
+        report.status,
+        updates.status,
+        updates.reason
+      );
+      if (!statusChange.success) return statusChange;
       const priorityValid = validatePriorityField(
         priorityConfig,
         updates.priority,
         report.priority
       );
       if (!priorityValid.success) return priorityValid;
-      if (
-        updates.status !== undefined &&
-        report.status !== updates.status &&
-        !canTransitionStatus(workflow, report.status, updates.status)
-      ) {
-        return transitionNotAllowed(workflow, report.status, updates.status);
-      }
     }
 
     if (updates.assignedTo !== undefined) {

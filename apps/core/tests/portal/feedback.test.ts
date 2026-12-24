@@ -405,6 +405,7 @@ it('preserves a corrected manual submission through promotion and resolution', a
   expect(promoted).toMatchObject({ id: report.id, status: 'open', categoryId: 'feature-request' });
   expect(created).toHaveBeenCalledTimes(1);
   expect(sync).toHaveBeenCalledTimes(1);
+  Result.unwrap(await reportsService.update(report.id, { status: 'in_progress' }, 'editor'));
   const resolved = Result.unwrap(
     await reportsService.update(report.id, { status: 'resolved' }, 'editor')
   );

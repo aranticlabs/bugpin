@@ -975,7 +975,7 @@ describe('Reports Page - Sorting', () => {
       await user.click(
         await screen.findByRole('button', { name: 'Actions for Button not working' })
       );
-      await user.click(await screen.findByRole('menuitem', { name: 'Resolved' }));
+      await user.click(await screen.findByRole('menuitem', { name: /Resolved/ }));
 
       await waitFor(() =>
         expect(updates).toEqual([{ id: 'report-1', body: { status: 'resolved' } }])

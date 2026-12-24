@@ -2,7 +2,7 @@ import { defaultCategorySettings } from '@shared/categories';
 import { http, HttpResponse } from 'msw';
 import { DEFAULT_CHANNEL_SETTINGS } from '@shared/channels';
 import { DEFAULT_PRIORITY_SETTINGS } from '@shared/priorities';
-import { DEFAULT_WORKFLOW_SETTINGS } from '@shared/workflow';
+import { DEFAULT_WORKFLOW_SETTINGS, type WorkflowSettings } from '@shared/workflow';
 import { DEFAULT_PASSWORD_POLICY } from '@shared/password-policy';
 import { UNASSIGNED_FILTER } from '@shared/types';
 import type {
@@ -14,6 +14,17 @@ import type {
 import { mockStaffConversationPortal } from './reporter-messages';
 
 // Mock data
+/** The default workflow with more steps, so that tests can move reports directly and undo it */
+export const mockWorkflow: WorkflowSettings = {
+  ...DEFAULT_WORKFLOW_SETTINGS,
+  transitions: [
+    ...DEFAULT_WORKFLOW_SETTINGS.transitions,
+    { id: 'open_to_resolved', from: 'open', to: 'resolved', label: 'Resolve' },
+    { id: 'open_to_closed', from: 'open', to: 'closed', label: 'Close' },
+    { id: 'in_progress_to_open', from: 'in_progress', to: 'open', label: 'Stop work' },
+  ],
+};
+
 export const mockUsers = {
   admin: {
     id: 'user-1',
@@ -739,7 +750,7 @@ export const handlers = [
   http.get('/api/v2/settings/workflow', () => {
     return HttpResponse.json({
       success: true,
-      workflow: DEFAULT_WORKFLOW_SETTINGS,
+      workflow: mockWorkflow,
     });
   }),
 
@@ -846,7 +857,7 @@ export const handlers = [
           darkButtonHoverColor: '#03789E',
           darkTextHoverColor: '#FFFFFF',
         },
-        workflow: DEFAULT_WORKFLOW_SETTINGS,
+        workflow: mockWorkflow,
         priorities: DEFAULT_PRIORITY_SETTINGS,
         channels: DEFAULT_CHANNEL_SETTINGS,
       },

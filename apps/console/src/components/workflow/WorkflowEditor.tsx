@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, Plus, RotateCcw } from 'lucide-react';
 import {
-  ANY_TRANSITION_SOURCE,
   STATUS_CATEGORIES,
   STATUS_CATEGORY_LABELS,
   WORKFLOW_ID_PATTERN,
@@ -312,18 +311,7 @@ export function WorkflowEditor({
     const nextItem: WorkflowStatus = { ...editor.draft, id, label };
     setDraft((current) => {
       if (editor.index === null) {
-        const transitionId = slugifyWorkflowId(
-          `any_to_${id}`,
-          current.transitions.map((t) => t.id)
-        );
-        return {
-          ...current,
-          statuses: [...current.statuses, nextItem],
-          transitions: [
-            ...current.transitions,
-            { id: transitionId, from: ANY_TRANSITION_SOURCE, to: id, label: 'From any' },
-          ],
-        };
+        return { ...current, statuses: [...current.statuses, nextItem] };
       }
       return withValidInitialStatus({
         ...current,

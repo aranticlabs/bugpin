@@ -28,7 +28,9 @@ import { useReportCategories, withCategoryLabel } from '../../hooks/useReportCat
 import { useChannels } from '../../hooks/useChannels';
 import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
-import { getAllowedNextStatusIds, getStatusCategory } from '@shared/workflow';
+import { getStatusCategory } from '@shared/workflow';
+import { StatusMenu } from '../../components/report/StatusMenu';
+import { useStatusChange } from '../../components/report/useStatusChange';
 import { Label } from '../../components/ui/label';
 import { Separator } from '../../components/ui/separator';
 import { Textarea } from '../../components/ui/textarea';
@@ -139,7 +141,40 @@ function SectionTrigger({
   );
 }
 
+function useReportUpdate(id: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (updates: {
+      status?: string;
+      priority?: string;
+      assignedTo?: string | null;
+      reason?: string;
+    }) => {
+      const response = await api.patch(`/reports/${id}`, updates);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['report', id] });
+      queryClient.invalidateQueries({ queryKey: ['report-history', id] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
+      queryClient.invalidateQueries({ queryKey: ['feedback'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      toast.success('Report updated successfully');
+    },
+    onError: (err: Error & { response?: { data?: { message?: string } } }) => {
+      toast.error(err.response?.data?.message || 'Failed to update report');
+    },
+  });
+}
+
+/** Starts fresh for every report, so an open dialog or unsaved text never carries over to another */
 export function ReportDetail() {
+  const { id } = useParams<{ id: string }>();
+  return <ReportDetailPage key={id} />;
+}
+
+function ReportDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const origin = readReportOrigin(useLocation().state);
@@ -183,7 +218,8 @@ export function ReportDetail() {
 
   const canEdit = mayEdit && !data?.report?.licenseLocked;
   const reportProjectId: string | null = data?.report?.projectId ?? null;
-  const { workflow, visibleStatuses } = useWorkflow(reportProjectId);
+  const { workflow } = useWorkflow(reportProjectId);
+  const { changeStatus, retryWithReason, reasonDialog } = useStatusChange();
   const { visiblePriorities } = usePriorities(reportProjectId);
   const categoryBundle = useReportCategories();
   const { channelById } = useChannels(reportProjectId);
@@ -242,14 +278,6 @@ export function ReportDetail() {
   const conversation = useReporterMessages(id ?? '');
   const resolutionSend = useSendReporterMessage(id ?? '');
 
-  useEffect(() => {
-    setResolveMessage('');
-    setConfirmResolutionAccess(false);
-    setResolveCcSender(false);
-    setShowResolveMessage(false);
-    setJustResolved(false);
-  }, [id]);
-
   const { data: reportHistory = [], isLoading: historyLoading } = useReportHistory(id);
 
   const forwardMutation = useForwardReport();
@@ -268,28 +296,10 @@ export function ReportDetail() {
     },
   });
 
-  const updateMutation = useMutation({
-    mutationFn: async (updates: {
-      status?: string;
-      priority?: string;
-      assignedTo?: string | null;
-    }) => {
-      const response = await api.patch(`/reports/${id}`, updates);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['report', id] });
-      queryClient.invalidateQueries({ queryKey: ['report-history', id] });
-      queryClient.invalidateQueries({ queryKey: ['reports'] });
-      queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
-      queryClient.invalidateQueries({ queryKey: ['feedback'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-      toast.success('Report updated successfully');
-    },
-    onError: (err: Error & { response?: { data?: { message?: string } } }) => {
-      toast.error(err.response?.data?.message || 'Failed to update report');
-    },
-  });
+  // One mutation per field: callbacks passed to mutate() only run for a mutation's latest call.
+  const statusMutation = useReportUpdate(id);
+  const priorityMutation = useReportUpdate(id);
+  const assigneeMutation = useReportUpdate(id);
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -355,9 +365,6 @@ export function ReportDetail() {
   const appName = settingsData?.appName || 'BugPin';
   const manualChannel = report.metadata.manualContext?.channel;
   const feedback = report.status == null;
-  const allowedNextStatusIds = report.status
-    ? getAllowedNextStatusIds(workflow, report.status)
-    : [];
   const hasPageInfo = Boolean(
     report.metadata?.url ||
     report.metadata?.title ||
@@ -415,8 +422,7 @@ export function ReportDetail() {
 
   const hasRecipient = Boolean(report.reporterId || report.claimableEmail || report.reporterEmail);
 
-  const handleStatusChange = (value: string) => {
-    if (value === report.status) return;
+  const saveStatus = (value: string, reason: string | undefined) => {
     const previous = localStatus;
     setLocalStatus(value);
     const resolves =
@@ -430,11 +436,28 @@ export function ReportDetail() {
       setResolveMessage('');
       setResolveCcSender(false);
     }
-    updateMutation.mutate(
-      { status: value },
+    statusMutation.mutate(
+      { status: value, reason },
       {
-        onError: () => setLocalStatus(previous),
+        onError: (error) => {
+          setLocalStatus(previous);
+          setJustResolved(false);
+          if (report.status)
+            retryWithReason(
+              error,
+              [{ projectId: report.projectId, status: report.status }],
+              value,
+              (given) => saveStatus(value, given)
+            );
+        },
       }
+    );
+  };
+
+  const handleStatusChange = (value: string) => {
+    if (!report.status || value === report.status) return;
+    changeStatus([{ projectId: report.projectId, status: report.status }], value, (reason) =>
+      saveStatus(value, reason)
     );
   };
 
@@ -442,7 +465,7 @@ export function ReportDetail() {
     if (value === report.priority) return;
     const previous = localPriority;
     setLocalPriority(value);
-    updateMutation.mutate(
+    priorityMutation.mutate(
       { priority: value },
       {
         onError: () => setLocalPriority(previous),
@@ -455,7 +478,7 @@ export function ReportDetail() {
     if ((report.assignedTo ?? null) === nextAssignedTo) return;
     const previous = localAssignedTo;
     setLocalAssignedTo(value);
-    updateMutation.mutate(
+    assigneeMutation.mutate(
       { assignedTo: nextAssignedTo },
       {
         onError: () => setLocalAssignedTo(previous),
@@ -1058,37 +1081,14 @@ export function ReportDetail() {
                         <Label className="text-muted-foreground block">Status</Label>
                         {canEdit ? (
                           <>
-                            <Select value={localStatus} onValueChange={handleStatusChange}>
-                              <SelectTrigger>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {visibleStatuses
-                                  .filter(
-                                    (item) =>
-                                      item.id === localStatus ||
-                                      item.id === report.status ||
-                                      allowedNextStatusIds.includes(item.id)
-                                  )
-                                  .map((item) => (
-                                    <SelectItem key={item.id} value={item.id}>
-                                      <ReportStatusLabel
-                                        status={item.id}
-                                        projectId={reportProjectId}
-                                      />
-                                    </SelectItem>
-                                  ))}
-                                {localStatus &&
-                                  !visibleStatuses.some((item) => item.id === localStatus) && (
-                                    <SelectItem value={localStatus}>
-                                      <ReportStatusLabel
-                                        status={localStatus}
-                                        projectId={reportProjectId}
-                                      />
-                                    </SelectItem>
-                                  )}
-                              </SelectContent>
-                            </Select>
+                            <StatusMenu
+                              status={localStatus || report.status || ''}
+                              savedStatus={report.status ?? ''}
+                              workflow={workflow}
+                              projectId={reportProjectId}
+                              disabled={statusMutation.isPending}
+                              onSelect={handleStatusChange}
+                            />
                             {justResolved &&
                               getStatusCategory(workflow, localStatus) === 'resolved' &&
                               hasRecipient &&
@@ -1483,6 +1483,8 @@ export function ReportDetail() {
       </div>
 
       {/* Delete Confirmation */}
+      {reasonDialog}
+
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>

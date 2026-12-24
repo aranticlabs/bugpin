@@ -59,9 +59,13 @@ export interface WorkflowTransition extends Partial<WorkflowEdgeSides> {
   from: string;
   /** Target status ID */
   to: string;
-  /** Optional display label shown on the diagram edge */
+  /** Name of the step, shown in the diagram and wherever a report's status is changed */
   label?: string;
+  /** A report only takes this transition with a written reason */
+  requiresReason?: boolean;
 }
+
+export const TRANSITION_REASON_MAX_LENGTH = 1000;
 
 /** Sides chosen for the edge from the start node; applies only while `statusId` is the initial status */
 export interface WorkflowStartEdge extends WorkflowEdgeSides {
@@ -121,14 +125,13 @@ export const DEFAULT_WORKFLOW_STATUSES: WorkflowStatus[] = [
   { id: 'closed', label: 'Closed', category: 'closed', color: 'slate', icon: 'circle-slash' },
 ];
 
-const DEFAULT_WORKFLOW_TRANSITIONS: WorkflowTransition[] = DEFAULT_WORKFLOW_STATUSES.map(
-  (status) => ({
-    id: `any_to_${status.id}`,
-    from: ANY_TRANSITION_SOURCE,
-    to: status.id,
-    label: 'From any',
-  })
-);
+const DEFAULT_WORKFLOW_TRANSITIONS: WorkflowTransition[] = [
+  { id: 'open_to_in_progress', from: 'open', to: 'in_progress', label: 'Start work' },
+  { id: 'in_progress_to_resolved', from: 'in_progress', to: 'resolved', label: 'Resolve' },
+  { id: 'resolved_to_closed', from: 'resolved', to: 'closed', label: 'Close' },
+  { id: 'closed_to_open', from: 'closed', to: 'open', label: 'Reopen' },
+  { id: 'any_to_closed', from: ANY_TRANSITION_SOURCE, to: 'closed' },
+];
 
 export const DEFAULT_WORKFLOW_SETTINGS: WorkflowSettings = {
   statuses: DEFAULT_WORKFLOW_STATUSES,
@@ -253,6 +256,7 @@ export function normalizeWorkflowSettings(raw: unknown): WorkflowSettings {
           ...(typeof item.label === 'string' && item.label.trim()
             ? { label: item.label.trim() }
             : {}),
+          ...(item.requiresReason === true ? { requiresReason: true } : {}),
           ...normalizeEdgeSides(item),
         }))
     : statuses.map((status) => ({
@@ -361,7 +365,45 @@ export function canTransitionStatus(
   );
 }
 
-export function getAllowedNextStatusIds(workflow: WorkflowSettings, fromStatus: string): string[] {
+/** The transition a move uses: an exact one wins over one from any status */
+export function findTransition(
+  workflow: WorkflowSettings,
+  fromStatus: string,
+  toStatus: string
+): WorkflowTransition | undefined {
+  if (fromStatus === toStatus) return undefined;
+  const candidates = workflow.transitions.filter((t) => t.to === toStatus);
+  return (
+    candidates.find((t) => t.from === fromStatus) ??
+    candidates.find((t) => t.from === ANY_TRANSITION_SOURCE)
+  );
+}
+
+const GENERATED_TRANSITION_LABELS = ['any', 'from any'];
+
+/** The name a transition was given, or undefined when it has none or only a generated one */
+export function getTransitionName(transition: WorkflowTransition): string | undefined {
+  const label = transition.label?.trim();
+  return label && !GENERATED_TRANSITION_LABELS.includes(label.toLowerCase()) ? label : undefined;
+}
+
+export interface NextStep {
+  transition: WorkflowTransition;
+  status: WorkflowStatus;
+  /** The transition's own name; without one the step reads "Move to {status}" */
+  name?: string;
+}
+
+/** The steps a report can take from a status, in the order of the workflow's transitions */
+export function getNextSteps(workflow: WorkflowSettings, fromStatus: string): NextStep[] {
+  return workflow.transitions.flatMap((transition) => {
+    if (findTransition(workflow, fromStatus, transition.to) !== transition) return [];
+    const status = workflow.statuses.find((s) => s.id === transition.to && !s.archived);
+    return status ? [{ transition, status, name: getTransitionName(transition) }] : [];
+  });
+}
+
+function getAllowedNextStatusIds(workflow: WorkflowSettings, fromStatus: string): string[] {
   return getVisibleStatuses(workflow)
     .map((s) => s.id)
     .filter((id) => id !== fromStatus && canTransitionStatus(workflow, fromStatus, id));

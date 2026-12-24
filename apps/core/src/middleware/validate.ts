@@ -23,6 +23,7 @@ import {
   TABLE_PAGE_SIZES,
   THEME_PREFERENCES,
   ANY_TRANSITION_SOURCE,
+  TRANSITION_REASON_MAX_LENGTH,
   PRIORITY_ICONS,
   WORKFLOW_COLORS,
   WORKFLOW_ID_PATTERN,
@@ -47,6 +48,7 @@ const workflowTransitionSchema = z
     from: workflowIdSchema,
     to: workflowIdSchema,
     label: z.string().trim().max(40).optional(),
+    requiresReason: z.boolean().optional(),
     sourceSide: z.enum(WORKFLOW_SIDES).optional(),
     targetSide: z.enum(WORKFLOW_SIDES).optional(),
   })
@@ -491,10 +493,19 @@ export function validate(options: ValidationOptions): MiddlewareHandler {
 
 // Common Schemas
 
+const transitionReasonSchema = z.string().trim().min(1).max(TRANSITION_REASON_MAX_LENGTH);
+
+const REASON_WITHOUT_STATUS = { message: 'A reason needs a status', path: ['reason'] };
+
+function reasonHasStatus(updates: { status?: string; reason?: string }): boolean {
+  return updates.reason === undefined || updates.status !== undefined;
+}
+
 const boardMoveShape = {
   status: workflowIdSchema,
   previousId: z.string().min(1).max(64).nullable().optional(),
   nextId: z.string().min(1).max(64).nullable().optional(),
+  reason: transitionReasonSchema.optional(),
   adoptSort: z
     .object({
       sortBy: z.enum(REPORT_SORT_KEYS),
@@ -637,14 +648,17 @@ export const schemas = {
   }),
 
   // Update report request
-  updateReport: z.object({
-    rating: z.never().optional(),
-    title: z.string().min(4).max(500).optional(),
-    description: z.string().optional(),
-    status: workflowIdSchema.optional(),
-    priority: workflowIdSchema.optional(),
-    assignedTo: z.string().nullable().optional(),
-  }),
+  updateReport: z
+    .object({
+      rating: z.never().optional(),
+      title: z.string().min(4).max(500).optional(),
+      description: z.string().optional(),
+      status: workflowIdSchema.optional(),
+      priority: workflowIdSchema.optional(),
+      assignedTo: z.string().nullable().optional(),
+      reason: transitionReasonSchema.optional(),
+    })
+    .refine(reasonHasStatus, REASON_WITHOUT_STATUS),
 
   moveReportOnBoard: z.object(boardMoveShape).strict(),
 
@@ -658,12 +672,15 @@ export const schemas = {
   // Bulk update reports request
   bulkUpdateReports: z.object({
     ids: z.array(z.string()).min(1).max(100),
-    updates: z.object({
-      rating: z.never().optional(),
-      status: workflowIdSchema.optional(),
-      priority: workflowIdSchema.optional(),
-      assignedTo: z.string().nullable().optional(),
-    }),
+    updates: z
+      .object({
+        rating: z.never().optional(),
+        status: workflowIdSchema.optional(),
+        priority: workflowIdSchema.optional(),
+        assignedTo: z.string().nullable().optional(),
+        reason: transitionReasonSchema.optional(),
+      })
+      .refine(reasonHasStatus, REASON_WITHOUT_STATUS),
   }),
 
   createManualReport: z.object({

@@ -172,7 +172,7 @@ it('keeps reporter activity through a detail view, clears it through each staff 
   await reportsService.getById('report');
   expect((await report()).hasNewReporterActivity).toBe(true);
   expect((await reportsRepo.find({ reporterActivity: 'new' })).total).toBe(1);
-  expect((await reportsService.update('report', { status: 'resolved' }, 'editor')).success).toBe(
+  expect((await reportsService.update('report', { status: 'in_progress' }, 'editor')).success).toBe(
     true
   );
   expect((await report()).hasNewReporterActivity).toBe(false);
@@ -234,9 +234,9 @@ it('acknowledges only an actual staff status change, not other edits or integrat
   await reportMessagesService.sendReporter('report', 'reporter', 'First');
   await reportsService.update('report', { status: 'open', priority: 'high' }, 'editor');
   expect((await report()).hasNewReporterActivity).toBe(true);
-  await reportsService.update('report', { status: 'resolved' });
+  await reportsService.update('report', { status: 'in_progress' });
   expect((await report()).hasNewReporterActivity).toBe(true);
-  await reportsService.update('report', { status: 'closed' }, 'editor');
+  await reportsService.update('report', { status: 'resolved' }, 'editor');
   expect((await report()).hasNewReporterActivity).toBe(false);
 });
 

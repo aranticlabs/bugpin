@@ -20,6 +20,8 @@ import { realtimeService } from '../../src/services/realtime.service';
 import { usersService } from '../../src/services/users.service';
 import { usersRepo } from '../../src/database/repositories/users.repo';
 import { projectsRepo } from '../../src/database/repositories/projects.repo';
+import { reportHistoryRepo } from '../../src/database/repositories/report-history.repo';
+import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { runSettingsWrite } from '../../src/utils/settings-write-queue';
 import { getEEProjectLicenseService } from '../../src/utils/ee';
 import { Result } from '../../src/utils/result';
@@ -338,6 +340,103 @@ describe('Workflow Settings & Custom Report Fields', () => {
     }
   });
 
+  describe('transitions that ask for a reason', () => {
+    async function createReport(title: string): Promise<string> {
+      const report = await reportsService.createManual({ projectId, title }, userId);
+      if (!report.success) throw new Error(report.error);
+      return report.value.id;
+    }
+
+    async function lastChange(id: string) {
+      const history = await reportHistoryRepo.findByReportId(id);
+      return history.filter((entry) => entry.action === 'status_changed').at(-1);
+    }
+
+    beforeEach(async () => {
+      const workflow = cloneWorkflow();
+      workflow.transitions = [
+        { id: 'open_to_closed', from: 'open', to: 'closed', label: 'Reject', requiresReason: true },
+        { id: 'any_to_closed', from: 'any', to: 'closed', label: 'From any' },
+        { id: 'open_to_in_progress', from: 'open', to: 'in_progress', label: 'Start work' },
+      ];
+      const saved = await settingsService.update({ workflow });
+      expect(saved.success && saved.value.workflow.transitions[0]?.requiresReason).toBe(true);
+    });
+
+    it('refuses every way of changing the status without one', async () => {
+      const id = await createReport('Report without a reason');
+      const results = [
+        await reportsService.update(id, { status: 'closed' }, userId),
+        await reportsService.update(id, { status: 'closed', reason: '   ' }, userId),
+        await reportsService.moveOnBoard(id, { status: 'closed' }, userId),
+        await reportsService.bulkUpdate([id], { status: 'closed' }, userId),
+      ];
+      for (const result of results) {
+        expect(!result.success && result.code).toBe('TRANSITION_REASON_REQUIRED');
+      }
+      expect((await reportsRepo.findById(id))?.status).toBe('open');
+      expect(await lastChange(id)).toBeUndefined();
+    });
+
+    it('stores the name of the step and the reason, but keeps them from the portal', async () => {
+      const updated = await createReport('Report changed on its page');
+      const moved = await createReport('Report moved on the board');
+      const reason = 'Works as designed';
+      await reportsService.update(updated, { status: 'closed', reason: ` ${reason} ` }, userId);
+      await reportsService.moveOnBoard(moved, { status: 'closed', reason }, userId);
+
+      for (const id of [updated, moved]) {
+        expect((await lastChange(id))?.details).toEqual({
+          transitionId: 'open_to_closed',
+          label: 'Reject',
+          reason,
+        });
+        const [forPortal] = reportHistoryRepo.statusChanges(id);
+        expect(forPortal).toBeDefined();
+        expect(JSON.stringify(forPortal)).not.toContain(reason);
+        expect(JSON.stringify(forPortal)).not.toContain('Reject');
+      }
+    });
+
+    it('stores the reason only for the reports of a bulk change whose step asks for it', async () => {
+      const asking = await createReport('Report that needs a reason');
+      const other = await createReport('Report that does not');
+      await reportsService.update(
+        other,
+        { status: 'in_progress', reason: 'Not asked for' },
+        userId
+      );
+      expect((await lastChange(other))?.details).toEqual({
+        transitionId: 'open_to_in_progress',
+        label: 'Start work',
+      });
+
+      const refused = await reportsService.bulkUpdate(
+        [other, asking],
+        { status: 'closed' },
+        userId
+      );
+      expect(!refused.success && refused.code).toBe('TRANSITION_REASON_REQUIRED');
+      expect((await reportsRepo.findById(other))?.status).toBe('in_progress');
+
+      const changed = await reportsService.bulkUpdate(
+        [other, asking],
+        { status: 'closed', reason: 'Duplicate' },
+        userId
+      );
+      expect(changed.success && changed.value).toBe(2);
+      expect((await lastChange(asking))?.details?.reason).toBe('Duplicate');
+      expect((await lastChange(other))?.details).toEqual({ transitionId: 'any_to_closed' });
+    });
+
+    it('never asks when a card is reordered within its column', async () => {
+      const id = await createReport('Report that stays');
+      const moved = await reportsService.moveOnBoard(id, { status: 'open' }, userId);
+      expect(moved.success).toBe(true);
+      expect(await lastChange(id)).toBeUndefined();
+    });
+  });
+
   it('checks a board move against the status left by the report writes ahead of it', async () => {
     const strict = cloneWorkflow();
     strict.transitions = [
@@ -417,7 +516,10 @@ describe('Workflow Settings & Custom Report Fields', () => {
         icon: 'eye',
       });
       workflow.initialStatusId = 'qa';
-      workflow.transitions.push({ id: 'any_to_qa', from: 'any', to: 'qa' });
+      workflow.transitions.push(
+        { id: 'any_to_qa', from: 'any', to: 'qa' },
+        { id: 'qa_to_open', from: 'qa', to: 'open' }
+      );
       return workflow;
     }
 
@@ -515,7 +617,9 @@ describe('Workflow Settings & Custom Report Fields', () => {
 
       const global = cloneWorkflow();
       global.statuses = global.statuses.filter((status) => status.id !== 'in_progress');
-      global.transitions = global.transitions.filter((t) => t.to !== 'in_progress');
+      global.transitions = global.transitions.filter(
+        (t) => t.from !== 'in_progress' && t.to !== 'in_progress'
+      );
       const saved = await settingsService.update({ workflow: global });
       expect(saved.success).toBe(true);
     });

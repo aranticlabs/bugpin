@@ -345,6 +345,10 @@ const migrations: Record<string, Migration> = {
       widgetProfilesSatisfied(db),
     apply: migrateWidgetProfiles,
   },
+  '031_status_change_details.sql': {
+    isSatisfied: (db) => hasColumn(db, 'report_history', 'details'),
+    apply: addMissingColumns,
+  },
 };
 
 function checkIntegrity(db: Database): void {

@@ -9,7 +9,7 @@ import {
   mockConversationMessages,
   mockStaffConversationPortal,
 } from '../../mocks/reporter-messages';
-import { mockReports, mockUsers } from '../../mocks/handlers';
+import { mockReports, mockUsers, mockWorkflow } from '../../mocks/handlers';
 import { ANY_TRANSITION_SOURCE, cloneDefaultWorkflowSettings } from '@shared/workflow';
 
 vi.mock('sonner', () => ({
@@ -31,6 +31,11 @@ function renderReportDetail() {
     </Routes>,
     { initialEntries: ['/reports/report-1'] }
   );
+}
+
+async function chooseStep(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
+  await user.click(screen.getByRole('button', { name: /^Status: / }));
+  await user.click(await screen.findByRole('menuitem', { name }));
 }
 
 describe('ReportDetail', () => {
@@ -241,8 +246,7 @@ describe('ReportDetail', () => {
       { initialEntries: ['/reports/report-1'] }
     );
     await screen.findByRole('region', { name: 'Conversation' });
-    await user.click(screen.getAllByRole('combobox')[0]);
-    await user.click(await screen.findByText('Resolved'));
+    await chooseStep(user, /Resolved/);
     await user.click(
       await screen.findByRole('button', { name: 'Send a message to the reporter?' })
     );
@@ -282,8 +286,7 @@ describe('ReportDetail', () => {
     expect(
       screen.queryByRole('button', { name: 'Send a message to the reporter?' })
     ).not.toBeInTheDocument();
-    await user.click(screen.getAllByRole('combobox')[0]);
-    await user.click(await screen.findByRole('option', { name: 'Fixed' }));
+    await chooseStep(user, 'Move to Fixed');
 
     expect(
       await screen.findByRole('button', { name: 'Send a message to the reporter?' })
@@ -314,8 +317,7 @@ describe('ReportDetail', () => {
     );
     const conversation = await screen.findByRole('region', { name: 'Conversation' });
     await user.type(within(conversation).getByRole('textbox'), 'Composer draft');
-    await user.click(screen.getAllByRole('combobox')[0]);
-    await user.click(await screen.findByText('Resolved'));
+    await chooseStep(user, /Resolved/);
     await user.click(
       await screen.findByRole('button', { name: 'Send a message to the reporter?' })
     );
@@ -340,8 +342,7 @@ describe('ReportDetail', () => {
       screen.queryByPlaceholderText('Optional message to send to the reporter...')
     ).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Message to reporter' })).toHaveValue('');
-    await user.click(screen.getAllByRole('combobox')[0]);
-    await user.click(await screen.findByText('Resolved'));
+    await chooseStep(user, /Resolved/);
     await user.click(
       await screen.findByRole('button', { name: 'Send a message to the reporter?' })
     );
@@ -383,10 +384,9 @@ describe('ReportDetail', () => {
     expect(screen.getByText('Editor User')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
 
-    const [statusSelect, prioritySelect] = screen.getAllByRole('combobox');
+    const [prioritySelect] = screen.getAllByRole('combobox');
 
-    await user.click(statusSelect);
-    await user.click(await screen.findByText('Resolved'));
+    await chooseStep(user, /Resolved/);
 
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith('Report updated successfully');
@@ -400,6 +400,145 @@ describe('ReportDetail', () => {
     });
   });
 
+  it('offers the named steps of the workflow and nothing else', async () => {
+    const user = userEvent.setup();
+    renderReportDetail();
+    await user.click(await screen.findByRole('button', { name: 'Status: Open' }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Start workIn Progress',
+      'ResolveResolved',
+      'CloseClosed',
+    ]);
+  });
+
+  it('asks for a reason before a step that needs one', async () => {
+    const workflow = structuredClone(mockWorkflow);
+    workflow.transitions = workflow.transitions.map((transition) =>
+      transition.id === 'open_to_closed' ? { ...transition, requiresReason: true } : transition
+    );
+    const sent: unknown[] = [];
+    server.use(
+      http.get('/api/v2/settings/workflow', () => HttpResponse.json({ success: true, workflow })),
+      http.patch('/api/v2/reports/:id', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ success: true, report: {} });
+      })
+    );
+    const user = userEvent.setup();
+    renderReportDetail();
+    await screen.findByRole('button', { name: 'Status: Open' });
+
+    await chooseStep(user, /Close/);
+    let dialog = await screen.findByRole('dialog', { name: 'Close' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Status: Open' })).toBeInTheDocument();
+
+    await chooseStep(user, /Close/);
+    dialog = await screen.findByRole('dialog', { name: 'Close' });
+    await user.type(within(dialog).getByLabelText('Reason'), ' Duplicate {Enter}');
+    fireEvent.submit(dialog.querySelector('form')!);
+    await waitFor(() => expect(sent).toEqual([{ status: 'closed', reason: 'Duplicate' }]));
+  });
+
+  it('drops an open reason request when another report opens', async () => {
+    const workflow = structuredClone(mockWorkflow);
+    for (const transition of workflow.transitions) transition.requiresReason = true;
+    const sent: string[] = [];
+    server.use(
+      http.get('/api/v2/settings/workflow', () => HttpResponse.json({ success: true, workflow })),
+      http.patch('/api/v2/reports/:id', ({ params }) => {
+        sent.push(String(params.id));
+        return HttpResponse.json({ success: true, report: {} });
+      })
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <>
+        <Link to="/reports/report-1">First</Link>
+        <Link to="/reports/report-3">Third</Link>
+        <Routes>
+          <Route path="/reports/:id" element={<ReportDetail />} />
+        </Routes>
+      </>,
+      { initialEntries: ['/reports/report-3'] }
+    );
+    // Both reports are loaded once, so that switching shows no loading state in between.
+    await screen.findByRole('heading', { name: mockReports[2]!.title });
+    await user.click(screen.getByRole('link', { name: 'First' }));
+    await screen.findByRole('heading', { name: mockReports[0]!.title });
+    await chooseStep(user, /Close/);
+    await screen.findByRole('dialog', { name: 'Close' });
+
+    // The dialog covers the page, so this stands in for the browser's back button.
+    fireEvent.click(screen.getByRole('link', { name: 'Third', hidden: true }));
+    await screen.findByRole('heading', { name: mockReports[2]!.title });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it('rolls the status back and asks for the reason when another field changed meanwhile', async () => {
+    let answerStatus!: () => void;
+    const statusAnswered = new Promise<void>((resolve) => {
+      answerStatus = resolve;
+    });
+    const sent: unknown[] = [];
+    server.use(
+      http.patch('/api/v2/reports/:id', async ({ request }) => {
+        const body = (await request.json()) as { status?: string };
+        sent.push(body);
+        if (!body.status) return HttpResponse.json({ success: true, report: {} });
+        await statusAnswered;
+        return HttpResponse.json(
+          { success: false, error: 'TRANSITION_REASON_REQUIRED', message: 'Needs a reason' },
+          { status: 400 }
+        );
+      })
+    );
+    const user = userEvent.setup();
+    renderReportDetail();
+    await screen.findByRole('button', { name: 'Status: Open' });
+    await chooseStep(user, /Close/);
+    expect(await screen.findByRole('button', { name: 'Status: Closed' })).toBeInTheDocument();
+    await user.click(screen.getAllByRole('combobox')[0]!);
+    await user.click(await screen.findByText('Low'));
+    await waitFor(() => expect(sent).toEqual([{ status: 'closed' }, { priority: 'low' }]));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+
+    answerStatus();
+    const dialog = await screen.findByRole('dialog', { name: 'Close' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Status: Open' })).toBeInTheDocument();
+  });
+
+  it('asks for a reason when only the server knows that the step needs one', async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.patch('/api/v2/reports/:id', async ({ request }) => {
+        const body = (await request.json()) as { reason?: string };
+        sent.push(body);
+        return body.reason
+          ? HttpResponse.json({ success: true, report: {} })
+          : HttpResponse.json(
+              { success: false, error: 'TRANSITION_REASON_REQUIRED', message: 'Needs a reason' },
+              { status: 400 }
+            );
+      })
+    );
+    const user = userEvent.setup();
+    renderReportDetail();
+    await screen.findByRole('button', { name: 'Status: Open' });
+    await chooseStep(user, /Close/);
+    const dialog = await screen.findByRole('dialog', { name: 'Close' });
+    await user.type(within(dialog).getByLabelText('Reason'), 'Duplicate');
+    fireEvent.submit(dialog.querySelector('form')!);
+    await waitFor(() =>
+      expect(sent).toEqual([{ status: 'closed' }, { status: 'closed', reason: 'Duplicate' }])
+    );
+  });
+
   it('auto-saves assignee changes inline', async () => {
     const user = userEvent.setup();
     renderWithProviders(
@@ -411,7 +550,7 @@ describe('ReportDetail', () => {
 
     expect(await screen.findByText('Button not working')).toBeInTheDocument();
 
-    const assigneeSelect = screen.getAllByRole('combobox')[2];
+    const assigneeSelect = screen.getAllByRole('combobox')[1];
     await user.click(assigneeSelect);
     await user.click(await screen.findByText('Admin User'));
 
@@ -712,8 +851,7 @@ it('pre-checks resolution access, preserves the draft on cancel, and sends expli
     { initialEntries: ['/reports/report-1'] }
   );
   await screen.findByRole('region', { name: 'Conversation' });
-  await user.click(screen.getAllByRole('combobox')[0]);
-  await user.click(await screen.findByText('Resolved'));
+  await chooseStep(user, /Resolved/);
   await user.click(await screen.findByRole('button', { name: 'Send a message to the reporter?' }));
   await user.type(
     screen.getByPlaceholderText('Optional message to send to the reporter...'),
@@ -755,8 +893,7 @@ it('suppresses the expected resolution confirmation error and resets it on cance
     { initialEntries: ['/reports/report-1'] }
   );
   await screen.findByRole('region', { name: 'Conversation' });
-  await user.click(screen.getAllByRole('combobox')[0]);
-  await user.click(await screen.findByText('Resolved'));
+  await chooseStep(user, /Resolved/);
   await user.click(await screen.findByRole('button', { name: 'Send a message to the reporter?' }));
   await user.type(
     screen.getByPlaceholderText('Optional message to send to the reporter...'),

@@ -30,6 +30,8 @@ function formatHistoryMessage(
     case 'feedback_promoted':
       return `${actor} promoted feedback to a report`;
     case 'status_changed':
+      if (entry.details?.label)
+        return `${actor} used "${entry.details.label}": ${statusLabel(entry.oldValue)} → ${statusLabel(entry.newValue)}`;
       return `${actor} changed status from ${statusLabel(entry.oldValue)} to ${statusLabel(entry.newValue)}`;
     case 'priority_changed':
       return `${actor} changed priority from ${priorityLabel(entry.oldValue)} to ${priorityLabel(entry.newValue)}`;
@@ -115,6 +117,11 @@ export function ReportHistoryTimeline({
             </Avatar>
             <div className="min-w-0 flex-1 space-y-1">
               <p className="text-sm">{formatHistoryMessage(entry, statusLabel, priorityLabel)}</p>
+              {entry.details?.reason && (
+                <p className="text-sm whitespace-pre-wrap break-words text-muted-foreground">
+                  Reason: {entry.details.reason}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground" title={formatDateTime(entry.createdAt)}>
                 {formatDateTime(entry.createdAt)}
               </p>

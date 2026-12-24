@@ -12,10 +12,13 @@ import {
 } from '../src/database/database';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { positionBetween, reportsService } from '../src/services/reports.service';
 import { notificationsService } from '../src/services/notifications.service';
+import { settingsCacheService } from '../src/services/settings-cache.service';
+import { openWorkflow } from './fixtures/open-workflow';
 import { getEEProjectLicenseService } from '../src/utils/ee';
 import { logger } from '../src/utils/logger';
 import { Result } from '../src/utils/result';
@@ -81,9 +84,12 @@ beforeAll(async () => {
   await initDatabase();
   await initSchema();
   await runMigrations();
+  await settingsRepo.updateAll({ workflow: openWorkflow });
+  settingsCacheService.invalidate();
 });
 
 afterAll(() => {
+  settingsCacheService.invalidate();
   closeDatabase();
   fs.rmSync(tempDir, { recursive: true, force: true });
   Object.assign(config, originalConfig);
@@ -454,25 +460,25 @@ describe('moving several reports', () => {
     const third = await createReport('Third', 'resolved');
     await createReport('Stays open');
     const first = await createReport('First');
-    const lower = await createReport('Lower', 'in_progress');
-    const upper = await createReport('Upper', 'in_progress');
+    const lower = await createReport('Lower', 'closed');
+    const upper = await createReport('Upper', 'closed');
 
     const result = await reportsService.moveManyOnBoard([first.id, third.id], {
-      status: 'in_progress',
+      status: 'closed',
       previousId: upper.id,
       nextId: lower.id,
     });
 
     expect(result.success && result.value.map((report) => report.status)).toEqual([
-      'in_progress',
-      'in_progress',
+      'closed',
+      'closed',
     ]);
-    expect(await column('in_progress')).toEqual(['Upper', 'First', 'Third', 'Lower']);
+    expect(await column('closed')).toEqual(['Upper', 'First', 'Third', 'Lower']);
     expect(await column('open')).toEqual(['Stays open']);
     expect(await column('resolved')).toEqual([]);
     const history = await reportHistoryRepo.findByReportId(third.id);
     expect(history.map((entry) => [entry.oldValue, entry.newValue])).toEqual([
-      ['resolved', 'in_progress'],
+      ['resolved', 'closed'],
     ]);
   });
 

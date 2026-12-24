@@ -19,10 +19,14 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { Spinner } from '../ui/spinner';
 import { ReportPriorityLabel, ReportStatusLabel } from '../report/ReportStatusPriority';
+import { StatusMenu } from '../report/StatusMenu';
+import { useStatusChange } from '../report/useStatusChange';
 import { LoadError } from './LoadError';
 import { reportOriginState } from '../../lib/reportOrigin';
 import { DASHBOARD_ORIGIN, daysSince, formatTimeAgo } from '../../lib/dashboard';
+import { useWorkflow } from '../../hooks/useWorkflow';
 import { useUpdateDashboardReport, type DashboardReportList } from '../../hooks/useDashboard';
+import { getNextSteps } from '@shared/workflow';
 import {
   ASSIGNED_TO_ME_FILTER,
   type DashboardAttentionItem,
@@ -167,21 +171,39 @@ function AssignedList({
   /** XP each report would earn when resolved now; null when gamification is off */
   resolveXp: Record<string, number> | null;
 }) {
-  const update = useUpdateDashboardReport();
+  const { workflowForProject } = useWorkflow();
+  const { changeStatus, retryWithReason, reasonDialog } = useStatusChange();
   const reports = query.data?.reports;
+  const update = useUpdateDashboardReport((error, { id, status }) => {
+    const report = reports?.find((item) => item.id === id);
+    if (!report || !status) return false;
+    return retryWithReason(error, [report], status, (reason) =>
+      update.mutate({ id, status, reason })
+    );
+  });
+  const moveTo = (report: Report, status: string) =>
+    changeStatus([report], status, (reason) => update.mutate({ id: report.id, status, reason }));
   if (!reports && query.isError) {
     return <LoadError what="your assigned reports" onRetry={() => void query.refetch()} />;
   }
   if (!reports) return <Spinner className="mx-auto my-10 text-primary" label="Loading" />;
   if (reports.length === 0) {
     return (
-      <EmptyState title="Your queue is clear" description="Nothing assigned to you right now." />
+      <>
+        <EmptyState title="Your queue is clear" description="Nothing assigned to you right now." />
+        {reasonDialog}
+      </>
     );
   }
   return (
     <div className="divide-y">
       {reports.map((report) => {
         const xp = resolveXp?.[report.id] ?? 0;
+        const workflow = workflowForProject(report.projectId);
+        const canResolve = getNextSteps(workflow, report.status).some(
+          (step) => step.status.id === 'resolved'
+        );
+        const saving = update.isPending && update.variables?.id === report.id;
         return (
           <ReportRow
             key={report.id}
@@ -190,21 +212,34 @@ function AssignedList({
             priority={report.priority}
             detail={`${report.projectName ?? 'Project'} · received ${formatTimeAgo(report.createdAt)}`}
             trailing={
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7"
-                disabled={update.isPending && update.variables?.id === report.id}
-                onClick={() => update.mutate({ id: report.id, status: 'resolved' })}
-              >
-                <Check />
-                Resolve
-                {xp > 0 && <span className="text-xs text-muted-foreground">+{xp} XP</span>}
-              </Button>
+              canResolve ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  disabled={saving}
+                  onClick={() => moveTo(report, 'resolved')}
+                >
+                  <Check />
+                  Resolve
+                  {xp > 0 && <span className="text-xs text-muted-foreground">+{xp} XP</span>}
+                </Button>
+              ) : (
+                <StatusMenu
+                  status={report.status}
+                  savedStatus={report.status}
+                  workflow={workflow}
+                  projectId={report.projectId}
+                  disabled={saving}
+                  className="h-7 w-auto"
+                  onSelect={(status) => moveTo(report, status)}
+                />
+              )
             }
           />
         );
       })}
+      {reasonDialog}
     </div>
   );
 }

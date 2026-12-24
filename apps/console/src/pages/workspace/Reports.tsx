@@ -81,6 +81,7 @@ import { getDefaultPriorityId, getVisiblePriorities } from '@shared/priorities';
 import { getVisibleChannels } from '@shared/channels';
 import { ReporterActivityIndicator } from '../../components/report/ReporterActivityIndicator';
 import { ReportsToolbar, type ReportsFilterKey } from '../../components/report/ReportsToolbar';
+import { useStatusChange } from '../../components/report/useStatusChange';
 import { ReportsBulkActionBar } from '../../components/report/ReportsBulkActionBar';
 import { ReportsBoard } from './ReportsBoard';
 import type {
@@ -265,6 +266,7 @@ export function Reports({
   const projectId = fixedProjectId ?? (searchParams.get('projectId') || '');
   // A single project in scope gets its own settings; All Projects gets every config combined.
   const { workflow, openStatusIds } = useWorkflow(projectId || null);
+  const { changeStatus, retryWithReason, reasonDialog } = useStatusChange();
   // "All open" is judged per project by the server, since a status can be open in only some.
   const openOnly = isOpenStatusesFilter(searchParams, openStatusIds);
   const statusParams: { status?: string; statusCategory?: 'open' } = openOnly
@@ -424,14 +426,28 @@ export function Reports({
       updates,
     }: {
       ids: string[];
-      updates: { status?: string; priority?: string; assignedTo?: string | null };
+      updates: {
+        status?: string;
+        priority?: string;
+        assignedTo?: string | null;
+        reason?: string;
+      };
     }) => {
       const response = await api.post('/reports/bulk-update', { ids, updates });
-      return { data: response.data, count: ids.length, updates };
+      const count: number = response.data.updated;
+      return { count, skipped: ids.length - count, updates };
     },
-    onSuccess: ({ count, updates }) => {
+    onSuccess: ({ count, skipped, updates }) => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       setSelectedIds(new Set());
+
+      // The server skips reports that changed, or whose workflow changed, while it was saving.
+      if (skipped > 0) {
+        toast.error(
+          `${skipped} ${skipped === 1 ? 'report was' : 'reports were'} not updated. Check ${skipped === 1 ? 'it' : 'them'} and try again.`
+        );
+      }
+      if (count === 0) return;
 
       // Show appropriate toast message
       const reportText = count === 1 ? 'report' : 'reports';
@@ -567,10 +583,14 @@ export function Reports({
 
   // Bulk action handlers
   const handleBulkStatusUpdate = (newStatus: string) => {
-    bulkUpdateMutation.mutate({
-      ids: Array.from(selectedIds),
-      updates: { status: newStatus },
-    });
+    const ids = Array.from(selectedIds);
+    const selected = shownReports.filter((report) => selectedIds.has(report.id));
+    const send = (reason: string | undefined) =>
+      bulkUpdateMutation.mutate(
+        { ids, updates: { status: newStatus, reason } },
+        { onError: (error) => void retryWithReason(error, selected, newStatus, send) }
+      );
+    changeStatus(selected, newStatus, send);
   };
 
   const handleBulkPriorityUpdate = (newPriority: string) => {
@@ -809,6 +829,8 @@ export function Reports({
           onDelete={() => setShowDeleteConfirm(true)}
         />
       )}
+
+      {reasonDialog}
 
       <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl">

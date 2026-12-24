@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { getDb } from '../database.js';
-import type { ReportHistoryAction, ReportHistoryEntry } from '@shared/types';
+import type { ReportHistoryAction, ReportHistoryEntry, StatusChangeDetails } from '@shared/types';
 
 interface ReportHistoryRow {
   id: string;
@@ -10,6 +10,7 @@ interface ReportHistoryRow {
   action: ReportHistoryAction;
   old_value: string | null;
   new_value: string | null;
+  details: string | null;
   created_at: string;
 }
 
@@ -22,6 +23,7 @@ function mapRowToEntry(row: ReportHistoryRow): ReportHistoryEntry {
     action: row.action,
     oldValue: row.old_value ?? undefined,
     newValue: row.new_value ?? undefined,
+    details: row.details ? (JSON.parse(row.details) as StatusChangeDetails) : undefined,
     createdAt: row.created_at,
   };
 }
@@ -40,6 +42,7 @@ export interface CreateReportHistoryData {
   action: ReportHistoryAction;
   oldValue?: string | null;
   newValue?: string | null;
+  details?: StatusChangeDetails;
 }
 
 export const reportHistoryRepo = {
@@ -65,8 +68,8 @@ export const reportHistoryRepo = {
     const now = new Date().toISOString();
 
     getDb().run(
-      `INSERT INTO report_history (id, report_id, user_id, action, old_value, new_value, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO report_history (id, report_id, user_id, action, old_value, new_value, details, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.reportId,
@@ -74,6 +77,7 @@ export const reportHistoryRepo = {
         data.action,
         data.oldValue ?? null,
         data.newValue ?? null,
+        data.details ? JSON.stringify(data.details) : null,
         now,
       ]
     );

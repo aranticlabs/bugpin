@@ -767,6 +767,8 @@ export interface ReportBoardMove {
   status: ReportStatus;
   previousId?: string | null;
   nextId?: string | null;
+  /** Stored for the reports whose transition to `status` asks for one */
+  reason?: string;
   /** Saves this sort as the hand-made order of the scoped reports before placing the report */
   adoptSort?: {
     sortBy: ReportSortKey;
@@ -1143,6 +1145,14 @@ export interface ReporterMessage {
   createdAt: string;
 }
 
+/** What a status change says about the workflow step behind it; for staff only */
+export interface StatusChangeDetails {
+  transitionId?: string;
+  /** Copied from the transition, so renamed and deleted ones stay readable */
+  label?: string;
+  reason?: string;
+}
+
 export interface ReportHistoryEntry {
   id: string;
   reportId: string;
@@ -1153,6 +1163,7 @@ export interface ReportHistoryEntry {
   newValue?: string;
   oldDisplay?: string;
   newDisplay?: string;
+  details?: StatusChangeDetails;
   createdAt: string;
 }
 

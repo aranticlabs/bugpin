@@ -45,6 +45,7 @@ export interface StatusInspectorActions {
 export interface TransitionInspectorActions {
   onDeleteTransition: (transitionId: string) => void;
   onLabelChange: (transitionId: string, label: string) => void;
+  onRequiresReasonChange: (transitionId: string, requiresReason: boolean) => void;
 }
 
 interface WorkflowInspectorProps extends StatusInspectorActions, TransitionInspectorActions {
@@ -305,27 +306,48 @@ function TransitionInspectorBody({
   transition,
   onDeleteTransition,
   onLabelChange,
+  onRequiresReasonChange,
 }: TransitionInspectorActions & { transition: WorkflowTransition }) {
   return (
-    <div className="space-y-1.5">
-      <Label htmlFor="workflow-transition-label">Transition Label</Label>
-      <div className="flex items-center gap-2">
-        <Input
-          id="workflow-transition-label"
-          className="flex-1"
-          value={transition.label ?? ''}
-          onChange={(event) => onLabelChange(transition.id, event.target.value)}
-          placeholder="e.g. Start Work, Send to QA"
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <Label htmlFor="workflow-transition-label">Transition Label</Label>
+        <div className="flex items-center gap-2">
+          <Input
+            id="workflow-transition-label"
+            className="flex-1"
+            value={transition.label ?? ''}
+            onChange={(event) => onLabelChange(transition.id, event.target.value)}
+            placeholder="e.g. Start Work, Send to QA"
+          />
+          <Button
+            type="button"
+            variant="outline-destructive"
+            className="shrink-0"
+            onClick={() => onDeleteTransition(transition.id)}
+          >
+            <Trash2 aria-hidden />
+            Delete
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          People see this name when they change the status of a report.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border px-3 py-2">
+        <div>
+          <Label htmlFor="workflow-reason-toggle" className="text-sm font-medium">
+            Ask for a reason
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            The report moves only after a reason is given. Reporters never see it.
+          </p>
+        </div>
+        <Switch
+          id="workflow-reason-toggle"
+          checked={Boolean(transition.requiresReason)}
+          onCheckedChange={(checked) => onRequiresReasonChange(transition.id, checked)}
         />
-        <Button
-          type="button"
-          variant="outline-destructive"
-          className="shrink-0"
-          onClick={() => onDeleteTransition(transition.id)}
-        >
-          <Trash2 aria-hidden />
-          Delete
-        </Button>
       </div>
     </div>
   );
@@ -376,6 +398,7 @@ export function WorkflowInspector({
   onClose,
   onDeleteTransition,
   onLabelChange,
+  onRequiresReasonChange,
   ...statusActions
 }: WorkflowInspectorProps) {
   const open = Boolean(status || transition);
@@ -389,6 +412,7 @@ export function WorkflowInspector({
         transition={transition}
         onDeleteTransition={onDeleteTransition}
         onLabelChange={onLabelChange}
+        onRequiresReasonChange={onRequiresReasonChange}
       />
     );
   } else if (status) {
