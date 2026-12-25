@@ -61,6 +61,8 @@ Get BugPin up and running in under 5 minutes. This guide will walk you through t
 
 ### Docker Compose
 
+Requires Docker Engine 20.10+, Docker Compose 2.17+, an x86-64 (amd64) host, and 512 MB of RAM (1 GB or more for production). See the [full requirements](https://docs.bugpin.io/installation/docker#prerequisites).
+
 Download the repository's [Compose file](deploy/docker-compose.yml), then start it:
 
 ```bash

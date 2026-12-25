@@ -156,7 +156,7 @@ See [docs/CODING-PRINCIPLES.md](docs/CODING-PRINCIPLES.md) for complete naming c
 
 ### Prerequisites
 
-- [Bun](https://bun.sh) v1.0 or higher
+- [Bun](https://bun.sh) 1.4.5
 - Docker (for testing containerized deployment)
 
 ### Development Commands
