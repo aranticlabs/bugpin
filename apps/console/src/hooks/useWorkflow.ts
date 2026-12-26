@@ -90,18 +90,19 @@ export function useWorkflowBundle(): {
 export function useWorkflow(projectId?: string | null): UseWorkflowResult {
   const { bundle, isLoading } = useWorkflowBundle();
 
-  const merged = useMemo(
-    () => mergeWorkflows(bundle.workflow, Object.values(bundle.projectWorkflows)),
-    [bundle]
-  );
-
   const workflowForProject = useCallback(
     (id: string | null | undefined) =>
       (id ? bundle.projectWorkflows[id] : undefined) ?? bundle.workflow,
     [bundle]
   );
 
-  const workflow = projectId ? workflowForProject(projectId) : merged;
+  const workflow = useMemo(
+    () =>
+      projectId
+        ? workflowForProject(projectId)
+        : mergeWorkflows(bundle.workflow, Object.values(bundle.projectWorkflows)),
+    [bundle, projectId, workflowForProject]
+  );
 
   return useMemo(() => {
     const statusById = new Map(workflow.statuses.map((s) => [s.id, s]));
