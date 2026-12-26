@@ -2,7 +2,7 @@ import { Avatar, AvatarFallback } from '../ui/avatar';
 import { getAvatarColor, getAvatarInitials } from '@shared-ui/lib/avatar';
 import { cn } from '../../lib/utils';
 import { Spinner } from '../ui/spinner';
-import { formatDateTime } from '../../lib/format';
+import { createDateTimeFormatter } from '../../lib/format';
 import { usePriorities } from '../../hooks/usePriorities';
 import { useWorkflow } from '../../hooks/useWorkflow';
 import type { ReportHistoryEntry } from '@shared/types';
@@ -102,10 +102,12 @@ export function ReportHistoryTimeline({
     );
   }
 
+  const formatDateTime = createDateTimeFormatter();
   return (
     <div className="space-y-3">
       {[...entries].reverse().map((entry) => {
         const actor = entry.userName ?? 'System';
+        const timestamp = formatDateTime(entry.createdAt);
         return (
           <div key={entry.id} className="flex gap-3">
             <Avatar className="h-8 w-8 shrink-0">
@@ -122,8 +124,8 @@ export function ReportHistoryTimeline({
                   Reason: {entry.details.reason}
                 </p>
               )}
-              <p className="text-xs text-muted-foreground" title={formatDateTime(entry.createdAt)}>
-                {formatDateTime(entry.createdAt)}
+              <p className="text-xs text-muted-foreground" title={timestamp}>
+                {timestamp}
               </p>
             </div>
           </div>

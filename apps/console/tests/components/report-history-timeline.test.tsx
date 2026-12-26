@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReportHistoryTimeline } from '../../src/components/report/ReportHistoryTimeline';
 import { workflowKeys, type WorkflowBundle } from '../../src/hooks/useWorkflow';
+import { formatDateTime } from '../../src/lib/format';
 import type { ReportHistoryEntry } from '@shared/types';
 import { EMPTY_WORKFLOW_LAYOUT, cloneDefaultWorkflowSettings } from '@shared/workflow';
 
@@ -18,6 +19,20 @@ function entry(overrides: Partial<ReportHistoryEntry>): ReportHistoryEntry {
 }
 
 describe('ReportHistoryTimeline', () => {
+  it('shows the same local date and tooltip for each entry, including invalid dates', () => {
+    const entries = [
+      entry({ id: 'utc', createdAt: '2026-03-08T06:59:00Z' }),
+      entry({ id: 'offset', createdAt: '2026-03-08T03:01:00-04:00' }),
+      entry({ id: 'invalid', createdAt: 'not a date' }),
+    ];
+    const { container } = render(<ReportHistoryTimeline entries={entries} isLoading={false} />);
+
+    const timestamps = Array.from(container.querySelectorAll('p[title]'));
+    const expected = entries.map((item) => formatDateTime(item.createdAt)).reverse();
+    expect(timestamps.map((item) => item.textContent)).toEqual(expected);
+    expect(timestamps.map((item) => item.getAttribute('title'))).toEqual(expected);
+  });
+
   it.each<[Partial<ReportHistoryEntry>, string]>([
     [
       { action: 'owner_assigned', newValue: 'rptr_jane', newDisplay: 'jane@example.com' },
