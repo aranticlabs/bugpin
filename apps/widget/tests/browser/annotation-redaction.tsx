@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { AnnotationCanvas } from '../../src/annotate/AnnotationCanvas';
 
 interface SavedObject {
+  src?: string;
   left?: number;
   width?: number;
   height?: number;
@@ -317,6 +318,10 @@ async function checkRotatedRedaction() {
   }
 
   const movedExport = exportAll('Moved selection');
+  const movedSrc = movedExport.objects[0]?.src;
+  if (!object.src || !movedSrc || movedSrc === object.src) {
+    throw new Error('Moved selection: saved the old redaction pixels');
+  }
   // Saved positions are in scene units, not relative to the selection.
   const expectedLeft = (object?.left ?? 0) - (shift * drawnSize[0]) / 200;
   const savedLeft = movedExport.objects[0]?.left ?? NaN;
@@ -334,6 +339,21 @@ async function checkRotatedRedaction() {
     throw new Error(
       `Moved selection: export not redacted at the new place (detail ${atOld.toFixed(1)} at the old place, ${atNew.toFixed(1)} at the new one)`
     );
+  }
+
+  // The rectangle edit kept the turned patch. Only the move replaced it.
+  const undo = button('Undo (Ctrl+Z)');
+  const redo = button('Redo (Ctrl+Shift+Z)');
+  if (!undo || !redo) throw new Error('Missing history controls');
+  undo.click();
+  await wait(300);
+  if (exportAll('Undo move').objects[0]?.src !== object.src) {
+    throw new Error('Undo move: did not recover the turned patch');
+  }
+  redo.click();
+  await wait(300);
+  if (exportAll('Redo move').objects[0]?.src !== movedSrc) {
+    throw new Error('Redo move: did not recover the moved patch');
   }
 }
 
