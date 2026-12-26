@@ -398,16 +398,16 @@ it('paginates chronologically with ID ties and reports full filtered totals and 
   expect((await list('?projectId=unknown')).total).toBe(0);
 });
 
-function insertBulkReports(id: string) {
+function insertBulkReports(id: string, count = 300) {
   getDb().run(
-    `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 300)
+    `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
      INSERT INTO reports (id, project_id, title, metadata, reporter_id, created_at, updated_at)
      SELECT 'bulk-' || i, ?, 'Bulk', '{}', ?, ?, ? FROM n`,
-    [id, owner.id, past, past]
+    [count, id, owner.id, past, past]
   );
 }
 
-it('pins the reporter index only for small reporter scopes, including within a project', async () => {
+it('uses the reporter index for common statuses and narrow projects while keeping rare statuses selective', async () => {
   const db = getDb();
   const scope = { kind: 'reporter', reporterId: owner.id } as const;
   const page = { status: 'open', sort: 'updated', limit: 1 } as const;
@@ -427,8 +427,16 @@ it('pins the reporter index only for small reporter scopes, including within a p
     expect(indexedReads()).toBe(2);
 
     insertBulkReports(bulk.id);
+    const rare = await report(owner.id, { projectId: bulk.id, status: 'resolved' });
     query.mockClear();
-    expect(portalReportsRepo.list(scope, page).total).toBe(301);
+    const common = portalReportsRepo.list(scope, page);
+    expect(common.total).toBe(301);
+    expect(common.rows.map((r) => r.id)).toEqual(['bulk-1', 'bulk-10']);
+    expect(indexedReads()).toBe(2);
+
+    query.mockClear();
+    const resolved = portalReportsRepo.list(scope, { ...page, status: 'resolved' });
+    expect(resolved.rows.map((r) => r.id)).toEqual([rare.id]);
     expect(portalReportsRepo.list({ kind: 'operator' }, page).total).toBe(302);
     expect(indexedReads()).toBe(0);
 
@@ -439,6 +447,26 @@ it('pins the reporter index only for small reporter scopes, including within a p
       { status: 'open', count: 1 },
     ]);
     expect(indexedReads()).toBe(3);
+  } finally {
+    query.mockRestore();
+  }
+});
+
+it('leaves the status plan to SQLite when the owner exceeds the probe cap', () => {
+  insertBulkReports(projectId, 10_001);
+  const query = spyOn(getDb(), 'query');
+  try {
+    const result = portalReportsRepo.list(
+      { kind: 'reporter', reporterId: owner.id },
+      { status: 'open', sort: 'updated', limit: 1 }
+    );
+    expect(result.total).toBe(10_001);
+    expect(result.rows.map((r) => r.id)).toEqual(['bulk-1', 'bulk-10']);
+    expect(
+      query.mock.calls.some(
+        ([sql]) => sql.includes('r.intake_at') && sql.includes('INDEXED BY idx_reports_reporter')
+      )
+    ).toBe(false);
   } finally {
     query.mockRestore();
   }

@@ -32,6 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_files_message ON files(message_id) WHERE message_
 CREATE INDEX IF NOT EXISTS idx_files_reporter_upload ON files(uploaded_by_reporter_id, created_at) WHERE uploaded_by_reporter_id IS NOT NULL;
 `;
 
+// Portal list queries require idx_reports_reporter by name for their INDEXED BY probes.
 export const REPORT_PORTAL_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_reports_reporter ON reports(reporter_id, project_id, updated_at DESC) WHERE reporter_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_reports_claimable ON reports(claimable_email) WHERE reporter_id IS NULL AND claimable_email IS NOT NULL;

@@ -18,7 +18,10 @@ const visibleReport = `r.reporter_id = ? AND ${enabledProject}`;
 const projectJoin = 'JOIN projects p ON p.id = r.project_id';
 const reportTables = `reports r ${projectJoin}`;
 const reporterTable = 'reports r INDEXED BY idx_reports_reporter';
-const smallListLimit = 256;
+const reporterTables = `${reporterTable} ${projectJoin}`;
+const smallScopeLimit = 256;
+const statusProbeLimit = 10_000;
+const directJoinLimit = 256;
 const unread = `EXISTS (SELECT 1 FROM report_messages m WHERE m.report_id = r.id
   AND m.author_kind = 'staff' AND m.hidden_at IS NULL
   AND (r.owner_seen_at IS NULL OR julianday(m.created_at) > julianday(r.owner_seen_at)))`;
@@ -146,15 +149,27 @@ function listTables(
 ): string {
   if (scope.kind !== 'reporter' || (!input.projectId && !input.status)) return reportTables;
 
-  // SQLite can scan a whole status or project for a handful of owned reports. Probe only
-  // the covering index and leave the planner free to use selective statuses for large owners.
+  // Avoid a global status or project scan for a handful of owned reports.
   const largeScope = getDb()
     .query<{ found: number }, string[]>(
       `SELECT 1 AS found FROM ${reporterTable} WHERE r.reporter_id = ?
-       ${input.projectId ? 'AND r.project_id = ?' : ''} LIMIT 1 OFFSET ${smallListLimit}`
+       ${input.projectId ? 'AND r.project_id = ?' : ''} LIMIT 1 OFFSET ${smallScopeLimit}`
     )
     .get(scope.reporterId, ...(input.projectId ? [input.projectId] : []));
-  return largeScope ? reportTables : `${reporterTable} ${projectJoin}`;
+  if (!largeScope) return reporterTables;
+  if (input.projectId || !input.status) return reportTables;
+
+  // For a status across projects, compare the two covering index ranges. Stop at the
+  // status size or the probe cap so rare statuses stay cheap even for a large owner.
+  const moreOwned = getDb()
+    .query<{ found: number }, [string, string]>(
+      `SELECT 1 AS found FROM ${reporterTable} WHERE r.reporter_id = ?
+       LIMIT 1 OFFSET (
+         SELECT COUNT(*) FROM (SELECT 1 FROM reports WHERE status = ? LIMIT ${statusProbeLimit})
+       )`
+    )
+    .get(scope.reporterId, input.status);
+  return moreOwned ? reportTables : reporterTables;
 }
 
 function listFilter(
@@ -302,7 +317,7 @@ export const portalReportsRepo = {
     // On large lists SQLite otherwise looks up the latest reply for every match before sorting.
     // Keep the direct join for small lists and explicitly restore page order after the lookup.
     const sql =
-      counts.total <= smallListLimit
+      counts.total <= directJoinLimit
         ? `${select} FROM ${tables} ${latestMessage} ${page}`
         : `WITH page AS MATERIALIZED (SELECT r.rowid AS reportRowid FROM ${tables} ${page})
            ${select} FROM page CROSS JOIN reports r ON r.rowid = page.reportRowid
