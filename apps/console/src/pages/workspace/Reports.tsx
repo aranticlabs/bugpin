@@ -1,4 +1,5 @@
 import { StarRating } from '@shared-ui/components/StarRating';
+import type { CategoryFieldRule } from '@shared/categories';
 import type { Rating } from '@shared/ratings';
 import { ReportCategoryBadge } from '../../components/report/ReportCategoryBadge';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -103,7 +104,6 @@ interface CreateReportFormState {
   rating?: Rating;
   submissionId: string;
   projectId: string;
-  title: string;
   description: string;
   priority: string;
   assignedTo: string;
@@ -121,7 +121,6 @@ function buildCreateReportForm(
   return {
     projectId: defaultProjectId ?? '',
     submissionId: crypto.randomUUID(),
-    title: '',
     description: '',
     priority: defaultPriority,
     assignedTo: PROJECT_DEFAULT_ASSIGNEE,
@@ -154,6 +153,57 @@ function normalizeManualReportUrl(value: string): string {
 interface CreateReportFormErrors {
   title?: string;
   reporterEmail?: string;
+}
+
+function validateReportTitle(value: string, rule: CategoryFieldRule = 'required') {
+  const title = value.trim();
+  if (rule === 'hidden') return undefined;
+  if (!title && rule === 'required') return 'Title is required';
+  if (title && title.length < 4) return 'Title must be at least 4 characters';
+  return undefined;
+}
+
+// Keep typing local to the field, including the draft when a category hides it.
+function CreateReportTitle({
+  rule,
+  error,
+  onErrorChange,
+}: {
+  rule?: CategoryFieldRule;
+  error?: string;
+  onErrorChange: (error?: string) => void;
+}) {
+  const [title, setTitle] = useState('');
+  if (rule === 'hidden') return null;
+
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="create-report-title">Title</Label>
+      <Input
+        id="create-report-title"
+        name="title"
+        value={title}
+        onChange={(e) => {
+          const value = e.target.value;
+          setTitle(value);
+          if (error) {
+            const nextError = validateReportTitle(value);
+            if (nextError !== error) onErrorChange(nextError);
+          }
+        }}
+        placeholder="What needs attention?"
+        required={rule !== 'optional'}
+        maxLength={200}
+        aria-invalid={!!error}
+        aria-describedby={error ? 'create-report-title-error' : undefined}
+      />
+      {error && (
+        <p id="create-report-title-error" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 const reporterEmailSchema = z.string().email('Please enter a valid email address');
@@ -368,7 +418,7 @@ export function Reports({
   );
 
   const createReportMutation = useMutation({
-    mutationFn: async (form: CreateReportFormState) => {
+    mutationFn: async (form: CreateReportFormState & { title: string }) => {
       const formData = new FormData();
       const payload = {
         projectId: form.projectId,
@@ -568,16 +618,6 @@ export function Reports({
         ...current,
         reporterEmail: validateReporterEmail(String(value)),
       }));
-    } else if (key === 'title' && createFormErrors.title) {
-      const trimmed = String(value).trim();
-      setCreateFormErrors((current) => ({
-        ...current,
-        title: !trimmed
-          ? 'Title is required'
-          : trimmed.length < 4
-            ? 'Title must be at least 4 characters'
-            : undefined,
-      }));
     }
   };
 
@@ -718,16 +758,12 @@ export function Reports({
     handlePageChange(1);
   };
 
-  const handleCreateReport = (e: React.FormEvent) => {
+  const handleCreateReport = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const trimmedTitle = createForm.title.trim();
-    const nextErrors: CreateReportFormErrors = {};
-
-    if (fields?.title !== 'hidden' && fields?.title !== 'optional' && !trimmedTitle) {
-      nextErrors.title = 'Title is required';
-    } else if (fields?.title !== 'hidden' && trimmedTitle && trimmedTitle.length < 4) {
-      nextErrors.title = 'Title must be at least 4 characters';
-    }
+    const title = String(new FormData(e.currentTarget).get('title') ?? '');
+    const nextErrors: CreateReportFormErrors = {
+      title: validateReportTitle(title, fields?.title),
+    };
 
     const reporterEmailError = validateReporterEmail(createForm.reporterEmail);
     if (fields?.email !== 'hidden' && reporterEmailError) {
@@ -747,7 +783,7 @@ export function Reports({
       toast.error('Attach an image or video');
       return;
     }
-    createReportMutation.mutate(createForm);
+    createReportMutation.mutate({ ...createForm, title });
   };
 
   return (
@@ -929,28 +965,11 @@ export function Reports({
                   starLabel={(score) => `${score} out of 5 stars`}
                 />
               )}
-              {fields?.title !== 'hidden' && (
-                <div className="space-y-2">
-                  <Label htmlFor="create-report-title">Title</Label>
-                  <Input
-                    id="create-report-title"
-                    value={createForm.title}
-                    onChange={(e) => updateCreateForm('title', e.target.value)}
-                    placeholder="What needs attention?"
-                    required={fields?.title !== 'optional'}
-                    maxLength={200}
-                    aria-invalid={!!createFormErrors.title}
-                    aria-describedby={
-                      createFormErrors.title ? 'create-report-title-error' : undefined
-                    }
-                  />
-                  {createFormErrors.title && (
-                    <p id="create-report-title-error" className="text-xs text-destructive">
-                      {createFormErrors.title}
-                    </p>
-                  )}
-                </div>
-              )}
+              <CreateReportTitle
+                rule={fields?.title}
+                error={createFormErrors.title}
+                onErrorChange={(title) => setCreateFormErrors((current) => ({ ...current, title }))}
+              />
 
               {fields?.description !== 'hidden' && (
                 <div className="space-y-2">
