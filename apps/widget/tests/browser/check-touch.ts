@@ -1055,10 +1055,6 @@ async function bundle(entry: string, styled: boolean): Promise<string> {
 
 const browser = await chromium.launch();
 try {
-  await checkRecordingExpiry(
-    browser,
-    await bundle(`${import.meta.dir}/../../src/storage/recording-store.ts`, false)
-  );
   for (const { entry, passed, drive, hasTouch, isMobile, styled = false } of checks) {
     const script = await bundle(`${import.meta.dir}/${entry}`, styled);
 
@@ -1088,6 +1084,10 @@ try {
     console.log(passed);
     await page.close();
   }
+  await checkRecordingExpiry(
+    browser,
+    await bundle(`${import.meta.dir}/../../src/storage/recording-store.ts`, false)
+  );
 } finally {
   await browser.close();
 }
