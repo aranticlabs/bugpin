@@ -651,26 +651,61 @@ describe('reportsRepo', () => {
     expect(result.data[0].title).toBe('Crash on login');
   });
 
-  it('uses the status and intake indexes for both the count and the page', async () => {
+  it('counts by status and reads the first page in intake order, including ID ties', async () => {
     const db = getDb();
+    const project = await createProject();
+    const input = { projectId: project.id, title: 'Report', metadata: baseMetadata };
+    for (let id = 49; id >= 10; id--) {
+      reportsRepo.insert(String(id), input, '2024-01-01T00:00:00.000Z');
+    }
     for (const [projectId, index] of [
-      [undefined, 'idx_reports_status_intake'],
-      ['project', 'idx_reports_project_status_intake'],
+      [undefined, 'idx_reports_intake'],
+      [project.id, 'idx_reports_project_intake'],
     ] as const) {
       const queries = spyOn(db, 'query');
       try {
-        await reportsRepo.find({ projectId, status: ['open'] });
+        const first = await reportsRepo.find({ projectId, status: ['open'], limit: 2 });
+        expect(first.total).toBe(40);
+        expect(first.data.map((report) => report.id)).toEqual(['10', '11']);
         const plans = queries.mock.calls.map(([sql]) =>
-          db.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all()
+          db
+            .prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`)
+            .all()
+            .map(({ detail }) => detail)
+            .join('\n')
         );
         expect(plans).toHaveLength(2);
-        for (const plan of plans) {
-          expect(plan.map(({ detail }) => detail).join('\n')).toContain(index);
-        }
+        expect(plans[0]).toContain('COVERING INDEX');
+        expect(plans[1]).toContain(index);
       } finally {
         queries.mockRestore();
       }
     }
+  });
+
+  it('looks beyond recent reports when the first page is full but lacks a lookahead row', async () => {
+    const project = await createProject();
+    const input = { projectId: project.id, title: 'Report', metadata: baseMetadata };
+    for (let id = 10; id < 50; id++) {
+      reportsRepo.insert(String(id), input, '2024-01-01T00:00:00.000Z');
+      reportsRepo.insert(
+        'closed-' + id,
+        { ...input, status: 'closed' },
+        '2024-02-01T00:00:00.000Z'
+      );
+    }
+    reportsRepo.insert('a', input, '2024-03-01T00:00:00.000Z');
+    reportsRepo.insert('b', input, '2024-03-01T00:00:00.000Z');
+
+    const filter = { projectId: project.id, status: ['open'], limit: 2 };
+    const first = await reportsRepo.find(filter);
+    expect(first.total).toBe(42);
+    expect(first.data.map((report) => report.id)).toEqual(['a', 'b']);
+    expect(first.nextCursor).toBeTruthy();
+    const second = await reportsRepo.find({ ...filter, after: first.nextCursor ?? undefined });
+    expect(second.data.map((report) => report.id)).toEqual(['10', '11']);
+    const ascending = await reportsRepo.find({ ...filter, sortOrder: 'asc' });
+    expect(ascending.data.map((report) => report.id)).toEqual(['10', '11']);
   });
 
   it('pages filtered reports by intake time and ID across feedback promotion', async () => {

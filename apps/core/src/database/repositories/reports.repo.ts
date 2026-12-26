@@ -625,7 +625,11 @@ export const reportsRepo = {
       params.push(JSON.stringify(filter.projectIds));
     }
 
-    const countQuery = `SELECT COUNT(*) as count FROM actionable_reports reports ${join} ${whereClause(conditions)}`;
+    // Migration 027 guarantees that a non-null status implies an actionable report.
+    // An explicit status IN filter already excludes feedback, so the existing status
+    // indexes can count matches without reading each row to check intake_at.
+    const countSource = filter.status?.length ? 'reports' : 'actionable_reports reports';
+    const countQuery = `SELECT COUNT(*) as count FROM ${countSource} ${join} ${whereClause(conditions)}`;
     const countResult = db.query(countQuery).get(...params) as { count: number };
     const total = countResult.count;
 
@@ -650,27 +654,53 @@ export const reportsRepo = {
       .map((term, index) => `${term.expression} AS sort_key_${index}`)
       .join(', ');
 
-    // One extra row tells whether another page follows.
-    const dataQuery = `
-      SELECT reports.*,
-             projects.name as project_name,
-             users.id as assignee_id,
-             users.name as assignee_name,
-             users.email as assignee_email,
-             users.avatar_url as assignee_avatar_url,
-             ${sortKeyColumns}
-      FROM actionable_reports reports
-      LEFT JOIN projects ON reports.project_id = projects.id
-      LEFT JOIN users ON users.id = reports.assigned_to
-      ${join}
-      ${whereClause(pageConditions)}
-      ORDER BY ${orderByClause(terms)}
-      LIMIT ? OFFSET ?
-    `;
-    const rows = db.query(dataQuery).all(...pageParams, limit + 1, offset) as (ReportRow & {
+    const orderBy = orderByClause(terms);
+    type PageRow = ReportRow & {
       project_name: string;
       [sortKey: `sort_key_${number}`]: SortValue;
-    })[];
+    };
+    const readPage = (source = 'actionable_reports', sourceParams: SortValue[] = []) => {
+      const dataQuery = `
+        SELECT reports.*,
+               projects.name as project_name,
+               users.id as assignee_id,
+               users.name as assignee_name,
+               users.email as assignee_email,
+               users.avatar_url as assignee_avatar_url,
+               ${sortKeyColumns}
+        FROM ${source} reports
+        LEFT JOIN projects ON reports.project_id = projects.id
+        LEFT JOIN users ON users.id = reports.assigned_to
+        ${join}
+        ${whereClause(pageConditions)}
+        ORDER BY ${orderBy}
+        LIMIT ? OFFSET ?
+      `;
+      return db
+        .query<PageRow, SortValue[]>(dataQuery)
+        .all(...sourceParams, ...pageParams, limit + 1, offset);
+    };
+
+    // Try the first page in intake order when at least one in eight candidates
+    // might match. The same ID tie-breaker keeps this a prefix of the full order.
+    // If even the extra row needed for the cursor is missing, retry without the cap.
+    const candidateLimit = 8 * (limit + 1);
+    let rows: PageRow[] | undefined;
+    if (
+      filter.status?.length &&
+      sortBy === 'createdAt' &&
+      !filter.after &&
+      offset === 0 &&
+      !join &&
+      total > candidateLimit
+    ) {
+      const project = filter.projectId ? 'WHERE reports.project_id = ?' : '';
+      rows = readPage(
+        `(SELECT * FROM actionable_reports reports ${project} ORDER BY ${orderBy} LIMIT ?)`,
+        filter.projectId ? [filter.projectId, candidateLimit] : [candidateLimit]
+      );
+    }
+    if (!rows || rows.length <= limit) rows = readPage();
 
     const pageRows = rows.slice(0, limit);
     const last = pageRows.at(-1);
