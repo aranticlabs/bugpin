@@ -3,6 +3,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { STAFF_EVENT_TYPES } from '@shared/staff-events';
 import { apiUrl } from '../api/base';
 
+const REPORT_BATCH_MS = 32;
+const sharedReportQueries = new Set([
+  'reports',
+  'feedback',
+  'reporter-activity-count',
+  'dashboard',
+  'dashboard-stats',
+  'report-view-counts',
+  'pinned-projects',
+]);
+
 export function useStaffEvents(enabled: boolean) {
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -12,7 +23,28 @@ export function useStaffEvents(enabled: boolean) {
     let stopped = false;
     let attempts = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let batchTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingReports = new Set<string>();
+
+    const flushReports = () => {
+      batchTimer = undefined;
+      if (!pendingReports.size) return;
+      const reportIds = pendingReports;
+      pendingReports = new Set();
+      void queryClient.invalidateQueries({
+        // Keep cached data stale on teardown without starting new requests.
+        refetchType: stopped ? 'none' : 'active',
+        predicate: ({ queryKey: [key, id] }) => {
+          if (key === 'report' || key === 'reporterMessages' || key === 'report-history') {
+            return typeof id === 'string' && reportIds.has(id);
+          }
+          return typeof key === 'string' && sharedReportQueries.has(key);
+        },
+      });
+    };
+
     const invalidate = (event: MessageEvent<string>) => {
+      if (stopped || event.currentTarget !== source) return;
       let hint: unknown;
       try {
         hint = JSON.parse(event.data);
@@ -77,19 +109,9 @@ export function useStaffEvents(enabled: boolean) {
         typeof hint.projectId !== 'string'
       )
         return;
-      for (const queryKey of [
-        ['report', hint.reportId],
-        ['reporterMessages', hint.reportId],
-        ['report-history', hint.reportId],
-        ['reports'],
-        ['feedback'],
-        ['reporter-activity-count'],
-        ['dashboard'],
-        ['dashboard-stats'],
-        ['report-view-counts'],
-        ['pinned-projects'],
-      ])
-        void queryClient.invalidateQueries({ queryKey });
+      // Bulk moves emit one hint per card. A fixed window also flushes during a steady stream.
+      pendingReports.add(hint.reportId);
+      batchTimer ??= setTimeout(flushReports, REPORT_BATCH_MS);
     };
     const connect = () => {
       if (stopped) return;
@@ -97,7 +119,12 @@ export function useStaffEvents(enabled: boolean) {
       source = current;
       current.onopen = () => {
         if (stopped || current !== source) return;
-        if (connected) void queryClient.invalidateQueries();
+        if (connected) {
+          clearTimeout(batchTimer);
+          batchTimer = undefined;
+          pendingReports.clear();
+          void queryClient.invalidateQueries();
+        }
         connected = true;
         attempts = 0;
       };
@@ -113,6 +140,8 @@ export function useStaffEvents(enabled: boolean) {
     return () => {
       stopped = true;
       clearTimeout(retry);
+      clearTimeout(batchTimer);
+      flushReports();
       source.close();
     };
   }, [enabled, queryClient]);
