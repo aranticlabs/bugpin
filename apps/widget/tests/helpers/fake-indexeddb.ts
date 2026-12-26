@@ -64,50 +64,44 @@ class FakeIndex {
     private transaction?: FakeTransaction
   ) {}
 
-  getAll(query?: FakeQuery, count?: number) {
-    return this.read(query, count, false);
+  private orderedValues() {
+    const key = (value: unknown) => (value as Record<string, string>)[this.keyPath];
+    const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    return Array.from(this.store.records.entries())
+      .sort(([a, left], [b, right]) => compare(key(left), key(right)) || compare(a, b))
+      .map(([, value]) => value);
   }
 
-  getAllKeys(query?: FakeQuery, count?: number) {
-    return this.read(query, count, true);
-  }
-
-  private read(query: FakeQuery, count: number | undefined, keysOnly: boolean) {
+  getAll() {
     const request = new FakeRequest();
     queueMicrotask(() => {
-      const key = (value: unknown) => (value as Record<string, string>)[this.keyPath];
-      const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-      const entries = Array.from(this.store.records.entries())
-        .filter(([, value]) => matchesQuery(key(value), query))
-        .sort(([a, left], [b, right]) => compare(key(left), key(right)) || compare(a, b))
-        .slice(0, count);
-      request.succeed(entries.map(([id, value]) => (keysOnly ? id : value)));
+      request.succeed(this.orderedValues());
       this.transaction?.complete();
     });
     return request;
+  }
+
+  openCursor() {
+    const cursor = new FakeCursor(this.orderedValues());
+    cursor.continue();
+    // Cursor advances run as microtasks in this fake.
+    setTimeout(() => this.transaction?.complete(), 0);
+    return cursor.request;
   }
 }
 
 class FakeKeyRange {
   constructor(
     readonly lower: string,
-    readonly upper?: string,
-    readonly lowerOpen = false
+    readonly upper: string
   ) {}
-
-  static lowerBound(lower: string, open = false) {
-    return new FakeKeyRange(lower, undefined, open);
-  }
 
   static bound(lower: string, upper: string) {
     return new FakeKeyRange(lower, upper);
   }
 
   includes(key: string) {
-    return (
-      (this.lowerOpen ? key > this.lower : key >= this.lower) &&
-      (this.upper === undefined || key <= this.upper)
-    );
+    return key >= this.lower && key <= this.upper;
   }
 }
 
@@ -319,8 +313,20 @@ class FakeIndexedDB {
 }
 
 class FakeCursor {
+  readonly request = new FakeRequest();
+  private position = -1;
+
+  constructor(private values: unknown[]) {}
+
+  get value() {
+    return this.values[this.position];
+  }
+
+  continue() {
+    queueMicrotask(() => this.request.succeed(++this.position < this.values.length ? this : null));
+  }
+
   advance() {}
-  continue() {}
   continuePrimaryKey() {}
 }
 

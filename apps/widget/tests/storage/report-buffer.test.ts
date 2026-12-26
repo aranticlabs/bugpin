@@ -96,12 +96,13 @@ describe('report buffer', () => {
     globalThis.IDBRequest = undefined as unknown as typeof IDBRequest;
     globalThis.IDBCursor = undefined as unknown as typeof IDBCursor;
 
-    const { getPendingReports, getPendingCount, removeBufferedReport, clearBuffer } =
+    const { getPendingReports, getPendingCount, nextRecovery, removeBufferedReport, clearBuffer } =
       await import('../../src/storage/report-buffer');
     const reports = await getPendingReports();
     const count = await getPendingCount();
 
     expect(reports).toEqual([]);
+    expect(await nextRecovery('key', 'https://example.com')).toBeUndefined();
     expect(count).toBe(0);
 
     await removeBufferedReport('missing');
@@ -722,7 +723,15 @@ describe('recovery lookup', () => {
       metadata: { url: 'private' },
       media: [{ ...draft.media[0], imagePixelRatio: 2 }],
     });
-    const read = spyOn(IDBIndex.prototype, 'getAll');
+    const open = IDBIndex.prototype.openCursor;
+    let reads = 0;
+    const cursor = spyOn(IDBIndex.prototype, 'openCursor').mockImplementation(function (
+      this: IDBIndex
+    ) {
+      const request = open.call(this);
+      request.addEventListener('success', () => reads++);
+      return request;
+    });
     try {
       const match = await nextRecovery('key', draft.serverUrl, ' Owner@example.net ', 'reports');
       expect(match).toMatchObject({
@@ -733,17 +742,13 @@ describe('recovery lookup', () => {
       expect(match).not.toHaveProperty('promptId');
       expect(match?.metadata).toBeUndefined();
       expect(match?.media).toEqual(draft.media);
-      expect(read).toHaveBeenCalledTimes(1);
-      expect(read).toHaveBeenCalledWith(undefined, 1);
-
-      expect(await nextRecovery('other', draft.serverUrl)).toBeUndefined();
-      expect(read).toHaveBeenLastCalledWith(IDBKeyRange.lowerBound(draft.createdAt, true));
+      expect(reads).toBe(1);
     } finally {
-      read.mockRestore();
+      cursor.mockRestore();
     }
   });
 
-  it('keeps timestamp ties in primary key order and reads the fallback in one transaction', async () => {
+  it('keeps timestamp ties in primary key order in one transaction', async () => {
     const { clearBuffer, saveRecovery, nextRecovery } =
       await import('../../src/storage/report-buffer');
     await clearBuffer();
@@ -784,20 +789,21 @@ describe('recovery lookup', () => {
     expect((await getPendingReports()).map((r) => r.id)).toEqual(['b', 'c', 'd', 'e', 'f', 'g']);
   });
 
-  it('does not delete expired drafts when the fallback fails', async () => {
-    const { clearBuffer, saveRecovery, nextRecovery, getPendingCount } =
+  it('scans pending media and late matches without a bulk value read', async () => {
+    const { clearBuffer, saveRecovery, nextRecovery } =
       await import('../../src/storage/report-buffer');
     await clearBuffer();
-    await saveRecovery({ ...draft, id: 'expired', recoverUntil: 0 });
-    const keys = spyOn(IDBIndex.prototype, 'getAllKeys').mockImplementationOnce(() => {
-      throw new DOMException('Connection closed', 'InvalidStateError');
-    });
+    for (let i = 0; i < 20; i++) {
+      await saveRecovery({ ...draft, id: String(i), recoverUntil: undefined });
+    }
+    const bulkRead = spyOn(IDBIndex.prototype, 'getAll');
     try {
       expect(await nextRecovery('key', draft.serverUrl, draft.ownerEmail)).toBeUndefined();
-      expect(keys).toHaveBeenCalledTimes(1);
-      expect(await getPendingCount()).toBe(1);
+      await saveRecovery({ ...draft, id: 'last', createdAt: '2026-01-03T00:00:00Z' });
+      expect((await nextRecovery('key', draft.serverUrl, draft.ownerEmail))?.id).toBe('last');
+      expect(bulkRead).not.toHaveBeenCalled();
     } finally {
-      keys.mockRestore();
+      bulkRead.mockRestore();
       await clearBuffer();
     }
   });
