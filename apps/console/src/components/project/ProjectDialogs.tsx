@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from '../ui/dialog';
 import { useBranding } from '../../contexts/BrandingContext';
+import { importApiKeyPdf } from '../../lib/import-api-key-pdf';
 
 const createProjectSchema = z.object({
   name: z.string().min(1, 'Project name is required'),
@@ -106,11 +107,9 @@ export function CreateProjectDialog({
 // Retry only this Vite chunk, relative to our own module, without reloading the key dialog.
 let pdfRetryUrl: string | undefined;
 
-async function loadPdfModule(): Promise<typeof import('../../lib/generate-api-key-pdf')> {
+async function loadPdfModule() {
   try {
-    return pdfRetryUrl
-      ? await import(/* @vite-ignore */ pdfRetryUrl)
-      : await import('../../lib/generate-api-key-pdf');
+    return await importApiKeyPdf(pdfRetryUrl);
   } catch (error) {
     if (error instanceof TypeError) {
       const file = error.message.match(/\/(generate-api-key-pdf-[\w-]+\.js)\b/)?.[1];
