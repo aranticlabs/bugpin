@@ -469,6 +469,29 @@ describe('reports board selection', () => {
     );
   });
 
+  it('keeps the group together at the first visible copy of a stale destination card', async () => {
+    const { progress, disconnect } = await pendingGroupMove();
+    const [first, second, third] = ['report-1', 'report-2', 'report-3'].map(report);
+    const stale = { ...first, status: second.status };
+    await act(async () => progress.seed([[stale], [stale, second]]));
+    const writes = progress.writes();
+    await act(async () => {
+      board.props!.onReorderGroup!([first, third], {
+        status: 'in_progress',
+        previousId: second.id,
+        nextId: null,
+      });
+    });
+    await waitFor(() =>
+      expect(cardTitles(/^In Progress/)).toEqual([first.title, third.title, second.title])
+    );
+    expect(progress.writes()).toBe(writes + 1);
+    disconnect();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(progress.ids()).toEqual([second.id]);
+    expect(progress.writes()).toBe(writes + 2);
+  });
+
   it('publishes a same-column group once per phase and restores separated cards', async () => {
     const { open, disconnect } = await pendingGroupMove();
     const first = report('report-1');
