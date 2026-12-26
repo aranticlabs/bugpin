@@ -599,7 +599,8 @@ it('upgrades existing reports through the category and rating migrations in sequ
   old.exec(`INSERT INTO projects (id, name, api_key_hash, api_key_prefix)
     VALUES ('shop', 'Shop', 'hash', 'prefix');
     INSERT INTO reports (rowid,id,project_id,title,metadata,created_at,status,priority)
-    VALUES (37,'before','shop','Searchable legacy report','{}','2026-01-03T02:00:00.000Z','open','medium');`);
+    VALUES (37,'before','shop','Searchable legacy report','{}','2026-01-03T02:00:00.000Z','open','medium');
+    UPDATE reports SET last_reporter_activity_at = created_at WHERE id = 'before';`);
   expect(
     old
       .query("SELECT name FROM pragma_table_info('reports') WHERE name IN ('category_id','rating')")
@@ -637,6 +638,10 @@ it('upgrades existing reports through the category and rating migrations in sequ
   expect(db.query("SELECT reports_count FROM projects WHERE id='shop'").get()).toEqual({
     reports_count: 1,
   });
+  expect(reportsRepo.countReporterActivity()).toBe(1);
+  db.run(`INSERT INTO reports (id, project_id, title, metadata)
+    VALUES ('after', 'shop', 'No activity', '{}')`);
+  expect(reportsRepo.countReporterActivity()).toBe(1);
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([]);
   expect(db.query('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
   const snapshots = fs.readdirSync(directory).filter((name) => name.endsWith('.bak'));

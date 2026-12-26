@@ -185,8 +185,14 @@ function decodeCursor(
   return values;
 }
 
-const NEW_REPORTER_ACTIVITY =
-  'reports.last_reporter_activity_at IS NOT NULL AND (reports.reporter_activity_seen_at IS NULL OR julianday(reports.last_reporter_activity_at) > julianday(reports.reporter_activity_seen_at))';
+// Staff replies and status changes copy the activity timestamp verbatim. Skip parsing
+// matching timestamps, but compare different representations by their actual instant.
+const NEW_REPORTER_ACTIVITY = `reports.last_reporter_activity_at IS NOT NULL AND (
+  reports.reporter_activity_seen_at IS NULL OR (
+    reports.last_reporter_activity_at <> reports.reporter_activity_seen_at
+    AND julianday(reports.last_reporter_activity_at) > julianday(reports.reporter_activity_seen_at)
+  )
+)`;
 
 type ReportConditionFilter = Pick<
   ReportFilter,
@@ -940,9 +946,27 @@ export const reportsRepo = {
   },
 
   countReporterActivity(): number {
+    const count = `SELECT COUNT(*) FROM actionable_reports reports WHERE ${NEW_REPORTER_ACTIVITY}`;
+    // Migration 027 makes status non-null exactly for actionable reports. For dense
+    // activity, scan sequentially unless there is more than one unpromoted feedback
+    // row per ten actionable reports. The intake index skips those rows entirely.
     return getDb()
       .query<{ count: number }, []>(
-        `SELECT COUNT(*) AS count FROM actionable_reports reports WHERE ${NEW_REPORTER_ACTIVITY}`
+        `WITH activity AS NOT MATERIALIZED (
+           SELECT rowid FROM reports WHERE last_reporter_activity_at IS NOT NULL
+         ), actionable(n) AS MATERIALIZED (
+           SELECT COUNT(*) FROM reports WHERE status IS NOT NULL
+         )
+         SELECT CASE
+           WHEN NOT EXISTS (SELECT 1 FROM activity) THEN 0
+           WHEN NOT EXISTS (
+             SELECT 1 FROM activity LIMIT 1 OFFSET (SELECT n / 2 FROM actionable)
+           ) THEN (${count} AND reports.rowid IN (SELECT rowid FROM activity))
+           WHEN NOT EXISTS (
+             SELECT 1 FROM reports WHERE status IS NULL LIMIT 1 OFFSET (SELECT n / 10 FROM actionable)
+           ) THEN (SELECT COUNT(*) FROM reports NOT INDEXED WHERE status IS NOT NULL AND ${NEW_REPORTER_ACTIVITY})
+           ELSE (${count})
+         END AS count`
       )
       .get()!.count;
   },
