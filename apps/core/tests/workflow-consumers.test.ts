@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, mock } from 'bun:test';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, mock, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
@@ -14,6 +14,7 @@ import {
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { DEFAULT_WORKFLOW_SCOPE } from '../src/database/workflow-sql';
 import { gamificationRepo } from '../src/database/repositories/gamification.repo';
 import { dashboardService } from '../src/services/dashboard.service';
 import { buildProgress, xpForPriority } from '../src/services/gamification.service';
@@ -186,6 +187,38 @@ beforeEach(async () => {
   });
 });
 
+it('counts promoted feedback on pinned projects using their own workflows', async () => {
+  for (const projectId of [shippingProjectId, reviewProjectId]) {
+    await workspaceViewsService.pinProject(user.id, projectId);
+    await createReport({ projectId, status: 'review', createdAt: ago(DAY) });
+  }
+  const feedback = await reportsRepo.create({
+    projectId: reviewProjectId,
+    title: 'Feedback',
+    originalDestination: 'feedback',
+    priority: 'p2',
+    metadata,
+  });
+  const groups = reportsRepo.countByProjectAndStatus();
+  expect(groups.filter((row) => row.projectId === reviewProjectId)).toEqual([
+    { projectId: reviewProjectId, status: 'review', count: 1 },
+  ]);
+  expect(
+    reportsRepo.promote(feedback.id, {
+      promotedBy: user.id,
+      status: 'review',
+      priority: 'p2',
+      title: feedback.title,
+    })
+  ).toBe(true);
+
+  const pinned = await workspaceViewsService.listPinnedProjects(user.id);
+  expect(pinned.success && pinned.value).toMatchObject([
+    { id: shippingProjectId, openReportsCount: 0 },
+    { id: reviewProjectId, openReportsCount: 2 },
+  ]);
+});
+
 describe('dashboard with custom workflows', () => {
   it('counts custom resolved-category statuses as done, per project', async () => {
     await createReport({ projectId: shippingProjectId, status: 'triage', createdAt: ago(3 * DAY) });
@@ -277,6 +310,60 @@ describe('dashboard with custom workflows', () => {
 });
 
 describe('open reports across projects', () => {
+  it('uses covering indexes for both default and mixed workflow counts', async () => {
+    const db = getDb();
+    for (const scope of [DEFAULT_WORKFLOW_SCOPE, await workflowService.getProjectScope()]) {
+      const queries = spyOn(db, 'query');
+      try {
+        reportsRepo.getViewCounts(user.id, scope);
+        expect(queries.mock.calls).toHaveLength(1);
+        const [sql] = queries.mock.calls[0]!;
+        const plan = db.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all();
+        const reads = plan.filter(({ detail }) => /^(SEARCH|SCAN) reports/.test(detail));
+        expect(reads.length).toBeGreaterThan(0);
+        for (const { detail } of reads) expect(detail).toContain('USING COVERING INDEX');
+      } finally {
+        queries.mockRestore();
+      }
+    }
+  });
+
+  it('counts feedback only after promotion without loading report pages', async () => {
+    const feedback = await reportsRepo.create({
+      projectId: reviewProjectId,
+      originalDestination: 'feedback',
+      title: 'Feedback',
+      metadata,
+    });
+    const find = spyOn(reportsRepo, 'find');
+    try {
+      const before = await workspaceViewsService.getViewCounts(user.id);
+      expect(before.success && before.value).toEqual({ assignedToMe: 0, unassigned: 0, open: 0 });
+
+      reportsRepo.promote(feedback.id, {
+        promotedBy: user.id,
+        status: 'review',
+        priority: 'p2',
+        assignedTo: user.id,
+        title: feedback.title,
+      });
+      await createReport({
+        projectId: shippingProjectId,
+        status: 'review',
+        assignedTo: user.id,
+        createdAt: ago(DAY),
+      });
+      const fallback = await projectsRepo.create({ name: 'Default workflow' });
+      await createReport({ projectId: fallback.id, status: 'in_progress', createdAt: ago(DAY) });
+
+      const after = await workspaceViewsService.getViewCounts(user.id);
+      expect(after.success && after.value).toEqual({ assignedToMe: 1, unassigned: 1, open: 2 });
+      expect(find).not.toHaveBeenCalled();
+    } finally {
+      find.mockRestore();
+    }
+  });
+
   it('judges each report by its own project, in the list and the view counts', async () => {
     const createdAt = ago(DAY);
     const triage = await createReport({
@@ -403,5 +490,63 @@ describe('email labels with custom workflows', () => {
     expect(getStatusLabel('gone', 'de', shippingWorkflow)).toBe('gone');
     expect(getPriorityLabel('high', 'fr', DEFAULT_PRIORITY_SETTINGS)).toBe('Haute');
     expect(getPriorityLabel('p0', 'fr', customPriorities)).toBe('P0');
+  });
+});
+
+describe('effective settings for selected projects', () => {
+  it('keeps project order and override precedence without parsing unrelated settings', async () => {
+    const renamedPriorities = {
+      ...customPriorities,
+      priorities: customPriorities.priorities.map((item) => ({
+        ...item,
+        label: `Other ${item.label}`,
+      })),
+    };
+    const tied = await projectsRepo.create(
+      { name: 'Tied', settings: { workflow: reviewWorkflow, priorities: renamedPriorities } },
+      'a'
+    );
+    const inactive = await projectsRepo.create({ name: 'Inactive' });
+    await projectsRepo.update(inactive.id, { isActive: false });
+    const deleted = await projectsRepo.create({ name: 'Deleted' });
+    await projectsRepo.delete(deleted.id);
+    // Shipping was inserted first, but sorts after the tied project by ID.
+    getDb().run('UPDATE projects SET position = 10 WHERE id IN (?, ?)', [
+      shippingProjectId,
+      tied.id,
+    ]);
+    getDb().run("UPDATE projects SET settings = 'invalid' WHERE id = ?", [reviewProjectId]);
+
+    const ids = [tied.id, 'missing', deleted.id, shippingProjectId, inactive.id, tied.id];
+    const workflows = await workflowService.getEffectiveForProjects(ids);
+    const priorities = await prioritiesService.getEffectiveForProjects(ids);
+    for (const settings of [workflows, priorities]) {
+      expect([...settings.byProject.keys()]).toEqual([inactive.id, shippingProjectId, tied.id]);
+      expect(settings.byProject.get(inactive.id)).toBe(settings.global);
+    }
+    expect(workflows.merged.statuses.find((status) => status.id === 'review')?.label).toBe(
+      'Reviewed'
+    );
+    expect(priorities.merged.priorities.find((priority) => priority.id === 'p0')?.label).toBe('P0');
+  });
+
+  it('distinguishes no requested projects from all non-deleted projects', async () => {
+    await projectsRepo.delete(reviewProjectId);
+    for (const service of [workflowService, prioritiesService]) {
+      const empty = await service.getEffectiveForProjects([]);
+      expect(empty.byProject.size).toBe(0);
+      expect(empty.merged).toEqual(empty.global);
+      const all = await service.getEffectiveForProjects();
+      expect([...all.byProject.keys()]).toEqual([shippingProjectId]);
+    }
+  });
+
+  it('accepts more project IDs than SQLite bind parameters', async () => {
+    const ids = Array.from({ length: 40_000 }, (_, i) => `missing-${i}`);
+    ids.push(reviewProjectId);
+    for (const service of [workflowService, prioritiesService]) {
+      const settings = await service.getEffectiveForProjects(ids);
+      expect([...settings.byProject.keys()]).toEqual([reviewProjectId]);
+    }
   });
 });

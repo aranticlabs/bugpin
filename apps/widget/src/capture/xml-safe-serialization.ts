@@ -61,15 +61,50 @@ function scopeFor(element: Element, inherited: ReadonlySet<string>): ReadonlySet
   return added.length === 0 ? inherited : new Set([...inherited, ...added]);
 }
 
-/** Removes XML-unsafe attributes recursively, carrying namespace declarations into descendants. */
-function removeUnsafeAttributesIn(element: Element, inherited: ReadonlySet<string>): void {
+function isUnprefixedName(name: string): boolean {
+  return name === 'style' || name === 'class' || name === 'id' || NC_NAME.test(name);
+}
+
+function cleanAttributes(element: Element, inherited: ReadonlySet<string>): ReadonlySet<string> {
+  // Unprefixed names cannot introduce a prefix for descendants. Avoid creating
+  // Attr nodes for the ordinary class/style pairs on the capture clone.
+  if (
+    !element.prefix &&
+    typeof element.getAttributeNames === 'function' &&
+    element.getAttributeNames().every(isUnprefixedName)
+  ) {
+    return inherited;
+  }
+
   const scope = scopeFor(element, inherited);
   for (const attribute of Array.from(element.attributes)) {
     if (!isXmlSafeAttribute(attribute, scope)) {
       element.removeAttributeNode(attribute);
     }
   }
-  for (const child of Array.from(element.children)) {
+  return scope;
+}
+
+function snapshotChildren(element: Element, first: Element): Element[] {
+  // Named form controls can shadow firstElementChild, nextElementSibling and
+  // even localName. Fall back for forms, fieldsets and shims without sibling links.
+  if ('elements' in element) return Array.from(element.children);
+  const children: Element[] = [];
+  for (let child: Element | null = first; child !== null; child = child.nextElementSibling) {
+    if (child === undefined || 'elements' in child) return Array.from(element.children);
+    children.push(child);
+  }
+  return children;
+}
+
+/** Removes XML-unsafe attributes recursively, carrying namespace declarations into descendants. */
+function removeUnsafeAttributesIn(element: Element, inherited: ReadonlySet<string>): void {
+  const scope = cleanAttributes(element, inherited);
+  const first = element.firstElementChild;
+  if (first === null) return;
+
+  // Removing an attribute on a custom element can synchronously change its siblings.
+  for (const child of snapshotChildren(element, first)) {
     removeUnsafeAttributesIn(child, scope);
   }
 }
