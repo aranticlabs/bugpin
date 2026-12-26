@@ -577,6 +577,94 @@ describe('dashboardService.getOverview', () => {
   });
 });
 
+describe('dashboardRepo.listReopened', () => {
+  it('keeps the same latest reopenings and tied limit as unrelated history grows', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_PRIORITY_SCOPE, DEFAULT_WORKFLOW_SCOPE } =
+      await import('../src/database/workflow-sql');
+    const workflow = DEFAULT_WORKFLOW_SCOPE.fallback;
+    const custom = {
+      ...workflow,
+      statuses: workflow.statuses.map((status) =>
+        status.id === 'resolved' ? { ...status, id: 'fixed' } : status
+      ),
+    };
+    const workflows = { fallback: workflow, byProject: new Map([[projectId, custom]]) };
+    const since = ago(DAY);
+    const urgent = await createReport({ createdAt: ago(2 * DAY), priority: 'highest' });
+    addHistory(urgent, null, 'status_changed', 'fixed', 'open', since);
+    addHistory(urgent, null, 'status_changed', 'closed', 'open', ago(HOUR));
+    const tied: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = await createReport({ createdAt: ago(2 * DAY) });
+      addHistory(id, null, 'status_changed', 'fixed', 'open', since);
+      tied.push(id);
+    }
+    for (let i = 0; i < 8; i++) await createReport({ createdAt: ago(2 * DAY) });
+
+    const list = () =>
+      dashboardRepo.listReopened([projectId], since, 3, workflows, DEFAULT_PRIORITY_SCOPE);
+    const sparse = list();
+    expect(sparse.map((row) => [row.id, row.since])).toEqual([
+      [urgent, ago(HOUR)],
+      ...tied
+        .sort()
+        .slice(0, 2)
+        .map((id) => [id, since]),
+    ]);
+
+    for (const id of tied) addHistory(id, null, 'status_changed', 'resolved', 'open', ago(HOUR));
+    expect(list()).toEqual(sparse);
+  });
+
+  it('uses project size for custom open statuses beyond the initial history probe', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_PRIORITY_SCOPE, DEFAULT_WORKFLOW_SCOPE } =
+      await import('../src/database/workflow-sql');
+    const id = await createReport({ createdAt: ago(2 * DAY) });
+    addHistory(id, null, 'status_changed', 'resolved', 'open', ago(DAY));
+    getDb().run(
+      `WITH RECURSIVE events(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM events WHERE n < 1024)
+       INSERT INTO report_history (id, report_id, action, old_value, new_value, created_at)
+       SELECT 'priority-' || n, ?, 'priority_changed', 'high', 'medium', ? FROM events`,
+      [id, ago(HOUR)]
+    );
+    getDb().run(
+      `WITH RECURSIVE items(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM items WHERE n < 2200)
+       INSERT INTO reports (id, project_id, title, status, metadata)
+       SELECT 'old-' || n, ?, 'Old', 'resolved', '{}' FROM items`,
+      [projectId]
+    );
+
+    const workflow = DEFAULT_WORKFLOW_SCOPE.fallback;
+    const custom = {
+      ...workflow,
+      statuses: workflow.statuses.filter((status) => status.id !== 'in_progress'),
+    };
+    const list = (settings: typeof workflow) =>
+      dashboardRepo.listReopened(
+        [projectId],
+        ago(DAY),
+        1,
+        { fallback: workflow, byProject: new Map([[projectId, settings]]) },
+        DEFAULT_PRIORITY_SCOPE
+      );
+    const queries = spyOn(getDb(), 'query');
+    try {
+      const rows = list(custom);
+      expect(rows).toMatchObject([{ id, since: ago(DAY) }]);
+      expect(queries.mock.calls.at(-1)?.[0]).toContain('CROSS JOIN actionable_reports');
+      expect(queries.mock.calls.slice(0, -1).some(([sql]) => sql.includes('CASE'))).toBe(false);
+
+      // The inherited workflow can seek directly to the single open report.
+      expect(list(workflow)).toEqual(rows);
+      expect(queries.mock.calls.at(-1)?.[0]).not.toContain('CROSS JOIN actionable_reports');
+    } finally {
+      queries.mockRestore();
+    }
+  });
+});
+
 describe('dashboardService.getPersonal', () => {
   it('measures time to resolve from assignment and compares with the team', async () => {
     const me = await createUser('Alex', 'admin');
