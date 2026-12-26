@@ -1000,7 +1000,7 @@ export const reportsRepo = {
         `SELECT status, priority, COUNT(*) AS count
          FROM reports
          WHERE status IS NOT NULL ${projectId ? 'AND project_id = ?' : ''}
-         GROUP BY project_id, status, priority`
+         GROUP BY project_id, priority, status`
       )
       .iterate(...params);
 

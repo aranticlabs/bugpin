@@ -109,21 +109,6 @@ function assertNoUnknownMigrations(database: Database): void {
   throw new Error(message);
 }
 
-function ensureReportStatsIndex(database: Database): void {
-  // Keep the existing name and leading columns so older builds can reuse the wider index.
-  const hasPriority = database
-    .query("SELECT 1 FROM pragma_index_info('idx_reports_project_status') WHERE name = 'priority'")
-    .get();
-  if (hasPriority) return;
-
-  database.transaction(() => {
-    database.exec('DROP INDEX IF EXISTS idx_reports_project_status');
-    database.exec(
-      'CREATE INDEX idx_reports_project_status ON reports(project_id, status, priority)'
-    );
-  })();
-}
-
 /**
  * Initialize database schema
  * Creates all tables if they don't exist
@@ -297,7 +282,13 @@ export async function initSchema(): Promise<void> {
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reports_resolved_by ON reports(resolved_by, resolved_at)`
   );
-  ensureReportStatsIndex(db);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_project_status ON reports(project_id, status)`);
+  // Priority goes before status so this index doesn't compete with project/status
+  // lookups on the dashboard. Only actionable reports have a status (migration 027).
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_reports_project_priority_status
+     ON reports(project_id, priority, status) WHERE status IS NOT NULL`
+  );
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reports_project_created ON reports(project_id, created_at DESC)`
   );
