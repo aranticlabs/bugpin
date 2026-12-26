@@ -83,6 +83,9 @@ const facets: FeedbackFacets = {
 };
 function workspace(entries: FeedbackEntry[], viewer = false, path = '/feedback') {
   const review = vi.fn(async () => undefined);
+  const category = vi.fn((item: Pick<FeedbackEntry, 'categoryId'>) => (
+    <span>{item.categoryId}</span>
+  ));
   const requests: URLSearchParams[] = [];
   if (viewer)
     server.use(
@@ -98,15 +101,10 @@ function workspace(entries: FeedbackEntry[], viewer = false, path = '/feedback')
       });
     })
   );
-  renderWithProviders(
-    <Feedback
-      category={(item) => <span>{item.categoryId}</span>}
-      review={review}
-      pending={false}
-    />,
-    { initialEntries: [path] }
-  );
-  return { review, requests };
+  renderWithProviders(<Feedback category={category} review={review} pending={false} />, {
+    initialEntries: [path],
+  });
+  return { review, requests, category };
 }
 describe('Feedback workspace', () => {
   it('starts on the review queue, shows the message once and switches lists', async () => {
@@ -139,6 +137,34 @@ describe('Feedback workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(requests[requests.length - 1]?.has('rating')).toBe(false));
     expect(review).not.toHaveBeenCalled();
+  });
+  it('keeps search edits local until submit and syncs the draft when the query changes', async () => {
+    const user = userEvent.setup();
+    const { requests, category } = workspace([entry], false, '/feedback?q=old&page=2&rating=5');
+    await user.click(await screen.findByLabelText('Select Checkout'));
+    const input = screen.getByRole('searchbox', { name: 'Search feedback' });
+    expect(input).toHaveValue('old');
+    expect(category).toHaveBeenCalled();
+    category.mockClear();
+    await user.clear(input);
+    await user.type(input, '  menu  ');
+    expect(category).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(Object.fromEntries(requests[1])).toEqual({
+      status: 'new',
+      page: '1',
+      rating: '5',
+      search: 'menu',
+    });
+    expect(input).toHaveValue('menu');
+    expect(await screen.findByLabelText('Select Checkout')).not.toBeChecked();
+    await user.type(input, ' draft');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(input).toHaveValue(''));
   });
   it('only reviews explicitly selected items', async () => {
     const user = userEvent.setup();
