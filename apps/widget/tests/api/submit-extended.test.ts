@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, jest } from 'bun:test';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
 import { installMockXMLHttpRequest } from '../helpers/xhr';
 import { t } from '../../src/i18n/index';
@@ -449,6 +449,82 @@ describe('submit API (offline + errors)', () => {
       )
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(opened).toBe(false);
+  });
+});
+
+describe('submit API (reachability probes)', () => {
+  const report = { apiKey: 'proj_key', serverUrl: 'https://example.com', title: 'Bug report' };
+
+  beforeEach(async () => {
+    const { clearBuffer } = await import('../../src/storage/report-buffer');
+    await clearBuffer();
+    globalThis.navigator = { onLine: true } as Navigator;
+    installMockXMLHttpRequest((request) => request.fail());
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  function stallBothProbes() {
+    const signals: AbortSignal[] = [];
+    return new Promise<AbortSignal[]>((started) => {
+      globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+        const signal = init!.signal!;
+        signals.push(signal);
+        if (signals.length === 2) started(signals);
+        return new Promise<Response>((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      }) as typeof fetch;
+    });
+  }
+
+  it('skips both probes when canceled between XHR failure and its catch handler', async () => {
+    const { submitReport } = await import('../../src/api/submit');
+    const { getPendingCount } = await import('../../src/storage/report-buffer');
+    const controller = new AbortController();
+    const fetch = jest.fn(async () => new Response());
+    globalThis.fetch = fetch as unknown as typeof globalThis.fetch;
+    const submission = submitReport(report, { signal: controller.signal });
+    controller.abort();
+
+    await expect(submission).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await getPendingCount()).toBe(0);
+  });
+
+  it('cancels both stalled probes without waiting for the timeout or buffering', async () => {
+    const { submitReport } = await import('../../src/api/submit');
+    const { getPendingCount } = await import('../../src/storage/report-buffer');
+    const controller = new AbortController();
+    const started = stallBothProbes();
+    const submission = submitReport(report, { signal: controller.signal });
+    const signals = await started;
+    controller.abort();
+
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    await expect(submission).rejects.toMatchObject({ name: 'AbortError' });
+    expect(jest.getTimerCount()).toBe(0);
+    expect(await getPendingCount()).toBe(0);
+  });
+
+  it('still buffers when both probes time out without caller cancellation', async () => {
+    const { submitReport } = await import('../../src/api/submit');
+    const { getPendingCount } = await import('../../src/storage/report-buffer');
+    const controller = new AbortController();
+    const started = stallBothProbes();
+    const submission = submitReport(report, { signal: controller.signal });
+    const signals = await started;
+    globalThis.navigator = { onLine: false } as Navigator;
+    jest.advanceTimersByTime(4999);
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
+    jest.advanceTimersByTime(1);
+
+    await expect(submission).resolves.toMatchObject({ success: true, queued: true });
+    expect(controller.signal.aborted).toBe(false);
+    expect(await getPendingCount()).toBe(1);
   });
 });
 
