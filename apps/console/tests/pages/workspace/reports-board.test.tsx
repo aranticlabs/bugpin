@@ -5,7 +5,8 @@ import { http, HttpResponse } from 'msw';
 import type { ComponentProps } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { Report, ReportStatus } from '@shared/types';
+import type { InfiniteData } from '@tanstack/react-query';
+import type { PaginatedResponse, Report, ReportStatus } from '@shared/types';
 import { DEFAULT_WORKFLOW_SETTINGS, type WorkflowSettings } from '@shared/workflow';
 import { server } from '../../mocks/server';
 import { mockReports as untypedReports } from '../../mocks/handlers';
@@ -394,6 +395,108 @@ describe('reports board selection', () => {
         description: undefined,
       })
     );
+  });
+
+  async function pendingGroupMove() {
+    boardServer();
+    let disconnect!: () => void;
+    const pending = new Promise<Response>((resolve) => {
+      disconnect = () => resolve(HttpResponse.error());
+    });
+    server.use(http.post('/api/v2/reports/bulk-board-position', () => pending));
+    const { queryClient } = renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
+    await screen.findByRole('region', { name: 'Open, 2 reports' });
+    await screen.findByRole('region', { name: 'In Progress, 1 report' });
+    // The test must observe rollback itself, before a successful list refetch can mask a bug.
+    vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
+
+    function column(status: string) {
+      const queryKey = ['reports', 'board', status];
+      const [[key]] = queryClient.getQueriesData({ queryKey });
+      const read = () => queryClient.getQueryData<InfiniteData<PaginatedResponse<Report>>>(key)!;
+      return {
+        seed(pages: Report[][]) {
+          const total = new Set(pages.flat().map((item) => item.id)).size;
+          queryClient.setQueryData(key, {
+            pageParams: pages.map((_, i) => (i ? String(i) : null)),
+            pages: pages.map((data, i) => ({ ...read().pages[0], data, total, page: i + 1 })),
+          });
+        },
+        ids: () => read().pages.flatMap((page) => page.data.map((item) => item.id)),
+        totals: () => read().pages.map((page) => page.total),
+        writes: () => queryClient.getQueryState(key)!.dataUpdateCount,
+      };
+    }
+    return { open: column('open'), progress: column('in_progress'), disconnect };
+  }
+
+  it('batches mixed sources and rolls back only their cards on a dropped connection', async () => {
+    const { open, progress, disconnect } = await pendingGroupMove();
+    const [first, second, third] = ['report-1', 'report-2', 'report-3'].map(report);
+    const anchor = { ...second, id: 'anchor', title: 'Anchor' };
+    await act(async () => {
+      open.seed([[first], [first, third]]);
+      progress.seed([[second, anchor]]);
+    });
+    const writes = [open.writes(), progress.writes()];
+    await act(async () => {
+      board.props!.onReorderGroup!([first, third, second], {
+        status: 'in_progress',
+        previousId: 'gone',
+        nextId: null,
+      });
+    });
+    await waitFor(() => expect(progress.ids()).toEqual(['anchor', first.id, third.id, second.id]));
+    expect(open.ids()).toEqual([]);
+    expect(open.totals()).toEqual([0, 0]);
+    expect(progress.totals()).toEqual([4]);
+    expect([open.writes(), progress.writes()]).toEqual(writes.map((n) => n + 1));
+
+    // Another update arrives before the POST fails.
+    const newer = { ...first, id: 'newer', title: 'Newer' };
+    await act(async () => {
+      open.seed([[newer], []]);
+      disconnect();
+    });
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(open.ids()).toEqual([first.id, third.id, newer.id]);
+    expect(open.totals()).toEqual([3, 3]);
+    expect(progress.ids()).toEqual([second.id, anchor.id]);
+    expect(progress.totals()).toEqual([2]);
+    expect([open.writes(), progress.writes()]).toEqual([writes[0] + 3, writes[1] + 2]);
+    await waitFor(() =>
+      expect(cardTitles(/^Open/)).toEqual([first.title, third.title, newer.title])
+    );
+  });
+
+  it('publishes a same-column group once per phase and restores separated cards', async () => {
+    const { open, disconnect } = await pendingGroupMove();
+    const first = report('report-1');
+    const third = report('report-3');
+    const second = { ...first, id: 'second', title: 'Second' };
+    const last = { ...first, id: 'last', title: 'Last' };
+    await act(async () =>
+      open.seed([
+        [first, second],
+        [third, last],
+      ])
+    );
+    const writes = open.writes();
+    await act(async () => {
+      board.props!.onReorderGroup!([first, third], {
+        status: 'open',
+        previousId: 'gone',
+        nextId: last.id,
+      });
+    });
+    await waitFor(() => expect(open.ids()).toEqual([second.id, first.id, third.id, last.id]));
+    expect(open.totals()).toEqual([4, 4]);
+    expect(open.writes()).toBe(writes + 1);
+    disconnect();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(open.ids()).toEqual([first.id, second.id, third.id, last.id]);
+    expect(open.totals()).toEqual([4, 4]);
+    expect(open.writes()).toBe(writes + 2);
   });
 
   it('keeps a dragged column order for the save bar and saves it to the global workflow', async () => {
