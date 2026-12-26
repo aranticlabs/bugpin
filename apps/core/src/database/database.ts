@@ -253,6 +253,11 @@ export async function initSchema(): Promise<void> {
   db.exec(REPORTERS_SCHEMA);
   db.exec(PORTAL_OPERATOR_SCHEMA);
   db.exec(REPORTS_SCHEMA);
+  // Report deletion must find linked tokens for ON DELETE SET NULL.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_reporter_auth_tokens_report
+     ON reporter_auth_tokens(report_id) WHERE report_id IS NOT NULL`
+  );
 
   // Add source column to existing databases before creating indexes that depend on it.
   if (!hasColumn(db, 'reports', 'source')) {
