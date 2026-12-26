@@ -45,6 +45,9 @@ import {
   type User,
   type UserRole,
 } from '../../../packages/shared/src/types';
+import { widgetProfilesRepo } from '../src/database/repositories/widget-profiles.repo';
+import { widgetProfilesService } from '../src/services/widget-profiles.service';
+import { defaultWidgetProfileConfig } from '@shared/widget-profiles';
 
 const originalConfig = { ...config };
 let tempDir = '';
@@ -515,6 +518,34 @@ describe('dashboardService.getOverview', () => {
     expect(overview.activity[0]).toMatchObject({ reportTitle: 'Came back', userName: 'Priya' });
   });
 
+  it('keeps the backlog total consistent when a report closes after the priority count', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const id = await createReport({ priority: 'blocker', createdAt: ago(DAY) });
+    await createReport({ priority: 'blocker', createdAt: ago(DAY) });
+    await createReport({ priority: 'low', createdAt: ago(DAY) });
+    const count = dashboardRepo.countOpenByPriority;
+    const grouped = spyOn(dashboardRepo, 'countOpenByPriority').mockImplementationOnce(
+      (...args) => {
+        const rows = count(...args);
+        getDb().run("UPDATE reports SET status = 'closed', closed_at = ? WHERE id = ?", [
+          ago(HOUR),
+          id,
+        ]);
+        return rows;
+      }
+    );
+    try {
+      const read = async () =>
+        Result.unwrap(await dashboardService.getOverview({ projectId, range: 7 }, NOW));
+      const overview = await read();
+      expect(overview.backlogByPriority).toMatchObject({ blocker: 2, low: 1 });
+      expect(overview.kpis.backlog.value).toBe(3);
+      expect((await read()).kpis.backlog.value).toBe(2);
+    } finally {
+      grouped.mockRestore();
+    }
+  });
+
   it('counts every report needing attention, beyond the ten it lists', async () => {
     for (let index = 0; index < 13; index++) {
       await createReport({ title: `Urgent ${index}`, priority: 'high', createdAt: ago(DAY) });
@@ -574,6 +605,94 @@ describe('dashboardService.getOverview', () => {
     if (!result.success) throw new Error(result.error);
     expect(result.value.kpis.backlog.value).toBe(0);
     expect(result.value.kpis.created.value).toBe(0);
+  });
+});
+
+describe('dashboardRepo.listReopened', () => {
+  it('keeps the same latest reopenings and tied limit as unrelated history grows', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_PRIORITY_SCOPE, DEFAULT_WORKFLOW_SCOPE } =
+      await import('../src/database/workflow-sql');
+    const workflow = DEFAULT_WORKFLOW_SCOPE.fallback;
+    const custom = {
+      ...workflow,
+      statuses: workflow.statuses.map((status) =>
+        status.id === 'resolved' ? { ...status, id: 'fixed' } : status
+      ),
+    };
+    const workflows = { fallback: workflow, byProject: new Map([[projectId, custom]]) };
+    const since = ago(DAY);
+    const urgent = await createReport({ createdAt: ago(2 * DAY), priority: 'highest' });
+    addHistory(urgent, null, 'status_changed', 'fixed', 'open', since);
+    addHistory(urgent, null, 'status_changed', 'closed', 'open', ago(HOUR));
+    const tied: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = await createReport({ createdAt: ago(2 * DAY) });
+      addHistory(id, null, 'status_changed', 'fixed', 'open', since);
+      tied.push(id);
+    }
+    for (let i = 0; i < 8; i++) await createReport({ createdAt: ago(2 * DAY) });
+
+    const list = () =>
+      dashboardRepo.listReopened([projectId], since, 3, workflows, DEFAULT_PRIORITY_SCOPE);
+    const sparse = list();
+    expect(sparse.map((row) => [row.id, row.since])).toEqual([
+      [urgent, ago(HOUR)],
+      ...tied
+        .sort()
+        .slice(0, 2)
+        .map((id) => [id, since]),
+    ]);
+
+    for (const id of tied) addHistory(id, null, 'status_changed', 'resolved', 'open', ago(HOUR));
+    expect(list()).toEqual(sparse);
+  });
+
+  it('uses project size for custom open statuses beyond the initial history probe', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_PRIORITY_SCOPE, DEFAULT_WORKFLOW_SCOPE } =
+      await import('../src/database/workflow-sql');
+    const id = await createReport({ createdAt: ago(2 * DAY) });
+    addHistory(id, null, 'status_changed', 'resolved', 'open', ago(DAY));
+    getDb().run(
+      `WITH RECURSIVE events(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM events WHERE n < 1024)
+       INSERT INTO report_history (id, report_id, action, old_value, new_value, created_at)
+       SELECT 'priority-' || n, ?, 'priority_changed', 'high', 'medium', ? FROM events`,
+      [id, ago(HOUR)]
+    );
+    getDb().run(
+      `WITH RECURSIVE items(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM items WHERE n < 2200)
+       INSERT INTO reports (id, project_id, title, status, metadata)
+       SELECT 'old-' || n, ?, 'Old', 'resolved', '{}' FROM items`,
+      [projectId]
+    );
+
+    const workflow = DEFAULT_WORKFLOW_SCOPE.fallback;
+    const custom = {
+      ...workflow,
+      statuses: workflow.statuses.filter((status) => status.id !== 'in_progress'),
+    };
+    const list = (settings: typeof workflow) =>
+      dashboardRepo.listReopened(
+        [projectId],
+        ago(DAY),
+        1,
+        { fallback: workflow, byProject: new Map([[projectId, settings]]) },
+        DEFAULT_PRIORITY_SCOPE
+      );
+    const queries = spyOn(getDb(), 'query');
+    try {
+      const rows = list(custom);
+      expect(rows).toMatchObject([{ id, since: ago(DAY) }]);
+      expect(queries.mock.calls.at(-1)?.[0]).toContain('CROSS JOIN actionable_reports');
+      expect(queries.mock.calls.slice(0, -1).some(([sql]) => sql.includes('CASE'))).toBe(false);
+
+      // The inherited workflow can seek directly to the single open report.
+      expect(list(workflow)).toEqual(rows);
+      expect(queries.mock.calls.at(-1)?.[0]).not.toContain('CROSS JOIN actionable_reports');
+    } finally {
+      queries.mockRestore();
+    }
   });
 });
 
@@ -637,6 +756,109 @@ describe('dashboardService.getPersonal', () => {
     const off = await dashboardService.getPersonal(optedOut, 'UTC', NOW);
     if (!off.success) throw new Error(off.error);
     expect(off.value.gamification).toBeNull();
+  });
+});
+
+describe('feedbackDashboardService', () => {
+  it('checks each inherited profile once and keeps the first accessible match for each form', async () => {
+    const feedback = widgetProfilesRepo.create({
+      name: 'Dashboard survey',
+      config: defaultWidgetProfileConfig(['feedback']),
+    });
+    // New projects are inserted first. The last project should never be needed.
+    widgetProfilesRepo.assign(projectId, feedback.id);
+    const first = await projectsRepo.create({ name: 'First feedback' });
+    widgetProfilesRepo.assign(first.id, feedback.id);
+    const categories = toCategoryCatalog();
+    const bug = categories.categories.find((item) => item.id === 'bug-report');
+    if (!bug) throw new Error('Missing bug report preset');
+    bug.fields.rating = 'optional';
+    const ratings = await projectsRepo.create({ name: 'Ratings', settings: { categories } });
+    const incompatible = await projectsRepo.create({
+      name: 'No feedback forms',
+      settings: { categories: { defaultCategoryId: bug.id, categories: [bug] } },
+    });
+    widgetProfilesRepo.assign(incompatible.id, feedback.id);
+    await projectsRepo.create({ name: 'Duplicate' });
+    const reports = await projectsRepo.create({ name: 'Reports' });
+    const locked = await projectsRepo.create({ name: 'Locked' });
+    widgetProfilesRepo.assign(locked.id, feedback.id);
+
+    const access = spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
+      id === locked.id ? Result.fail('Read-only', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
+    );
+    const resolve = spyOn(widgetProfilesService, 'resolveForProject');
+    try {
+      const page = Result.unwrap(
+        await feedbackDashboardService.submissions({ status: 'new', page: 1 })
+      );
+      expect(page.collection).toEqual({
+        hasProjects: true,
+        ratingsProjectId: ratings.id,
+        feedbackProjectId: first.id,
+      });
+      expect(resolve.mock.calls.map(([project]) => project.id)).toEqual([
+        reports.id,
+        incompatible.id,
+        ratings.id,
+        first.id,
+      ]);
+      widgetProfilesRepo.assign(reports.id, feedback.id);
+      const next = Result.unwrap(await feedbackDashboardService.overview({ range: 7 }, NOW));
+      expect(next.collection).toEqual({
+        hasProjects: true,
+        ratingsProjectId: reports.id,
+        feedbackProjectId: reports.id,
+      });
+    } finally {
+      resolve.mockRestore();
+      access.mockRestore();
+    }
+  });
+
+  it('uses the loaded settings for historical labels without reading projects again', async () => {
+    const rating = toCategoryCatalog().categories.find((item) => item.id === 'rating');
+    if (!rating) throw new Error('Missing rating preset');
+    const archive = { ...rating, id: 'legacy', label: 'Archived survey', archived: true };
+    projectsRepo.mutateSettings(projectId, () => ({ archivedCategories: [archive] }));
+    const other = await projectsRepo.create({
+      name: 'Custom',
+      settings: {
+        categories: { defaultCategoryId: rating.id, categories: [{ ...rating, label: 'Local' }] },
+      },
+    });
+    for (const [id, category] of [
+      [projectId, archive],
+      [other.id, rating],
+    ] as const) {
+      await reportsRepo.create({
+        projectId: id,
+        title: 'Survey',
+        originalCategoryId: category.id,
+        originalCategoryPreset: 'rating',
+        originalCategoryLabel: 'Old name',
+        originalDestination: 'feedback',
+        metadata,
+      });
+    }
+    const lookup = spyOn(projectsRepo, 'findById');
+    try {
+      const all = Result.unwrap(await feedbackDashboardService.overview({ range: 7 }, NOW));
+      expect(lookup).not.toHaveBeenCalled();
+      expect(all.categoryOptions).toEqual([
+        { id: archive.id, label: archive.label, projectId },
+        { id: rating.id, label: rating.label, projectId: undefined },
+      ]);
+      const local = Result.unwrap(
+        await feedbackDashboardService.overview({ range: 7, projectId: other.id }, NOW)
+      );
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(local.categoryOptions).toEqual([
+        { id: rating.id, label: 'Local', projectId: other.id },
+      ]);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 });
 
@@ -1239,6 +1461,97 @@ describe('overview edge cases', () => {
       ]);
     }
   );
+});
+
+describe('dashboardRepo.listTimeline', () => {
+  it('uses both named time indexes for busy windows and falls back for dense or narrow scopes', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_WORKFLOW_SCOPE } = await import('../src/database/workflow-sql');
+    const db = getDb();
+    const old = ago(60 * DAY);
+    const since = ago(30 * DAY);
+    db.run(
+      `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 8500)
+       INSERT INTO reports (id, project_id, title, metadata, created_at, status, resolved_at, closed_at)
+       SELECT 'busy-' || n, ?1, 'History', '{}', ?2,
+              CASE WHEN n <= 2500 THEN 'closed' ELSE 'resolved' END,
+              CASE WHEN n > 5000 THEN ?2 WHEN n > 2500 THEN ?3 END,
+              CASE WHEN n <= 2500 THEN ?3 END FROM seq`,
+      [projectId, old, since]
+    );
+    const query = spyOn(db, 'query');
+    try {
+      const timeline = (start: string, source?: ReportSource) => {
+        query.mockClear();
+        const rows = dashboardRepo.listTimeline(
+          { projectIds: [projectId], source },
+          start,
+          DEFAULT_WORKFLOW_SCOPE
+        );
+        const sql = query.mock.calls.at(-1)![0];
+        return { rows, sql };
+      };
+      const busy = timeline(since);
+      expect(busy.rows).toHaveLength(5000);
+      expect(busy.sql).toContain('INDEXED BY idx_reports_resolved_at');
+      expect(busy.sql).toContain('INDEXED BY idx_reports_closed_at');
+
+      const filtered = timeline(since, 'manual');
+      expect(filtered.rows).toHaveLength(0);
+      expect(filtered.sql).not.toContain('INDEXED BY');
+      const dense = timeline(old);
+      expect(dense.rows).toHaveLength(8500);
+      expect(dense.sql).not.toContain('INDEXED BY');
+    } finally {
+      query.mockRestore();
+    }
+  });
+
+  it('keeps resolution precedence and distinct reports in sparse and dense windows', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_WORKFLOW_SCOPE } = await import('../src/database/workflow-sql');
+    const db = getDb();
+    const old = ago(60 * DAY);
+    const since = ago(30 * DAY);
+    const recent = ago(DAY);
+    db.run(
+      `INSERT INTO reports (id, project_id, title, metadata, created_at, status, resolved_at, closed_at)
+       VALUES ('resolved', ?1, 'Resolved', '{}', ?2, 'resolved', ?3, NULL),
+              ('closed', ?1, 'Closed', '{}', ?2, 'closed', NULL, ?3),
+              ('both', ?1, 'Both', '{}', ?2, 'closed', ?2, ?4),
+              ('reopened', ?1, 'Reopened', '{}', ?2, 'open', ?4, NULL),
+              ('overlap', ?1, 'Overlap', '{}', ?3, 'closed', ?3, ?4)`,
+      [projectId, old, since, recent]
+    );
+    const timeline = () => dashboardRepo.listTimeline([projectId], since, DEFAULT_WORKFLOW_SCOPE);
+    const expected = [
+      { createdAt: old, doneAt: since },
+      { createdAt: old, doneAt: since },
+      { createdAt: since, doneAt: since },
+    ];
+    const sorted = () => timeline().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    expect(sorted()).toEqual(expected);
+
+    db.run(
+      `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 300)
+       INSERT INTO reports (id, project_id, title, metadata, created_at, status, resolved_at)
+       SELECT 'history-' || n, ?, 'History', '{}', ?, 'resolved', ? FROM seq`,
+      [projectId, old, old]
+    );
+    expect(sorted()).toEqual(expected);
+    const custom = structuredClone(DEFAULT_WORKFLOW_SCOPE.fallback);
+    custom.statuses = custom.statuses.filter((status) => status.id !== 'closed');
+    const workflows = { ...DEFAULT_WORKFLOW_SCOPE, byProject: new Map([[projectId, custom]]) };
+    const customRows = dashboardRepo.listTimeline(projectId, since, workflows);
+    expect(customRows).toHaveLength(2);
+    expect(customRows).toContainEqual({ createdAt: old, doneAt: since });
+    expect(customRows).toContainEqual({ createdAt: since, doneAt: null });
+
+    db.run("UPDATE reports SET resolved_at = ? WHERE id LIKE 'history-%'", [recent]);
+    const dense = timeline();
+    expect(dense.filter((row) => row.doneAt === recent)).toHaveLength(300);
+    expect(dense).toHaveLength(303);
+  });
 });
 
 describe('time zones', () => {

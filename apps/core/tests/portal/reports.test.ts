@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, expect, it } from 'bun:test';
+import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDb } from '../../src/database/database';
 import { projectsRepo } from '../../src/database/repositories/projects.repo';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { portalReportsRepo } from '../../src/database/repositories/portal-reports.repo';
 import { filesRepo } from '../../src/database/repositories/files.repo';
 import { reportMessagesRepo } from '../../src/database/repositories/report-messages.repo';
 import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
@@ -395,6 +396,111 @@ it('paginates chronologically with ID ties and reports full filtered totals and 
     ].sort()
   );
   expect((await list('?projectId=unknown')).total).toBe(0);
+});
+
+function insertBulkReports(id: string, count = 300) {
+  getDb().run(
+    `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
+     INSERT INTO reports (id, project_id, title, metadata, reporter_id, created_at, updated_at)
+     SELECT 'bulk-' || i, ?, 'Bulk', '{}', ?, ?, ? FROM n`,
+    [count, id, owner.id, past, past]
+  );
+}
+
+it('uses the reporter index for common statuses and narrow projects while keeping rare statuses selective', async () => {
+  const db = getDb();
+  const scope = { kind: 'reporter', reporterId: owner.id } as const;
+  const page = { status: 'open', sort: 'updated', limit: 1 } as const;
+  const owned = await report();
+  await report(other.id);
+  const bulk = await projectsRepo.create({
+    name: 'Bulk',
+    settings: { reporterPortal: { enabled: true, allowNewReports: false } },
+  });
+  const query = spyOn(db, 'query');
+  const indexedReads = () =>
+    query.mock.calls.filter(
+      ([sql]) => sql.includes('r.intake_at') && sql.includes('INDEXED BY idx_reports_reporter')
+    ).length;
+  try {
+    expect(portalReportsRepo.list(scope, page).total).toBe(1);
+    expect(indexedReads()).toBe(2);
+
+    insertBulkReports(bulk.id);
+    const rare = await report(owner.id, { projectId: bulk.id, status: 'resolved' });
+    query.mockClear();
+    const common = portalReportsRepo.list(scope, page);
+    expect(common.total).toBe(301);
+    expect(common.rows.map((r) => r.id)).toEqual(['bulk-1', 'bulk-10']);
+    expect(indexedReads()).toBe(2);
+
+    query.mockClear();
+    const resolved = portalReportsRepo.list(scope, { ...page, status: 'resolved' });
+    expect(resolved.rows.map((r) => r.id)).toEqual([rare.id]);
+    expect(portalReportsRepo.list({ kind: 'operator' }, page).total).toBe(302);
+    expect(indexedReads()).toBe(0);
+
+    expect(portalReportsRepo.list(scope, { ...page, projectId }).rows.map((r) => r.id)).toEqual([
+      owned.id,
+    ]);
+    expect(portalReportsRepo.statusCounts(scope, { projectId })).toEqual([
+      { status: 'open', count: 1 },
+    ]);
+    expect(indexedReads()).toBe(3);
+  } finally {
+    query.mockRestore();
+  }
+});
+
+it('leaves the status plan to SQLite when the owner exceeds the probe cap', () => {
+  insertBulkReports(projectId, 10_001);
+  const query = spyOn(getDb(), 'query');
+  try {
+    const result = portalReportsRepo.list(
+      { kind: 'reporter', reporterId: owner.id },
+      { status: 'open', sort: 'updated', limit: 1 }
+    );
+    expect(result.total).toBe(10_001);
+    expect(result.rows.map((r) => r.id)).toEqual(['bulk-1', 'bulk-10']);
+    expect(
+      query.mock.calls.some(
+        ([sql]) => sql.includes('r.intake_at') && sql.includes('INDEXED BY idx_reports_reporter')
+      )
+    ).toBe(false);
+  } finally {
+    query.mockRestore();
+  }
+});
+
+it('keeps scope, tied cursors and visible replies on large filtered pages', async () => {
+  insertBulkReports(projectId);
+  const updatedAt = '2026-02-01T00:00:00.000Z';
+  const foreign = await report(other.id, { title: 'Bulk', updatedAt });
+  await report(owner.id, { title: 'Bulk', updatedAt, status: 'resolved' });
+  await report(owner.id, { title: 'Unrelated', updatedAt });
+  getDb().run("UPDATE reports SET updated_at = '2026-01-01 00:00:00' WHERE id = 'bulk-10'");
+  const replies = [staffMessage('bulk-100', 'One'), staffMessage('bulk-100', 'Two')];
+  const hidden = staffMessage('bulk-100', 'Hidden');
+  reportMessagesRepo.setHidden('bulk-100', hidden.id, 'staff', true);
+  staffMessage('bulk-2', 'Off page');
+
+  const query = `?projectId=${projectId}&q=Bulk&status=open&limit=2`;
+  const first = await list(query);
+  expect(first.reports.map((r) => r.id)).toEqual(['bulk-1', 'bulk-10']);
+  const second = await list(`${query}&cursor=${first.nextCursor}`);
+  expect(second.reports.map((r) => r.id)).toEqual(['bulk-100', 'bulk-101']);
+  expect(second).toMatchObject({ total: 300, unreadCount: 2 });
+  expect(second.reports[0]).toMatchObject({
+    replyCount: 2,
+    latestReply: { body: replies[0].id > replies[1].id ? 'One' : 'Two' },
+  });
+  expect(second.reports[1]).toMatchObject({ replyCount: 0, latestReply: null });
+  const team = portalReportsRepo.list(
+    { kind: 'operator' },
+    { projectId, q: 'Bulk', status: 'open', sort: 'updated', limit: 2 }
+  );
+  expect(team).toMatchObject({ total: 301, unreadCount: 0 });
+  expect(team.rows.map((r) => r.id)).toEqual([foreign.id, 'bulk-1', 'bulk-10']);
 });
 
 it('returns independent status board pages with complete counts and cursors', async () => {
