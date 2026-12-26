@@ -129,6 +129,7 @@ const INTEGRATION_NAMES: Record<IntegrationType, string> = {
 };
 
 const DEFAULT_SORT: Sort = { key: 'custom', direction: 'asc' };
+const PROJECT_NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base' });
 
 function timestamp(value: string | null | undefined): number {
   return value ? new Date(value).getTime() : 0;
@@ -141,7 +142,7 @@ function compareProjects(
 ): number {
   switch (key) {
     case 'name':
-      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      return PROJECT_NAME_COLLATOR.compare(a.name, b.name);
     case 'status':
       return projectStatus(a).rank - projectStatus(b).rank;
     case 'open':
