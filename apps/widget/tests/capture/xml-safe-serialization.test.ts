@@ -138,6 +138,87 @@ describe('isXmlSafeAttribute', () => {
   });
 });
 
+describe('removeXmlUnsafeAttributes', () => {
+  it('passes inherited prefixes through ordinary elements without reading their Attr nodes', () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<section xmlns:p="urn:p"><div class="row" style="color:red" data-ü="1">' +
+      '<span p:label="keep" @click :class></span>text<!-- gap --><i wire:id p:label="also"></i>' +
+      '</div></section><b p:label="outside"></b>';
+    Object.defineProperty(root.querySelector('div')!, 'attributes', {
+      get() {
+        throw new Error('ordinary attributes should only be inspected by name');
+      },
+    });
+
+    removeXmlUnsafeAttributes(root);
+
+    expect(root.querySelector('span')!.getAttributeNames()).toEqual(['p:label']);
+    expect(root.querySelector('i')!.getAttributeNames()).toEqual(['p:label']);
+    expect(root.querySelector('b')!.getAttributeNames()).toEqual([]);
+  });
+
+  it('inherits prefixes from namespaced elements and attributes across mixed SVG and HTML', () => {
+    const svg = document.createElementNS(SVG_NAMESPACE, 's:svg');
+    const group = document.createElementNS(SVG_NAMESPACE, 'g');
+    group.setAttributeNS('urn:labels', 'p:name', 'label');
+    const body = document.createElement('div');
+    body.innerHTML = '<span s:label="keep" p:label="keep" wire:key></span>';
+    group.append(buildCaptureSvg(body));
+    svg.append(group);
+
+    removeXmlUnsafeAttributes(svg);
+
+    expect(body.firstElementChild!.getAttributeNames()).toEqual(['s:label', 'p:label']);
+    expect(group.getAttributeNS('urn:labels', 'name')).toBe('label');
+  });
+
+  it('visits the original siblings when an attribute removal changes the child list', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div wire:id></div><i @click></i><b :class></b>';
+    const [first, second, third] = Array.from(root.children);
+    first.removeAttributeNode = (attribute) => {
+      first.remove();
+      second.remove();
+      return Element.prototype.removeAttributeNode.call(first, attribute);
+    };
+
+    removeXmlUnsafeAttributes(root);
+
+    for (const child of [first, second, third]) expect(child.getAttributeNames()).toEqual([]);
+  });
+
+  it('handles DOM shims with only attributes and children', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<i wire:key></i><b @click></b>';
+    Object.defineProperties(root, {
+      getAttributeNames: { value: undefined },
+      firstElementChild: { value: undefined },
+    });
+
+    removeXmlUnsafeAttributes(root);
+
+    expect(root.innerHTML).toBe('<i></i><b></b>');
+  });
+
+  it('visits form descendants and siblings when named controls shadow traversal properties', () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<form><i @click></i><input name="firstElementChild"><input name="nextElementSibling"></form><b wire:key></b>';
+    const form = root.querySelector('form')!;
+    // jsdom does not expose named form controls as properties like Chromium does.
+    Object.defineProperties(form, {
+      firstElementChild: { value: form.elements[0] },
+      nextElementSibling: { value: form.elements[1] },
+    });
+
+    removeXmlUnsafeAttributes(root);
+
+    expect(root.querySelector('i')!.hasAttribute('@click')).toBe(false);
+    expect(root.querySelector('b')!.hasAttribute('wire:key')).toBe(false);
+  });
+});
+
 describe('withCaptureClone with XML cleanup', () => {
   it('produces well-formed XML for its own capture SVG with framework attributes', async () => {
     document.body.innerHTML = FRAMEWORK_MARKUP;
