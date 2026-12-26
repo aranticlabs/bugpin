@@ -225,6 +225,12 @@ async function begin(input: BeginRecordingInput): Promise<string | null> {
       width: input.width,
       height: input.height,
     });
+    // Expiry in another tab can clear the flag while the session write is queued.
+    try {
+      if (!isStorageUsed()) localStorage.setItem(STORAGE_USED_KEY, 'true');
+    } catch {
+      // The pending pointer still allows recovery if storage became unavailable.
+    }
     sessionApiKeys.set(sessionId, input.apiKey);
     heartbeatTimes.set(sessionId, Date.now());
     return sessionId;
@@ -357,8 +363,8 @@ async function recover(apiKey: string, ownerEmail?: string): Promise<RecoveredRe
   }
 }
 
-async function expireRecords(
-  transaction: IDBPTransaction<RecordingStoreDB, ['sessions', 'chunks'], 'readwrite'>
+async function findExpiredRecords(
+  transaction: IDBPTransaction<RecordingStoreDB, ['sessions', 'chunks'], 'readonly' | 'readwrite'>
 ) {
   const sessionStore = transaction.objectStore(SESSION_STORE);
   const chunkStore = transaction.objectStore(CHUNK_STORE);
@@ -393,30 +399,42 @@ async function expireRecords(
     }
   }
 
-  await Promise.all([
-    ...Array.from(expiredChunkSessionIds, (id) => chunkStore.delete(chunkRange(id))),
-    ...expiredSessions.map(({ id }) => sessionStore.delete(id)),
-  ]);
   return {
     expiredSessions,
-    changed: expiredChunkSessionIds.size > 0,
+    expiredChunkSessionIds,
     hasSessions: sessions.length > expiredSessions.length,
   };
+}
+
+async function expireRecords(
+  transaction: IDBPTransaction<RecordingStoreDB, ['sessions', 'chunks'], 'readwrite'>
+) {
+  // Another tab may have cleaned up or resumed recording since the readonly scan.
+  const records = await findExpiredRecords(transaction);
+  const sessionStore = transaction.objectStore(SESSION_STORE);
+  const chunkStore = transaction.objectStore(CHUNK_STORE);
+  await Promise.all([
+    ...Array.from(records.expiredChunkSessionIds, (id) => chunkStore.delete(chunkRange(id))),
+    ...records.expiredSessions.map(({ id }) => sessionStore.delete(id)),
+  ]);
+  return records;
 }
 
 async function expire(): Promise<boolean> {
   try {
     if (localStorage.getItem(STORAGE_USED_KEY) !== 'true') return false;
     const database = await initDB();
-    const transaction = database.transaction([SESSION_STORE, CHUNK_STORE], 'readwrite');
-    const [{ expiredSessions, changed, hasSessions }] = await Promise.all([
-      expireRecords(transaction),
-      transaction.done,
-    ]);
-    for (const session of expiredSessions) clearPendingSession(session.apiKey, session.id);
+    const scan = database.transaction([SESSION_STORE, CHUNK_STORE], 'readonly');
+    let [records] = await Promise.all([findExpiredRecords(scan), scan.done]);
+    if (records.expiredChunkSessionIds.size > 0) {
+      const transaction = database.transaction([SESSION_STORE, CHUNK_STORE], 'readwrite');
+      [records] = await Promise.all([expireRecords(transaction), transaction.done]);
+      for (const session of records.expiredSessions)
+        clearPendingSession(session.apiKey, session.id);
+    }
 
     // Recheck after commit in case another tab queued a recording during expiry.
-    if (!hasSessions) {
+    if (!records.hasSessions) {
       const [remainingSessions, remainingChunks] = await Promise.all([
         database.count(SESSION_STORE),
         database.count(CHUNK_STORE),
@@ -425,7 +443,7 @@ async function expire(): Promise<boolean> {
         localStorage.removeItem(STORAGE_USED_KEY);
       }
     }
-    return changed;
+    return records.expiredChunkSessionIds.size > 0;
   } catch (error) {
     console.error('[BugPin] Failed to expire recording recovery storage:', error);
     return false;

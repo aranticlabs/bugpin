@@ -358,7 +358,68 @@ describe('recording store', () => {
     expect(localStorage.getItem(STORAGE_USED_KEY)).toBeNull();
   });
 
-  it('expires chunk ranges in a single transaction without reading video values', async () => {
+  it('scans fresh recordings without opening a write transaction', async () => {
+    const id = `${Date.now()}-fresh`;
+    await putRecord('sessions', { id, apiKey: 'fresh', startedAt: new Date().toISOString() });
+    await putRecord('chunks', { id: `${id}:0`, sessionId: id, index: 0, blob: new Blob(['clip']) });
+    localStorage.setItem(STORAGE_USED_KEY, 'true');
+    // @ts-expect-error - Query params isolate the module-level database handle.
+    const { recordingStore } = await import('../../src/storage/recording-store?fresh-scan');
+    const transaction = spyOn(IDBDatabase.prototype, 'transaction');
+    try {
+      expect(await recordingStore.expire()).toBe(false);
+      expect(transaction.mock.calls).toEqual([[['sessions', 'chunks'], 'readonly']]);
+    } finally {
+      transaction.mockRestore();
+    }
+    expect(localStorage.getItem(STORAGE_USED_KEY)).toBe('true');
+  });
+
+  it('rechecks a heartbeat renewed between the scan and deletion', async () => {
+    const id = '1-renewed';
+    const apiKey = 'renewed';
+    await putRecord('sessions', { id, apiKey, startedAt: new Date(1).toISOString() });
+    await putRecord('chunks', { id: `${id}:0`, sessionId: id, index: 0, blob: new Blob(['keep']) });
+    localStorage.setItem(STORAGE_USED_KEY, 'true');
+    localStorage.setItem(PENDING_KEY_PREFIX + apiKey, id);
+    localStorage.setItem(HEARTBEAT_KEY_PREFIX + apiKey, '1');
+    // @ts-expect-error - Query params isolate the module-level database handle.
+    const { recordingStore } = await import('../../src/storage/recording-store?renewed');
+    const original = IDBDatabase.prototype.transaction;
+    const transaction = spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      stores,
+      mode
+    ) {
+      if (mode === 'readwrite')
+        localStorage.setItem(HEARTBEAT_KEY_PREFIX + apiKey, String(Date.now()));
+      return original.call(this, stores, mode);
+    });
+    try {
+      expect(await recordingStore.expire()).toBe(false);
+      expect(recordingStore.isStartBlocked(apiKey)).toBe(true);
+    } finally {
+      transaction.mockRestore();
+    }
+    expect(await countRecords('sessions')).toBe(1);
+    expect(await countRecords('chunks')).toBe(1);
+    expect(localStorage.getItem(STORAGE_USED_KEY)).toBe('true');
+  });
+
+  it('restores the storage flag if another tab finishes expiry while begin is queued', async () => {
+    // @ts-expect-error - Query params isolate the module-level database handle.
+    const { recordingStore } = await import('../../src/storage/recording-store?queued');
+    const apiKey = 'queued';
+    const start = recordingStore.begin({ apiKey, mimeType: 'video/webm', hasAudio: false });
+    localStorage.removeItem(STORAGE_USED_KEY);
+    const id = await start;
+    expect(id).not.toBeNull();
+    expect(localStorage.getItem(STORAGE_USED_KEY)).toBe('true');
+    expect(localStorage.getItem(PENDING_KEY_PREFIX + apiKey)).toBe(id);
+    expect(recordingStore.isStartBlocked(apiKey)).toBe(true);
+  });
+
+  it('rechecks stale ranges in a single write transaction without reading video values', async () => {
     const apiKey = 'batch';
     const id = '1-expired';
     await putRecord('sessions', { id, apiKey, startedAt: new Date(1).toISOString() });
@@ -384,7 +445,7 @@ describe('recording store', () => {
       expect(transaction.mock.calls.filter(([, mode]) => mode === 'readwrite')).toEqual([
         [['sessions', 'chunks'], 'readwrite'],
       ]);
-      expect(getAll).toHaveBeenCalledTimes(1);
+      expect(getAll).toHaveBeenCalledTimes(2);
       expect(remove).toHaveBeenCalledTimes(2);
     } finally {
       transaction.mockRestore();
