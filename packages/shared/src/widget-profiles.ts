@@ -364,9 +364,7 @@ export function defaultWidgetProfileConfig(
     for (const purpose of purposes) {
       const ids = effectiveForms(config, catalog, purpose).categories.map(({ id }) => id);
       if (!ids.length) {
-        const first = catalog.categories.find(
-          (item) => !item.archived && item.destination === purpose && matchesPresetDestination(item)
-        );
+        const first = catalog.categories.find((item) => formMatchesPurpose(item, purpose));
         if (first) ids.push(first.id);
       }
       config[purpose].forms = { categoryIds: ids, defaultCategoryId: ids[0] ?? null };
@@ -395,6 +393,11 @@ export function enabledPurposes(config: WidgetProfileConfig): WidgetPurpose[] {
 }
 
 type FormCatalog = CategoryCatalog | CategorySettings;
+type FormCategory = FormCatalog['categories'][number];
+
+function formMatchesPurpose(item: FormCategory, purpose: WidgetPurpose) {
+  return !item.archived && item.destination === purpose && matchesPresetDestination(item);
+}
 
 export interface EffectiveForms {
   categories: CategoryItem[];
@@ -414,12 +417,7 @@ export function effectiveForms(
     const byId = new Map(toCategoryCatalog(catalog).categories.map((item) => [item.id, item]));
     for (const id of new Set(forms.categoryIds)) {
       const item = byId.get(id);
-      if (
-        !item ||
-        item.archived ||
-        item.destination !== purpose ||
-        !matchesPresetDestination(item)
-      ) {
+      if (!item || !formMatchesPurpose(item, purpose)) {
         unavailableCategoryIds.push(id);
         continue;
       }
@@ -511,12 +509,16 @@ export function widgetProfileIssues(
     ? [{ projectId: null, projectName: null, catalog: defaultCatalog }, ...projects]
     : projects;
   const destinations = new Map<string, WidgetPurpose>();
-  for (const catalog of [
-    ...targets.map((target) => target.catalog),
-    ...(availableCatalogs ?? []),
-  ]) {
+  let previousCatalog: FormCatalog | undefined;
+  function recordDestinations(catalog: FormCatalog) {
+    // Only skip adjacent repeats. A later catalog can override an intervening destination.
+    if (catalog === previousCatalog) return;
+    previousCatalog = catalog;
     for (const category of catalog.categories) destinations.set(category.id, category.destination);
   }
+  for (const target of targets) recordDestinations(target.catalog);
+  for (const catalog of availableCatalogs ?? []) recordDestinations(catalog);
+
   for (const purpose of WIDGET_PURPOSES) {
     const { categoryIds, defaultCategoryId } = config[purpose].forms;
     if (
@@ -536,24 +538,31 @@ export function widgetProfileIssues(
       continue;
     }
     if (!config[purpose].enabled) continue;
-    if (
-      !targets.length &&
-      availableCatalogs &&
-      !availableCatalogs.some(
-        (catalog) => effectiveForms(config, catalog, purpose).categories.length
-      )
-    ) {
+    // Validation only needs to know whether any selection works. Inheritors share a catalog.
+    const availability = new Map<FormCatalog, boolean>();
+    function hasForms(catalog: FormCatalog) {
+      const cached = availability.get(catalog);
+      if (cached !== undefined) return cached;
+      const byId = new Map<string, FormCategory>();
+      for (const item of catalog.categories) byId.set(item.id, item);
+      const available = categoryIds.some((id) => {
+        const item = byId.get(id);
+        return item && formMatchesPurpose(item, purpose);
+      });
+      availability.set(catalog, available);
+      return available;
+    }
+    if (!targets.length && availableCatalogs && !availableCatalogs.some(hasForms)) {
       issues.push({ kind: 'invalid-selection', purpose, unavailableCategoryIds: [...categoryIds] });
     }
-    for (const { projectId, projectName, catalog } of targets) {
-      const { categories, unavailableCategoryIds } = effectiveForms(config, catalog, purpose);
-      if (!categories.length) {
+    for (const target of targets) {
+      if (!hasForms(target.catalog)) {
         issues.push({
           kind: 'unavailable',
           purpose,
-          projectId,
-          projectName,
-          unavailableCategoryIds,
+          projectId: target.projectId,
+          projectName: target.projectName,
+          unavailableCategoryIds: [...categoryIds],
         });
       }
     }
