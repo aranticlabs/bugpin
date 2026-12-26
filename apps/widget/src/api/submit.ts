@@ -54,15 +54,21 @@ function isOnline(): boolean {
   return navigator.onLine !== false;
 }
 
-async function probeServer(url: string): Promise<Response | undefined> {
+async function probeServer(url: string, signal?: AbortSignal): Promise<Response | undefined> {
+  // The upload can be canceled after XHR fails but before the probes start.
+  if (signal?.aborted) return undefined;
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REACHABILITY_TIMEOUT_MS);
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, REACHABILITY_TIMEOUT_MS);
   try {
     return await fetch(url, { cache: 'no-store', signal: controller.signal });
   } catch {
     return undefined;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
 }
 
@@ -159,7 +165,7 @@ function sendSubmitRequest(
  */
 export async function submitReport(
   input: SubmitReportInput,
-  options: SendOptions = {}
+  { signal, onProgress }: SendOptions = {}
 ): Promise<SubmitResponse> {
   const { apiKey, serverUrl } = input;
   const bufferedReport = {
@@ -182,7 +188,7 @@ export async function submitReport(
   const url = new URL(`${WIDGET_API_PATH}/submit`, serverUrl);
 
   try {
-    return await sendSubmitRequest(url.toString(), apiKey, formData, options);
+    return await sendSubmitRequest(url.toString(), apiKey, formData, { signal, onProgress });
   } catch (error) {
     if (!(error instanceof SubmissionNetworkError)) throw error;
 
@@ -193,10 +199,10 @@ export async function submitReport(
     // A 2.0 server answers that path with 410, which is not ok. Both checks run at once,
     // so a report is queued no later than with a single check.
     const [reachable, unversioned] = await Promise.all([
-      probeServer(buildWidgetConfigUrl(apiKey, serverUrl)),
-      probeServer(new URL(`/api/widget/config/${apiKey}`, serverUrl).href),
+      probeServer(buildWidgetConfigUrl(apiKey, serverUrl), signal),
+      probeServer(new URL(`/api/widget/config/${apiKey}`, serverUrl).href, signal),
     ]);
-    if (options.signal?.aborted) throw new DOMException('Upload canceled', 'AbortError');
+    if (signal?.aborted) throw new DOMException('Upload canceled', 'AbortError');
     if (unversioned?.ok) throw new Error("This site's BugPin server must be updated to 2.0.");
     if (reachable) throw new Error(t('submit.error.rejected'));
     return queueReport();
