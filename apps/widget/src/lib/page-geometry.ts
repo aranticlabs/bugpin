@@ -278,6 +278,11 @@ interface PaintSearch {
   hit?: { element: Element; key: PaintKey };
 }
 
+function containsPoint(element: Element, { x, y }: PaintSearch): boolean {
+  const rect = element.getBoundingClientRect();
+  return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+
 /**
  * Visits a box and its flat-tree descendants and keeps the topmost box at the point. `context` is
  * the key of the enclosing stacking context. `flow` is the key flow content paints under: that
@@ -286,11 +291,17 @@ interface PaintSearch {
 function searchPaint(
   search: PaintSearch,
   element: Element,
-  style: CSSStyleDeclaration,
   parentDisplay: string,
   context: PaintKey,
   flow: PaintKey
 ): void {
+  // A missed leaf needs no style or paint key. Slots and shadow hosts can still have
+  // overflowing descendants even when they have no element children of their own.
+  const leaf =
+    !element.firstElementChild && !element.shadowRoot && !('assignedElements' in element);
+  if (leaf && !containsPoint(element, search)) return;
+
+  const style = getComputedStyle(element);
   if (style.display === 'none' || element.matches('[data-bugpin-exclude],[inert]')) return;
   const positioned = style.position !== 'static';
   // z-index applies to positioned boxes and to flex and grid items.
@@ -302,9 +313,7 @@ function searchPaint(
   // z-index above it, and positive z-index above those.
   const layer = isNaN(zIndex) ? (ownsLayer ? 1 : 0) : zIndex < 0 ? zIndex : zIndex + 1;
   const key = [...(ownsLayer ? context : flow), layer, search.order++];
-  const { x, y } = search;
-  const rect = element.getBoundingClientRect();
-  const inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+  const inside = leaf || containsPoint(element, search);
   if (
     inside &&
     style.visibility === 'visible' &&
@@ -313,20 +322,15 @@ function searchPaint(
   ) {
     search.hit = { element, key };
   }
+  if (leaf) return;
   // Content an overflow container clips, such as scrolled-out rows, is not under the point.
   if (!inside && !(isVisibleOverflow(style.overflowX) && isVisibleOverflow(style.overflowY))) {
     return;
   }
+  // A box without one of its own leaves its children in its parent's flex or grid layout.
+  const display = style.display === 'contents' ? parentDisplay : style.display;
   for (const child of flatChildren(element)) {
-    searchPaint(
-      search,
-      child,
-      getComputedStyle(child),
-      // A box without one of its own leaves its children in its parent's flex or grid layout.
-      style.display === 'contents' ? parentDisplay : style.display,
-      stacks ? key : context,
-      ownsLayer ? key : flow
-    );
+    searchPaint(search, child, display, stacks ? key : context, ownsLayer ? key : flow);
   }
 }
 
@@ -338,7 +342,7 @@ function searchPaint(
  */
 export function elementInTreeAtPoint(root: Element, x: number, y: number): Element | undefined {
   const search: PaintSearch = { x, y, order: 0 };
-  searchPaint(search, root, getComputedStyle(root), '', [], []);
+  searchPaint(search, root, '', [], []);
   return search.hit?.element;
 }
 

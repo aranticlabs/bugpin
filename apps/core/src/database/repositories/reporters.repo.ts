@@ -102,16 +102,26 @@ export const reportersRepo = {
     if (filter.status)
       conditions.push(`suspended_at IS ${filter.status === 'active' ? '' : 'NOT '}NULL`);
     const where = () => (conditions.length ? `WHERE ${conditions.join(' AND ')}` : '');
-    const total = getDb()
-      .query<{ count: number }, string[]>(`SELECT COUNT(*) AS count FROM reporters ${where()}`)
-      .get(...params)!.count;
+    // Measure selectivity during the filtered first-page count. Keep SQLite's fast
+    // COUNT(*) path for the unfiltered directory.
+    const countQuery =
+      conditions.length && !filter.cursor
+        ? `SELECT COUNT(*) AS size, COUNT(*) FILTER (${where()}) AS total FROM reporters`
+        : `SELECT COUNT(*) AS total FROM reporters ${where()}`;
+    const { total, size } = getDb()
+      .query<{ total: number; size?: number }, string[]>(countQuery)
+      .get(...params)!;
+    if (!total) return { reporters: [], total };
     if (filter.cursor) {
-      conditions.push('(created_at < ? OR (created_at = ? AND id < ?))');
-      params.push(filter.cursor.createdAt, filter.cursor.createdAt, filter.cursor.id);
+      conditions.push('(created_at, id) < (?, ?)');
+      params.push(filter.cursor.createdAt, filter.cursor.id);
     }
+    // When most rows fail the filter, avoid a table lookup per index entry.
+    // Cursor pages can seek directly and skip the newer rows.
+    const scan = size !== undefined && total * 2 < size ? 'NOT INDEXED' : '';
     const rows = getDb()
       .query<ReporterRow, (string | number)[]>(
-        `SELECT * FROM reporters ${where()} ORDER BY created_at DESC, id DESC LIMIT ?`
+        `SELECT * FROM reporters ${scan} ${where()} ORDER BY created_at DESC, id DESC LIMIT ?`
       )
       .all(...params, filter.limit + 1);
     return { reporters: rows.map(mapReporter), total };

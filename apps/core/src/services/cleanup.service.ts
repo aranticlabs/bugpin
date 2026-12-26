@@ -77,7 +77,7 @@ async function deleteReportsByIds(
     }
   }
 
-  for (const reporterId of owners) realtimeService.invalidatePortalAccess({ reporterId });
+  if (owners.size) realtimeService.invalidatePortalAccess({ reporterIds: owners });
   return { deleted, errors };
 }
 

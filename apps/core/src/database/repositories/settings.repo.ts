@@ -278,7 +278,10 @@ export const settingsRepo = {
 
 function readAll(): AppSettings {
   const db = getDb();
-  const rows = db.query('SELECT key, value FROM settings').all() as SettingRow[];
+  // Custom templates can be large and are read separately by the template service.
+  const rows = db
+    .query('SELECT key, value FROM settings WHERE key <> ?')
+    .all(KEY_MAP.emailTemplates) as SettingRow[];
 
   const settings: Record<string, unknown> = {};
 

@@ -232,7 +232,7 @@ export function recordScrollbars(root: HTMLElement, rootSizeLocked: boolean): Sc
       return included;
     },
     apply: (cloneRoot) => {
-      if (!reliable || !(cloneRoot instanceof HTMLElement)) return;
+      if (!reliable || snapshots.length === 0 || !(cloneRoot instanceof HTMLElement)) return;
       const clones = [cloneRoot, ...Array.from(cloneRoot.querySelectorAll('*'))].filter(
         (element): element is HTMLElement =>
           element instanceof HTMLElement && isScrollContainer(element.style)
