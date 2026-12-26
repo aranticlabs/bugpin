@@ -746,8 +746,34 @@ describe('reportsRepo', () => {
     expect(pending).toHaveLength(1);
 
     await reportsRepo.clearGitHubSyncStatus(report.id);
-    const unsynced = await reportsRepo.findUnsyncedByProject(project.id);
-    expect(unsynced).toHaveLength(1);
+    expect(await reportsRepo.countUnsyncedByProject(project.id)).toBe(1);
+    expect(await reportsRepo.findUnsyncedIdsByProject(project.id)).toEqual([report.id]);
+  });
+
+  it('counts only unsynced reports in the project and keeps their existing queue order', async () => {
+    const project = await createProject('GitHub');
+    const other = await createProject('Other');
+    const db = getDb();
+    db.run(
+      `INSERT INTO reports (id, project_id, title, metadata, created_at, github_sync_status)
+       VALUES ('z', ?1, 'First', json_object('diagnostic', printf('%065536d', 1)), '2026-01-01', NULL),
+              ('b', ?1, 'Second', '{}', '2026-01-02', NULL),
+              ('a', ?1, 'Tied', '{}', '2026-01-02', NULL),
+              ('pending', ?1, 'Pending', '{}', '2026-01-02', 'pending'),
+              ('error', ?1, 'Error', '{}', '2026-01-02', 'error'),
+              ('synced', ?1, 'Synced', '{}', '2026-01-02', 'synced'),
+              ('other', ?2, 'Other', '{}', '2026-01-02', NULL)`,
+      [project.id, other.id]
+    );
+
+    const previousIds = db
+      .query<{ id: string }, [string]>(
+        'SELECT * FROM actionable_reports WHERE project_id = ? AND github_sync_status IS NULL'
+      )
+      .all(project.id)
+      .map((row) => row.id);
+    expect(await reportsRepo.countUnsyncedByProject(project.id)).toBe(3);
+    expect(await reportsRepo.findUnsyncedIdsByProject(project.id)).toEqual(previousIds);
   });
 
   it('rolls back every pending status when a batch report disappears', async () => {

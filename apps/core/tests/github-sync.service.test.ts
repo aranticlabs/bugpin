@@ -113,7 +113,6 @@ beforeEach(() => {
     updateStatusPayload = payload;
     return reportById;
   };
-  reportsRepo.findUnsyncedByProject = async () => [];
 
   reportHistoryRepo.insert = () => 'hist_1';
   realtimeService.publish = () => undefined;
@@ -597,15 +596,16 @@ describe('githubSyncService', () => {
   });
 
   it('returns unsynced report count', async () => {
-    reportsRepo.findUnsyncedByProject = async () => [{ id: 'rpt_1' }, { id: 'rpt_2' }] as Report[];
+    reportsRepo.countUnsyncedByProject = async (projectId) => (projectId === 'prj_1' ? 2 : 0);
     const count = await githubSyncService.getUnsyncedCount('prj_1');
     expect(count).toBe(2);
   });
 
   it('returns unsynced report IDs', async () => {
-    reportsRepo.findUnsyncedByProject = async () => [{ id: 'rpt_2' }] as Report[];
+    reportsRepo.findUnsyncedIdsByProject = async (projectId) =>
+      projectId === 'prj_1' ? ['rpt_2', 'rpt_1'] : [];
     const ids = await githubSyncService.getUnsyncedReportIds('prj_1');
-    expect(ids).toEqual(['rpt_2']);
+    expect(ids).toEqual(['rpt_2', 'rpt_1']);
   });
 });
 

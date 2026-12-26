@@ -188,6 +188,9 @@ function decodeCursor(
 const NEW_REPORTER_ACTIVITY =
   'reports.last_reporter_activity_at IS NOT NULL AND (reports.reporter_activity_seen_at IS NULL OR julianday(reports.last_reporter_activity_at) > julianday(reports.reporter_activity_seen_at))';
 
+const UNSYNCED_REPORTS_BY_PROJECT =
+  'FROM actionable_reports WHERE project_id = ? AND github_sync_status IS NULL';
+
 type ReportConditionFilter = Pick<
   ReportFilter,
   | 'projectId'
@@ -1216,17 +1219,18 @@ export const reportsRepo = {
     return rows.map(mapRowToReport);
   },
 
-  /**
-   * Find reports that need GitHub sync (no sync status yet)
-   */
-  async findUnsyncedByProject(projectId: string): Promise<Report[]> {
-    const db = getDb();
+  async countUnsyncedByProject(projectId: string): Promise<number> {
+    return getDb()
+      .query<{ count: number }, [string]>(`SELECT COUNT(*) AS count ${UNSYNCED_REPORTS_BY_PROJECT}`)
+      .get(projectId)!.count;
+  },
 
-    const rows = db
-      .query('SELECT * FROM actionable_reports WHERE project_id = ? AND github_sync_status IS NULL')
-      .all(projectId) as ReportRow[];
+  async findUnsyncedIdsByProject(projectId: string): Promise<string[]> {
+    const rows = getDb()
+      .query<{ id: string }, [string]>(`SELECT id ${UNSYNCED_REPORTS_BY_PROJECT}`)
+      .all(projectId);
 
-    return rows.map(mapRowToReport);
+    return rows.map((row) => row.id);
   },
 
   /**
