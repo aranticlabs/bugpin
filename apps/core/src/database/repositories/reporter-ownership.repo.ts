@@ -79,7 +79,9 @@ export const reporterOwnershipRepo = {
     return (
       getDb()
         .query(
-          `SELECT 1 FROM reports WHERE id = ? AND reporter_id = ? AND project_id IN (${enabledProject} AND is_active = 1)`
+          `SELECT 1 FROM projects p
+           WHERE p.id = (SELECT project_id FROM reports WHERE id = ? AND reporter_id = ?)
+             AND p.deleted_at IS NULL AND p.is_active = 1 AND ${portalSetting('p', 'enabled')} = 1`
         )
         .get(reportId, reporterId) !== null
     );
