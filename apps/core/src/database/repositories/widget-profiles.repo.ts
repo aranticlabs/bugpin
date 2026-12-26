@@ -62,11 +62,17 @@ export const widgetProfilesRepo: IWidgetProfilesRepository = {
 
   summaries() {
     const all = assignments(true);
-    const projects = all.filter((project) => project.deletedAt === null);
-    const deletedPins = all.filter(
-      (project) => project.deletedAt !== null && project.widgetProfileId !== null
+    const profiles = this.findAll();
+    const defaultId = profiles.find((profile) => profile.isDefault)?.id;
+    const projectsByProfile = Map.groupBy(
+      all.filter((project) => project.deletedAt === null),
+      (project) => project.widgetProfileId ?? defaultId
     );
-    return this.findAll().map(({ config, ...profile }) => ({
+    const deletedPinsByProfile = Map.groupBy(
+      all.filter((project) => project.deletedAt !== null && project.widgetProfileId !== null),
+      (project) => project.widgetProfileId
+    );
+    return profiles.map(({ config, ...profile }) => ({
       ...profile,
       enabledPurposes: enabledPurposes(config),
       launcherMode: config.launcherMode,
@@ -76,10 +82,8 @@ export const widgetProfilesRepo: IWidgetProfilesRepository = {
       invitationsEnabled:
         config.feedback.enabled &&
         config.feedback.invitations.invitations.some((item) => item.enabled),
-      usage: widgetProfileUsage(profile, projects),
-      deletedPinNames: deletedPins
-        .filter((project) => project.widgetProfileId === profile.id)
-        .map((project) => project.name),
+      usage: widgetProfileUsage(profile, projectsByProfile.get(profile.id) ?? []),
+      deletedPinNames: deletedPinsByProfile.get(profile.id)?.map((project) => project.name) ?? [],
     }));
   },
 
