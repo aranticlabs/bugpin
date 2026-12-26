@@ -171,6 +171,20 @@ class FakeObjectStore {
     return request;
   }
 
+  getAllKeys(query?: FakeQuery) {
+    const request = new FakeRequest();
+    queueMicrotask(() => {
+      request.succeed(
+        Array.from(this.store.records.keys())
+          .filter((key) => matchesQuery(key, query))
+          .sort()
+      );
+      // A key scan may finish without issuing any writes.
+      setImmediate(() => this.transaction?.complete());
+    });
+    return request;
+  }
+
   getAll(query?: FakeQuery) {
     const request = new FakeRequest();
     queueMicrotask(() => {
@@ -187,6 +201,7 @@ class FakeObjectStore {
 class FakeTransaction extends FakeEventTarget {
   objectStoreNames: FakeDOMStringList;
   private db: FakeDatabase;
+  private completed = false;
 
   constructor(db: FakeDatabase, storeNames: string[]) {
     super();
@@ -199,6 +214,8 @@ class FakeTransaction extends FakeEventTarget {
   }
 
   complete() {
+    if (this.completed) return;
+    this.completed = true;
     this.dispatch('complete');
   }
 }
@@ -225,8 +242,8 @@ class FakeDatabase extends FakeEventTarget {
     return new FakeObjectStore(store);
   }
 
-  transaction(storeName: string) {
-    return new FakeTransaction(this, [storeName]);
+  transaction(storeName: string | string[]) {
+    return new FakeTransaction(this, Array.isArray(storeName) ? storeName : [storeName]);
   }
 
   getStore(name: string) {
