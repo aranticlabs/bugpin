@@ -143,33 +143,40 @@ function scope(reports: ReportScope): SqlFragment {
   return fragment;
 }
 
-function preferRecentHistory(
-  reports: ReportScope,
-  since: string,
-  project: SqlFragment,
-  isOpen: SqlFragment
-): boolean {
-  // Category and source filters would require reading report rows during the estimate.
-  if (typeof reports === 'object' && 'projectIds' in reports) {
-    if (reports.categoryId || reports.source) return false;
-  }
+function preferRecentHistory(reports: ReportScope, since: string, isOpen: SqlFragment): boolean {
+  const filter =
+    typeof reports === 'string' || Array.isArray(reports) ? { projectIds: reports } : reports;
+  if (filter.categoryId || filter.source) return false;
 
-  // Stop at the cap and leave dense windows to SQLite's usual join order.
+  // A project-dependent CASE cannot seek by status. Compare project size instead.
+  // Inherited workflows can still share a plain status predicate.
+  const sharedOpen = isOpen.sql.includes('r.project_id') ? undefined : isOpen;
+  const ids = JSON.stringify(
+    Array.isArray(filter.projectIds) ? filter.projectIds : [filter.projectIds]
+  );
   const db = getDb();
-  const cap = 1024;
-  const { count } = db
-    .query(
-      'SELECT COUNT(*) AS count FROM (SELECT 1 FROM report_history WHERE created_at >= ? LIMIT ?)'
-    )
-    .get(since, cap) as { count: number };
-  if (count === cap) return false;
-  if (count === 0) return true;
+  const recent = db.query(
+    'SELECT COUNT(*) AS count FROM (SELECT 1 FROM report_history WHERE created_at >= ? LIMIT ?)'
+  );
+  // Start small so a busy workspace does not make a tiny project's probe expensive.
+  const maxEvents = 32768;
+  for (const cap of [1024, maxEvents]) {
+    const { count } = recent.get(since, cap) as { count: number };
+    if (count === maxEvents) return false;
+    if (count === 0) return true;
 
-  // Only prefer global history if there are more open reports in scope. The project/status
-  // index covers this estimate. The result query still checks actionable_reports.
-  return !!db
-    .query(`SELECT 1 FROM reports r WHERE ${isOpen.sql} ${project.sql} LIMIT 1 OFFSET ?`)
-    .get(...isOpen.params, ...project.params, count);
+    // Leave close calls to SQLite. A history row can require a second lookup by report ID.
+    const largerScope = db
+      .query(
+        `SELECT 1 FROM reports r WHERE r.project_id IN (SELECT value FROM json_each(?))
+         ${sharedOpen ? `AND ${sharedOpen.sql}` : ''}
+         LIMIT 1 OFFSET ?`
+      )
+      .get(ids, ...(sharedOpen?.params ?? []), count * 2);
+    if (!largerScope) return false;
+    if (count < cap) return true;
+  }
+  return false;
 }
 
 function mapAttention(row: AttentionDbRow): AttentionRow {
@@ -264,7 +271,7 @@ export const dashboardRepo = {
     const wasReopened = reopened(workflows);
     const isOpen = openStatus(workflows);
     // CROSS JOIN keeps the recent history range ahead of the report lookup in SQLite.
-    const join = preferRecentHistory(reports, since, project, isOpen) ? 'CROSS JOIN' : 'JOIN';
+    const join = preferRecentHistory(reports, since, isOpen) ? 'CROSS JOIN' : 'JOIN';
     const rows = getDb()
       .query(
         `SELECT ${columns.sql}, MAX(h.created_at) AS since

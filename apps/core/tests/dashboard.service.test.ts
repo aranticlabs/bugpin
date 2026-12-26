@@ -600,7 +600,7 @@ describe('dashboardRepo.listReopened', () => {
       addHistory(id, null, 'status_changed', 'fixed', 'open', since);
       tied.push(id);
     }
-    for (let i = 0; i < 4; i++) await createReport({ createdAt: ago(2 * DAY) });
+    for (let i = 0; i < 8; i++) await createReport({ createdAt: ago(2 * DAY) });
 
     const list = () =>
       dashboardRepo.listReopened([projectId], since, 3, workflows, DEFAULT_PRIORITY_SCOPE);
@@ -617,7 +617,7 @@ describe('dashboardRepo.listReopened', () => {
     expect(list()).toEqual(sparse);
   });
 
-  it('finds a reopening behind a full window of newer priority changes', async () => {
+  it('uses project size for custom open statuses beyond the initial history probe', async () => {
     const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
     const { DEFAULT_PRIORITY_SCOPE, DEFAULT_WORKFLOW_SCOPE } =
       await import('../src/database/workflow-sql');
@@ -629,14 +629,39 @@ describe('dashboardRepo.listReopened', () => {
        SELECT 'priority-' || n, ?, 'priority_changed', 'high', 'medium', ? FROM events`,
       [id, ago(HOUR)]
     );
-    const rows = dashboardRepo.listReopened(
-      projectId,
-      ago(DAY),
-      1,
-      DEFAULT_WORKFLOW_SCOPE,
-      DEFAULT_PRIORITY_SCOPE
+    getDb().run(
+      `WITH RECURSIVE items(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM items WHERE n < 2200)
+       INSERT INTO reports (id, project_id, title, status, metadata)
+       SELECT 'old-' || n, ?, 'Old', 'resolved', '{}' FROM items`,
+      [projectId]
     );
-    expect(rows).toMatchObject([{ id, since: ago(DAY) }]);
+
+    const workflow = DEFAULT_WORKFLOW_SCOPE.fallback;
+    const custom = {
+      ...workflow,
+      statuses: workflow.statuses.filter((status) => status.id !== 'in_progress'),
+    };
+    const list = (settings: typeof workflow) =>
+      dashboardRepo.listReopened(
+        [projectId],
+        ago(DAY),
+        1,
+        { fallback: workflow, byProject: new Map([[projectId, settings]]) },
+        DEFAULT_PRIORITY_SCOPE
+      );
+    const queries = spyOn(getDb(), 'query');
+    try {
+      const rows = list(custom);
+      expect(rows).toMatchObject([{ id, since: ago(DAY) }]);
+      expect(queries.mock.calls.at(-1)?.[0]).toContain('CROSS JOIN actionable_reports');
+      expect(queries.mock.calls.slice(0, -1).some(([sql]) => sql.includes('CASE'))).toBe(false);
+
+      // The inherited workflow can seek directly to the single open report.
+      expect(list(workflow)).toEqual(rows);
+      expect(queries.mock.calls.at(-1)?.[0]).not.toContain('CROSS JOIN actionable_reports');
+    } finally {
+      queries.mockRestore();
+    }
   });
 });
 
