@@ -996,7 +996,12 @@ function cardsBeforeRenumber(above: number, below: number, count: number): numbe
   return undefined;
 }
 
-/** Positions to write together, up to the last required renumber on mixed boards. */
+/**
+ * Staging positions for the cards placed before the last renumber of a large block.
+ * That renumber restores a unit gap between the last staged card and the lower neighbor, so
+ * placing the remaining cards one by one ends with the same positions as placing all of them
+ * that way. The skipped renumbers would only have been overwritten.
+ */
 function boardBlockPositions(
   moves: PlannedBoardMove[],
   target: ReportBoardMove
@@ -1005,8 +1010,6 @@ function boardBlockPositions(
   const count = moves.length;
   if (!previousId || !nextId) return;
   if (moves.some(({ report }) => report.status !== status)) return;
-  const mixed = reportsRepo.hasOtherBoardColumns(status);
-  if (mixed && count <= 2 * UNIT_GAP_CAPACITY) return;
 
   const neighbors = reportsRepo.boardPlacements([previousId, nextId]);
   const previous = neighbors.get(previousId);
@@ -1021,24 +1024,19 @@ function boardBlockPositions(
   const first = cardsBeforeRenumber(above, below, count);
   if (first === undefined) return;
   if (reportsRepo.adjacentBoardPosition(status, previousId, { after: above }) !== below) return;
-  let prefix = count;
-  if (mixed) {
-    // Cross-status cursors need the exact positions. Each renumber restores a unit gap
-    // between the last inserted card and the lower neighbor. Skip only intermediate
-    // renumbers. The last one must have at least one card left to place.
-    const intervals = Math.floor((count - first - 1) / UNIT_GAP_CAPACITY);
-    if (intervals === 0) return;
-    prefix = first + intervals * UNIT_GAP_CAPACITY;
-  }
+  // The last renumber must have at least one card left to place.
+  const skipped = Math.floor((count - first - 1) / UNIT_GAP_CAPACITY);
+  if (skipped === 0) return;
+  const staged = first + skipped * UNIT_GAP_CAPACITY;
 
   const size = reportsRepo.untiedBoardColumnSize(status);
   if (size === undefined) return;
   // Even the smallest midpoint offset must be exactly representable at the largest rank.
-  if (mixed && !Number.isSafeInteger(size * 2 ** UNIT_GAP_CAPACITY)) return;
+  if (!Number.isSafeInteger(size * 2 ** UNIT_GAP_CAPACITY)) return;
 
   const positions: number[] = [];
   let last = above;
-  for (let i = 1; i <= prefix; i++) {
+  for (let i = 1; i <= staged; i++) {
     const position = above + step * i;
     if (position - last < MIN_BOARD_GAP) return;
     positions.push(position);
@@ -1556,7 +1554,7 @@ export const reportsService = {
               sortOrder,
               scopeWorkflows
             );
-          } else if (existing.length > UNIT_GAP_CAPACITY) {
+          } else if (existing.length > 2 * UNIT_GAP_CAPACITY) {
             // Sort adoption can move unselected cards across a cursor. Keep its usual placement.
             const positions = boardBlockPositions(existing, target);
             if (positions) {
@@ -1564,7 +1562,7 @@ export const reportsService = {
                 reportsRepo.setBoardPosition(existing[i].report.id, position)
               );
               placed = positions.length;
-              if (placed < existing.length) reportsRepo.renumberBoardColumn(target.status);
+              reportsRepo.renumberBoardColumn(target.status);
             }
           }
           for (let index = placed; index < existing.length; index++) {

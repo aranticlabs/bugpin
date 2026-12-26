@@ -558,7 +558,7 @@ describe('placing large blocks between neighbors', () => {
       reads++;
       return originalReportsRepo.boardPlacements(neighbors);
     };
-    reportsRepo.hasOtherBoardColumns = () => {
+    reportsRepo.untiedBoardColumnSize = () => {
       throw new Error('Unexpected column check');
     };
 
@@ -574,65 +574,10 @@ describe('placing large blocks between neighbors', () => {
     expect(placements.get(ids[count - 1])?.position).toBe(below - 2 ** -count);
   });
 
-  it('moves 100 cards without renumbering and pages through the block in both directions', async () => {
-    const { ids, upper, lower, target } = await block(100);
-    const before = positionsOf([upper, lower]);
-    const first = await reportsRepo.find({ sortBy: 'position', sortOrder: 'asc', limit: 1 });
-    reportsRepo.renumberBoardColumn = () => {
-      throw new Error('Unexpected renumber');
-    };
-
-    const result = await reportsService.moveManyOnBoard(ids, target);
-
-    expect(result.success && result.value.map((report) => report.id)).toEqual(ids);
-    expect(positionsOf([upper, lower])).toEqual(before);
-    for (const sortOrder of ['asc', 'desc'] as const) {
-      // The ascending walk resumes from the upper neighbor using its pre-move cursor.
-      const ascending = sortOrder === 'asc';
-      const seen = ascending ? first.data.map((report) => report.id) : [];
-      let after = ascending ? first.nextCursor : null;
-      do {
-        const page = await reportsRepo.find({
-          sortBy: 'position',
-          sortOrder,
-          limit: 17,
-          after: after ?? undefined,
-        });
-        seen.push(...page.data.map((report) => report.id));
-        after = page.nextCursor;
-      } while (after && seen.length <= ids.length + 2);
-      const expected = [upper.id, ...ids, lower.id];
-      expect(seen).toEqual(ascending ? expected : expected.reverse());
-      expect(after).toBeNull();
-    }
-  });
-
-  it('keeps a filtered cursor on an untouched project stable across a manual move', async () => {
-    const inProject = await projectsRepo.create({ name: 'Other project' });
-    await createReport('Bottom', 'open', { inProject });
-    const { ids, target } = await block();
-    await createReport('Top', 'open', { inProject });
-    const filter = { projectId: inProject.id, sortBy: 'position', limit: 1 } as const;
-    const top = await reportsRepo.find({ ...filter, sortOrder: 'asc' });
-    const bottom = await reportsRepo.find({ ...filter, sortOrder: 'desc' });
-
-    expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
-    const next = await reportsRepo.find({ ...filter, sortOrder: 'asc', after: top.nextCursor! });
-    const previous = await reportsRepo.find({
-      ...filter,
-      sortOrder: 'desc',
-      after: bottom.nextCursor!,
-    });
-    expect(next.data).toEqual(bottom.data);
-    expect(previous.data).toEqual(top.data);
-    expect(next.nextCursor).toBeNull();
-    expect(previous.nextCursor).toBeNull();
-  });
-
   it.each([false, true])(
     'rolls back a failed block and preserves placement with sort adoption = %s',
     async (adopt) => {
-      const { ids, upper, lower, target } = await block();
+      const { ids, upper, lower, target } = await block(41);
       const [first, second] = positionsOf([upper, lower]);
       if (adopt) {
         reportsRepo.setBoardPosition(upper.id, second);
@@ -652,13 +597,13 @@ describe('placing large blocks between neighbors', () => {
 
       reportsRepo.setBoardPosition = originalReportsRepo.setBoardPosition;
       expect((await move()).success).toBe(true);
-      // Adoption keeps the sequential renumber on card 21, including the anchors' cursor values.
-      expect(positionsOf([upper, lower])).toEqual(adopt ? [0, 21] : [first, second]);
+      // Both paths renumber the column last with 40 cards between the neighbors.
+      expect(positionsOf([upper, lower])).toEqual([0, 41]);
     }
   );
 
   it('respects a hidden card between stale neighbors from a filtered board', async () => {
-    const { ids, upper, lower, target } = await block();
+    const { ids, upper, lower, target } = await block(41);
     const inProject = await projectsRepo.create({ name: 'Hidden project' });
     const hidden = await createReport('Hidden', 'open', { inProject });
     const [above, below] = positionsOf([upper, lower]);
@@ -697,16 +642,17 @@ describe('placing large blocks between neighbors', () => {
   });
 
   it.each([
-    [41, 1],
-    [60, 1],
-    [100, 0.125],
+    { count: 41, gap: 1, status: 'resolved' },
+    { count: 60, gap: 1, status: 'open' },
+    { count: 100, gap: 1, status: 'open' },
+    { count: 100, gap: 0.125, status: 'resolved' },
   ])(
-    'matches sequential positions and cross-status cursors for %i cards in a gap of %f',
-    async (count, gap) => {
+    'matches sequential positions and cursors for $count cards in a gap of $gap beside a card in $status',
+    async ({ count, gap, status }) => {
       const { ids, upper, lower, target } = await block(count);
       reportsRepo.setBoardPosition(lower.id, positionsOf([upper])[0] + gap);
       const inProject = await projectsRepo.create({ name: 'Other project' });
-      const other = await createReport('Other', 'resolved', { inProject });
+      const other = await createReport('Other', status, { inProject });
       reportsRepo.setBoardPosition(other.id, 40.5);
       const all = [upper.id, lower.id, other.id, ...ids];
       const before = reportsRepo.boardPlacements(all);
@@ -747,9 +693,8 @@ describe('placing large blocks between neighbors', () => {
     }
   );
 
-  it('rolls back the mixed-board renumber when the last card fails', async () => {
+  it('rolls back the renumber when the last card fails', async () => {
     const { ids, upper, lower, target } = await block(41);
-    await createReport('Other', 'closed');
     const placements = () => reportsRepo.boardPlacements([upper.id, lower.id, ...ids]);
     const before = placements();
     reportsRepo.setBoardPosition = (id, position) => {
@@ -764,7 +709,7 @@ describe('placing large blocks between neighbors', () => {
   it.each(['a narrow gap', 'a tie elsewhere', 'a missing neighbor'])(
     'keeps sequential renumbering for %s',
     async (scenario) => {
-      const { ids, upper, lower, target } = await block();
+      const { ids, upper, lower, target } = await block(41);
       if (scenario === 'a narrow gap')
         reportsRepo.setBoardPosition(lower.id, positionsOf([upper])[0] + 1e-9);
       if (scenario === 'a tie elsewhere') {
@@ -775,8 +720,14 @@ describe('placing large blocks between neighbors', () => {
         }
       }
       if (scenario === 'a missing neighbor') target.nextId = 'rpt_missing';
+      let renumbers = 0;
+      reportsRepo.renumberBoardColumn = (status) => {
+        renumbers++;
+        originalReportsRepo.renumberBoardColumn(status);
+      };
 
       expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
+      expect(renumbers).toBeGreaterThan(1);
       expect(positionsOf([upper])[0]).toBe(0);
       const page = await reportsRepo.find({
         projectId: project.id,
