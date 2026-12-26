@@ -1,30 +1,50 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { licenseApi } from '../../api/license';
+import { LoadError } from '../../components/dashboard/LoadError';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { UpgradePrompt } from '../../components/UpgradePrompt';
 import { Spinner } from '../../components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
-import { reloadOnChunkError } from '../../lib/lazyWithRetry';
+import { loadEmailTemplates } from './loadEmailTemplates';
 import { LegalFooter } from './LegalFooter';
 import { SMTP } from './SMTP';
 
-const EmailTemplates = lazy(() =>
-  import('./EmailTemplates').then((m) => ({ default: m.EmailTemplates }))
-);
-
 function TemplatesTab() {
-  const { data, isLoading } = useQuery({
+  const license = useQuery({
     queryKey: ['license-features'],
     queryFn: licenseApi.getFeatures,
   });
+  const licensed = license.data?.features?.['custom-templates'] === true;
+  const editor = useQuery({
+    queryKey: ['email-templates-editor'],
+    queryFn: loadEmailTemplates,
+    enabled: licensed,
+    staleTime: Infinity,
+    retry: false,
+  });
 
-  const loading = (
-    <Spinner label="Loading email templates" className="mx-auto my-12 text-primary" />
-  );
-  if (isLoading) return loading;
-
-  if (!data?.features?.['custom-templates']) {
+  // A failed background license refresh must not unmount an open draft.
+  if (licensed && editor.data) {
+    return (
+      <ErrorBoundary
+        fallback={
+          <p role="alert">
+            Could not display email templates. Save your changes and reload the page.
+          </p>
+        }
+      >
+        <editor.data.EmailTemplates />
+      </ErrorBoundary>
+    );
+  }
+  if (!licensed && (license.isError || license.isPaused)) {
+    return <LoadError what="license features" onRetry={() => void license.refetch()} />;
+  }
+  if (licensed && (editor.isError || editor.isPaused)) {
+    return <LoadError what="email templates" onRetry={() => void editor.refetch()} />;
+  }
+  if (license.isSuccess && !licensed) {
     return (
       <UpgradePrompt
         title="Email Templates"
@@ -33,19 +53,7 @@ function TemplatesTab() {
     );
   }
 
-  return (
-    <ErrorBoundary
-      // Retry only while mounted. If the unsaved changes prompt cancels the reload, show the error.
-      onError={reloadOnChunkError}
-      fallback={
-        <p role="alert">Could not load email templates. Save your changes and reload the page.</p>
-      }
-    >
-      <Suspense fallback={loading}>
-        <EmailTemplates />
-      </Suspense>
-    </ErrorBoundary>
-  );
+  return <Spinner label="Loading email templates" className="mx-auto my-12 text-primary" />;
 }
 
 export function EmailSettings() {
