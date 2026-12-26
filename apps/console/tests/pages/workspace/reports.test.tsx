@@ -531,14 +531,38 @@ describe('Reports Page - Bulk Actions', () => {
         (await screen.findAllByRole('checkbox', { name: /Select Button not working/ }))[0]
       );
       await user.click(screen.getByRole('button', { name: 'Share' }));
-      expect(await screen.findByText(/Excel unavailable.*retry/)).toHaveAttribute(
-        'aria-disabled',
-        'true'
-      );
+      expect(await screen.findByRole('menuitem', { name: 'Retry Excel' })).toBeEnabled();
       await user.click(screen.getByText(/Download CSV/));
       expect(csv).toHaveBeenCalledTimes(1);
     } finally {
       csv.mockRestore();
+      vi.doUnmock('../../../src/lib/reportsExcelExport');
+    }
+  });
+
+  it('retries Excel in the open menu without losing the selection or starting a download', async () => {
+    const user = userEvent.setup();
+    const downloadReportsAsExcel = vi.fn();
+    vi.doMock('../../../src/lib/reportsExcelExport', () => {
+      throw new TypeError('Failed to fetch dynamically imported module');
+    });
+    try {
+      renderWithProviders(<Reports />);
+      await user.click(
+        (await screen.findAllByRole('checkbox', { name: /Select Button not working/ }))[0]
+      );
+      await user.click(screen.getByRole('button', { name: 'Share' }));
+      const retry = await screen.findByRole('menuitem', { name: 'Retry Excel' });
+      vi.doMock('../../../src/lib/reportsExcelExport', () => ({ downloadReportsAsExcel }));
+      await user.click(retry);
+      const excel = await screen.findByRole('menuitem', { name: /Download Excel/ });
+      expect(downloadReportsAsExcel).not.toHaveBeenCalled();
+      await user.click(excel);
+      expect(downloadReportsAsExcel).toHaveBeenCalledTimes(1);
+      expect(downloadReportsAsExcel).toHaveBeenCalledWith([
+        expect.objectContaining({ id: 'report-1' }),
+      ]);
+    } finally {
       vi.doUnmock('../../../src/lib/reportsExcelExport');
     }
   });
