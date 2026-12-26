@@ -1,6 +1,6 @@
 import { categorySettingsPath } from '../../lib/feedbackSettings';
 import { FeedbackSetup } from '../../components/dashboard/FeedbackSetup';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Check, CircleCheck, ExternalLink, Inbox, Mail, Search, Undo2 } from 'lucide-react';
@@ -255,6 +255,51 @@ function CompactFilter({
   );
 }
 
+function FeedbackSearch({
+  search,
+  onSearch,
+}: {
+  search?: string;
+  onSearch: (value: string | undefined) => void;
+}) {
+  const { key } = useLocation();
+  const [draft, setDraft] = useState(search ?? '');
+  const previousSearch = useRef(search);
+  const submittedDraft = useRef<string | null>(null);
+
+  useEffect(() => {
+    // A different navigation can supersede a submit without changing the search.
+    const submitted = submittedDraft.current;
+    submittedDraft.current = null;
+    if (previousSearch.current === search) return;
+    previousSearch.current = search;
+
+    // Keep edits made while the router was applying this submission.
+    const next = search ?? '';
+    setDraft((current) => (submitted?.trim() === next && current !== submitted ? current : next));
+  }, [key, search]);
+
+  const submitSearch = (event: FormEvent) => {
+    event.preventDefault();
+    submittedDraft.current = draft;
+    onSearch(draft.trim() || undefined);
+  };
+
+  return (
+    <form onSubmit={submitSearch} className="relative min-w-48 flex-1 sm:max-w-72">
+      <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        type="search"
+        aria-label="Search feedback"
+        placeholder="Search feedback"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        className="pl-10"
+      />
+    </form>
+  );
+}
+
 export function Feedback({ category, review, pending }: Props) {
   const { user } = useAuth();
   const canEdit = user?.role === 'admin' || user?.role === 'editor';
@@ -269,8 +314,6 @@ export function Feedback({ category, review, pending }: Props) {
   const categoryId = params.get('category') || undefined;
   const source = pick(params.get('source'), ['widget', 'portal', 'manual'] as const);
   const search = params.get('q')?.trim() || undefined;
-  const [draft, setDraft] = useState(search ?? '');
-  useEffect(() => setDraft(search ?? ''), [search]);
   const narrowed = Boolean(rating || categoryId || source || search);
   const change = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
@@ -314,10 +357,6 @@ export function Feedback({ category, review, pending }: Props) {
       toast.error('Could not update feedback. Refresh and try again.');
     }
   };
-  const submitSearch = (event: FormEvent) => {
-    event.preventDefault();
-    change({ q: draft.trim() || undefined });
-  };
   const origin = reportOriginState({
     path: location.pathname + location.search,
     label: 'Feedback',
@@ -360,17 +399,7 @@ export function Feedback({ category, review, pending }: Props) {
             </TabsList>
           </Tabs>
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 pb-2">
-            <form onSubmit={submitSearch} className="relative min-w-48 flex-1 sm:max-w-72">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                aria-label="Search feedback"
-                placeholder="Search feedback"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                className="pl-10"
-              />
-            </form>
+            <FeedbackSearch search={search} onSearch={(q) => change({ q })} />
             <Select
               value={projectId ?? 'all'}
               onValueChange={(value) => change({ projectId: value === 'all' ? undefined : value })}
