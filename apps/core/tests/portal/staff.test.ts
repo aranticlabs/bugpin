@@ -516,6 +516,29 @@ it('lists reporters with cursor pagination, literal search, status, projects, an
   expect(Result.unwrap(reportersService.lookup(' A_1@EXAMPLE.COM '))?.id).toBe(target.reporter.id);
 });
 
+it('pages through tied reporter creation times before moving to older dates', () => {
+  getDb().exec(`
+    INSERT INTO reporters (id, email, display_name, created_at) VALUES
+      ('b', 'b@example.com', 'Team', '2026-01-02'),
+      ('z', 'z@example.com', 'Team', '2026-01-01'),
+      ('d', 'd@example.com', 'Team', '2026-01-02'),
+      ('a', 'a@example.com', 'Team', '2026-01-03'),
+      ('c', 'c@example.com', 'Other', '2026-01-02')
+  `);
+
+  for (const search of [undefined, 'Team']) {
+    const first = Result.unwrap(reportersService.list({ limit: 2, search }));
+    expect(first.reporters.map((reporter) => reporter.id)).toEqual(['a', 'd']);
+    expect(first.nextCursor).not.toBeNull();
+    const rest = Result.unwrap(reportersService.list({ cursor: first.nextCursor!, search }));
+    expect(rest.reporters.map((reporter) => reporter.id)).toEqual(
+      search ? ['b', 'z'] : ['c', 'b', 'z']
+    );
+    expect(rest.total).toBe(search ? 4 : 5);
+    expect(rest.nextCursor).toBeNull();
+  }
+});
+
 it('excludes soft-deleted projects and their reports from reporter list summaries', async () => {
   const target = login('owner@example.com');
   const active = await report();

@@ -89,6 +89,23 @@ describe('database lifecycle', () => {
     expect(fs.existsSync(config.screenshotsDir)).toBe(true);
   });
 
+  it('installs the reporter ordering index on fresh and existing databases', async () => {
+    await initDatabase();
+    await initSchema();
+    const db = getDb();
+    const columns = () =>
+      db
+        .query("SELECT name FROM pragma_index_info('idx_reporters_created_id') ORDER BY seqno")
+        .all();
+    const order = [{ name: 'created_at' }, { name: 'id' }];
+    expect(columns()).toEqual(order);
+
+    await runMigrations();
+    db.exec('DROP INDEX idx_reporters_created_id');
+    await initSchema();
+    expect(columns()).toEqual(order);
+  });
+
   it('adds missing report source column before creating source indexes', async () => {
     const snapshot = { ...config };
     const baseDir = fs.mkdtempSync(path.join(tmpdir(), 'bugpin-db-legacy-reports-'));

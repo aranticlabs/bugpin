@@ -106,12 +106,15 @@ export const reportersRepo = {
       .query<{ count: number }, string[]>(`SELECT COUNT(*) AS count FROM reporters ${where()}`)
       .get(...params)!.count;
     if (filter.cursor) {
-      conditions.push('(created_at < ? OR (created_at = ? AND id < ?))');
-      params.push(filter.cursor.createdAt, filter.cursor.createdAt, filter.cursor.id);
+      conditions.push('(created_at, id) < (?, ?)');
+      params.push(filter.cursor.createdAt, filter.cursor.id);
     }
+    // Substring searches and suspended accounts can be sparse. Scanning the ordering
+    // index would require a table lookup for every candidate just to test the filter.
+    const scan = filter.search || filter.status === 'suspended' ? 'NOT INDEXED' : '';
     const rows = getDb()
       .query<ReporterRow, (string | number)[]>(
-        `SELECT * FROM reporters ${where()} ORDER BY created_at DESC, id DESC LIMIT ?`
+        `SELECT * FROM reporters ${scan} ${where()} ORDER BY created_at DESC, id DESC LIMIT ?`
       )
       .all(...params, filter.limit + 1);
     return { reporters: rows.map(mapReporter), total };
