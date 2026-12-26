@@ -428,9 +428,11 @@ export function useInertBarPresses(
         const bar = barRef.current;
         // A bar that receives the press itself is not inert and handles it on its own.
         if (!active || modal || !bar || isLiveAnnotationUiEvent(event)) return null;
-        if (!hasHostModal()) return null;
+        // Check the buttons first. Looking for a host modal can walk the entire page and
+        // its open shadow roots, and only a hit needs the current modal state.
         const point = eventPoint(event);
-        return point ? controlAtPoint(bar, point.x, point.y) : null;
+        const control = point && controlAtPoint(bar, point.x, point.y);
+        return control && hasHostModal() ? control : null;
       }),
     [barRef]
   );
