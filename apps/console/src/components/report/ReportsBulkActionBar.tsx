@@ -3,11 +3,8 @@ import type { Report, User } from '@shared/types';
 import { canTransitionStatus, getVisibleStatuses, type WorkflowStatus } from '@shared/workflow';
 import { getVisiblePriorities, type PriorityItem } from '@shared/priorities';
 import { useQuery } from '@tanstack/react-query';
-import {
-  downloadReportsAsCsv,
-  getExcelRetryUrl,
-  type ReportShareHandler,
-} from '../../lib/reportsShareExport';
+import { downloadReportsAsCsv, type ReportShareHandler } from '../../lib/reportsShareExport';
+import { retryableImport } from '../../lib/retryableImport';
 import { Button } from '../ui/button';
 import { FloatingBar } from '../FloatingBar';
 import {
@@ -39,22 +36,10 @@ interface ReportsBulkActionBarProps {
   onDelete: () => void;
 }
 
-// A failed module fetch can stay cached for the life of the tab. Retry only the
-// Excel chunk beside this module, never a URL supplied by the error message.
-let excelRetryUrl: string | undefined;
-
-async function loadExcelModule(): Promise<typeof import('../../lib/reportsExcelExport')> {
-  try {
-    return excelRetryUrl
-      ? await import(/* @vite-ignore */ excelRetryUrl)
-      : await import('../../lib/reportsExcelExport');
-  } catch (error) {
-    if (error instanceof TypeError) {
-      excelRetryUrl = getExcelRetryUrl(error.message, import.meta.url);
-    }
-    throw error;
-  }
-}
+const loadExcelModule = retryableImport(
+  'reportsExcelExport',
+  () => import('../../lib/reportsExcelExport')
+);
 
 // Mount only inside the open menu. Keep the download synchronous with the user's
 // click even if fetching the Excel writer takes longer than browser activation lasts.
