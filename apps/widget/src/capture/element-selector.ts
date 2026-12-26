@@ -27,9 +27,11 @@ function isSafe(value: string): boolean {
   return redactSensitiveText(value) === value;
 }
 
-function uniqueMatch(root: SelectorRoot, selector: string): Element | null {
+function uniqueMatch(root: SelectorRoot, selector: string, expected?: Element): Element | null {
   if (!selector) return null;
   try {
+    // A different first match rules out the candidate without collecting every match.
+    if (expected && root.querySelector(selector) !== expected) return null;
     const matches = root.querySelectorAll(selector);
     return matches.length === 1 ? matches[0] : null;
   } catch {
@@ -176,13 +178,14 @@ function positionalSelector(
   let typed = '';
   let untyped = '';
   for (let node: Element | null = element; node; node = node.parentElement) {
+    const typedPart = typedPosition(node);
+    typed = typed ? `${typedPart}>${typed}` : typedPart;
+    if (fits(typed)) return typed;
+
     const siblings = node.parentNode?.children;
     const index = siblings ? Array.from(siblings).indexOf(node) + 1 : 0;
     const position = siblings?.length === 1 ? ':only-child' : `:nth-child(${index})`;
-    const typedPart = typedPosition(node);
-    typed = typed ? `${typedPart}>${typed}` : typedPart;
     untyped = untyped ? `${position}>${untyped}` : position;
-    if (fits(typed)) return typed;
     if (fits(untyped)) return untyped;
     if (typed.length > limit && untyped.length > limit) break;
     if (node.parentNode === root && 'host' in root) {
@@ -199,11 +202,14 @@ function findSelector(
   attributes: PreferredAttributes,
   limit: number
 ): string | undefined {
-  const fits = (selector: string) =>
-    selector.length <= limit && isSafe(selector) && uniqueMatch(root, selector) === element;
+  const allowed = (selector: string) => selector.length <= limit && isSafe(selector);
+  // Direct selectors are often unique, so check them in a single query.
   for (const selector of directSelectors(element, attributes)) {
-    if (fits(selector)) return redactSensitiveText(selector);
+    if (allowed(selector) && uniqueMatch(root, selector) === element)
+      return redactSensitiveText(selector);
   }
+  const fits = (selector: string) =>
+    allowed(selector) && uniqueMatch(root, selector, element) === element;
   const selector =
     compactSelector(element, fits, limit) ??
     anchoredSelector(element, attributes, fits, limit) ??
