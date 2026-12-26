@@ -1,7 +1,47 @@
-import { describe, it, expect } from 'bun:test';
-import { dataUrlToBlob, getExtensionFromDataUrl } from '../../src/lib/data-url';
+import { describe, it, expect, spyOn } from 'bun:test';
+import { canvasPngSize, dataUrlToBlob, getExtensionFromDataUrl } from '../../src/lib/data-url';
 
 describe('screenshot helpers', () => {
+  it('counts canvas PNG bytes for all padding lengths without decoding', () => {
+    const decode = spyOn(globalThis, 'atob');
+    try {
+      for (let length = 1; length <= 256; length++) {
+        const payload = btoa(String.fromCharCode(length - 1).repeat(length));
+        expect(canvasPngSize('data:image/png;base64,' + payload)).toBe(length);
+      }
+      expect(decode).not.toHaveBeenCalled();
+    } finally {
+      decode.mockRestore();
+    }
+  });
+
+  it('uses the original decoder for noncanonical payloads and other headers', () => {
+    const urls = [
+      'data:image/png;base64,YQ',
+      'data:image/png;base64,Y Q= =  ',
+      'data:image/png;base64,YQ==,abc',
+      'data:image/png;base64,YR==',
+      'data:image/png;base64,',
+      'data:image/jpeg;base64,YQ==',
+      'data:;base64,YQ==',
+      'data:,',
+    ];
+    const sizes = urls.map((url) => dataUrlToBlob(url).size);
+    const decode = spyOn(globalThis, 'atob');
+    try {
+      expect(urls.map(canvasPngSize)).toEqual(sizes);
+      expect(decode).toHaveBeenCalledTimes(urls.length);
+    } finally {
+      decode.mockRestore();
+    }
+  });
+
+  it('still rejects invalid base64, including within a complete group', () => {
+    for (const payload of ['A', 'AA!A', 'A=AA', 'A===', 'AA==AAAA', 'AAAA____']) {
+      expect(() => canvasPngSize('data:image/png;base64,' + payload)).toThrow();
+    }
+  });
+
   it('converts data URL to Blob with mime type', async () => {
     const data = 'data:text/plain;base64,SGVsbG8=';
     const blob = dataUrlToBlob(data);

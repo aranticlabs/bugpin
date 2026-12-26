@@ -191,6 +191,17 @@ describe('bakePasses', () => {
     expect(result.ok && result.media[0]).toMatchObject({ blob, dataUrl: undefined });
   });
 
+  it('accepts a padded PNG at the byte limit and rejects it one byte over', async () => {
+    const item = { ...pass(1), imagePixelRatio: 0.5 };
+    const compose = async () => ({ dataUrl: baked });
+    const result = await bakePasses([item], 5, compose);
+    if (!result.ok) throw new Error('Expected the five-byte image to fit');
+    const file = submittedData(result.media).formData.get('media') as File;
+    expect(file.type).toBe('image/png');
+    expect(await file.text()).toBe('baked');
+    expect(await bakePasses([item], 4, compose)).toEqual({ ok: false, index: 0, size: 5 });
+  });
+
   it('bakes again at pixel ratios 1, 0.75 and 0.5 until the image fits', async () => {
     const sizes = [9, 7, 5, 3];
     const compose = mock(

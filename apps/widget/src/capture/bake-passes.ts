@@ -1,5 +1,5 @@
 import { composeMarks, pagePixelRatio, reducedPixelRatios } from './compose-marks';
-import { dataUrlToBlob } from '../lib/data-url';
+import { canvasPngSize } from '../lib/data-url';
 import type { MediaData, MediaItem } from '../api/submit-form';
 
 type BakeResult =
@@ -26,17 +26,18 @@ export async function bakePasses(
     }
     const { page, marks } = item.pageMarks;
     const sizeOf = (image: MediaData) =>
-      image.blob ? image.blob.size : dataUrlToBlob(image.dataUrl).size;
+      image.blob ? image.blob.size : canvasPngSize(image.dataUrl);
     // A pass that Done already reduced continues from its own ratio, never below the last step.
     const current = item.imagePixelRatio ?? pagePixelRatio(page);
     let scale = 1;
     let image = await compose(item, marks);
+    let size = sizeOf(image);
     for (const ratio of reducedPixelRatios(current)) {
-      if (sizeOf(image) <= maxScreenshotSize) break;
+      if (size <= maxScreenshotSize) break;
       scale = ratio / current;
       image = await compose(item, marks, scale);
+      size = sizeOf(image);
     }
-    const size = sizeOf(image);
     if (size > maxScreenshotSize) return { ok: false, index, size };
     // The size of the uploaded copy, rounded as the canvas of composeMarks rounds it.
     const scaled = (side?: number) => side && Math.round(side * scale);
