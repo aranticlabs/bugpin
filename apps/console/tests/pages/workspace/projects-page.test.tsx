@@ -7,6 +7,7 @@ import { mockUsers } from '../../mocks/handlers';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
 import { useAuth } from '../../../src/contexts/AuthContext';
 import { licenseApi } from '../../../src/api/license';
+import * as projectStatus from '../../../src/components/project/ProjectStatusBadge';
 import { ProjectsPage } from '../../../src/pages/workspace/ProjectsPage';
 import type { PinnedProject, ProjectSummary, User } from '@shared/types';
 
@@ -644,9 +645,56 @@ describe('ProjectsPage', () => {
       );
     });
 
+    it('keeps confirmation typing local and resets it on dismissal or a new selection', async () => {
+      const user = userEvent.setup();
+      const badge = vi.spyOn(projectStatus, 'ProjectStatusBadge');
+      useProjects();
+      renderPage();
+      await selectProjects(user, ['Beta']);
+      const openDelete = async (title: string) => {
+        await user.click(screen.getByRole('button', { name: 'Delete' }));
+        const dialog = within(await screen.findByRole('alertdialog', { name: title }));
+        const input = dialog.getByRole('textbox', { name: 'Type DELETE to confirm' });
+        const confirm = dialog.getByRole('button', { name: 'Delete' });
+        expect(input).toHaveValue('');
+        expect(confirm).toBeDisabled();
+        return { input, confirm, cancel: dialog.getByRole('button', { name: 'Cancel' }) };
+      };
+
+      const { input, confirm, cancel } = await openDelete('Delete Project');
+      expect(badge).toHaveBeenCalled();
+      badge.mockClear();
+      await user.type(input, 'delete');
+      expect(confirm).toBeDisabled();
+      await user.clear(input);
+      await user.type(input, 'DELETE ');
+      expect(confirm).toBeDisabled();
+      await user.keyboard('{Backspace}');
+      expect(confirm).toBeEnabled();
+      expect(badge).not.toHaveBeenCalled();
+      await user.click(cancel);
+
+      const reopened = await openDelete('Delete Project');
+      await user.type(reopened.input, 'DELETE');
+      await user.keyboard('{Escape}');
+      await selectProjects(user, ['Gamma']);
+      await openDelete('Delete 2 projects');
+      expect(requests).toEqual([]);
+    });
+
     it('deletes the selected projects after typing DELETE', async () => {
       const user = userEvent.setup();
       useProjects();
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.delete('/api/v2/projects/:id', async ({ request }) => {
+          await pending;
+          return record(request);
+        })
+      );
       renderPage();
 
       await selectProjects(user, ['alpha', 'Gamma']);
@@ -657,6 +705,8 @@ describe('ProjectsPage', () => {
 
       await user.type(within(dialog).getByLabelText(/type delete/i), 'DELETE');
       await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled());
+      release();
       await waitFor(() =>
         expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual([
           'DELETE /api/v2/projects/p-alpha',

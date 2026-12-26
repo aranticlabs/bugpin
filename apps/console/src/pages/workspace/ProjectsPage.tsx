@@ -271,6 +271,38 @@ function ProjectRow({
   return <TableRow {...rowProps}>{children()}</TableRow>;
 }
 
+function DeleteProjectConfirmation({ onConfirm }: { onConfirm: () => void }) {
+  const [confirmation, setConfirmation] = useState('');
+
+  return (
+    <>
+      <div className="py-4">
+        <Label htmlFor="delete-confirmation" className="text-sm text-muted-foreground">
+          Type <span className="font-mono font-semibold text-foreground">DELETE</span> to confirm
+        </Label>
+        <Input
+          id="delete-confirmation"
+          value={confirmation}
+          onChange={(e) => setConfirmation(e.target.value)}
+          placeholder="DELETE"
+          className="mt-2 font-mono"
+          autoComplete="off"
+        />
+      </div>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction
+          variant="outline-destructive"
+          disabled={confirmation !== 'DELETE'}
+          onClick={onConfirm}
+        >
+          Delete
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
 export function ProjectsPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -288,7 +320,6 @@ export function ProjectsPage() {
   const [regenerateProject, setRegenerateProject] = useState<ProjectSummary | null>(null);
   const [deleteTargets, setDeleteTargets] = useState<ProjectSummary[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [bulkBarRef, bulkBarHeight] = useElementHeight<HTMLDivElement>();
 
   const updateParams = (updates: Record<string, string | null>) =>
@@ -393,7 +424,6 @@ export function ProjectsPage() {
       void queryClient.invalidateQueries({ queryKey: ['settings', 'categories'] });
       void queryClient.invalidateQueries({ queryKey: ['project-categories'] });
       setDeleteTargets(null);
-      setDeleteConfirmation('');
       setSelectedIds(new Set());
       reportBulkResult(results, 'deleted');
     },
@@ -452,6 +482,7 @@ export function ProjectsPage() {
   const showDragHandles = isAdmin && sort.key === 'custom';
   const canReorder = showDragHandles && !filtersActive && !reorderProjects.isPending;
   const selected = projects.filter((project) => selectedIds.has(project.id));
+  const deleteTargetIds = deleteTargets?.map((project) => project.id);
   const selectedLocked = selected.some((project) => project.licenseLocked === true);
   const selectedToPin = selected.filter((project) => !pinnedIds.has(project.id));
   const selectedToUnpin = selected.filter((project) => pinnedIds.has(project.id));
@@ -1051,10 +1082,7 @@ export function ProjectsPage() {
         <AlertDialog
           open={!!deleteTargets}
           onOpenChange={(open) => {
-            if (!open) {
-              setDeleteTargets(null);
-              setDeleteConfirmation('');
-            }
+            if (!open) setDeleteTargets(null);
           }}
         >
           <AlertDialogContent>
@@ -1070,32 +1098,10 @@ export function ProjectsPage() {
                 cannot be undone and all associated reports will be deleted.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <div className="py-4">
-              <Label htmlFor="delete-confirmation" className="text-sm text-muted-foreground">
-                Type <span className="font-mono font-semibold text-foreground">DELETE</span> to
-                confirm
-              </Label>
-              <Input
-                id="delete-confirmation"
-                value={deleteConfirmation}
-                onChange={(e) => setDeleteConfirmation(e.target.value)}
-                placeholder="DELETE"
-                className="mt-2 font-mono"
-                autoComplete="off"
-              />
-            </div>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                variant="outline-destructive"
-                disabled={deleteConfirmation !== 'DELETE'}
-                onClick={() =>
-                  deleteTargets && removeProjects.mutate(deleteTargets.map((project) => project.id))
-                }
-              >
-                Delete
-              </AlertDialogAction>
-            </AlertDialogFooter>
+            <DeleteProjectConfirmation
+              key={JSON.stringify(deleteTargetIds)}
+              onConfirm={() => deleteTargetIds && removeProjects.mutate(deleteTargetIds)}
+            />
           </AlertDialogContent>
         </AlertDialog>
       </div>
