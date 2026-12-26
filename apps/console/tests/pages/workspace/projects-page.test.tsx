@@ -243,6 +243,33 @@ describe('ProjectsPage', () => {
     expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/projects$/);
   });
 
+  it('keeps equivalent names stable and breaks report count ties by ascending name', async () => {
+    const user = userEvent.setup();
+    const tied = ['Zulu', 'Café', 'cafe', 'CAFE'];
+    const names = [...tied, 'Alpha'];
+    const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+    useProjects(
+      names.map((name, index) => ({
+        id: `p-${index}`,
+        name,
+        isActive: true,
+        openReportsCount: name === 'Alpha' ? 0 : 2,
+        reportsCount: 2,
+      }))
+    );
+    renderPage();
+
+    await screen.findByRole('link', { name: 'Zulu' });
+    const nameHeader = screen.getByRole('button', { name: /^project/i });
+    await user.click(nameHeader);
+    expect(projectNames()).toEqual([...names].sort(byName));
+    await user.click(nameHeader);
+    expect(projectNames()).toEqual([...names].sort((a, b) => byName(b, a)));
+
+    await user.click(screen.getByRole('button', { name: /open reports/i }));
+    expect(projectNames()).toEqual([...tied.sort(byName), 'Alpha']);
+  });
+
   it('offers drag handles in the custom order only while unfiltered', async () => {
     const user = userEvent.setup();
     useProjects();
