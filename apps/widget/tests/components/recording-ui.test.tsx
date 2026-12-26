@@ -854,6 +854,7 @@ describe('VideoCaptureBar', () => {
     });
 
     it('smooths coalesced laser samples into abutting curves with one glow and expires the trail', async () => {
+      Object.defineProperty(window, 'devicePixelRatio', { value: 1.25, configurable: true });
       await mount(<VideoCaptureBar {...barProps} />);
       await press('l');
       await afterPaint();
@@ -864,7 +865,7 @@ describe('VideoCaptureBar', () => {
         canvas: { width: 200, height: 100 },
         setTransform: noop,
         drawImage,
-        clearRect: noop,
+        clearRect: mock(noop),
         save: noop,
         restore: noop,
         beginPath: noop,
@@ -873,7 +874,7 @@ describe('VideoCaptureBar', () => {
         lineTo,
         stroke: noop,
         arc: noop,
-        fill: noop,
+        fill: mock(noop),
         lineCap: 'butt',
         lineJoin: 'miter',
         createRadialGradient: () => ({ addColorStop: noop }),
@@ -912,10 +913,27 @@ describe('VideoCaptureBar', () => {
         expect(context.lineCap).toBe('butt');
         expect(context.lineJoin).toBe('round');
         expect(drawImage).toHaveBeenCalledTimes(1);
+        // The padded trail rounds outwards at fractional DPR, with a 1:1 copy.
+        expect(drawImage.mock.calls[0].slice(1)).toEqual([2, 2, 96, 58, 2, 2, 96, 58]);
 
         quadraticCurveTo.mockClear();
+        requestFrame.mockClear();
         frame(now + 1000);
         expect(quadraticCurveTo).not.toHaveBeenCalled();
+        expect(requestFrame).not.toHaveBeenCalled();
+
+        context.fill.mockClear();
+        window.dispatchEvent(new window.Event('resize'));
+        expect(requestFrame).toHaveBeenCalledTimes(1);
+        frame(now + 1016);
+        expect(context.fill).toHaveBeenCalledTimes(2);
+        expect(requestFrame).toHaveBeenCalledTimes(1);
+
+        context.clearRect.mockClear();
+        container
+          .querySelector('[data-bugpin-exclude]')!
+          .dispatchEvent(pointer('pointermove', 5, 5));
+        expect(context.clearRect).toHaveBeenCalledTimes(1);
       } finally {
         render(null, container);
         getContext.mockRestore();
