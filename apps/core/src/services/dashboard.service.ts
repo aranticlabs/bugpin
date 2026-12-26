@@ -308,7 +308,9 @@ export const dashboardService = {
     const backlogByPriority: Record<ReportPriority, number> = Object.fromEntries(
       visiblePriorityIds(scopes.displayPriorities).map((priority) => [priority, 0])
     );
+    let open = 0;
     for (const row of dashboardRepo.countOpenByPriority(reports, scopes.workflows)) {
+      open += row.count;
       backlogByPriority[row.priority] = row.count;
     }
 
@@ -352,7 +354,7 @@ export const dashboardService = {
     );
 
     return Result.ok({
-      ...reportTrends(query, today, timeline, dashboardRepo.countOpen(reports, scopes.workflows)),
+      ...reportTrends(query, today, timeline, open),
       backlogByPriority,
       needsAttention,
       needsAttentionTotal,

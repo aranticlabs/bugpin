@@ -515,6 +515,34 @@ describe('dashboardService.getOverview', () => {
     expect(overview.activity[0]).toMatchObject({ reportTitle: 'Came back', userName: 'Priya' });
   });
 
+  it('keeps the backlog total consistent when a report closes after the priority count', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const id = await createReport({ priority: 'blocker', createdAt: ago(DAY) });
+    await createReport({ priority: 'blocker', createdAt: ago(DAY) });
+    await createReport({ priority: 'low', createdAt: ago(DAY) });
+    const count = dashboardRepo.countOpenByPriority;
+    const grouped = spyOn(dashboardRepo, 'countOpenByPriority').mockImplementationOnce(
+      (...args) => {
+        const rows = count(...args);
+        getDb().run("UPDATE reports SET status = 'closed', closed_at = ? WHERE id = ?", [
+          ago(HOUR),
+          id,
+        ]);
+        return rows;
+      }
+    );
+    try {
+      const read = async () =>
+        Result.unwrap(await dashboardService.getOverview({ projectId, range: 7 }, NOW));
+      const overview = await read();
+      expect(overview.backlogByPriority).toMatchObject({ blocker: 2, low: 1 });
+      expect(overview.kpis.backlog.value).toBe(3);
+      expect((await read()).kpis.backlog.value).toBe(2);
+    } finally {
+      grouped.mockRestore();
+    }
+  });
+
   it('counts every report needing attention, beyond the ten it lists', async () => {
     for (let index = 0; index < 13; index++) {
       await createReport({ title: `Urgent ${index}`, priority: 'high', createdAt: ago(DAY) });

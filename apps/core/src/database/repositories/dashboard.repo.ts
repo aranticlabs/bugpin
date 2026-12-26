@@ -197,17 +197,6 @@ export const dashboardRepo = {
     return rows.map(({ createdAt, doneAt }) => ({ createdAt, doneAt }));
   },
 
-  countOpen(reports: ReportScope, workflows: WorkflowScope): number {
-    const project = scope(reports);
-    const isOpen = openStatus(workflows);
-    const row = getDb()
-      .query(
-        `SELECT COUNT(*) AS count FROM actionable_reports r WHERE ${isOpen.sql} ${project.sql}`
-      )
-      .get(...isOpen.params, ...project.params) as { count: number };
-    return row.count;
-  },
-
   countOpenByPriority(
     reports: ReportScope,
     workflows: WorkflowScope
