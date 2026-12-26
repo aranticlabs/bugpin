@@ -435,6 +435,53 @@ describe('dashboardRepo.listActivity', () => {
     expect(dashboardRepo.listActivity(projectId, 1)).toEqual(one);
     expect(dashboardRepo.listActivity(projectId, 2)).toEqual(two);
   });
+
+  it('keeps complete multi-field edits in scoped order without rerunning the full query', async () => {
+    const report = await createReport({ createdAt: ago(2 * DAY) });
+    addHistory(report, null, 'status_changed', 'open', 'resolved', ago(HOUR));
+    addHistory(report, null, 'priority_changed', 'medium', 'high', ago(HOUR));
+    addHistory(report, null, 'assignee_changed', null, 'editor', ago(HOUR));
+    const expected = dashboardRepo.listActivity([projectId], 3);
+    addOlderHistory(report);
+
+    const query = spyOn(getDb(), 'query');
+    try {
+      expect(dashboardRepo.listActivity([projectId], 3)).toEqual(expected);
+      expect(query.mock.calls.filter(([sql]) => sql.startsWith('SELECT '))).toHaveLength(1);
+    } finally {
+      query.mockRestore();
+    }
+  });
+
+  it('falls back when the extra row hides another report in the same timestamp group', async () => {
+    const first = await createReport({ createdAt: ago(3 * DAY) });
+    const second = await createReport({ createdAt: ago(2 * DAY) });
+    addHistory(first, null, 'status_changed', 'open', 'resolved', ago(HOUR));
+    addHistory(first, null, 'priority_changed', 'medium', 'high', ago(HOUR));
+    addHistory(second, null, 'created', null, null, ago(HOUR));
+    const expected = dashboardRepo.listActivity(projectId, 1);
+    addOlderHistory(first);
+    expect(dashboardRepo.listActivity(projectId, 1)).toEqual(expected);
+  });
+
+  it('preserves the scoped order when an alternative index sorts same-report ties by action', async () => {
+    const report = await createReport({ createdAt: ago(2 * DAY) });
+    addHistory(report, null, 'status_changed', 'open', 'resolved', ago(HOUR));
+    addHistory(report, null, 'priority_changed', 'medium', 'high', ago(HOUR));
+    const db = getDb();
+    db.exec('SAVEPOINT alternate_plan');
+    try {
+      db.exec(`CREATE INDEX by_action_for_test ON report_history(
+        report_id, action, created_at, id, user_id, old_value, new_value
+      )`);
+      const expected = dashboardRepo.listActivity(projectId, 2);
+      expect(expected.map((row) => row.action)).toEqual(['priority_changed', 'status_changed']);
+      addOlderHistory(report);
+      expect(dashboardRepo.listActivity(projectId, 2)).toEqual(expected);
+    } finally {
+      db.exec('ROLLBACK TO alternate_plan; RELEASE alternate_plan');
+    }
+  });
 });
 
 describe('dashboardService.getOverview', () => {
