@@ -20,7 +20,7 @@ import { githubSyncService } from '../../src/services/integrations/github-sync.s
 import { publishSubmission } from '../../src/services/submission-events.service';
 import { createDefaultHooks } from '../../src/types/ee-plugin';
 import { registerEEHooks, resetEEHooks } from '../../src/utils/ee-hooks';
-import * as license from '../../src/utils/project-license';
+import { lockProject } from '../fixtures/lock-project';
 import { Result } from '../../src/utils/result';
 import { createPortalTestApp, openPortalDatabase, portalOrigin } from './helpers';
 
@@ -105,9 +105,7 @@ it('uses indexed workflow status lookups for the feedback queue, facets and coun
 });
 
 it('limits counts to accessible projects and validates the whole batch before review', async () => {
-  spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
-    id === 'other' ? Result.fail('Locked', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
-  );
+  lockProject('other');
   expect((await reportsService.getByIdWithFiles('private')).success).toBe(false);
   expect((await reportMessagesService.listByReport('private')).success).toBe(false);
   expect((await reportsService.getReportFiles('private')).success).toBe(false);

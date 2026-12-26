@@ -17,7 +17,7 @@ import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { dashboardRepo } from '../src/database/repositories/dashboard.repo';
 import { feedbackDashboardService } from '../src/services/feedback-dashboard.service';
 import { toCategoryCatalog } from '@shared/categories';
-import * as license from '../src/utils/project-license';
+import { lockProject } from './fixtures/lock-project';
 import { reportsService } from '../src/services/reports.service';
 import { dashboardService, median } from '../src/services/dashboard.service';
 import type {
@@ -906,9 +906,7 @@ describe('feedbackDashboardService', () => {
     const locked = await projectsRepo.create({ name: 'Locked' });
     widgetProfilesRepo.assign(locked.id, feedback.id);
 
-    const access = spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
-      id === locked.id ? Result.fail('Read-only', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
-    );
+    const access = lockProject(locked.id);
     const resolve = spyOn(widgetProfilesService, 'resolveForProject');
     try {
       const page = Result.unwrap(
@@ -1483,9 +1481,7 @@ describe('overview edge cases', () => {
       priority: 'highest',
     });
     addHistory(item.id, null, 'created', null, null, ago(DAY));
-    const access = spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
-      id === locked.id ? Result.fail('Read-only', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
-    );
+    const access = lockProject(locked.id);
     try {
       const overview = Result.unwrap(
         await dashboardService.getOverview({ range: 'all' }, Date.now() + DAY)
