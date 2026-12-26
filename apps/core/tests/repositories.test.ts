@@ -440,6 +440,25 @@ describe('settingsRepo', () => {
     expect(await settingsRepo.get('widget_launcher_button')).toEqual({ buttonText: 'Old' });
   });
 
+  it('keeps custom email templates separate from general settings', async () => {
+    const templates = { newReport: { en: { subject: 'Report', html: '<p>New report</p>' } } };
+    const before = await settingsRepo.getAll();
+    await settingsRepo.set('email_templates', templates);
+
+    expect(await settingsRepo.getAll()).toEqual(before);
+    await settingsRepo.updateNested('branding', { primaryColor: '#123456' });
+    expect(await settingsRepo.get('email_templates')).toEqual(templates);
+  });
+
+  it('only parses malformed template JSON on explicit access', async () => {
+    getDb().run("INSERT INTO settings (key, value) VALUES ('email_templates', '{')");
+
+    expect((await settingsRepo.getAll()).appName).toBe('BugPin');
+    const updated = await settingsRepo.updateNested('branding', { primaryColor: '#123456' });
+    expect(updated.branding.primaryColor).toBe('#123456');
+    await expect(settingsRepo.get('email_templates')).rejects.toThrow(SyntaxError);
+  });
+
   it('updates and reads settings', async () => {
     await settingsRepo.set('app_name', 'BugPin');
     const appName = await settingsRepo.get<string>('app_name');
