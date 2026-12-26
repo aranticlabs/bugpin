@@ -186,6 +186,64 @@ beforeEach(async () => {
   });
 });
 
+describe('effective settings for selected projects', () => {
+  it('keeps project order and override precedence without parsing unrelated settings', async () => {
+    const renamedPriorities = {
+      ...customPriorities,
+      priorities: customPriorities.priorities.map((item) => ({
+        ...item,
+        label: `Other ${item.label}`,
+      })),
+    };
+    const tied = await projectsRepo.create(
+      { name: 'Tied', settings: { workflow: reviewWorkflow, priorities: renamedPriorities } },
+      'a'
+    );
+    const inactive = await projectsRepo.create({ name: 'Inactive' });
+    await projectsRepo.update(inactive.id, { isActive: false });
+    const deleted = await projectsRepo.create({ name: 'Deleted' });
+    await projectsRepo.delete(deleted.id);
+    // Shipping was inserted first, but sorts after the tied project by ID.
+    getDb().run('UPDATE projects SET position = 10 WHERE id IN (?, ?)', [
+      shippingProjectId,
+      tied.id,
+    ]);
+    getDb().run("UPDATE projects SET settings = 'invalid' WHERE id = ?", [reviewProjectId]);
+
+    const ids = [tied.id, 'missing', deleted.id, shippingProjectId, inactive.id, tied.id];
+    const workflows = await workflowService.getEffectiveForProjects(ids);
+    const priorities = await prioritiesService.getEffectiveForProjects(ids);
+    for (const settings of [workflows, priorities]) {
+      expect([...settings.byProject.keys()]).toEqual([inactive.id, shippingProjectId, tied.id]);
+      expect(settings.byProject.get(inactive.id)).toBe(settings.global);
+    }
+    expect(workflows.merged.statuses.find((status) => status.id === 'review')?.label).toBe(
+      'Reviewed'
+    );
+    expect(priorities.merged.priorities.find((priority) => priority.id === 'p0')?.label).toBe('P0');
+  });
+
+  it('distinguishes no requested projects from all non-deleted projects', async () => {
+    await projectsRepo.delete(reviewProjectId);
+    for (const service of [workflowService, prioritiesService]) {
+      const empty = await service.getEffectiveForProjects([]);
+      expect(empty.byProject.size).toBe(0);
+      expect(empty.merged).toEqual(empty.global);
+      const all = await service.getEffectiveForProjects();
+      expect([...all.byProject.keys()]).toEqual([shippingProjectId]);
+    }
+  });
+
+  it('accepts more project IDs than SQLite bind parameters', async () => {
+    const ids = Array.from({ length: 40_000 }, (_, i) => `missing-${i}`);
+    ids.push(reviewProjectId);
+    for (const service of [workflowService, prioritiesService]) {
+      const settings = await service.getEffectiveForProjects(ids);
+      expect([...settings.byProject.keys()]).toEqual([reviewProjectId]);
+    }
+  });
+});
+
 describe('dashboard with custom workflows', () => {
   it('counts custom resolved-category statuses as done, per project', async () => {
     await createReport({ projectId: shippingProjectId, status: 'triage', createdAt: ago(3 * DAY) });

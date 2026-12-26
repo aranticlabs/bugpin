@@ -137,6 +137,7 @@ export interface IProjectsRepository {
   findDeleted(id: string): Project | null;
   restore(id: string): Project | null;
   findById(id: string): Promise<Project | null>;
+  findByIds(ids: readonly string[]): Promise<Project[]>;
   findByApiKey(apiKey: string): Promise<Project | null>;
   findAll(): Promise<Project[]>;
   update(id: string, updates: Partial<Project>): Promise<Project | null>;
