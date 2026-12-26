@@ -15,7 +15,13 @@ import { readReportAnnotations } from '../report-annotations.js';
 
 const enabledProject = `p.deleted_at IS NULL AND p.is_active = 1 AND ${portalSetting('p', 'enabled')} = 1`;
 const visibleReport = `r.reporter_id = ? AND ${enabledProject}`;
-const reportTables = 'reports r JOIN projects p ON p.id = r.project_id';
+const projectJoin = 'JOIN projects p ON p.id = r.project_id';
+const reportTables = `reports r ${projectJoin}`;
+const reporterTable = 'reports r INDEXED BY idx_reports_reporter';
+const reporterTables = `${reporterTable} ${projectJoin}`;
+const smallScopeLimit = 256;
+const statusProbeLimit = 10_000;
+const directJoinLimit = 256;
 const unread = `EXISTS (SELECT 1 FROM report_messages m WHERE m.report_id = r.id
   AND m.author_kind = 'staff' AND m.hidden_at IS NULL
   AND (r.owner_seen_at IS NULL OR julianday(m.created_at) > julianday(r.owner_seen_at)))`;
@@ -137,6 +143,35 @@ export interface PortalFileRow {
 const fileColumns = `f.id, f.type, f.mime_type AS mimeType, f.size_bytes AS sizeBytes,
   f.width, f.height, f.message_id AS messageId`;
 
+function listTables(
+  scope: PortalScope,
+  input: { projectId?: string; status?: ReportStatus }
+): string {
+  if (scope.kind !== 'reporter' || (!input.projectId && !input.status)) return reportTables;
+
+  // Avoid a global status or project scan for a handful of owned reports.
+  const largeScope = getDb()
+    .query<{ found: number }, string[]>(
+      `SELECT 1 AS found FROM ${reporterTable} WHERE r.reporter_id = ?
+       ${input.projectId ? 'AND r.project_id = ?' : ''} LIMIT 1 OFFSET ${smallScopeLimit}`
+    )
+    .get(scope.reporterId, ...(input.projectId ? [input.projectId] : []));
+  if (!largeScope) return reporterTables;
+  if (input.projectId || !input.status) return reportTables;
+
+  // For a status across projects, compare the two covering index ranges. Stop at the
+  // status size or the probe cap so rare statuses stay cheap even for a large owner.
+  const moreOwned = getDb()
+    .query<{ found: number }, [string, string]>(
+      `SELECT 1 AS found FROM ${reporterTable} WHERE r.reporter_id = ?
+       LIMIT 1 OFFSET (
+         SELECT COUNT(*) FROM (SELECT 1 FROM reports WHERE status = ? LIMIT ${statusProbeLimit})
+       )`
+    )
+    .get(scope.reporterId, input.status);
+  return moreOwned ? reportTables : reporterTables;
+}
+
 function listFilter(
   scope: PortalScope,
   input: { projectId?: string; q?: string }
@@ -256,6 +291,7 @@ export const portalReportsRepo = {
       limit: number;
     }
   ): { rows: ListRow[]; total: number; unreadCount: number } {
+    const tables = listTables(scope, input);
     const { where, params } = listFilter(scope, input);
     if (input.status) {
       where.push('r.status = ?');
@@ -265,7 +301,7 @@ export const portalReportsRepo = {
       .query<{ total: number; unreadCount: number }, (string | number)[]>(
         `SELECT COUNT(*) AS total,
       ${scope.kind === 'reporter' ? `COALESCE(SUM(${unread}), 0)` : '0'} AS unreadCount
-      FROM ${reportTables} WHERE ${where.join(' AND ')}`
+      FROM ${tables} WHERE ${where.join(' AND ')}`
       )
       .get(...params)!;
     const { column, descending } = sortColumn[input.sort];
@@ -275,12 +311,19 @@ export const portalReportsRepo = {
       );
       params.push(input.cursor.at, input.cursor.at, input.cursor.id);
     }
+    const order = `ORDER BY julianday(${column}) ${descending ? 'DESC' : 'ASC'}, r.id ASC`;
+    const page = `WHERE ${where.join(' AND ')} ${order} LIMIT ?`;
+    const select = `SELECT ${summaryColumns(scope)}, ${listColumns}`;
+    // On large lists SQLite otherwise looks up the latest reply for every match before sorting.
+    // Keep the direct join for small lists and explicitly restore page order after the lookup.
+    const sql =
+      counts.total <= directJoinLimit
+        ? `${select} FROM ${tables} ${latestMessage} ${page}`
+        : `WITH page AS MATERIALIZED (SELECT r.rowid AS reportRowid FROM ${tables} ${page})
+           ${select} FROM page CROSS JOIN reports r ON r.rowid = page.reportRowid
+           ${projectJoin} ${latestMessage} ${order}`;
     const rows = getDb()
-      .query<ListRow, (string | number)[]>(
-        `SELECT ${summaryColumns(scope)}, ${listColumns} FROM ${reportTables} ${latestMessage}
-      WHERE ${where.join(' AND ')}
-      ORDER BY julianday(${column}) ${descending ? 'DESC' : 'ASC'}, r.id ASC LIMIT ?`
-      )
+      .query<ListRow, (string | number)[]>(sql)
       .all(...params, input.limit + 1);
     return { rows, ...counts };
   },
@@ -292,7 +335,7 @@ export const portalReportsRepo = {
     const { where, params } = listFilter(scope, input);
     return getDb()
       .query<{ status: ReportStatus; count: number }, (string | number)[]>(
-        `SELECT r.status, COUNT(*) AS count FROM ${reportTables}
+        `SELECT r.status, COUNT(*) AS count FROM ${listTables(scope, input)}
       WHERE ${where.join(' AND ')} GROUP BY r.status`
       )
       .all(...params);
