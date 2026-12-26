@@ -863,7 +863,7 @@ describe('VideoCaptureBar', () => {
       const drawImage = mock<CanvasRenderingContext2D['drawImage']>(noop);
       const context = {
         canvas: { width: 200, height: 100 },
-        setTransform: noop,
+        setTransform: mock<CanvasRenderingContext2D['setTransform']>(noop),
         drawImage,
         clearRect: mock(noop),
         save: noop,
@@ -929,11 +929,32 @@ describe('VideoCaptureBar', () => {
         expect(context.fill).toHaveBeenCalledTimes(2);
         expect(requestFrame).toHaveBeenCalledTimes(1);
 
+        // A restored 2D context loses both the pixels and the DPR transform.
+        const effectsCanvas = pen().nextElementSibling as HTMLCanvasElement;
+        context.setTransform.mockClear();
+        context.fill.mockClear();
+        requestFrame.mockClear();
+        effectsCanvas.dispatchEvent(new window.Event('contextrestored'));
+        expect(requestFrame).toHaveBeenCalledTimes(1);
+        frame(now + 1032);
+        expect(context.setTransform).toHaveBeenCalledWith(1.25, 0, 0, 1.25, 0, 0);
+        expect(context.fill).toHaveBeenCalledTimes(2);
+        expect(requestFrame).toHaveBeenCalledTimes(1);
+
         context.clearRect.mockClear();
         container
           .querySelector('[data-bugpin-exclude]')!
           .dispatchEvent(pointer('pointermove', 5, 5));
         expect(context.clearRect).toHaveBeenCalledTimes(1);
+
+        requestFrame.mockClear();
+        effectsCanvas.dispatchEvent(new window.Event('contextrestored'));
+        expect(requestFrame).not.toHaveBeenCalled();
+
+        render(null, container);
+        context.setTransform.mockClear();
+        effectsCanvas.dispatchEvent(new window.Event('contextrestored'));
+        expect(context.setTransform).not.toHaveBeenCalled();
       } finally {
         render(null, container);
         getContext.mockRestore();

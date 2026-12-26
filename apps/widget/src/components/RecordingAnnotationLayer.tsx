@@ -441,19 +441,27 @@ export const RecordingAnnotationLayer: FunctionComponent<RecordingAnnotationLaye
   }, []);
 
   useEffect(() => {
+    const effectsCanvas = effectsCanvasRef.current;
+    // Both resize and context restoration reset the transform and erase the idle dot.
+    const resetEffects = () => {
+      if (effectsCanvas) scaleCanvas(effectsCanvas);
+      if (effectsRef.current.head) wakeEffects();
+    };
+
     const resize = () => {
       if (penCanvasRef.current) scaleCanvas(penCanvasRef.current);
-      if (effectsCanvasRef.current) scaleCanvas(effectsCanvasRef.current);
-      if (effectsRef.current.head) wakeEffects();
+      resetEffects();
       redrawStrokes();
     };
 
     const handleScroll = () => redrawStrokes(false);
 
     resize();
+    effectsCanvas?.addEventListener('contextrestored', resetEffects);
     window.addEventListener('resize', resize);
     window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
     return () => {
+      effectsCanvas?.removeEventListener('contextrestored', resetEffects);
       window.removeEventListener('resize', resize);
       window.removeEventListener('scroll', handleScroll, { capture: true });
     };
