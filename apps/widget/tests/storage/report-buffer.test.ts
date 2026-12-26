@@ -96,12 +96,13 @@ describe('report buffer', () => {
     globalThis.IDBRequest = undefined as unknown as typeof IDBRequest;
     globalThis.IDBCursor = undefined as unknown as typeof IDBCursor;
 
-    const { getPendingReports, getPendingCount, removeBufferedReport, clearBuffer } =
+    const { getPendingReports, getPendingCount, nextRecovery, removeBufferedReport, clearBuffer } =
       await import('../../src/storage/report-buffer');
     const reports = await getPendingReports();
     const count = await getPendingCount();
 
     expect(reports).toEqual([]);
+    expect(await nextRecovery('key', 'https://example.com')).toBeUndefined();
     expect(count).toBe(0);
 
     await removeBufferedReport('missing');
@@ -692,4 +693,118 @@ it('deduplicates offline ratings and retains a private, project-scoped recovery 
   } finally {
     clock.mockRestore();
   }
+});
+
+describe('recovery lookup', () => {
+  const draft = {
+    submissionId: 'draft',
+    apiKey: 'key',
+    serverUrl: 'https://example.com',
+    createdAt: '2026-01-01T00:00:00Z',
+    retryCount: 0,
+    recoverUntil: Number.MAX_SAFE_INTEGER,
+    expectedDestination: 'reports' as const,
+    ownerEmail: 'owner@example.net',
+    media: [{ mimeType: 'image/png', dataUrl: 'data:image/png;base64,QQ==' }],
+  };
+
+  it('only reads the oldest value for a match and upgrades and sanitizes legacy data', async () => {
+    // @ts-expect-error - Isolate the cached handle so openDB uses this test's database.
+    const { saveRecovery, nextRecovery } = await import('../../src/storage/report-buffer?legacy');
+    await saveRecovery({ ...draft, id: 'later', createdAt: '2026-01-02T00:00:00Z' });
+    // Seed a pre-sanitization record, bypassing saveRecovery's write-time cleanup.
+    const { openDB } = await import('idb');
+    const database = await openDB('bugpin-reports');
+    await database.put('pending-reports', {
+      ...draft,
+      id: 'oldest',
+      promptId: 'checkout',
+      promptQuestion: 'How was it?',
+      metadata: { url: 'private' },
+      media: [{ ...draft.media[0], imagePixelRatio: 2 }],
+    });
+    const open = IDBIndex.prototype.openCursor;
+    let reads = 0;
+    const cursor = spyOn(IDBIndex.prototype, 'openCursor').mockImplementation(function (
+      this: IDBIndex
+    ) {
+      const request = open.call(this);
+      request.addEventListener('success', () => reads++);
+      return request;
+    });
+    try {
+      const match = await nextRecovery('key', draft.serverUrl, ' Owner@example.net ', 'reports');
+      expect(match).toMatchObject({
+        id: 'oldest',
+        invitationId: 'checkout',
+        invitationQuestion: 'How was it?',
+      });
+      expect(match).not.toHaveProperty('promptId');
+      expect(match?.metadata).toBeUndefined();
+      expect(match?.media).toEqual(draft.media);
+      expect(reads).toBe(1);
+    } finally {
+      cursor.mockRestore();
+    }
+  });
+
+  it('keeps timestamp ties in primary key order in one transaction', async () => {
+    const { clearBuffer, saveRecovery, nextRecovery } =
+      await import('../../src/storage/report-buffer');
+    await clearBuffer();
+    await saveRecovery({ ...draft, id: 'c' });
+    await saveRecovery({ ...draft, id: 'b' });
+    await saveRecovery({ ...draft, id: 'a', expectedDestination: 'feedback' });
+    const transaction = spyOn(IDBDatabase.prototype, 'transaction');
+    try {
+      const match = await nextRecovery('key', draft.serverUrl, draft.ownerEmail, 'reports');
+      expect(match?.id).toBe('b');
+      expect(transaction).toHaveBeenCalledTimes(1);
+    } finally {
+      transaction.mockRestore();
+    }
+  });
+
+  it('expires only in-scope drafts before the match and skips pending submissions', async () => {
+    const { clearBuffer, saveRecovery, nextRecovery, getPendingReports } =
+      await import('../../src/storage/report-buffer');
+    await clearBuffer();
+    const expired = { ...draft, recoverUntil: 0 };
+    await saveRecovery({
+      ...expired,
+      id: 'a',
+      ownerEmail: undefined,
+      expectedDestination: 'feedback',
+    });
+    const later = { ...draft, createdAt: '2026-01-02T00:00:00Z' };
+    await saveRecovery({ ...later, id: 'b', apiKey: 'other', recoverUntil: 0 });
+    await saveRecovery({ ...later, id: 'c', serverUrl: 'https://other.example', recoverUntil: 0 });
+    await saveRecovery({ ...later, id: 'd', recoverUntil: undefined });
+    await saveRecovery({ ...later, id: 'e', ownerEmail: undefined });
+    await saveRecovery({ ...later, id: 'f' });
+    await saveRecovery({ ...later, id: 'g', recoverUntil: 0 });
+
+    const match = await nextRecovery('key', draft.serverUrl, draft.ownerEmail, 'reports');
+    expect(match?.id).toBe('f');
+    expect((await getPendingReports()).map((r) => r.id)).toEqual(['b', 'c', 'd', 'e', 'f', 'g']);
+  });
+
+  it('scans pending media and late matches without a bulk value read', async () => {
+    const { clearBuffer, saveRecovery, nextRecovery } =
+      await import('../../src/storage/report-buffer');
+    await clearBuffer();
+    for (let i = 0; i < 20; i++) {
+      await saveRecovery({ ...draft, id: String(i), recoverUntil: undefined });
+    }
+    const bulkRead = spyOn(IDBIndex.prototype, 'getAll');
+    try {
+      expect(await nextRecovery('key', draft.serverUrl, draft.ownerEmail)).toBeUndefined();
+      await saveRecovery({ ...draft, id: 'last', createdAt: '2026-01-03T00:00:00Z' });
+      expect((await nextRecovery('key', draft.serverUrl, draft.ownerEmail))?.id).toBe('last');
+      expect(bulkRead).not.toHaveBeenCalled();
+    } finally {
+      bulkRead.mockRestore();
+      await clearBuffer();
+    }
+  });
 });

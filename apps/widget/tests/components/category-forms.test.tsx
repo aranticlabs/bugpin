@@ -42,6 +42,14 @@ let restore: () => void;
 let root: HTMLElement;
 const flush = () => new Promise((resolve) => setTimeout(resolve, 12));
 
+async function expectRestoredText(read: () => string | null | undefined, expected: string) {
+  const deadline = performance.now() + 2000;
+  while (read() !== expected && performance.now() < deadline) {
+    await new Promise<number>(requestAnimationFrame);
+  }
+  expect(read()).toBe(expected);
+}
+
 beforeEach(async () => {
   restore = installDom();
   const { defaultConfig } = await import('../../src/config');
@@ -311,8 +319,10 @@ it('recovers a stale selection explicitly with the original ID and no automatic 
   try {
     await mount([{ ...feedback, diagnostics: true }]);
     open();
-    await flush();
-    expect(root.querySelector('#category-title')?.textContent).toBe(categoryFormText.en.review);
+    await expectRestoredText(
+      () => root.querySelector('#category-title')?.textContent,
+      categoryFormText.en.review
+    );
     expect(submitReport).not.toHaveBeenCalled();
     button(feedback.label).click();
     await flush();
@@ -349,8 +359,10 @@ it('requires confirmation if a saved draft would now enter a different destinati
   );
   await mount([feature]);
   open();
-  await flush();
-  expect(root.querySelector('#category-title')).toBeTruthy();
+  await expectRestoredText(
+    () => root.querySelector('#category-title')?.textContent,
+    categoryFormText.en.choose
+  );
   button(feature.label).click();
   await flush();
   button(categoryFormText.en.sendRequest).click();
@@ -505,8 +517,10 @@ it('loads the direct category draft even after a separate general draft was clea
   await draftStorage.clear(config.apiKey);
   await mount();
   open(feature.id);
-  await flush();
-  expect(root.querySelector<HTMLInputElement>('#bugpin-title-input')?.value).toBe('Specific draft');
+  await expectRestoredText(
+    () => root.querySelector<HTMLInputElement>('#bugpin-title-input')?.value,
+    'Specific draft'
+  );
   button(categoryFormText.en.sendRequest).click();
   await flush();
   expect(submitReport.mock.calls[0][0].submissionId).toBe('direct-id');

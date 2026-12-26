@@ -133,6 +133,11 @@ export async function bufferReport(
   return pendingReport.id;
 }
 
+function preparePendingReport(report: PendingReport): PendingReport {
+  upgradeInvitationAttribution(report);
+  return sanitizeSubmission(report, report.recoverUntil !== undefined);
+}
+
 /**
  * Get all pending reports
  */
@@ -140,8 +145,7 @@ export async function getPendingReports(): Promise<PendingReport[]> {
   try {
     const database = await initDB();
     const reports = await database.getAllFromIndex(STORE_NAME, 'by-created');
-    for (const report of reports) upgradeInvitationAttribution(report);
-    return reports.map((report) => sanitizeSubmission(report, report.recoverUntil !== undefined));
+    return reports.map(preparePendingReport);
   } catch {
     return [];
   }
@@ -153,22 +157,39 @@ export async function nextRecovery(
   ownerEmail?: string,
   purpose?: PendingReport['expectedDestination']
 ): Promise<PendingReport | undefined> {
-  const reports = await getPendingReports();
-  for (const report of reports) {
-    if (
-      report.recoverUntil === undefined ||
-      report.apiKey !== apiKey ||
-      report.serverUrl !== serverUrl
-    )
-      continue;
-    if (Date.now() >= report.recoverUntil) {
-      await removeBufferedReport(report.id);
-      continue;
-    }
-    if (purpose && report.expectedDestination !== purpose) continue;
-    if (report.ownerEmail === (ownerEmail?.trim().toLowerCase() || undefined)) return report;
+  const owner = ownerEmail?.trim().toLowerCase() || undefined;
+  const expired: string[] = [];
+
+  try {
+    const database = await initDB();
+    const tx = database.transaction(STORE_NAME);
+    const read = async () => {
+      // The cursor orders equal timestamps by primary key and lets us release skipped media.
+      for await (const cursor of tx.store.index('by-created')) {
+        const report = preparePendingReport(cursor.value);
+        if (
+          report.recoverUntil === undefined ||
+          report.apiKey !== apiKey ||
+          report.serverUrl !== serverUrl
+        )
+          continue;
+        if (Date.now() >= report.recoverUntil) {
+          expired.push(report.id);
+          continue;
+        }
+        if (purpose && report.expectedDestination !== purpose) continue;
+        if (report.ownerEmail === owner) return report;
+      }
+      return undefined;
+    };
+
+    // A separate deletion would wait for the cursor's transaction. Clean up only on success.
+    const [match] = await Promise.all([read(), tx.done]);
+    for (const id of expired) await removeBufferedReport(id);
+    return match;
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 /**

@@ -7,6 +7,7 @@ interface Check {
   /** Pages that need real input set `data-ready` and are driven here before they pass */
   drive?: (page: Page) => Promise<void>;
   hasTouch?: boolean;
+  needsStorage?: boolean;
   /** Emulates a phone, whose visual viewport can pan and zoom inside the layout viewport */
   isMobile?: boolean;
   /** Pages that check where the widget lays out its UI need its compiled Tailwind styles */
@@ -935,6 +936,11 @@ async function driveLauncher(page: Page) {
 
 const checks: Check[] = [
   {
+    entry: 'report-recovery.ts',
+    passed: 'Recovery used one IndexedDB snapshot and skipped cleanup on abort.',
+    needsStorage: true,
+  },
+  {
     entry: 'launcher-menu.tsx',
     passed:
       'Launcher actions fit every corner, support keyboard and touch, and open Screenshots after capture.',
@@ -1054,7 +1060,7 @@ async function bundle(entry: string, styled: boolean): Promise<string> {
 
 const browser = await chromium.launch();
 try {
-  for (const { entry, passed, drive, hasTouch, isMobile, styled = false } of checks) {
+  for (const { entry, passed, drive, hasTouch, isMobile, needsStorage, styled = false } of checks) {
     const script = await bundle(`${import.meta.dir}/${entry}`, styled);
 
     const page = await browser.newPage(
@@ -1067,6 +1073,13 @@ try {
           }
         : { hasTouch }
     );
+    if (needsStorage) {
+      // IndexedDB needs an origin. Serve an empty document without contacting a server.
+      await page.route('https://widget.invalid/', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
+      );
+      await page.goto('https://widget.invalid/');
+    }
     // A phone page declares its viewport, which only applies in standards mode.
     if (isMobile) await page.setContent('<!doctype html><html><head></head><body></body></html>');
     await page.addScriptTag({ content: script });

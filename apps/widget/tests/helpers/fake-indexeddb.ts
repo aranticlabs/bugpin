@@ -49,7 +49,7 @@ class FakeStore {
   name: string;
   keyPath: string;
   records = new Map<string, unknown>();
-  indexes = new Map<string, FakeIndex>();
+  indexes = new Map<string, string>();
 
   constructor(name: string, keyPath: string) {
     this.name = name;
@@ -58,26 +58,35 @@ class FakeStore {
 }
 
 class FakeIndex {
-  private store: FakeStore;
-  private keyPath: string;
+  constructor(
+    private store: FakeStore,
+    private keyPath: string,
+    private transaction?: FakeTransaction
+  ) {}
 
-  constructor(store: FakeStore, keyPath: string) {
-    this.store = store;
-    this.keyPath = keyPath;
+  private orderedValues() {
+    const key = (value: unknown) => (value as Record<string, string>)[this.keyPath];
+    const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    return Array.from(this.store.records.entries())
+      .sort(([a, left], [b, right]) => compare(key(left), key(right)) || compare(a, b))
+      .map(([, value]) => value);
   }
 
   getAll() {
     const request = new FakeRequest();
     queueMicrotask(() => {
-      const values = Array.from(this.store.records.values());
-      values.sort((a, b) => {
-        const left = (a as Record<string, string>)[this.keyPath] || '';
-        const right = (b as Record<string, string>)[this.keyPath] || '';
-        return left.localeCompare(right);
-      });
-      request.succeed(values);
+      request.succeed(this.orderedValues());
+      this.transaction?.complete();
     });
     return request;
+  }
+
+  openCursor() {
+    const cursor = new FakeCursor(this.orderedValues());
+    cursor.continue();
+    // Cursor advances run as microtasks in this fake.
+    setTimeout(() => this.transaction?.complete(), 0);
+    return cursor.request;
   }
 }
 
@@ -119,17 +128,16 @@ class FakeObjectStore {
   }
 
   createIndex(name: string, keyPath: string) {
-    const index = new FakeIndex(this.store, keyPath);
-    this.store.indexes.set(name, index);
-    return index;
+    this.store.indexes.set(name, keyPath);
+    return this.index(name);
   }
 
   index(name: string) {
-    const index = this.store.indexes.get(name);
-    if (!index) {
+    const keyPath = this.store.indexes.get(name);
+    if (!keyPath) {
       throw new Error(`Missing index ${name}`);
     }
-    return index;
+    return new FakeIndex(this.store, keyPath, this.transaction);
   }
 
   put(value: Record<string, unknown>) {
@@ -305,8 +313,20 @@ class FakeIndexedDB {
 }
 
 class FakeCursor {
+  readonly request = new FakeRequest();
+  private position = -1;
+
+  constructor(private values: unknown[]) {}
+
+  get value() {
+    return this.values[this.position];
+  }
+
+  continue() {
+    queueMicrotask(() => this.request.succeed(++this.position < this.values.length ? this : null));
+  }
+
   advance() {}
-  continue() {}
   continuePrimaryKey() {}
 }
 
