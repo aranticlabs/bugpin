@@ -750,22 +750,18 @@ describe('reportsRepo', () => {
     expect(unsynced).toHaveLength(1);
   });
 
-  it('looks up projects for large batches and excludes feedback until promotion', async () => {
+  it('finds the first missing, unpromoted or other-project report in request order', async () => {
     const project = await createProject('Reports');
     const other = await createProject('Feedback');
     const data = { projectId: project.id, title: 'Issue', metadata: baseMetadata };
     reportsRepo.insert('report', data);
-    reportsRepo.insert('feedback', {
-      ...data,
-      projectId: other.id,
-      originalDestination: 'feedback',
-    });
-    reportsRepo.insert('unrequested', data);
-    const ids = Array.from({ length: 40_000 }, (_, i) => `missing_${i}`);
-    ids.push('report', 'feedback');
-    expect(reportsRepo.actionableProjectIdsByReportId(ids)).toEqual(
-      new Map([['report', project.id]])
-    );
+    reportsRepo.insert('other', { ...data, projectId: other.id });
+    reportsRepo.insert('feedback', { ...data, originalDestination: 'feedback' });
+
+    const check = (ids: string[]) => reportsRepo.firstReportOutsideProject(ids, project.id);
+    expect(check(['report', 'missing', 'other'])).toEqual({ projectId: null });
+    expect(check(['report', 'other', 'missing'])).toEqual({ projectId: other.id });
+    expect(check(['feedback', 'other'])).toEqual({ projectId: null });
 
     reportsRepo.promote('feedback', {
       promotedBy: 'user',
@@ -773,12 +769,7 @@ describe('reportsRepo', () => {
       priority: 'medium',
       title: 'Promoted',
     });
-    expect(reportsRepo.actionableProjectIdsByReportId(['report', 'feedback'])).toEqual(
-      new Map([
-        ['report', project.id],
-        ['feedback', other.id],
-      ])
-    );
+    expect(check(['report', 'feedback'])).toBeNull();
   });
 
   it('rolls back every pending status when a batch report disappears', async () => {

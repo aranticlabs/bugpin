@@ -25,7 +25,8 @@ let syncResult = Result.ok({
 
 beforeEach(() => {
   checkAccess = spyOn(projectLicense, 'checkProjectLicense').mockReturnValue(Result.ok(undefined));
-  reportsRepo.actionableProjectIdsByReportId = (ids) => new Map(ids.map((id) => [id, 'prj_1']));
+  reportsRepo.firstReportOutsideProject = (_ids, projectId) =>
+    projectId === 'prj_1' ? null : { projectId: 'prj_1' };
   integrationsRepo.findById = async (id) => ({ id, projectId: 'prj_1' }) as Integration;
   markPendingIds = [];
   finalSyncError = null;
@@ -90,21 +91,47 @@ describe('syncQueueService', () => {
     expect(markPendingIds).toEqual([]);
   });
 
-  it('reports the first invalid report in request order before checking access or writing', async () => {
-    reportsRepo.actionableProjectIdsByReportId = () =>
-      new Map([
-        ['other', 'prj_other'],
-        ['rpt_1', 'prj_1'],
-      ]);
-    expect(await syncQueueService.enqueueBatch(['rpt_1', 'missing', 'other'], 'int_1')).toEqual(
+  it('stops after the first invalid group without licensing or persisting earlier groups', async () => {
+    const ids = Array.from({ length: 20_000 }, (_, i) => `rpt_${i}`);
+    const checked: string[] = [];
+    reportsRepo.firstReportOutsideProject = (batch) => {
+      checked.push(...batch);
+      if (batch.includes('missing')) return { projectId: null };
+      if (batch.includes('other')) return { projectId: 'prj_other' };
+      return null;
+    };
+    expect(await syncQueueService.enqueueBatch(['missing', ...ids], 'int_1')).toEqual(
       Result.fail('Report not found', 'NOT_FOUND')
     );
-    expect(await syncQueueService.enqueueBatch(['rpt_1', 'other', 'missing'], 'int_1')).toEqual(
+    expect(checked.length).toBeLessThanOrEqual(512);
+    checked.length = 0;
+    ids[1000] = 'other';
+    ids[5000] = 'missing';
+    expect(await syncQueueService.enqueueBatch(ids, 'int_1')).toEqual(
       Result.fail('Integration does not belong to this project', 'PROJECT_MISMATCH')
     );
+    expect(checked).toEqual(ids.slice(0, 1024));
     expect(checkAccess).not.toHaveBeenCalled();
     expect(markPendingIds).toEqual([]);
     expect(syncQueueService.getStatus().queueLength).toBe(0);
+  });
+
+  it('validates distinct IDs across groups and persists once in original order', async () => {
+    const ids = Array.from({ length: 1025 }, (_, i) => `rpt_${i}`);
+    const sizes: number[] = [];
+    reportsRepo.firstReportOutsideProject = (batch) => {
+      sizes.push(batch.length);
+      return null;
+    };
+    const writes: string[][] = [];
+    reportsRepo.markPendingSyncBatch = (pending) => writes.push(pending);
+    const input = [...ids, ...ids];
+    const result = syncQueueService.enqueueBatch(input, 'int_1');
+    input.length = 0;
+    expect(await result).toEqual(Result.ok(ids.length));
+    expect(sizes).toEqual([512, 512, 1]);
+    expect(writes).toEqual([ids]);
+    expect(syncQueueService.getStatus().tasks.map((task) => task.reportId)).toEqual(ids);
   });
 
   it('revalidates already queued reports and checks access even on full overlap', async () => {
@@ -113,7 +140,7 @@ describe('syncQueueService', () => {
     const locked = Result.fail<never>('Locked', 'PROJECT_NOT_LICENSED');
     checkAccess.mockReturnValue(locked);
     expect(await syncQueueService.enqueueBatch(ids, 'int_1')).toEqual(locked);
-    reportsRepo.actionableProjectIdsByReportId = () => new Map([['rpt_1', 'prj_1']]);
+    reportsRepo.firstReportOutsideProject = () => ({ projectId: null });
     expect(await syncQueueService.enqueueBatch(ids, 'int_1')).toEqual(
       Result.fail('Report not found', 'NOT_FOUND')
     );

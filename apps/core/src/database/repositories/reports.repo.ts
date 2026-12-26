@@ -568,14 +568,16 @@ export const reportsRepo = {
     return getDb().query('SELECT 1 FROM actionable_reports WHERE id = ?').get(id) !== null;
   },
 
-  actionableProjectIdsByReportId(ids: string[]): Map<string, string> {
-    const rows = getDb()
-      .query<{ id: string; projectId: string }, [string]>(
-        `SELECT id, project_id AS projectId FROM actionable_reports
-         WHERE id IN (SELECT value FROM json_each(?))`
+  firstReportOutsideProject(ids: string[], projectId: string): { projectId: string | null } | null {
+    return getDb()
+      .query<{ projectId: string | null }, [string, string]>(
+        `SELECT r.project_id AS projectId
+         FROM json_each(?) AS requested
+         LEFT JOIN actionable_reports AS r ON r.id = requested.value
+         WHERE r.project_id IS NOT ?
+         ORDER BY requested.key LIMIT 1`
       )
-      .all(JSON.stringify(ids));
-    return new Map(rows.map(({ id, projectId }) => [id, projectId]));
+      .get(JSON.stringify(ids), projectId);
   },
 
   /** A submission ID is unique within its project, across all sources. */
