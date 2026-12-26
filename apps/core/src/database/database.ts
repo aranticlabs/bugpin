@@ -292,6 +292,7 @@ export async function initSchema(): Promise<void> {
   db.exec(
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_project_submission ON reports(project_id, submission_id) WHERE submission_id IS NOT NULL`
   );
+  // dashboardRepo.listTimeline names both completion indexes explicitly via INDEXED BY.
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reports_resolved_at ON reports(resolved_at) WHERE resolved_at IS NOT NULL`
   );

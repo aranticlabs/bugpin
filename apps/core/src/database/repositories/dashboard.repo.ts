@@ -162,6 +162,38 @@ function mapAttention(row: AttentionDbRow): AttentionRow {
   };
 }
 
+// Compare the global time range with the selected projects using bounded index probes.
+// Only a shared workflow can narrow the project/status index without a per-row CASE.
+function preferCompletionIndexes(
+  reports: ReportScope,
+  since: string,
+  sharedDone?: SqlFragment
+): boolean {
+  const ids = typeof reports === 'string' || Array.isArray(reports) ? reports : reports.projectIds;
+  const projectIds = JSON.stringify(Array.isArray(ids) ? ids : [ids]);
+  const probe = getDb().query<{ fits: number }, (string | number)[]>(
+    `SELECT NOT EXISTS (
+       SELECT 1 FROM reports WHERE resolved_at >= ?
+       UNION ALL
+       SELECT 1 FROM reports WHERE closed_at >= ?
+       LIMIT 1 OFFSET ?
+     ) AS fits WHERE EXISTS (
+       SELECT 1 FROM reports r WHERE r.project_id IN (SELECT value FROM json_each(?))
+       ${sharedDone ? `AND ${sharedDone.sql}` : ''}
+       LIMIT 1 OFFSET ?
+     )`
+  );
+  // Start small so quiet windows and narrow projects stay cheap. The source index can
+  // be much more selective than project/status, so keep its original conservative cap.
+  const filtered = typeof reports === 'object' && 'source' in reports && reports.source;
+  for (const limit of filtered ? [256] : [256, 2048, 8192, 24576]) {
+    const row = probe.get(since, since, limit, projectIds, ...(sharedDone?.params ?? []), limit);
+    if (!row) return false;
+    if (row.fits) return true;
+  }
+  return false;
+}
+
 export const dashboardRepo = {
   /**
    * Reports created or finished since the given time. Split into one branch per timestamp so
@@ -170,16 +202,24 @@ export const dashboardRepo = {
   listTimeline(reports: ReportScope, since: string, workflows: WorkflowScope): ReportTimelineRow[] {
     const project = scope(reports);
     const isDone = done(workflows);
+    const byTime = preferCompletionIndexes(
+      reports,
+      since,
+      workflows.byProject.size ? undefined : isDone
+    );
     const select = `SELECT r.id, r.intake_at AS createdAt,
-      CASE WHEN ${isDone.sql} THEN COALESCE(r.resolved_at, r.closed_at) END AS doneAt
-      FROM actionable_reports r`;
+      CASE WHEN ${isDone.sql} THEN COALESCE(r.resolved_at, r.closed_at) END AS doneAt`;
+    const completionSource = (column: 'resolved_at' | 'closed_at') =>
+      byTime
+        ? `reports r INDEXED BY idx_reports_${column} WHERE r.intake_at IS NOT NULL AND ${isDone.sql}`
+        : `actionable_reports r WHERE ${isDone.sql}`;
     const rows = getDb()
       .query(
-        `${select} WHERE r.intake_at >= ? ${project.sql}
+        `${select} FROM actionable_reports r WHERE r.intake_at >= ? ${project.sql}
          UNION
-         ${select} WHERE ${isDone.sql} AND r.resolved_at >= ? ${project.sql}
+         ${select} FROM ${completionSource('resolved_at')} AND r.resolved_at >= ? ${project.sql}
          UNION
-         ${select} WHERE ${isDone.sql} AND r.resolved_at IS NULL AND r.closed_at >= ? ${project.sql}`
+         ${select} FROM ${completionSource('closed_at')} AND r.resolved_at IS NULL AND r.closed_at >= ? ${project.sql}`
       )
       .all(
         ...isDone.params,

@@ -1241,6 +1241,97 @@ describe('overview edge cases', () => {
   );
 });
 
+describe('dashboardRepo.listTimeline', () => {
+  it('uses both named time indexes for busy windows and falls back for dense or narrow scopes', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_WORKFLOW_SCOPE } = await import('../src/database/workflow-sql');
+    const db = getDb();
+    const old = ago(60 * DAY);
+    const since = ago(30 * DAY);
+    db.run(
+      `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 8500)
+       INSERT INTO reports (id, project_id, title, metadata, created_at, status, resolved_at, closed_at)
+       SELECT 'busy-' || n, ?1, 'History', '{}', ?2,
+              CASE WHEN n <= 2500 THEN 'closed' ELSE 'resolved' END,
+              CASE WHEN n > 5000 THEN ?2 WHEN n > 2500 THEN ?3 END,
+              CASE WHEN n <= 2500 THEN ?3 END FROM seq`,
+      [projectId, old, since]
+    );
+    const query = spyOn(db, 'query');
+    try {
+      const timeline = (start: string, source?: ReportSource) => {
+        query.mockClear();
+        const rows = dashboardRepo.listTimeline(
+          { projectIds: [projectId], source },
+          start,
+          DEFAULT_WORKFLOW_SCOPE
+        );
+        const sql = query.mock.calls.at(-1)![0];
+        return { rows, sql };
+      };
+      const busy = timeline(since);
+      expect(busy.rows).toHaveLength(5000);
+      expect(busy.sql).toContain('INDEXED BY idx_reports_resolved_at');
+      expect(busy.sql).toContain('INDEXED BY idx_reports_closed_at');
+
+      const filtered = timeline(since, 'manual');
+      expect(filtered.rows).toHaveLength(0);
+      expect(filtered.sql).not.toContain('INDEXED BY');
+      const dense = timeline(old);
+      expect(dense.rows).toHaveLength(8500);
+      expect(dense.sql).not.toContain('INDEXED BY');
+    } finally {
+      query.mockRestore();
+    }
+  });
+
+  it('keeps resolution precedence and distinct reports in sparse and dense windows', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_WORKFLOW_SCOPE } = await import('../src/database/workflow-sql');
+    const db = getDb();
+    const old = ago(60 * DAY);
+    const since = ago(30 * DAY);
+    const recent = ago(DAY);
+    db.run(
+      `INSERT INTO reports (id, project_id, title, metadata, created_at, status, resolved_at, closed_at)
+       VALUES ('resolved', ?1, 'Resolved', '{}', ?2, 'resolved', ?3, NULL),
+              ('closed', ?1, 'Closed', '{}', ?2, 'closed', NULL, ?3),
+              ('both', ?1, 'Both', '{}', ?2, 'closed', ?2, ?4),
+              ('reopened', ?1, 'Reopened', '{}', ?2, 'open', ?4, NULL),
+              ('overlap', ?1, 'Overlap', '{}', ?3, 'closed', ?3, ?4)`,
+      [projectId, old, since, recent]
+    );
+    const timeline = () => dashboardRepo.listTimeline([projectId], since, DEFAULT_WORKFLOW_SCOPE);
+    const expected = [
+      { createdAt: old, doneAt: since },
+      { createdAt: old, doneAt: since },
+      { createdAt: since, doneAt: since },
+    ];
+    const sorted = () => timeline().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    expect(sorted()).toEqual(expected);
+
+    db.run(
+      `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 300)
+       INSERT INTO reports (id, project_id, title, metadata, created_at, status, resolved_at)
+       SELECT 'history-' || n, ?, 'History', '{}', ?, 'resolved', ? FROM seq`,
+      [projectId, old, old]
+    );
+    expect(sorted()).toEqual(expected);
+    const custom = structuredClone(DEFAULT_WORKFLOW_SCOPE.fallback);
+    custom.statuses = custom.statuses.filter((status) => status.id !== 'closed');
+    const workflows = { ...DEFAULT_WORKFLOW_SCOPE, byProject: new Map([[projectId, custom]]) };
+    const customRows = dashboardRepo.listTimeline(projectId, since, workflows);
+    expect(customRows).toHaveLength(2);
+    expect(customRows).toContainEqual({ createdAt: old, doneAt: since });
+    expect(customRows).toContainEqual({ createdAt: since, doneAt: null });
+
+    db.run("UPDATE reports SET resolved_at = ? WHERE id LIKE 'history-%'", [recent]);
+    const dense = timeline();
+    expect(dense.filter((row) => row.doneAt === recent)).toHaveLength(300);
+    expect(dense).toHaveLength(303);
+  });
+});
+
 describe('time zones', () => {
   it('puts a report on the calendar day of the requested time zone', async () => {
     await createReport({ createdAt: '2026-11-05T23:30:00.000Z' });
