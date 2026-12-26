@@ -436,6 +436,104 @@ describe('assignment compatibility', () => {
     expect(widgetProfileIssues(config, { projects: targets.slice(0, 2) })).toEqual([]);
   });
 
+  it('checks a shared catalog once per purpose regardless of the number of inheritors', () => {
+    const config = defaultWidgetProfileConfig(WIDGET_PURPOSES);
+    const { categories, defaultCategoryId } = toCategoryCatalog();
+    let reads = 0;
+    const catalog = {
+      defaultCategoryId,
+      get categories() {
+        reads++;
+        return categories;
+      },
+    };
+    expect(widgetProfileIssues(config, { defaultCatalog: catalog, projects: [] })).toEqual([]);
+    const singleTargetReads = reads;
+    reads = 0;
+    const projects = Array.from({ length: 100 }, (_, i) => ({
+      projectId: String(i),
+      projectName: `Project ${i}`,
+      catalog,
+    }));
+    expect(widgetProfileIssues(config, { defaultCatalog: catalog, projects })).toEqual([]);
+    expect(reads).toBe(singleTargetReads);
+  });
+
+  it('keeps independent issues in target order and rechecks edits to shared catalogs and forms', () => {
+    const config = defaultWidgetProfileConfig(WIDGET_PURPOSES);
+    const catalog = toCategoryCatalog();
+    catalog.categories[0].archived = true;
+    const scope = {
+      defaultCatalog: catalog,
+      projects: [
+        { projectId: '1', projectName: 'Shop', catalog },
+        { projectId: '2', projectName: 'Help', catalog: toCategoryCatalog() },
+        { projectId: '3', projectName: 'Blog', catalog },
+      ],
+    };
+    const issues = widgetProfileIssues(config, scope);
+    const missing = {
+      kind: 'unavailable' as const,
+      purpose: 'reports' as const,
+      unavailableCategoryIds: ['bug-report'],
+    };
+    expect(issues).toEqual([
+      { ...missing, projectId: null, projectName: null },
+      { ...missing, projectId: '1', projectName: 'Shop' },
+      { ...missing, projectId: '3', projectName: 'Blog' },
+    ]);
+    const arrays = issues
+      .filter((issue) => issue.kind === 'unavailable')
+      .map((issue) => issue.unavailableCategoryIds);
+    expect(new Set([...arrays, config.reports.forms.categoryIds]).size).toBe(4);
+
+    config.reports.forms.categoryIds.push('feature-request');
+    expect(widgetProfileIssues(config, scope)).toEqual([]);
+    catalog.categories[1].archived = true;
+    expect(widgetProfileIssues(config, scope)).toHaveLength(3);
+  });
+
+  it('uses the last destination even when a catalog repeats after an override', () => {
+    const config = defaultWidgetProfileConfig();
+    const catalog = toCategoryCatalog();
+    const override = toCategoryCatalog();
+    override.categories[0].destination = 'feedback';
+    const projects = [
+      { projectId: '1', projectName: 'Shop', catalog: override },
+      { projectId: '2', projectName: 'Help', catalog },
+    ];
+    const scope = { defaultCatalog: catalog, projects };
+    expect(widgetProfileIssues(config, scope)).toEqual([
+      {
+        kind: 'unavailable',
+        purpose: 'reports',
+        projectId: '1',
+        projectName: 'Shop',
+        unavailableCategoryIds: ['bug-report'],
+      },
+    ]);
+    expect(widgetProfileIssues(config, { ...scope, availableCatalogs: [override] })).toEqual([
+      { kind: 'invalid-selection', purpose: 'reports', unavailableCategoryIds: ['bug-report'] },
+    ]);
+  });
+
+  it('matches effective forms for legacy settings with duplicate IDs and a misplaced preset', () => {
+    const config = defaultWidgetProfileConfig();
+    const catalog = defaultCategorySettings();
+    catalog.categories.push({ ...catalog.categories[0], preset: 'rating' });
+    const forms = effectiveForms(config, catalog, 'reports');
+    expect(forms.categories).toEqual([]);
+    expect(widgetProfileIssues(config, { projects: [], defaultCatalog: catalog })).toEqual([
+      {
+        kind: 'unavailable',
+        purpose: 'reports',
+        projectId: null,
+        projectName: null,
+        unavailableCategoryIds: forms.unavailableCategoryIds,
+      },
+    ]);
+  });
+
   it('distinguishes draft validation from a library with no eligible catalogs', () => {
     const config = defaultWidgetProfileConfig();
     expect(widgetProfileIssues(config, { projects: [] })).toEqual([]);
