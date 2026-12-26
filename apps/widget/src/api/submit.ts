@@ -165,7 +165,7 @@ function sendSubmitRequest(
  */
 export async function submitReport(
   input: SubmitReportInput,
-  options: SendOptions = {}
+  { signal, onProgress }: SendOptions = {}
 ): Promise<SubmitResponse> {
   const { apiKey, serverUrl } = input;
   const bufferedReport = {
@@ -188,7 +188,7 @@ export async function submitReport(
   const url = new URL(`${WIDGET_API_PATH}/submit`, serverUrl);
 
   try {
-    return await sendSubmitRequest(url.toString(), apiKey, formData, options);
+    return await sendSubmitRequest(url.toString(), apiKey, formData, { signal, onProgress });
   } catch (error) {
     if (!(error instanceof SubmissionNetworkError)) throw error;
 
@@ -199,10 +199,10 @@ export async function submitReport(
     // A 2.0 server answers that path with 410, which is not ok. Both checks run at once,
     // so a report is queued no later than with a single check.
     const [reachable, unversioned] = await Promise.all([
-      probeServer(buildWidgetConfigUrl(apiKey, serverUrl), options.signal),
-      probeServer(new URL(`/api/widget/config/${apiKey}`, serverUrl).href, options.signal),
+      probeServer(buildWidgetConfigUrl(apiKey, serverUrl), signal),
+      probeServer(new URL(`/api/widget/config/${apiKey}`, serverUrl).href, signal),
     ]);
-    if (options.signal?.aborted) throw new DOMException('Upload canceled', 'AbortError');
+    if (signal?.aborted) throw new DOMException('Upload canceled', 'AbortError');
     if (unversioned?.ok) throw new Error("This site's BugPin server must be updated to 2.0.");
     if (reachable) throw new Error(t('submit.error.rejected'));
     return queueReport();

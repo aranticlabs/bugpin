@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from 'bun:test';
+import { getEventListeners } from 'node:events';
 import { installFakeIndexedDB } from '../helpers/fake-indexeddb';
 import { installMockXMLHttpRequest } from '../helpers/xhr';
 import { t } from '../../src/i18n/index';
@@ -467,12 +468,13 @@ describe('submit API (reachability probes)', () => {
     jest.useRealTimers();
   });
 
-  function stallBothProbes() {
+  function stallProbes(firstResponse?: Response) {
     const signals: AbortSignal[] = [];
     return new Promise<AbortSignal[]>((started) => {
       globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
         const signal = init!.signal!;
         signals.push(signal);
+        if (signals.length === 1 && firstResponse) return Promise.resolve(firstResponse);
         if (signals.length === 2) started(signals);
         return new Promise<Response>((_, reject) => {
           signal.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -499,7 +501,7 @@ describe('submit API (reachability probes)', () => {
     const { submitReport } = await import('../../src/api/submit');
     const { getPendingCount } = await import('../../src/storage/report-buffer');
     const controller = new AbortController();
-    const started = stallBothProbes();
+    const started = stallProbes();
     const submission = submitReport(report, { signal: controller.signal });
     const signals = await started;
     controller.abort();
@@ -510,11 +512,40 @@ describe('submit API (reachability probes)', () => {
     expect(await getPendingCount()).toBe(0);
   });
 
+  it('keeps cancellation tied to the original signal if the caller reuses the options', async () => {
+    const { submitReport } = await import('../../src/api/submit');
+    const { getPendingCount } = await import('../../src/storage/report-buffer');
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const started = stallProbes();
+    const submission = submitReport(report, options);
+    await started;
+    options.signal = new AbortController().signal;
+    controller.abort();
+
+    await expect(submission).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await getPendingCount()).toBe(0);
+  });
+
+  it('detaches a completed probe and cancels the remaining one', async () => {
+    const { submitReport } = await import('../../src/api/submit');
+    const controller = new AbortController();
+    const started = stallProbes(new Response());
+    const submission = submitReport(report, { signal: controller.signal });
+    const signals = await started;
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
+    controller.abort();
+
+    await expect(submission).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, true]);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('still buffers when both probes time out without caller cancellation', async () => {
     const { submitReport } = await import('../../src/api/submit');
     const { getPendingCount } = await import('../../src/storage/report-buffer');
     const controller = new AbortController();
-    const started = stallBothProbes();
+    const started = stallProbes();
     const submission = submitReport(report, { signal: controller.signal });
     const signals = await started;
     globalThis.navigator = { onLine: false } as Navigator;
@@ -524,6 +555,7 @@ describe('submit API (reachability probes)', () => {
 
     await expect(submission).resolves.toMatchObject({ success: true, queued: true });
     expect(controller.signal.aborted).toBe(false);
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
     expect(await getPendingCount()).toBe(1);
   });
 });
