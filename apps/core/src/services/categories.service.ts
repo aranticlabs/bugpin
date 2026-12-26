@@ -122,6 +122,8 @@ function validateSelection(
 }
 
 export const categoriesService = {
+  effective,
+
   async getGlobal(): Promise<CategoryCatalog> {
     return (await settingsCacheService.getAll()).categories ?? toCategoryCatalog();
   },

@@ -21,7 +21,14 @@ interface SubmissionsQuery extends FeedbackListFilters {
 
 async function collection(projects: Project[]): Promise<FeedbackCollection> {
   const result: FeedbackCollection = { hasProjects: projects.length > 0 };
+  const seenInheritedProfiles = new Set<string | null>();
   for (const project of projects) {
+    // With the global catalog, the first project for a profile covers all its forms.
+    if (project.settings.categories == null) {
+      const profileId = project.widgetProfileId ?? null;
+      if (seenInheritedProfiles.has(profileId)) continue;
+      seenInheritedProfiles.add(profileId);
+    }
     const { id } = project;
     const profile = await widgetProfilesService.resolveForProject(project);
     if (!profile.success) continue;
@@ -45,18 +52,14 @@ export const feedbackDashboardService = {
   ): Promise<Result<FeedbackOverview>> {
     const projects = await dashboardProjects(query.projectId);
     if (!projects.success) return projects;
-    const catalog = await Promise.all(
-      projects.value.map(async (project) => ({
-        id: project.id,
-        name: project.name,
-        categories: (await categoriesService.resolve(project.id)).categories,
-      }))
-    );
-    const globalCategories = query.projectId
-      ? []
-      : (await categoriesService.getGlobal()).categories;
+    const global = await categoriesService.getGlobal();
+    const catalog = projects.value.map(({ id, name, settings }) => ({
+      id,
+      name,
+      categories: categoriesService.effective(global, settings).categories,
+    }));
     return Result.ok({
-      ...feedbackOverview(query, catalog, now, globalCategories),
+      ...feedbackOverview(query, catalog, now, query.projectId ? [] : global.categories),
       collection: await collection(projects.value),
     });
   },
