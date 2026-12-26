@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, expect, it } from 'bun:test';
+import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDb } from '../../src/database/database';
 import { projectsRepo } from '../../src/database/repositories/projects.repo';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
+import { portalReportsRepo } from '../../src/database/repositories/portal-reports.repo';
 import { filesRepo } from '../../src/database/repositories/files.repo';
 import { reportMessagesRepo } from '../../src/database/repositories/report-messages.repo';
 import { reporterOwnershipRepo } from '../../src/database/repositories/reporter-ownership.repo';
@@ -395,6 +396,48 @@ it('paginates chronologically with ID ties and reports full filtered totals and 
     ].sort()
   );
   expect((await list('?projectId=unknown')).total).toBe(0);
+});
+
+it('pins the reporter index only for small reporter scopes, including within a project', async () => {
+  const db = getDb();
+  const scope = { kind: 'reporter', reporterId: owner.id } as const;
+  const page = { status: 'open', sort: 'updated', limit: 1 } as const;
+  const owned = await report();
+  await report(other.id);
+  const bulk = await projectsRepo.create({
+    name: 'Bulk',
+    settings: { reporterPortal: { enabled: true, allowNewReports: false } },
+  });
+  const query = spyOn(db, 'query');
+  const indexedReads = () =>
+    query.mock.calls.filter(
+      ([sql]) => sql.includes('r.intake_at') && sql.includes('INDEXED BY idx_reports_reporter')
+    ).length;
+  try {
+    expect(portalReportsRepo.list(scope, page).total).toBe(1);
+    expect(indexedReads()).toBe(2);
+
+    db.run(
+      `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 300)
+       INSERT INTO reports (id, project_id, title, metadata, reporter_id)
+       SELECT 'bulk-' || i, ?, 'Bulk', '{}', ? FROM n`,
+      [bulk.id, owner.id]
+    );
+    query.mockClear();
+    expect(portalReportsRepo.list(scope, page).total).toBe(301);
+    expect(portalReportsRepo.list({ kind: 'operator' }, page).total).toBe(302);
+    expect(indexedReads()).toBe(0);
+
+    expect(portalReportsRepo.list(scope, { ...page, projectId }).rows.map((r) => r.id)).toEqual([
+      owned.id,
+    ]);
+    expect(portalReportsRepo.statusCounts(scope, { projectId })).toEqual([
+      { status: 'open', count: 1 },
+    ]);
+    expect(indexedReads()).toBe(3);
+  } finally {
+    query.mockRestore();
+  }
 });
 
 it('returns independent status board pages with complete counts and cursors', async () => {
