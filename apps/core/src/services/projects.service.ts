@@ -15,8 +15,8 @@ import { workflowService } from './workflow.service.js';
 import { Result } from '../utils/result.js';
 import {
   checkProjectLicense,
+  licensedProjectIds,
   ProjectLicenseError,
-  projectLicenseForList,
 } from '../utils/project-license.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
@@ -173,11 +173,11 @@ export const projectsService = {
    */
   async list(): Promise<Result<Project[]>> {
     const projects = await projectsRepo.findAll();
-    const license = projectLicenseForList(projects.length);
+    const licensed = licensedProjectIds(projects.map((project) => project.id));
     return Result.ok(
       projects.map((project) => ({
         ...project,
-        licenseLocked: !checkProjectLicense(project.id, license).success,
+        licenseLocked: !licensed.has(project.id),
       }))
     );
   },
@@ -189,13 +189,13 @@ export const projectsService = {
     const openCounts = await workflowService.countOpenPerProject();
     const latestReports = await reportsRepo.latestCreatedAtPerProject();
     const integrationTypes = await integrationsRepo.activeTypesPerProject();
-    const license = projectLicenseForList(projects.length);
+    const licensed = licensedProjectIds(projects.map((project) => project.id));
     return Result.ok(
       projects.map((project) => ({
         id: project.id,
         name: project.name,
         isActive: project.isActive,
-        licenseLocked: !checkProjectLicense(project.id, license).success,
+        licenseLocked: !licensed.has(project.id),
         openReportsCount: openCounts[project.id] ?? 0,
         reportsCount: project.reportsCount,
         createdAt: project.createdAt,

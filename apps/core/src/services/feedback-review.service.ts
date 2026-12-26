@@ -2,7 +2,7 @@ import { projectsRepo } from '../database/repositories/projects.repo.js';
 import { transaction } from '../database/database.js';
 import { feedbackReviewRepo } from '../database/repositories/feedback-review.repo.js';
 import { reportHistoryRepo } from '../database/repositories/report-history.repo.js';
-import { checkProjectLicense, projectLicenseForList } from '../utils/project-license.js';
+import { checkProjectLicense, licensedProjectIds } from '../utils/project-license.js';
 import { Result } from '../utils/result.js';
 import { realtimeService } from './realtime.service.js';
 
@@ -29,13 +29,9 @@ export const feedbackReviewService = {
     if (projectId && !checkProjectLicense(projectId).success)
       return Result.fail('Project unavailable', 'FORBIDDEN');
     const counts = feedbackReviewRepo.outstanding(projectId);
-    const license = projectLicenseForList(counts.length);
+    const licensed = licensedProjectIds(counts.map((item) => item.projectId));
     return Result.ok(
-      counts.reduce(
-        (sum, item) =>
-          checkProjectLicense(item.projectId, license).success ? sum + item.count : sum,
-        0
-      )
+      counts.reduce((sum, item) => (licensed.has(item.projectId) ? sum + item.count : sum), 0)
     );
   },
 

@@ -38,7 +38,7 @@ import { normalizeEmail } from '../utils/email-normalize.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 import { dashboardProjects } from './dashboard-projects.js';
-import { checkProjectLicense, projectLicenseForList } from '../utils/project-license.js';
+import { checkProjectLicense, licensedProjectIds } from '../utils/project-license.js';
 import { getEEHooks } from '../utils/ee-hooks.js';
 import { notificationsService } from './notifications.service.js';
 import { githubSyncService } from './integrations/github-sync.service.js';
@@ -1294,12 +1294,12 @@ export const reportsService = {
 
     const page = filter.page ?? 1;
     const limit = filter.limit ?? 20;
-    const license = projectLicenseForList(result.data.length);
+    const licensed = licensedProjectIds(result.data.map((report) => report.projectId));
 
     return Result.ok({
       data: result.data.map((report) => ({
         ...report,
-        licenseLocked: !checkProjectLicense(report.projectId, license).success,
+        licenseLocked: !licensed.has(report.projectId),
       })),
       total: result.total,
       page,

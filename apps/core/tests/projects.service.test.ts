@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { reporterPortalSettingsService } from '../src/services/reporter-portal-settings.service';
 import { toCategoryCatalog } from '@shared/categories';
 import { categoriesService } from '../src/services/categories.service';
@@ -8,6 +8,7 @@ import { dashboardProjects } from '../src/services/dashboard-projects';
 import { feedbackReviewService } from '../src/services/feedback-review.service';
 import { feedbackReviewRepo } from '../src/database/repositories/feedback-review.repo';
 import * as ee from '../src/utils/ee';
+import { checkProjectLicense } from '../src/utils/project-license';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { webhooksRepo } from '../src/database/repositories/webhooks.repo';
@@ -150,71 +151,27 @@ describe('project list access', () => {
   });
 
   it.skipIf(!service)(
-    'keeps the original receiver for frozen and class-based providers',
+    'reads one fresh status per list and agrees with each access check',
     async () => {
-      class Provider {
-        #allowed = second.id;
-        checkAccess(id: string): Result<void> {
-          return id === this.#allowed ? Result.ok(undefined) : Result.fail('Locked');
-        }
+      using status = spyOn(service!, 'getStatus');
+      const cases = [
+        { projectLimit: null, licensedProjectIds: [], selectionRequired: false },
+        { projectLimit: 1, licensedProjectIds: [baseProject.id], selectionRequired: false },
+        { projectLimit: 1, licensedProjectIds: [second.id], selectionRequired: false },
+        { projectLimit: 1, licensedProjectIds: [], selectionRequired: true },
+      ];
+      for (const value of cases) {
+        status.mockReturnValue({ ...value, usedProjects: value.licensedProjectIds.length });
+        const allowed = counts.filter(({ projectId }) => checkProjectLicense(projectId).success);
+        status.mockClear();
+        await expectAccessible(
+          allowed.map(({ projectId }) => projectId),
+          allowed.reduce((sum, { count }) => sum + count, 0)
+        );
+        expect(status).toHaveBeenCalledTimes(4);
       }
-      const instance = Object.assign(new Provider(), {
-        ...service!,
-        checkAccess: Provider.prototype.checkAccess,
-      });
-      const frozen = Object.freeze({
-        ...service!,
-        checkAccess(id: string): Result<void> {
-          expect(this).toBe(frozen);
-          return id === second.id ? Result.ok(undefined) : Result.fail('Locked');
-        },
-      });
-      using provider = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(frozen);
-      await expectAccessible([second.id], 1);
-      provider.mockReturnValue(instance);
-      await expectAccessible([second.id], 1);
     }
   );
-
-  it.skipIf(!service)('avoids extra status reads when checkAccess is bound', async () => {
-    const getStatus = mock(() => ({
-      projectLimit: 1,
-      usedProjects: 1,
-      licensedProjectIds: [second.id],
-      selectionRequired: false,
-    }));
-    const bound = { ...service!, getStatus };
-    bound.checkAccess = bound.checkAccess.bind(bound);
-    using provider = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(bound);
-    await expectAccessible([second.id], 1);
-    expect(getStatus).toHaveBeenCalledTimes(8);
-  });
-
-  it.skipIf(!service)('checks each project with one fresh status per list', async () => {
-    using access = spyOn(service!, 'checkAccess');
-    using status = spyOn(service!, 'getStatus');
-    for (const { projectId: id, count } of counts) {
-      status.mockReturnValue({
-        projectLimit: 1,
-        usedProjects: 1,
-        licensedProjectIds: [id],
-        selectionRequired: false,
-      });
-      await expectAccessible([id], count);
-      expect(status).toHaveBeenCalledTimes(4);
-      expect(access).toHaveBeenCalledTimes(8);
-      status.mockClear();
-      access.mockClear();
-    }
-
-    status.mockReturnValue({
-      projectLimit: 1,
-      usedProjects: 2,
-      licensedProjectIds: [],
-      selectionRequired: true,
-    });
-    await expectAccessible([], 0);
-  });
 
   it.skipIf(!service)(
     'propagates malformed selection errors and skips reads for empty lists',
