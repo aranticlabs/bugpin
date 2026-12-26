@@ -116,7 +116,7 @@ for (const [frontend, scheme] of [
             'assets/small-hash.js',
           ])
             await Bun.write(join(html, bundle, file), 'static');
-          for (const ext of ['js', 'css', 'woff2'])
+          for (const ext of ['js', 'mjs', 'css', 'woff2'])
             await Bun.write(join(html, bundle, `assets/test-hash.${ext}`), assetBody);
           await Bun.write(join(html, bundle, 'index.html'), '<html>entry</html>'.repeat(128));
         }
@@ -166,12 +166,18 @@ for (const [frontend, scheme] of [
               fastcgi_temp_path ${directory}/fastcgi;
               uwsgi_temp_path ${directory}/uwsgi;
               scgi_temp_path ${directory}/scgi;
-              types { text/html html; application/javascript js; text/css css; font/woff2 woff2; }
+              types {
+                text/html html;
+                application/javascript js;
+                text/javascript mjs;
+                text/css css;
+                font/woff2 woff2;
+              }
               ${server}
             }`
           );
         };
-        const request = async (path: string) => {
+        const request = async (path: string, ...options: string[]) => {
           const curl = Bun.spawn(
             [
               'curl',
@@ -194,6 +200,7 @@ for (const [frontend, scheme] of [
               'X-BugPin-Frontend: attacker',
               '--header',
               'X-BugPin-Gated-Frontend: attacker',
+              ...options,
               `http://127.0.0.1:${port}${path}`,
             ],
             { stdout: 'pipe', stderr: 'pipe' }
@@ -308,8 +315,9 @@ for (const [frontend, scheme] of [
             expect(seen.length).toBe(count);
           }
           const count = seen.length;
-          for (const ext of ['js', 'css']) {
-            const url = `http://127.0.0.1:${port}${bundle}assets/test-hash.${ext}`;
+          for (const ext of ['js', 'mjs', 'css']) {
+            const path = `${bundle}assets/test-hash.${ext}`;
+            const url = `http://127.0.0.1:${port}${path}`;
             for (const encoding of ['gzip', 'br', 'gzip;q=0']) {
               const asset = await fetch(url, {
                 headers: { 'Accept-Encoding': encoding },
@@ -323,6 +331,18 @@ for (const [frontend, scheme] of [
               expect(asset.headers.get('Content-Encoding')).toBe(gzip ? 'gzip' : null);
               const body = await asset.arrayBuffer();
               expect(new TextDecoder().decode(gzip ? Bun.gunzipSync(body) : body)).toBe(assetBody);
+            }
+            for (const options of [
+              ['--header', 'Via: 1.1 edge'],
+              ['--http1.0'],
+              ['--http1.0', '--header', 'Via: 1.1 edge'],
+            ]) {
+              const asset = await request(path, ...options);
+              expect(asset.status).toBe(200);
+              expect(asset.headers, `${path} ${options.join(' ')}`).toContain(
+                'Content-Encoding: gzip'
+              );
+              expect(asset.headers).toContain('Vary: Accept-Encoding');
             }
           }
           for (const file of ['small-hash.js', 'test-hash.woff2']) {
