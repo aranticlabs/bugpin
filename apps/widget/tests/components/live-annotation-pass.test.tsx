@@ -2108,10 +2108,14 @@ describe('host modal dialogs', () => {
     return { down, up, hostHandler };
   }
 
-  async function interactWithHostModalOpenedLater() {
+  async function renderInteract() {
     await renderPass();
     press(t('liveAnnotation.bar.interact'));
     await settle();
+  }
+
+  async function interactWithHostModalOpenedLater() {
+    await renderInteract();
     hostModalOpen = true;
   }
 
@@ -2163,6 +2167,48 @@ describe('host modal dialogs', () => {
     expect(down.defaultPrevented).toBe(false);
     expect(up.defaultPrevented).toBe(false);
     expect(hostHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a press away from the controls to the host without scanning for modals', async () => {
+    await renderInteract();
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const queries: string[] = [];
+    const querySelectorAll = document.querySelectorAll.bind(document);
+    document.querySelectorAll = ((selector: string) => {
+      queries.push(selector);
+      return querySelectorAll(selector);
+    }) as typeof document.querySelectorAll;
+
+    const { down, up, hostHandler } = pressThroughHost(500, 500);
+
+    expect(down.defaultPrevented).toBe(false);
+    expect(up.defaultPrevented).toBe(false);
+    expect(hostHandler).toHaveBeenCalledTimes(2);
+    expect(queries).not.toContain('dialog:modal');
+    expect(queries).not.toContain('*');
+  });
+
+  it('checks a nested shadow modal on each hit, even for a control outside the bar box', async () => {
+    await renderInteract();
+    placeAt(bar() as HTMLElement, { left: 100, top: 600, width: 180, height: 32 });
+    placeControl(t('liveAnnotation.bar.cancel'), { left: 300, top: 600, width: 32, height: 32 });
+    const outer = document.body
+      .appendChild(document.createElement('div'))
+      .attachShadow({ mode: 'open' });
+    const inner = outer.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
+    inner.appendChild(hostDialog);
+    const querySelectorAll = inner.querySelectorAll.bind(inner);
+    inner.querySelectorAll = ((selector: string) =>
+      querySelectorAll(
+        selector === 'dialog:modal' ? 'dialog[open]' : selector
+      )) as typeof inner.querySelectorAll;
+
+    expect(pressThroughHost(310, 610).down.defaultPrevented).toBe(false);
+    hostDialog.open = true;
+    expect(pressThroughHost(310, 610).down.defaultPrevented).toBe(true);
+    hostDialog.open = false;
+    expect(pressThroughHost(310, 610).down.defaultPrevented).toBe(false);
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('activates a bar control by position when the host modal opened after Interact', async () => {
