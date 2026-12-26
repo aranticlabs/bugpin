@@ -40,7 +40,11 @@ let config: WidgetConfig;
 const submitReport = mock(async (_input: SubmitReportInput) => ({ success: true, queued: true }));
 let restore: () => void;
 let root: HTMLElement;
-const flush = () => new Promise((resolve) => setTimeout(resolve, 12));
+// Renders, effects and draft reads run as a chain of short timers. Count turns of the event loop,
+// because one longer timer can fire before the chain ends when a render is slow.
+async function flush() {
+  for (let turn = 0; turn < 16; turn++) await new Promise((resolve) => setTimeout(resolve, 1));
+}
 
 beforeEach(async () => {
   restore = installDom();
