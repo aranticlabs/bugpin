@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Check, Copy, Download, ExternalLink, Settings } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -15,8 +16,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
-import { generateApiKeyPdf } from '../../lib/generate-api-key-pdf';
 import { useBranding } from '../../contexts/BrandingContext';
+import { retryableImport } from '../../lib/retryableImport';
 
 const createProjectSchema = z.object({
   name: z.string().min(1, 'Project name is required'),
@@ -102,6 +103,11 @@ export function CreateProjectDialog({
   );
 }
 
+const loadPdfModule = retryableImport(
+  'generate-api-key-pdf',
+  () => import('../../lib/generate-api-key-pdf')
+);
+
 export function ApiKeyDialog({
   apiKey,
   projectName,
@@ -125,6 +131,7 @@ export function ApiKeyDialog({
   const handleDownloadPdf = async () => {
     setIsGeneratingPdf(true);
     try {
+      const { generateApiKeyPdf } = await loadPdfModule();
       await generateApiKeyPdf({
         projectName,
         apiKey,
@@ -139,6 +146,8 @@ export function ApiKeyDialog({
             }
           : undefined,
       });
+    } catch {
+      toast.error('Could not download the PDF. Try again or copy the API key.');
     } finally {
       setIsGeneratingPdf(false);
     }
