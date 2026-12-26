@@ -4,6 +4,7 @@ import { http, HttpResponse, delay } from 'msw';
 import { Link, Routes, Route } from 'react-router-dom';
 import { renderWithProviders, screen, userEvent, waitFor, within } from '../../utils';
 import { ReportDetail } from '../../../src/pages/workspace/ReportDetail';
+import * as format from '../../../src/lib/format';
 import { server } from '../../mocks/server';
 import {
   mockConversationMessages,
@@ -22,7 +23,10 @@ vi.mock('sonner', () => ({
 
 import { toast } from 'sonner';
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
 
 function renderReportDetail() {
   return renderWithProviders(
@@ -261,6 +265,35 @@ describe('ReportDetail', () => {
     );
     expect(await screen.findByText('Resolved with a workaround')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument();
+  });
+
+  it('edits the resolution draft without reformatting report and conversation dates', async () => {
+    server.use(
+      http.get('/api/v2/reports/:id/reporter-messages', () =>
+        HttpResponse.json({ success: true, messages: mockConversationMessages })
+      )
+    );
+    const formatDateTime = vi.spyOn(format, 'formatDateTime');
+    const user = userEvent.setup();
+    renderReportDetail();
+    await screen.findByText(mockConversationMessages[1].message);
+    await chooseStep(user, /Resolved/);
+    await user.click(
+      await screen.findByRole('button', { name: 'Send a message to the reporter?' })
+    );
+    const input = screen.getByPlaceholderText('Optional message to send to the reporter...');
+    const send = screen.getAllByRole('button', { name: 'Send Message' })[1];
+    expect(send).toBeDisabled();
+    expect(formatDateTime).toHaveBeenCalledWith(mockReports[0].createdAt);
+    expect(formatDateTime).toHaveBeenCalledWith(mockConversationMessages[1].createdAt);
+
+    // Keep the measurement synchronous so unrelated query notifications cannot affect it.
+    formatDateTime.mockClear();
+    fireEvent.change(input, { target: { value: 'Fixed' } });
+    fireEvent.change(input, { target: { value: 'Fixed!' } });
+    expect(input).toHaveValue('Fixed!');
+    expect(send).toBeEnabled();
+    expect(formatDateTime).not.toHaveBeenCalled();
   });
 
   it('keeps the resolution draft across updates and collapsed Details until explicitly canceled', async () => {
