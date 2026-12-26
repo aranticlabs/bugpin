@@ -238,32 +238,66 @@ function removeFromColumn(data: ColumnData | undefined, reportId: string): Colum
   };
 }
 
+interface ColumnInsertion {
+  reports: Report[];
+  neighbors: Neighbors;
+}
+
+interface ColumnChange {
+  key: QueryKey;
+  removeIds: ReadonlySet<string>;
+  preserveIds?: ReadonlySet<string>;
+  insertions: ColumnInsertion[];
+}
+
+// Capture neighbors once, before removing any cards. As on the board, the first copy wins
+// when a report appears on two pages. Only loaded cards have a place to restore.
+function originsIn(data: ColumnData | undefined, reports: Report[]): ColumnInsertion[] {
+  if (!data || !reports.length) return [];
+  const items = uniqueReports(data.pages.flatMap((page) => page.data));
+  const positions = new Map<string, number>();
+  items.forEach((item, index) => positions.set(item.id, index));
+  const origins: ColumnInsertion[] = [];
+  for (const report of reports) {
+    const index = positions.get(report.id);
+    if (index === undefined) continue;
+    origins.push({
+      reports: [report],
+      neighbors: {
+        previousId: items[index - 1]?.id ?? null,
+        nextId: items[index + 1]?.id ?? null,
+      },
+    });
+  }
+  return origins;
+}
+
 // Without neighbors the report goes to the top, where the server puts reports not placed by hand.
-function addToColumn(
-  data: ColumnData | undefined,
-  report: Report,
-  neighbors?: Neighbors
-): ColumnData | undefined {
-  if (!data) return data;
+function insertionPoint(pages: ReportPage[], neighbors?: Neighbors) {
   const locate = (id: string | null) => {
     if (!id) return null;
-    for (const [pageIndex, page] of data.pages.entries()) {
+    for (const [pageIndex, page] of pages.entries()) {
       const index = page.data.findIndex((candidate) => candidate.id === id);
       if (index !== -1) return { pageIndex, index };
     }
     return null;
   };
   const previous = locate(neighbors?.previousId ?? null);
+  if (previous) return { pageIndex: previous.pageIndex, index: previous.index + 1 };
   const next = locate(neighbors?.nextId ?? null);
-  const lastPage = Math.max(0, data.pages.length - 1);
-  const at = previous
-    ? { pageIndex: previous.pageIndex, index: previous.index + 1 }
-    : next
-      ? next
-      : neighbors?.previousId
-        ? { pageIndex: lastPage, index: data.pages[lastPage]?.data.length ?? 0 }
-        : { pageIndex: 0, index: 0 };
+  if (next) return next;
+  if (!neighbors?.previousId) return { pageIndex: 0, index: 0 };
+  const lastPage = Math.max(0, pages.length - 1);
+  return { pageIndex: lastPage, index: pages[lastPage]?.data.length ?? 0 };
+}
 
+function addToColumn(
+  data: ColumnData | undefined,
+  report: Report,
+  neighbors?: Neighbors
+): ColumnData | undefined {
+  if (!data) return data;
+  const at = insertionPoint(data.pages, neighbors);
   return {
     ...data,
     pages: data.pages.map((page, pageIndex) => {
@@ -272,6 +306,45 @@ function addToColumn(
       return { ...page, data: pageData, total: page.total + 1 };
     }),
   };
+}
+
+// Edit private copies of the pages so each column is published just once, even when it
+// is both a source and the destination. Count a removed ID only once across all pages.
+function updateColumn(
+  data: ColumnData | undefined,
+  { removeIds, preserveIds, insertions }: ColumnChange
+): ColumnData | undefined {
+  if (!data) return data;
+  const removed = new Set<string>();
+  const restored = new Set<string>();
+  const pages = data.pages.map((page) => ({
+    ...page,
+    data: page.data.filter(({ id }) => {
+      // A refetch may have restored a source card while the move was pending. Keep
+      // its first server copy on its current page, including any edits made since the drop.
+      if (preserveIds?.has(id)) {
+        if (restored.has(id)) return false;
+        restored.add(id);
+        return true;
+      }
+      if (!removeIds.has(id)) return true;
+      removed.add(id);
+      return false;
+    }),
+  }));
+  if (!removed.size && !insertions.length) return data;
+
+  // Restore in board order so each card can follow a neighbor from the same group.
+  let added = 0;
+  for (const { reports, neighbors } of insertions) {
+    const missing = restored.size ? reports.filter(({ id }) => !restored.has(id)) : reports;
+    if (!missing.length) continue;
+    const { pageIndex, index } = insertionPoint(pages, neighbors);
+    pages[pageIndex]?.data.splice(index, 0, ...missing);
+    added += missing.length;
+  }
+  for (const page of pages) page.total = Math.max(0, page.total - removed.size) + added;
+  return { ...data, pages };
 }
 
 function BoardCardContent({ report, showProject }: { report: Report; showProject: boolean }) {
@@ -604,6 +677,64 @@ export function ReportsBoard({
     }
   }, [boardSignature]);
 
+  const applyColumnChange = (change: ColumnChange) => {
+    if (!change.removeIds.size && !change.insertions.length) return;
+    queryClient.setQueryData<ColumnData>(change.key, (data) => updateColumn(data, change));
+  };
+
+  // Return only the inverse edits. Applying them to the live cache preserves unrelated moves
+  // made while this request was saving, including when a source is also the destination.
+  const optimisticallyMoveGroup = async (
+    moves: GroupMove[],
+    targetStatus: ReportStatus,
+    placement: Neighbors
+  ): Promise<ColumnChange[]> => {
+    await queryClient.cancelQueries({ queryKey: ['reports', 'board'] });
+    const sources = new Map<ReportStatus, Report[]>([[targetStatus, []]]);
+    for (const { report } of moves) {
+      const reports = sources.get(report.status) ?? [];
+      reports.push(report);
+      sources.set(report.status, reports);
+    }
+    const block = moves.map(({ report, status }) => ({ ...report, status }));
+    const movedIds = new Set(block.map((report) => report.id));
+    const rollback: ColumnChange[] = [];
+    for (const [status, reports] of sources) {
+      const key = keyForStatus(status);
+      const data = queryClient.getQueryData<ColumnData>(key);
+      const removeIds = new Set(reports.map((report) => report.id));
+      const isTarget = status === targetStatus;
+      rollback.push({
+        key,
+        removeIds: isTarget ? movedIds : new Set(),
+        preserveIds: isTarget ? undefined : removeIds,
+        insertions: originsIn(data, reports),
+      });
+
+      let insertions: ColumnInsertion[] = [];
+      if (isTarget) {
+        // Stale pages can repeat an ID in the selection or already contain an incoming
+        // card. Anchor each following card to the first copy, the one the board displays.
+        const hasStaleCopy =
+          movedIds.size !== block.length ||
+          data?.pages.some((page) =>
+            page.data.some(({ id }) => movedIds.has(id) && !removeIds.has(id))
+          );
+        insertions = hasStaleCopy
+          ? block.map((report, index) => ({
+              reports: [report],
+              neighbors: {
+                previousId: index === 0 ? placement.previousId : block[index - 1]!.id,
+                nextId: placement.nextId,
+              },
+            }))
+          : [{ reports: block, neighbors: placement }];
+      }
+      applyColumnChange({ key, removeIds, insertions });
+    }
+    return rollback;
+  };
+
   const statusMutation = useMutation({
     mutationFn: async ({ report, status, neighbors, adoptSort, reason }: MoveVariables) => {
       if (neighbors) {
@@ -687,49 +818,11 @@ export function ReportsBoard({
         reason,
       });
     },
-    onMutate: async ({ moves, targetStatus, placement }) => {
-      await queryClient.cancelQueries({ queryKey: ['reports', 'board'] });
-      const origins = moves.map(({ report }) => {
-        const key = keyForStatus(report.status);
-        return {
-          report,
-          key,
-          neighbors: neighborsIn(queryClient.getQueryData<ColumnData>(key), report.id),
-        };
-      });
-      for (const origin of origins) {
-        queryClient.setQueryData<ColumnData>(origin.key, (data) =>
-          removeFromColumn(data, origin.report.id)
-        );
-      }
-      const targetKey = keyForStatus(targetStatus);
-      moves.forEach(({ report, status }, index) => {
-        const neighbors = {
-          previousId: index === 0 ? placement.previousId : moves[index - 1]!.report.id,
-          nextId: placement.nextId,
-        };
-        queryClient.setQueryData<ColumnData>(targetKey, (data) =>
-          addToColumn(data, { ...report, status }, neighbors)
-        );
-      });
-      return { origins, targetKey };
-    },
-    onError: (error, variables, context) => {
+    onMutate: ({ moves, targetStatus, placement }) =>
+      optimisticallyMoveGroup(moves, targetStatus, placement),
+    onError: (error, variables, rollback) => {
       const { moves, targetStatus } = variables;
-      if (context) {
-        for (const { report } of moves) {
-          queryClient.setQueryData<ColumnData>(context.targetKey, (data) =>
-            removeFromColumn(data, report.id)
-          );
-        }
-        // In board order, so a card's upper neighbor from the same group is back before it is.
-        for (const origin of context.origins) {
-          if (!origin.neighbors) continue;
-          queryClient.setQueryData<ColumnData>(origin.key, (data) =>
-            addToColumn(data, origin.report, origin.neighbors)
-          );
-        }
-      }
+      rollback?.forEach(applyColumnChange);
       const asked = retryWithReason(
         error,
         moves.map(({ report }) => report),
