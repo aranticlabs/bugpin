@@ -1,0 +1,7 @@
+gzip on;
+gzip_types application/javascript text/javascript text/css;
+gzip_min_length 1k;
+gzip_vary on;
+# Outer proxies may add Via or use HTTP/1.0 for the hop to these public assets.
+gzip_proxied any;
+gzip_http_version 1.0;
