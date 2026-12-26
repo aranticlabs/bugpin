@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Navigate, Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, Pin } from 'lucide-react';
-import { ProjectWidgetTab } from '../widget/profiles/ProjectWidgetTab';
+import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { legacyProfileTab } from '../../lib/legacyRoutes';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
@@ -18,16 +18,35 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '../../components/ui/tooltip';
-import { ProjectIntegrations } from '../../components/project/ProjectIntegrations';
-import { ProjectPrioritiesChannels } from '../../components/project/ProjectPrioritiesChannels';
-import { ProjectWorkflow } from '../../components/project/ProjectWorkflow';
 import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
 } from '../../components/project/ProjectSettingsPanel';
 import { Reports } from './Reports';
-import { Webhooks } from '../settings/Webhooks';
 import type { PinnedProject, ProjectSummary } from '@shared/types';
+
+const ProjectWidgetTab = lazyWithRetry(() =>
+  import('../widget/profiles/ProjectWidgetTab').then((m) => ({ default: m.ProjectWidgetTab }))
+);
+const ProjectIntegrationsTab = lazyWithRetry(() =>
+  import('./ProjectIntegrationsTab').then((m) => ({ default: m.ProjectIntegrationsTab }))
+);
+const ProjectWorkflow = lazyWithRetry(() =>
+  import('../../components/project/ProjectWorkflow').then((m) => ({ default: m.ProjectWorkflow }))
+);
+const ProjectPrioritiesChannels = lazyWithRetry(() =>
+  import('../../components/project/ProjectPrioritiesChannels').then((m) => ({
+    default: m.ProjectPrioritiesChannels,
+  }))
+);
+
+function TabLoader() {
+  return (
+    <div className="flex justify-center py-12">
+      <Spinner label="Loading project tab" className="text-primary" />
+    </div>
+  );
+}
 
 type ApiError = Error & { response?: { data?: { message?: string } } };
 
@@ -210,21 +229,28 @@ export function ProjectDetail() {
           <Reports projectId={project.id} headerStart={tabList} />
         </TabsContent>
         <TabsContent value="widget" className="mt-6">
-          <ProjectWidgetTab key={project.id} projectId={project.id} />
+          <Suspense fallback={<TabLoader />}>
+            <ProjectWidgetTab key={project.id} projectId={project.id} />
+          </Suspense>
         </TabsContent>
         <TabsContent value="integrations" className="mt-6 max-w-4xl space-y-6">
-          <ProjectIntegrations projectId={project.id} />
-          <Webhooks projectId={project.id} />
+          <Suspense fallback={<TabLoader />}>
+            <ProjectIntegrationsTab projectId={project.id} />
+          </Suspense>
         </TabsContent>
       </Tabs>
       {workflowMounted && (
         <div className={tab === 'workflow' ? undefined : 'hidden'}>
-          <ProjectWorkflow projectId={project.id} />
+          <Suspense fallback={<TabLoader />}>
+            <ProjectWorkflow projectId={project.id} />
+          </Suspense>
         </div>
       )}
       {prioritiesMounted && (
         <div className={tab === 'priorities-channels' ? undefined : 'hidden'}>
-          <ProjectPrioritiesChannels projectId={project.id} />
+          <Suspense fallback={<TabLoader />}>
+            <ProjectPrioritiesChannels projectId={project.id} />
+          </Suspense>
         </div>
       )}
       {/* Stays mounted across the settings tabs so unsaved edits survive switching tabs. */}
