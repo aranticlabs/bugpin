@@ -89,13 +89,13 @@ export const prioritiesService = {
   },
 
   async getAllForClient(): Promise<ClientPrioritiesBundle> {
-    const [globalConfig, allProjects] = await Promise.all([
+    const [globalConfig, projects] = await Promise.all([
       this.getGlobal(),
-      projectsRepo.findAll(),
+      projectsRepo.findNonDefaultSettings(),
     ]);
 
     const projectPriorities: Record<string, PrioritySettings> = {};
-    for (const project of allProjects) {
+    for (const project of projects) {
       if (project.settings.priorities) {
         projectPriorities[project.id] = normalizePrioritySettings(project.settings.priorities);
       }

@@ -161,16 +161,16 @@ export const workflowService = {
   },
 
   async getAllForClient(): Promise<ClientWorkflowBundle> {
-    const [globalWorkflow, globalLayout, allProjects] = await Promise.all([
+    const [globalWorkflow, globalLayout, projects] = await Promise.all([
       this.getGlobal(),
       this.getGlobalLayout(),
-      projectsRepo.findAll(),
+      projectsRepo.findNonDefaultSettings(),
     ]);
 
     const projectWorkflows: Record<string, WorkflowSettings> = {};
     const projectLayouts: Record<string, WorkflowLayout> = {};
 
-    for (const project of allProjects) {
+    for (const project of projects) {
       if (project.settings.workflow) {
         projectWorkflows[project.id] = normalizeWorkflowSettings(project.settings.workflow);
         projectLayouts[project.id] = normalizeWorkflowLayout(project.settings.workflowLayout);
