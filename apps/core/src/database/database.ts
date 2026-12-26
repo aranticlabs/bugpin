@@ -284,6 +284,10 @@ export async function initSchema(): Promise<void> {
   );
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_project_status ON reports(project_id, status)`);
   db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_reports_project_status_priority
+     ON reports(project_id, status, priority) WHERE status IS NOT NULL`
+  );
+  db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reports_project_created ON reports(project_id, created_at DESC)`
   );
   db.exec(
