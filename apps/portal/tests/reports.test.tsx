@@ -908,6 +908,169 @@ it('refreshes a stale initial report read once after live hints arrive mid-reque
   }
 });
 
+it.each(['initial load', 'background refresh'])(
+  'restarts a stalled %s without another hint and lets a slow replacement finish',
+  async (phase) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const signals: AbortSignal[] = [];
+    let initial = phase === 'background refresh';
+    const originalFetch = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/reports/report')) return originalFetch(input, init);
+      if (initial) {
+        initial = false;
+        return originalFetch(input, init);
+      }
+      signals.push(init!.signal!);
+      const title = signals.length <= 2 ? 'Old snapshot' : 'Latest revision';
+      await held;
+      return Response.json({ success: true, report: { ...detail, title } });
+    });
+    mount('/reports/report');
+    if (phase === 'initial load') await waitFor(() => expect(signals).toHaveLength(1));
+    else await screen.findByText('Earlier message');
+    const events = TestEventSource.instances[0];
+    vi.useFakeTimers();
+    try {
+      events.dispatchEvent(new Event('report.updated'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5050);
+      });
+      expect(signals).toHaveLength(2);
+      expect(signals[0].aborted).toBe(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60000);
+      });
+      expect(signals).toHaveLength(2);
+      events.dispatchEvent(new Event('message.created'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      expect(signals).toHaveLength(2);
+      expect(signals[1].aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      release();
+    }
+    expect(await screen.findByText('Latest revision')).toBeVisible();
+    expect(signals).toHaveLength(3);
+  }
+);
+
+it.each([
+  { view: 'list', stallPage: false },
+  { view: 'board', stallPage: false },
+  { view: 'list', stallPage: true },
+])(
+  'refreshes both pages when Load more interrupts a live $view refresh (stalled page $stallPage)',
+  async ({ view, stallPage }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const cursors: (string | null)[] = [];
+    server.use(
+      http.get('/api/v2/portal/reports', async ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (params.get('limit') === '1') return unreadResponse(1);
+        const next = params.has('cursor');
+        cursors.push(params.get('cursor'));
+        const title = next
+          ? 'Second page'
+          : cursors.length === 1
+            ? 'First page'
+            : 'Updated first page';
+        if (cursors.length === 2 || (stallPage && cursors.length === 3)) await held;
+        const page = {
+          reports: [{ ...summary, id: next ? 'second' : 'first', title }],
+          nextCursor: next ? null : 'next',
+          total: 2,
+        };
+        return HttpResponse.json({
+          success: true,
+          statuses,
+          statusCounts,
+          unreadCount: 1,
+          ...(view === 'board' ? { columns: { resolved: page } } : page),
+        });
+      })
+    );
+    const client = mount('/reports?view=' + view + '&status=resolved');
+    const more = await screen.findByRole('button', { name: 'Load more' });
+    const events = TestEventSource.instances[0];
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    try {
+      events.dispatchEvent(new Event('report.updated'));
+      await waitFor(() => expect(cursors).toHaveLength(2));
+      if (view === 'board') {
+        events.dispatchEvent(new Event('message.created'));
+        await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2));
+      }
+      if (stallPage) {
+        vi.useFakeTimers();
+        fireEvent.click(more);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30001);
+        });
+        vi.useRealTimers();
+      } else await userEvent.click(more);
+      expect(await screen.findByText('Updated first page')).toBeVisible();
+      expect(screen.getByText('Second page')).toBeVisible();
+      expect(cursors).toEqual([null, null, 'next', ...(stallPage ? ['next'] : []), null, 'next']);
+    } finally {
+      vi.useRealTimers();
+      release();
+    }
+  }
+);
+
+it('discards pending refreshes when the stream detects a different reporter', async () => {
+  const client = mount('/reports/report');
+  await screen.findByText('Earlier message');
+  const source = TestEventSource.instances[0];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const originalFetch = globalThis.fetch;
+  let reads = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (!String(input).endsWith('/reports/report')) return originalFetch(input, init);
+    const old = ++reads === 1;
+    if (old) await held;
+    return Response.json({
+      success: true,
+      report: { ...detail, title: old ? 'Old account' : 'New account' },
+    });
+  });
+  try {
+    source.dispatchEvent(new Event('report.updated'));
+    await waitFor(() => expect(reads).toBe(1));
+    reporter = { ...reporter, id: 'another' };
+    await act(async () => {
+      await source.onerror?.();
+    });
+    expect(await screen.findByText('New account')).toBeVisible();
+    expect(source.close).toHaveBeenCalled();
+    vi.useFakeTimers();
+    await act(async () => {
+      release();
+      source.dispatchEvent(new Event('report.updated'));
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(reads).toBe(2);
+    expect(client.getQueryData(['portal', 'report', 'report'])).toMatchObject({
+      title: 'New account',
+    });
+  } finally {
+    vi.useRealTimers();
+    release();
+  }
+});
+
 it('invalidates live reports, reconnects, and expires a revoked session', async () => {
   let reads = 0;
   server.use(
