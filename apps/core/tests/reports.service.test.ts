@@ -16,6 +16,7 @@ import { categoriesRepo } from '../src/database/repositories/categories.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { filesRepo } from '../src/database/repositories/files.repo';
 import { registerEEHooks, resetEEHooks } from '../src/utils/ee-hooks';
+import { getEEProjectLicenseService } from '../src/utils/ee';
 import { notificationsService } from '../src/services/notifications.service';
 import { githubSyncService } from '../src/services/integrations/github-sync.service';
 import { syncQueueService } from '../src/services/integrations/sync-queue.service';
@@ -883,6 +884,39 @@ describe('reportsService.getById/getByIdWithFiles', () => {
 });
 
 describe('reportsService.list', () => {
+  const service = getEEProjectLicenseService();
+  it.skipIf(!service)(
+    'reads fresh status after the dashboard query to mark report locks',
+    async () => {
+      const second = { ...baseProject, id: 'prj_2' };
+      projectsRepo.findAll = async () => [baseProject, second];
+      using status = spyOn(service!, 'getStatus').mockReturnValue({
+        projectLimit: 2,
+        usedProjects: 2,
+        licensedProjectIds: [baseProject.id, second.id],
+        selectionRequired: false,
+      });
+      reportsRepo.find = async (filter) => {
+        expect(filter.projectIds).toEqual([baseProject.id, second.id]);
+        expect(status).toHaveBeenCalledTimes(1);
+        status.mockReturnValue({
+          projectLimit: 2,
+          usedProjects: 1,
+          licensedProjectIds: [second.id],
+          selectionRequired: false,
+        });
+        return {
+          data: [baseReport, { ...baseReport, id: 'rpt_2', projectId: second.id }],
+          total: 2,
+          nextCursor: null,
+        };
+      };
+      const page = Result.unwrap(await reportsService.list({ dashboard: true }));
+      expect(page.data.map((report) => report.licenseLocked)).toEqual([true, false]);
+      expect(status).toHaveBeenCalledTimes(2);
+    }
+  );
+
   it('returns paginated results', async () => {
     const result = await reportsService.list({ page: 1, limit: 20 });
     expect(result.success).toBe(true);

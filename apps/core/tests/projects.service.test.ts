@@ -1,9 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:test';
 import { reporterPortalSettingsService } from '../src/services/reporter-portal-settings.service';
 import { toCategoryCatalog } from '@shared/categories';
 import { categoriesService } from '../src/services/categories.service';
 import { widgetProfilesService } from '../src/services/widget-profiles.service';
 import { projectsService } from '../src/services/projects.service';
+import { dashboardProjects } from '../src/services/dashboard-projects';
+import { feedbackReviewService } from '../src/services/feedback-review.service';
+import { feedbackReviewRepo } from '../src/database/repositories/feedback-review.repo';
+import * as ee from '../src/utils/ee';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { webhooksRepo } from '../src/database/repositories/webhooks.repo';
@@ -98,6 +102,146 @@ afterEach(() => {
   Object.assign(webhooksRepo, originalWebhooksRepo);
   Object.assign(integrationsRepo, originalIntegrationsRepo);
   Object.assign(usersService, originalUsersService);
+});
+
+describe('project list access', () => {
+  const second = { ...baseProject, id: 'prj_2' };
+  const counts = [
+    { projectId: baseProject.id, count: 2 },
+    { projectId: second.id, count: 1 },
+  ];
+  beforeEach(() => {
+    projectsRepo.findAll = async () => [baseProject, second];
+  });
+
+  async function expectAccessible(ids: string[], feedbackCount: number) {
+    const locks = [baseProject, second].map(({ id }) => !ids.includes(id));
+    expect(Result.unwrap(await projectsService.list()).map((p) => p.licenseLocked)).toEqual(locks);
+    expect(
+      Result.unwrap(await projectsService.listSummaries()).map((p) => p.licenseLocked)
+    ).toEqual(locks);
+    expect(Result.unwrap(await dashboardProjects()).map((p) => p.id)).toEqual(ids);
+    using outstanding = spyOn(feedbackReviewRepo, 'outstanding').mockReturnValue(counts);
+    expect(feedbackReviewService.count()).toEqual(Result.ok(feedbackCount));
+  }
+
+  it('looks up missing EE once per pass and allows every project', async () => {
+    using unavailable = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(null);
+    await expectAccessible([baseProject.id, second.id], 3);
+    expect(unavailable).toHaveBeenCalledTimes(4);
+  });
+
+  const service = ee.getEEProjectLicenseService();
+  it.skipIf(!service)('uses EE if it becomes available on the next list', async () => {
+    using lookup = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(null);
+    using status = spyOn(service!, 'getStatus').mockReturnValue({
+      projectLimit: 1,
+      usedProjects: 1,
+      licensedProjectIds: [second.id],
+      selectionRequired: false,
+    });
+    expect(Result.unwrap(await dashboardProjects())).toEqual([baseProject, second]);
+    expect(status).not.toHaveBeenCalled();
+
+    lookup.mockReturnValue(service);
+    expect(Result.unwrap(await dashboardProjects())).toEqual([second]);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it.skipIf(!service)(
+    'keeps the original receiver for frozen and class-based providers',
+    async () => {
+      class Provider {
+        #allowed = second.id;
+        checkAccess(id: string): Result<void> {
+          return id === this.#allowed ? Result.ok(undefined) : Result.fail('Locked');
+        }
+      }
+      const instance = Object.assign(new Provider(), {
+        ...service!,
+        checkAccess: Provider.prototype.checkAccess,
+      });
+      const frozen = Object.freeze({
+        ...service!,
+        checkAccess(id: string): Result<void> {
+          expect(this).toBe(frozen);
+          return id === second.id ? Result.ok(undefined) : Result.fail('Locked');
+        },
+      });
+      using provider = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(frozen);
+      await expectAccessible([second.id], 1);
+      provider.mockReturnValue(instance);
+      await expectAccessible([second.id], 1);
+    }
+  );
+
+  it.skipIf(!service)('avoids extra status reads when checkAccess is bound', async () => {
+    const getStatus = mock(() => ({
+      projectLimit: 1,
+      usedProjects: 1,
+      licensedProjectIds: [second.id],
+      selectionRequired: false,
+    }));
+    const bound = { ...service!, getStatus };
+    bound.checkAccess = bound.checkAccess.bind(bound);
+    using provider = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(bound);
+    await expectAccessible([second.id], 1);
+    expect(getStatus).toHaveBeenCalledTimes(8);
+  });
+
+  it.skipIf(!service)('checks each project with one fresh status per list', async () => {
+    using access = spyOn(service!, 'checkAccess');
+    using status = spyOn(service!, 'getStatus');
+    for (const { projectId: id, count } of counts) {
+      status.mockReturnValue({
+        projectLimit: 1,
+        usedProjects: 1,
+        licensedProjectIds: [id],
+        selectionRequired: false,
+      });
+      await expectAccessible([id], count);
+      expect(status).toHaveBeenCalledTimes(4);
+      expect(access).toHaveBeenCalledTimes(8);
+      status.mockClear();
+      access.mockClear();
+    }
+
+    status.mockReturnValue({
+      projectLimit: 1,
+      usedProjects: 2,
+      licensedProjectIds: [],
+      selectionRequired: true,
+    });
+    await expectAccessible([], 0);
+  });
+
+  it.skipIf(!service)(
+    'propagates malformed selection errors and skips reads for empty lists',
+    async () => {
+      using status = spyOn(service!, 'getStatus').mockImplementation(() => {
+        throw new Error('Invalid stored project selection');
+      });
+      await expect(projectsService.list()).rejects.toThrow('Invalid stored project selection');
+      await expect(projectsService.listSummaries()).rejects.toThrow(
+        'Invalid stored project selection'
+      );
+      await expect(dashboardProjects()).rejects.toThrow('Invalid stored project selection');
+      using outstanding = spyOn(feedbackReviewRepo, 'outstanding').mockReturnValue(counts);
+      expect(() => feedbackReviewService.count()).toThrow('Invalid stored project selection');
+
+      status.mockClear();
+      outstanding.mockReturnValue([]);
+      expect(feedbackReviewService.count()).toEqual(Result.ok(0));
+      projectsRepo.findAll = async () => [];
+      projectById = null;
+      expect(await projectsService.list()).toEqual(Result.ok([]));
+      expect(await projectsService.listSummaries()).toEqual(Result.ok([]));
+      expect(await dashboardProjects()).toEqual(Result.ok([]));
+      expect(await dashboardProjects('missing')).toMatchObject({ code: 'NOT_FOUND' });
+      expect(status).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe('projectsService.create', () => {

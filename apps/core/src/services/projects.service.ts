@@ -13,7 +13,11 @@ import { reporterPortalSettingsService } from './reporter-portal-settings.servic
 import { realtimeService } from './realtime.service.js';
 import { workflowService } from './workflow.service.js';
 import { Result } from '../utils/result.js';
-import { checkProjectLicense, ProjectLicenseError } from '../utils/project-license.js';
+import {
+  checkProjectLicense,
+  ProjectLicenseError,
+  projectLicenseForList,
+} from '../utils/project-license.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 import {
@@ -169,10 +173,11 @@ export const projectsService = {
    */
   async list(): Promise<Result<Project[]>> {
     const projects = await projectsRepo.findAll();
+    const license = projectLicenseForList(projects.length);
     return Result.ok(
       projects.map((project) => ({
         ...project,
-        licenseLocked: !checkProjectLicense(project.id).success,
+        licenseLocked: !checkProjectLicense(project.id, license).success,
       }))
     );
   },
@@ -184,12 +189,13 @@ export const projectsService = {
     const openCounts = await workflowService.countOpenPerProject();
     const latestReports = await reportsRepo.latestCreatedAtPerProject();
     const integrationTypes = await integrationsRepo.activeTypesPerProject();
+    const license = projectLicenseForList(projects.length);
     return Result.ok(
       projects.map((project) => ({
         id: project.id,
         name: project.name,
         isActive: project.isActive,
-        licenseLocked: !checkProjectLicense(project.id).success,
+        licenseLocked: !checkProjectLicense(project.id, license).success,
         openReportsCount: openCounts[project.id] ?? 0,
         reportsCount: project.reportsCount,
         createdAt: project.createdAt,
