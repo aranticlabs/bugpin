@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpDown, Inbox, MessageSquare, Paperclip, Search } from 'lucide-react';
@@ -36,7 +44,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useBranding } from '../branding/BrandingProvider';
 import { QueryState } from '../components/QueryState';
 import { PersonAvatar } from '../components/PersonAvatar';
-import { absoluteTime, relativeTime } from '../lib/time';
+import { createTimeFormatters } from '../lib/time';
 
 const sortLabels: Record<PortalReportSort, MessageKey> = {
   updated: 'sortUpdated',
@@ -66,8 +74,13 @@ function useReplyAuthor() {
         : reply.authorName;
 }
 
-function ReportRow({ report }: { report: PortalReportSummary }) {
-  const { t, tStatus, locale } = useI18n();
+interface ReportItemProps {
+  report: PortalReportSummary;
+  time: ReturnType<typeof createTimeFormatters>;
+}
+
+function ReportRow({ report, time }: ReportItemProps) {
+  const { t, tStatus } = useI18n();
   const replyAuthor = useReplyAuthor();
   const reply = report.latestReply;
   const waiting = report.statusInfo.category === 'open';
@@ -95,7 +108,7 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
           <p className="text-xs text-muted-foreground">
             {report.category && <>{report.category.label} · </>}
             {report.project.name} · {tStatus(report.statusInfo)} ·{' '}
-            {t('openedAgo', { time: relativeTime(report.createdAt, locale) })}
+            {t('openedAgo', { time: time.relativeTime(report.createdAt) })}
           </p>
           {reply ? (
             <div className="flex min-w-0 items-center gap-2 pt-1 text-sm">
@@ -121,8 +134,8 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
           )}
         </div>
         <div className="hidden shrink-0 flex-col items-end gap-2 text-xs text-muted-foreground sm:flex">
-          <time dateTime={report.updatedAt} title={absoluteTime(report.updatedAt, locale)}>
-            {relativeTime(report.updatedAt, locale)}
+          <time dateTime={report.updatedAt} title={time.absoluteTime(report.updatedAt)}>
+            {time.relativeTime(report.updatedAt)}
           </time>
           {report.replyCount > 0 && (
             <span className="inline-flex items-center gap-1">
@@ -137,8 +150,8 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
   );
 }
 
-function BoardCard({ report }: { report: PortalReportSummary }) {
-  const { t, tStatus, locale } = useI18n();
+function BoardCard({ report, time }: ReportItemProps) {
+  const { t, tStatus } = useI18n();
   return (
     <div className="min-w-0 space-y-2">
       <span className="flex min-w-0 items-start gap-2 font-medium">
@@ -166,8 +179,8 @@ function BoardCard({ report }: { report: PortalReportSummary }) {
             <span className="sr-only">{t('replies', { count: report.replyCount })}</span>
           </span>
         )}
-        <time dateTime={report.updatedAt} title={absoluteTime(report.updatedAt, locale)}>
-          {relativeTime(report.updatedAt, locale)}
+        <time dateTime={report.updatedAt} title={time.absoluteTime(report.updatedAt)}>
+          {time.relativeTime(report.updatedAt)}
         </time>
       </span>
     </div>
@@ -185,10 +198,11 @@ function useReportList(filters: Filters, enabled: boolean) {
 }
 
 function ReportList({ query }: { query: ReturnType<typeof useReportList> }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (query.isPending) return <QueryState loading />;
   if (query.isError && !query.data) return <QueryState retry={() => void query.refetch()} />;
   const reports = unique(query.data?.pages.flatMap((page) => page.reports) ?? []);
+  const time = createTimeFormatters(locale);
   return (
     <div className="space-y-4">
       {reports.length === 0 ? (
@@ -205,7 +219,7 @@ function ReportList({ query }: { query: ReturnType<typeof useReportList> }) {
         <Card className="overflow-hidden">
           <ul className="divide-y">
             {reports.map((report) => (
-              <ReportRow key={report.id} report={report} />
+              <ReportRow key={report.id} report={report} time={time} />
             ))}
           </ul>
         </Card>
@@ -315,7 +329,7 @@ function ReportsBoard({
   /** Set when the statuses failed to load */
   onRetry?: () => void;
 }) {
-  const { t, tStatus } = useI18n();
+  const { t, tStatus, locale } = useI18n();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [columnData, setColumnData] = useState<Record<string, BoardColumn>>({});
@@ -323,6 +337,7 @@ function ReportsBoard({
     setColumnData((current) => (current[id] === column ? current : { ...current, [id]: column }));
   }, []);
   if (!statuses) return onRetry ? <QueryState retry={onRetry} /> : <QueryState loading />;
+  const time = createTimeFormatters(locale);
   return (
     <>
       {statuses.map((info) => (
@@ -359,7 +374,7 @@ function ReportsBoard({
           )
         }
         getItemLabel={(report) => report.title}
-        renderCard={(report) => <BoardCard report={report} />}
+        renderCard={(report) => <BoardCard report={report} time={time} />}
         onOpen={(report) => navigate(`/reports/${encodeURIComponent(report.id)}`)}
         emptyColumnText={t('emptyColumn')}
         labels={{
@@ -374,6 +389,61 @@ function ReportsBoard({
         }}
       />
     </>
+  );
+}
+
+// Keep keystrokes local so the list and board only see the committed search.
+function ReportSearch({
+  q = '',
+  otherFilters,
+  filter,
+}: {
+  q?: string;
+  otherFilters: string;
+  filter: (key: string, value: string | undefined, replace: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const [term, setTerm] = useState(q);
+  const submitted = useRef(q);
+
+  useEffect(() => {
+    // A slow router transition can finish after the next edit. Only sync external searches.
+    if (q === submitted.current) return;
+    setTerm((current) => (current.trim() === q ? current : q));
+  }, [q]);
+  useEffect(() => {
+    // A different filter can supersede an in-flight search without changing q.
+    submitted.current = q;
+  }, [q, otherFilters]);
+
+  const submit = useEffectEvent((next: string) => {
+    if (next === submitted.current) return;
+    submitted.current = next;
+    filter('q', next || undefined, true);
+  });
+  useEffect(() => {
+    const next = term.trim();
+    if (next === submitted.current) return;
+    const timer = setTimeout(() => submit(next), 300);
+    return () => clearTimeout(timer);
+  }, [term, otherFilters]);
+
+  return (
+    <div className="relative w-full sm:w-72">
+      <Search
+        className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        aria-hidden
+      />
+      <Input
+        type="search"
+        value={term}
+        maxLength={200}
+        onChange={(event) => setTerm(event.target.value)}
+        placeholder={t('search')}
+        aria-label={t('search')}
+        className="pl-8"
+      />
+    </div>
   );
 }
 
@@ -392,7 +462,9 @@ export function MyReports() {
   const rawStatus = search.get('status') || undefined;
   const sort = PORTAL_REPORT_SORTS.find((value) => value === search.get('sort')) ?? 'updated';
   const q = search.get('q')?.trim() || undefined;
-  const [term, setTerm] = useState(q ?? '');
+  // Restart the debounce for other filter changes, but not when our own search lands.
+  const otherFilters = new URLSearchParams(search);
+  otherFilters.delete('q');
   const overviewQuery = useStatusOverview({ projectId, q });
   const overview = overviewQuery.data;
   // Without a status to show as a column, the list is the only view that can show the reports.
@@ -404,6 +476,21 @@ export function MyReports() {
       ? undefined
       : rawStatus;
   const list = useReportList({ projectId, status, q, sort }, !board);
+
+  const filter = useCallback(
+    (key: string, value: string | undefined, replace = false) => {
+      setSearch(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (value === undefined) next.delete(key);
+          else next.set(key, value);
+          return next;
+        },
+        { replace }
+      );
+    },
+    [setSearch]
+  );
 
   useEffect(() => {
     if (staleProjectId) filter('projectId', undefined, true);
@@ -418,27 +505,6 @@ export function MyReports() {
       document.title = `${t('portalTitle')} | ${branding?.appName ?? 'BugPin'}`;
     };
   }, [unread, locale, branding?.appName, heading]);
-  useEffect(() => {
-    setTerm((current) => (current.trim() === (q ?? '') ? current : (q ?? '')));
-  }, [q]);
-  useEffect(() => {
-    const next = term.trim();
-    if (next === (q ?? '')) return;
-    const timer = setTimeout(() => filter('q', next || undefined, true), 300);
-    return () => clearTimeout(timer);
-  }, [term, q, search]);
-
-  function filter(key: string, value: string | undefined, replace = false) {
-    setSearch(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (value === undefined) next.delete(key);
-        else next.set(key, value);
-        return next;
-      },
-      { replace }
-    );
-  }
 
   return (
     <div className="min-w-0 space-y-6">
@@ -469,21 +535,7 @@ export function MyReports() {
         </div>
       </Tabs>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative w-full sm:w-72">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            value={term}
-            maxLength={200}
-            onChange={(event) => setTerm(event.target.value)}
-            placeholder={t('search')}
-            aria-label={t('search')}
-            className="pl-8"
-          />
-        </div>
+        <ReportSearch q={q} otherFilters={otherFilters.toString()} filter={filter} />
         {projects.data && projects.data.length > 1 && (
           <Select
             value={projectId ?? 'all'}

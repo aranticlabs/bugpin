@@ -74,6 +74,12 @@ it('produces identical sqlite_schema for a fresh bootstrap and an existing insta
   await initDatabase();
   await initSchema();
   await runMigrations();
+  // Portal lists pin this index and probe its first two keys without reading report rows.
+  expect(
+    getDb()
+      .query("SELECT name FROM pragma_index_info('idx_reports_reporter') ORDER BY seqno LIMIT 2")
+      .all()
+  ).toEqual([{ name: 'reporter_id' }, { name: 'project_id' }]);
   const fresh = schema(getDb());
   closeDatabase();
 
@@ -83,6 +89,81 @@ it('produces identical sqlite_schema for a fresh bootstrap and an existing insta
   await initSchema();
   await runMigrations();
   expect(schema(getDb())).toEqual(fresh);
+});
+
+it('preserves the dashboard project/status lookup when adding the stats index', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  getDb().exec(`DROP INDEX idx_reports_project_priority_status;
+    CREATE INDEX idx_reports_project ON reports(project_id);`);
+
+  // The multi-project dashboard filters by status and a JSON list of project IDs.
+  const dashboardLookup = () =>
+    getDb()
+      .query<{ detail: string }, [string]>(
+        `EXPLAIN QUERY PLAN SELECT COUNT(*) FROM actionable_reports
+         WHERE status IN ('open', 'in_progress') AND project_id IN (SELECT value FROM json_each(?))`
+      )
+      .all('["shop", "support"]')
+      .find((row) => row.detail.includes('SEARCH reports'))?.detail;
+  const before = dashboardLookup();
+  expect(before).toContain('idx_reports_project_status');
+  closeDatabase();
+
+  await initDatabase();
+  await initSchema();
+  const db = getDb();
+  expect(dashboardLookup()).toBe(before);
+  expect(
+    db.query("SELECT 1 FROM sqlite_schema WHERE name = 'idx_reports_project'").get()
+  ).toBeNull();
+  expect(
+    db
+      .query(
+        "SELECT name FROM pragma_index_info('idx_reports_project_priority_status') ORDER BY seqno"
+      )
+      .values()
+      .flat()
+  ).toEqual(['project_id', 'priority', 'status']);
+});
+
+it('rolls back the stats index replacement on SQLITE_FULL and retries on restart', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  db.exec(`DROP INDEX idx_reports_project_priority_status;
+    CREATE INDEX idx_reports_project ON reports(project_id);
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix) VALUES ('shop', 'Shop', 'hash', 'prefix');
+    WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<2048)
+    INSERT INTO reports (id, project_id, title, metadata, status, priority)
+    SELECT 'r'||i, 'shop', 'Title', '{}', 'awaiting_customer_confirmation', 'high' FROM seq;`);
+  const before = await reportsRepo.getStats();
+  const indexes = () =>
+    getDb()
+      .query(
+        "SELECT name FROM sqlite_schema WHERE name IN ('idx_reports_project', 'idx_reports_project_priority_status')"
+      )
+      .values()
+      .flat();
+
+  // The wider index needs more pages than the old one releases. Limit only this connection.
+  const { page_count } = db.query<{ page_count: number }, []>('PRAGMA page_count').get()!;
+  db.exec(`PRAGMA max_page_count = ${page_count}`);
+  await expect(initSchema()).rejects.toMatchObject({ code: 'SQLITE_FULL' });
+  expect(db.inTransaction).toBe(false);
+  expect(indexes()).toEqual(['idx_reports_project']);
+  expect(db.query('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+  closeDatabase();
+
+  await initDatabase();
+  expect(indexes()).toEqual(['idx_reports_project']);
+  await initSchema();
+  await runMigrations();
+  expect(indexes()).toEqual(['idx_reports_project_priority_status']);
+  expect(await reportsRepo.getStats()).toEqual(before);
+  expect(getDb().query('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
 it('repairs a missing board-position index without reranking existing positions', async () => {
@@ -178,6 +259,27 @@ it('repairs missing portal indexes without rebuilding an already matching report
   } finally {
     statements.mockRestore();
   }
+});
+
+it('retains the named indexes required by the portal operator project lookup after upgrade', async () => {
+  await initDatabase();
+  const db = getDb();
+  db.exec(fixture);
+  await initSchema();
+  await runMigrations();
+  expect(
+    db
+      .query(
+        `SELECT name, partial FROM pragma_index_list('reports')
+         WHERE name IN ('idx_reports_claimable', 'idx_reports_project_status', 'idx_reports_reporter')
+         ORDER BY name`
+      )
+      .all()
+  ).toEqual([
+    { name: 'idx_reports_claimable', partial: 1 },
+    { name: 'idx_reports_project_status', partial: 0 },
+    { name: 'idx_reports_reporter', partial: 1 },
+  ]);
 });
 
 it('takes its snapshot before bootstrap writes and leaves existing rows and FTS results unchanged', async () => {

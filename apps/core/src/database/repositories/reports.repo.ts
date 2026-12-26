@@ -13,6 +13,7 @@ import type {
   ReportAssignee,
   ReportBoardScope,
   ReportFilter,
+  ReportViewCounts,
   ReportStatus,
   ReportPriority,
   ReportMetadata,
@@ -187,6 +188,9 @@ function decodeCursor(
 
 const NEW_REPORTER_ACTIVITY =
   'reports.last_reporter_activity_at IS NOT NULL AND (reports.reporter_activity_seen_at IS NULL OR julianday(reports.last_reporter_activity_at) > julianday(reports.reporter_activity_seen_at))';
+
+const UNSYNCED_REPORTS_BY_PROJECT =
+  'FROM actionable_reports WHERE project_id = ? AND github_sync_status IS NULL';
 
 type ReportConditionFilter = Pick<
   ReportFilter,
@@ -568,6 +572,18 @@ export const reportsRepo = {
     return getDb().query('SELECT 1 FROM actionable_reports WHERE id = ?').get(id) !== null;
   },
 
+  firstReportOutsideProject(ids: string[], projectId: string): { projectId: string | null } | null {
+    return getDb()
+      .query<{ projectId: string | null }, [string, string]>(
+        `SELECT r.project_id AS projectId
+         FROM json_each(?) AS requested
+         LEFT JOIN actionable_reports AS r ON r.id = requested.value
+         WHERE r.project_id IS NOT ?
+         ORDER BY requested.key LIMIT 1`
+      )
+      .get(JSON.stringify(ids), projectId);
+  },
+
   /** A submission ID is unique within its project, across all sources. */
   findIdBySubmission(
     projectId: string,
@@ -625,7 +641,12 @@ export const reportsRepo = {
       params.push(JSON.stringify(filter.projectIds));
     }
 
-    const countQuery = `SELECT COUNT(*) as count FROM actionable_reports reports ${join} ${whereClause(conditions)}`;
+    // Migration 027 guarantees that a non-null status implies an actionable report.
+    // Both status lists and workflow categories match only non-null statuses, so
+    // indexes can count them without checking intake_at. Feedback can have a priority.
+    const hasStatusFilter = Boolean(filter.status?.length || filter.statusCategory);
+    const countSource = hasStatusFilter ? 'reports' : 'actionable_reports reports';
+    const countQuery = `SELECT COUNT(*) as count FROM ${countSource} ${join} ${whereClause(conditions)}`;
     const countResult = db.query(countQuery).get(...params) as { count: number };
     const total = countResult.count;
 
@@ -650,27 +671,53 @@ export const reportsRepo = {
       .map((term, index) => `${term.expression} AS sort_key_${index}`)
       .join(', ');
 
-    // One extra row tells whether another page follows.
-    const dataQuery = `
-      SELECT reports.*,
-             projects.name as project_name,
-             users.id as assignee_id,
-             users.name as assignee_name,
-             users.email as assignee_email,
-             users.avatar_url as assignee_avatar_url,
-             ${sortKeyColumns}
-      FROM actionable_reports reports
-      LEFT JOIN projects ON reports.project_id = projects.id
-      LEFT JOIN users ON users.id = reports.assigned_to
-      ${join}
-      ${whereClause(pageConditions)}
-      ORDER BY ${orderByClause(terms)}
-      LIMIT ? OFFSET ?
-    `;
-    const rows = db.query(dataQuery).all(...pageParams, limit + 1, offset) as (ReportRow & {
+    const orderBy = orderByClause(terms);
+    type PageRow = ReportRow & {
       project_name: string;
       [sortKey: `sort_key_${number}`]: SortValue;
-    })[];
+    };
+    const readPage = (source = 'actionable_reports', sourceParams: SortValue[] = []) => {
+      const dataQuery = `
+        SELECT reports.*,
+               projects.name as project_name,
+               users.id as assignee_id,
+               users.name as assignee_name,
+               users.email as assignee_email,
+               users.avatar_url as assignee_avatar_url,
+               ${sortKeyColumns}
+        FROM ${source} reports
+        LEFT JOIN projects ON reports.project_id = projects.id
+        LEFT JOIN users ON users.id = reports.assigned_to
+        ${join}
+        ${whereClause(pageConditions)}
+        ORDER BY ${orderBy}
+        LIMIT ? OFFSET ?
+      `;
+      return db
+        .query<PageRow, SortValue[]>(dataQuery)
+        .all(...sourceParams, ...pageParams, limit + 1, offset);
+    };
+
+    // Try the first page in intake order when at least one in eight candidates
+    // might match. The same ID tie-breaker keeps this a prefix of the full order.
+    // If even the extra row needed for the cursor is missing, retry without the cap.
+    const candidateLimit = 8 * (limit + 1);
+    let rows: PageRow[] | undefined;
+    if (
+      hasStatusFilter &&
+      sortBy === 'createdAt' &&
+      !filter.after &&
+      offset === 0 &&
+      !join &&
+      total > candidateLimit
+    ) {
+      const project = filter.projectId ? 'WHERE reports.project_id = ?' : '';
+      rows = readPage(
+        `(SELECT * FROM actionable_reports reports ${project} ORDER BY ${orderBy} LIMIT ?)`,
+        filter.projectId ? [filter.projectId, candidateLimit] : [candidateLimit]
+      );
+    }
+    if (!rows || rows.length <= limit) rows = readPage();
 
     const pageRows = rows.slice(0, limit);
     const last = pageRows.at(-1);
@@ -959,6 +1006,25 @@ export const reportsRepo = {
     return count;
   },
 
+  getViewCounts(userId: string, workflows: WorkflowScope): ReportViewCounts {
+    const open = statusInCategories(workflows, 'status', 'project_id', ['open']);
+    // Only actionable reports have a status (migration 027). Match the open rows
+    // against rowids from the assignee index so both filters avoid reading report bodies.
+    return getDb()
+      .query<ReportViewCounts, string[]>(
+        `SELECT COUNT(*) FILTER (WHERE rowid IN (
+                  SELECT rowid FROM reports WHERE assigned_to = ?
+                )) AS assignedToMe,
+                COUNT(*) FILTER (WHERE rowid IN (
+                  SELECT rowid FROM reports WHERE assigned_to IS NULL
+                )) AS unassigned,
+                COUNT(*) AS open
+         FROM reports
+         WHERE ${open.sql}`
+      )
+      .get(userId, ...open.params)!;
+  },
+
   countReporterActivity(): number {
     return getDb()
       .query<{ count: number }, []>(
@@ -988,9 +1054,13 @@ export const reportsRepo = {
   },
 
   countByProjectAndStatus(): { projectId: string; status: ReportStatus; count: number }[] {
+    // Migration 027 requires status exactly when intake_at is set. Filtering on status
+    // lets SQLite answer this query entirely from idx_reports_project_status.
     return getDb()
       .query(
-        'SELECT project_id AS projectId, status, COUNT(*) AS count FROM actionable_reports GROUP BY project_id, status'
+        `SELECT project_id AS projectId, status, COUNT(*) AS count
+         FROM reports WHERE status IS NOT NULL
+         GROUP BY project_id, status`
       )
       .all() as { projectId: string; status: ReportStatus; count: number }[];
   },
@@ -1012,56 +1082,45 @@ export const reportsRepo = {
     byStatus: Record<ReportStatus, number>;
     byPriority: Record<ReportPriority, number>;
   }> {
-    const db = getDb();
-    const whereClause = projectId ? 'WHERE project_id = ?' : '';
+    // Migration 027 enforces that only actionable reports have a non-null status.
+    // Group by project even for global stats to follow the covering index order.
     const params = projectId ? [projectId] : [];
-
-    const total = (
-      db
-        .query(`SELECT COUNT(*) as count FROM actionable_reports ${whereClause}`)
-        .get(...params) as {
-        count: number;
-      }
-    ).count;
-
-    const statusRows = db
-      .query(
-        `
-      SELECT status, COUNT(*) as count FROM actionable_reports ${whereClause} GROUP BY status
-    `
+    const rows = getDb()
+      .query<{ status: ReportStatus; priority: ReportPriority; count: number }, string[]>(
+        `SELECT status, priority, COUNT(*) AS count
+         FROM reports
+         WHERE status IS NOT NULL ${projectId ? 'AND project_id = ?' : ''}
+         GROUP BY project_id, priority, status`
       )
-      .all(...params) as { status: ReportStatus; count: number }[];
+      .iterate(...params);
 
-    const priorityRows = db
-      .query(
-        `
-      SELECT priority, COUNT(*) as count FROM actionable_reports ${whereClause} GROUP BY priority
-    `
-      )
-      .all(...params) as { priority: ReportPriority; count: number }[];
-
-    const byStatus: Record<ReportStatus, number> = {
-      open: 0,
-      in_progress: 0,
-      resolved: 0,
-      closed: 0,
-    };
-    for (const row of statusRows) {
-      byStatus[row.status] = row.count;
+    let total = 0;
+    const statuses = new Map<ReportStatus, number>();
+    const priorities = new Map<ReportPriority, number>();
+    for (const { status, priority, count } of rows) {
+      total += count;
+      statuses.set(status, (statuses.get(status) ?? 0) + count);
+      priorities.set(priority, (priorities.get(priority) ?? 0) + count);
     }
 
-    const byPriority: Record<ReportPriority, number> = {
-      lowest: 0,
-      low: 0,
-      medium: 0,
-      high: 0,
-      highest: 0,
+    return {
+      total,
+      byStatus: {
+        open: 0,
+        in_progress: 0,
+        resolved: 0,
+        closed: 0,
+        ...Object.fromEntries(statuses),
+      },
+      byPriority: {
+        lowest: 0,
+        low: 0,
+        medium: 0,
+        high: 0,
+        highest: 0,
+        ...Object.fromEntries(priorities),
+      },
     };
-    for (const row of priorityRows) {
-      byPriority[row.priority] = row.count;
-    }
-
-    return { total, byStatus, byPriority };
   },
 
   /**
@@ -1078,22 +1137,28 @@ export const reportsRepo = {
     projectId?: string;
     excludeProjectIds?: readonly string[];
   }): WorkflowUsageCounts {
-    const db = getDb();
-    const conditions: string[] = [];
-    const params: string[] = [];
-    if (scope?.projectId) {
-      conditions.push('project_id = ?');
-      params.push(scope.projectId);
-    } else if (scope?.excludeProjectIds && scope.excludeProjectIds.length > 0) {
-      const placeholders = scope.excludeProjectIds.map(() => '?').join(', ');
-      conditions.push(`project_id NOT IN (${placeholders})`);
-      params.push(...scope.excludeProjectIds);
+    // Migration 027 makes a non-null status equivalent to actionable_reports membership.
+    // Filtering on status lets SQLite count from the indexes without computing intake_at.
+    let sql: string;
+    let params: readonly string[];
+    if (!scope?.projectId && scope?.excludeProjectIds?.length) {
+      // Check exclusions once per project/status pair, keeping the scan on (project_id, status).
+      params = scope.excludeProjectIds;
+      sql = `WITH counts AS MATERIALIZED (
+               SELECT project_id, status, COUNT(*) AS total FROM reports
+               WHERE status IS NOT NULL GROUP BY project_id, status
+             )
+             SELECT status AS id, SUM(total) AS count FROM counts
+             WHERE project_id NOT IN (${params.map(() => '?').join(', ')})
+             GROUP BY status`;
+    } else {
+      params = scope?.projectId ? [scope.projectId] : [];
+      sql = `SELECT status AS id, COUNT(*) AS count FROM reports
+             WHERE status IS NOT NULL ${scope?.projectId ? 'AND project_id = ?' : ''}
+             GROUP BY status`;
     }
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const statusRows = db
-      .query(
-        `SELECT status AS id, COUNT(*) AS count FROM actionable_reports ${where} GROUP BY status`
-      )
+    const statusRows = getDb()
+      .query(sql)
       .all(...params) as { id: string; count: number }[];
     const statuses: Record<string, number> = {};
     for (const row of statusRows) statuses[row.id] = row.count;
@@ -1236,17 +1301,18 @@ export const reportsRepo = {
     return rows.map(mapRowToReport);
   },
 
-  /**
-   * Find reports that need GitHub sync (no sync status yet)
-   */
-  async findUnsyncedByProject(projectId: string): Promise<Report[]> {
-    const db = getDb();
+  async countUnsyncedByProject(projectId: string): Promise<number> {
+    return getDb()
+      .query<{ count: number }, [string]>(`SELECT COUNT(*) AS count ${UNSYNCED_REPORTS_BY_PROJECT}`)
+      .get(projectId)!.count;
+  },
 
-    const rows = db
-      .query('SELECT * FROM actionable_reports WHERE project_id = ? AND github_sync_status IS NULL')
-      .all(projectId) as ReportRow[];
+  async findUnsyncedIdsByProject(projectId: string): Promise<string[]> {
+    const rows = getDb()
+      .query<{ id: string }, [string]>(`SELECT id ${UNSYNCED_REPORTS_BY_PROJECT}`)
+      .all(projectId);
 
-    return rows.map(mapRowToReport);
+    return rows.map((row) => row.id);
   },
 
   /**

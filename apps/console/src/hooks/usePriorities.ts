@@ -71,18 +71,19 @@ export function usePrioritiesBundle(): {
 export function usePriorities(projectId?: string | null): UsePrioritiesResult {
   const { bundle, isLoading } = usePrioritiesBundle();
 
-  const merged = useMemo(
-    () => mergePriorities(bundle.priorities, Object.values(bundle.projectPriorities)),
-    [bundle]
-  );
-
   const prioritiesForProject = useCallback(
     (id: string | null | undefined) =>
       (id ? bundle.projectPriorities[id] : undefined) ?? bundle.priorities,
     [bundle]
   );
 
-  const priorities = projectId ? prioritiesForProject(projectId) : merged;
+  const priorities = useMemo(
+    () =>
+      projectId
+        ? prioritiesForProject(projectId)
+        : mergePriorities(bundle.priorities, Object.values(bundle.projectPriorities)),
+    [bundle, projectId, prioritiesForProject]
+  );
 
   return useMemo(() => {
     const priorityById = new Map(priorities.priorities.map((p) => [p.id, p]));

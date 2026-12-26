@@ -46,16 +46,16 @@ export function categoryOptions(
   }
 
   // Inherited IDs may be renamed locally. Distinct IDs can also share the same label.
-  const options = Array.from(grouped, ([id, group]) => ({
-    id,
-    label: [...group.labels].join(' / '),
-    projects: [...group.projects].join(', '),
-  }));
+  const labelCounts = new Map<string, number>();
+  const options = Array.from(grouped, ([id, group]) => {
+    const label = [...group.labels].join(' / ');
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+    return { id, label, projects: group.projects };
+  });
   return options.map(({ id, label, projects }) => ({
     id,
-    label: options.some((other) => other.id !== id && other.label === label)
-      ? `${label} (${projects || id})`
-      : label,
+    label:
+      (labelCounts.get(label) ?? 0) > 1 ? `${label} (${[...projects].join(', ') || id})` : label,
   }));
 }
 

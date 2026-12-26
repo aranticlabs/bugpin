@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { toSvg } from 'html-to-image';
 import { installDom } from '../helpers/dom';
 import { withCaptureClone } from '../../src/capture/capture-clone';
@@ -125,6 +125,21 @@ describe('recordScrollPositions', () => {
 
     const clone = cloneLikeHtmlToImage(document.documentElement);
     recorder.match(clone)();
+    expect(markerOf(byId(clone, 'box'))).toBeNull();
+  });
+
+  it('skips matching unscrolled boxes and still applies the viewport scroll', () => {
+    document.body.innerHTML = `<div id="box" style="${BOX}"></div>`;
+    const recorder = recordScrollPositions(document.documentElement, WINDOW);
+    recorder.observe(() => true)(byId(document, 'box'));
+    const clone = cloneLikeHtmlToImage(document.documentElement);
+    const scan = spyOn(clone, 'querySelectorAll');
+
+    const scroll = recorder.match(clone);
+
+    expect(scan).not.toHaveBeenCalled();
+    scroll();
+    expect(markerOf(clone)?.[1]).toBe('167px');
     expect(markerOf(byId(clone, 'box'))).toBeNull();
   });
 
@@ -319,6 +334,16 @@ describe('recordScrollPositions', () => {
     recorder.match(clone)();
 
     expect(byId(clone, 'box').style.zIndex).toBe(expected);
+  });
+
+  it('matches a scrolled box inside an unscrolled container', () => {
+    document.body.innerHTML = `<div id="outer" style="${BOX}"><div id="inner" style="${BOX}"></div></div>`;
+    setScroll(byId(document, 'inner'), 0, 20);
+
+    const clone = applyTo(null);
+
+    expect(markerOf(byId(clone, 'outer'))).toBeNull();
+    expect(markerOf(byId(clone, 'inner'))?.[1]).toBe('20px');
   });
 
   it('keeps the markers of nested scrolled boxes', () => {
