@@ -3,7 +3,6 @@ import { Navigate, Link, useLocation, useParams, useSearchParams } from 'react-r
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, Pin } from 'lucide-react';
-import { ProjectWidgetTab } from '../widget/profiles/ProjectWidgetTab';
 import { legacyProfileTab } from '../../lib/legacyRoutes';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
@@ -18,16 +17,30 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '../../components/ui/tooltip';
-import { ProjectIntegrations } from '../../components/project/ProjectIntegrations';
-import { ProjectPrioritiesChannels } from '../../components/project/ProjectPrioritiesChannels';
-import { ProjectWorkflow } from '../../components/project/ProjectWorkflow';
 import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
 } from '../../components/project/ProjectSettingsPanel';
+import { deferredProjectTab } from './deferredProjectTab';
 import { Reports } from './Reports';
-import { Webhooks } from '../settings/Webhooks';
 import type { PinnedProject, ProjectSummary } from '@shared/types';
+
+const ProjectWidgetTab = deferredProjectTab(
+  'ProjectWidgetTab',
+  () => import('../widget/profiles/ProjectWidgetTab')
+);
+const ProjectIntegrationsTab = deferredProjectTab(
+  'ProjectIntegrationsTab',
+  () => import('./ProjectIntegrationsTab')
+);
+const ProjectWorkflow = deferredProjectTab(
+  'ProjectWorkflow',
+  () => import('../../components/project/ProjectWorkflow')
+);
+const ProjectPrioritiesChannels = deferredProjectTab(
+  'ProjectPrioritiesChannels',
+  () => import('../../components/project/ProjectPrioritiesChannels')
+);
 
 type ApiError = Error & { response?: { data?: { message?: string } } };
 
@@ -213,8 +226,7 @@ export function ProjectDetail() {
           <ProjectWidgetTab key={project.id} projectId={project.id} />
         </TabsContent>
         <TabsContent value="integrations" className="mt-6 max-w-4xl space-y-6">
-          <ProjectIntegrations projectId={project.id} />
-          <Webhooks projectId={project.id} />
+          <ProjectIntegrationsTab projectId={project.id} />
         </TabsContent>
       </Tabs>
       {workflowMounted && (
