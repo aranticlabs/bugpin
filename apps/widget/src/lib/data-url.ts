@@ -1,3 +1,20 @@
+function decodeBase64(payload: string): Uint8Array<ArrayBuffer> {
+  if (typeof Uint8Array.fromBase64 === 'function') {
+    try {
+      return Uint8Array.fromBase64(payload);
+    } catch {
+      // Let atob handle noncanonical input and preserve its errors for malformed data.
+    }
+  }
+
+  const binaryString = atob(payload);
+  const bytes = new Uint8Array(binaryString.length);
+  for (let i = 0; i < binaryString.length; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return bytes;
+}
+
 /**
  * Decodes a base64 data URL to a Blob, preserving matched MIME types, including
  * an empty type. PNG is used only when the header has no MIME match.
@@ -6,12 +23,7 @@ export function dataUrlToBlob(dataUrl: string): Blob {
   const parts = dataUrl.split(',');
   const mimeMatch = parts[0].match(/:(.*?);/);
   const mime = mimeMatch ? mimeMatch[1] : 'image/png';
-  const binaryString = atob(parts[1]);
-  const bytes = new Uint8Array(binaryString.length);
-
-  for (let i = 0; i < binaryString.length; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
+  const bytes = decodeBase64(parts[1]);
 
   return new Blob([bytes], { type: mime });
 }
