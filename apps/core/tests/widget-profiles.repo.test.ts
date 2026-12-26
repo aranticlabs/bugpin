@@ -60,6 +60,33 @@ it('distinguishes explicit pins to the default from inheritors, including on def
   expect(() => profiles.assign(a.id, 'missing')).toThrow();
 });
 
+it('keeps project order across inherited and pinned usage and lists only explicit deleted pins', () => {
+  const [current, other] = profiles.findAll();
+  const insert = getDb().query(
+    `INSERT INTO projects (id, name, api_key_hash, api_key_prefix, position, widget_profile_id, deleted_at)
+     VALUES (?1, ?2, ?1, ?1, ?3, ?4, ?5)`
+  );
+  insert.run('c', 'Alpha', 1, null, null);
+  insert.run('b', 'Same', 0, current.id, null);
+  insert.run('a', 'Same', 0, null, null);
+  insert.run('d', 'Second', 0, current.id, '2025-01-01');
+  insert.run('e', 'First', 0, current.id, '2025-01-01');
+  insert.run('f', 'Inherited', 0, null, '2025-01-01');
+  insert.run('g', 'Other', 0, other.id, '2025-01-01');
+
+  const summaries = profiles.summaries();
+  expect(summaries[0].usage).toEqual([
+    { projectId: 'a', projectName: 'Same', assignment: 'inherited' },
+    { projectId: 'b', projectName: 'Same', assignment: 'pinned' },
+    { projectId: 'c', projectName: 'Alpha', assignment: 'inherited' },
+  ]);
+  expect(summaries.map((profile) => profile.deletedPinNames)).toEqual([
+    ['First', 'Second'],
+    ['Other'],
+    [],
+  ]);
+});
+
 it('rolls back a failed default switch and enforces a single case-insensitive name and default', () => {
   const before = profiles.findDefault();
   expect(() => profiles.create({ name: 'bUg RePoRt', config: before.config })).toThrow();
