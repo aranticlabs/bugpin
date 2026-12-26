@@ -2,7 +2,8 @@ import { defaultCategorySettings } from '@shared/categories';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { Suspense, use } from 'react';
+import { Link, MemoryRouter, useNavigate, useSearchParams } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type {
@@ -120,7 +121,7 @@ function unreadResponse(unreadCount: number) {
   });
 }
 
-function mount(path = '/reports') {
+function mount(path = '/reports', content = <App />) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <ThemeProvider storageKey="bugpin-portal-theme">
@@ -128,9 +129,7 @@ function mount(path = '/reports') {
         <AuthProvider>
           <I18nProvider>
             <BrandingProvider>
-              <MemoryRouter initialEntries={[path]}>
-                <App />
-              </MemoryRouter>
+              <MemoryRouter initialEntries={[path]}>{content}</MemoryRouter>
             </BrandingProvider>
           </I18nProvider>
         </AuthProvider>
@@ -270,6 +269,12 @@ it('keeps the status, search, and sort in the URL and the list request', async (
   await waitFor(() => expect(last()?.has('status')).toBe(false));
 });
 
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
 it('keeps drafts local and commits trimmed searches and clears after 300 ms', async () => {
   const readTitle = vi.fn(() => summary.title);
   const list = vi.spyOn(portalApi, 'list').mockResolvedValue({
@@ -295,11 +300,6 @@ it('keeps drafts local and commits trimmed searches and clears after 300 ms', as
   readTitle.mockClear();
   list.mockClear();
   vi.useFakeTimers();
-  const advance = async (ms: number) => {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(ms);
-    });
-  };
   try {
     fireEvent.change(input, { target: { value: '  che' } });
     expect(readTitle).not.toHaveBeenCalled();
@@ -324,6 +324,71 @@ it('keeps drafts local and commits trimmed searches and clears after 300 ms', as
       expect.objectContaining({ q: undefined, status: 'resolved' }),
       expect.any(AbortSignal)
     );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ['', 'log', 'login'],
+  ['', 'log', ''],
+  ['initial', '', 'login'],
+])('keeps newer input when a slow search lands (%j → %j → %j)', async (initial, slow, newer) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const rendering = vi.fn();
+  function SearchRoute() {
+    const [params] = useSearchParams();
+    const navigate = useNavigate();
+    const q = params.get('q') ?? '';
+    if (q === slow) {
+      rendering();
+      use(pending);
+    }
+    return (
+      <>
+        <output data-testid="query">{q}</output>
+        <Link to="/reports?q=other">Other search</Link>
+        <button onClick={() => navigate(-1)}>Go back</button>
+      </>
+    );
+  }
+  mount(
+    '/reports?q=' + initial,
+    <Suspense>
+      <SearchRoute />
+      <App />
+    </Suspense>
+  );
+  const input = await screen.findByRole('searchbox');
+  const query = screen.getByTestId('query');
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(input, { target: { value: slow } });
+    await advance(300);
+    expect(rendering).toHaveBeenCalled();
+    expect(query.textContent).toBe(initial);
+    await act(async () => {
+      fireEvent.change(input, { target: { value: newer } });
+    });
+    await advance(200);
+    await act(async () => release());
+    expect(query.textContent).toBe(slow);
+    expect(input).toHaveValue(newer);
+    await advance(99);
+    expect(query.textContent).toBe(slow);
+    await advance(1);
+    expect(query.textContent).toBe(newer);
+
+    fireEvent.click(screen.getByText('Other search'));
+    expect(input).toHaveValue('other');
+    fireEvent.change(input, { target: { value: 'discard' } });
+    fireEvent.click(screen.getByText('Go back'));
+    expect(input).toHaveValue(newer);
+    await advance(300);
+    expect(query.textContent).toBe(newer);
   } finally {
     vi.useRealTimers();
   }

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpDown, Inbox, MessageSquare, Paperclip, Search } from 'lucide-react';
@@ -379,24 +387,39 @@ function ReportsBoard({
 
 // Keep keystrokes local so the list and board only see the committed search.
 function ReportSearch({
-  q,
+  q = '',
+  otherFilters,
   filter,
 }: {
   q?: string;
+  otherFilters: string;
   filter: (key: string, value: string | undefined, replace: boolean) => void;
 }) {
   const { t } = useI18n();
-  const [term, setTerm] = useState(q ?? '');
+  const [term, setTerm] = useState(q);
+  const submitted = useRef(q);
 
   useEffect(() => {
-    setTerm((current) => (current.trim() === (q ?? '') ? current : (q ?? '')));
+    // A slow router transition can finish after the next edit. Only sync external searches.
+    if (q === submitted.current) return;
+    setTerm((current) => (current.trim() === q ? current : q));
   }, [q]);
   useEffect(() => {
+    // A different filter can supersede an in-flight search without changing q.
+    submitted.current = q;
+  }, [q, otherFilters]);
+
+  const submit = useEffectEvent((next: string) => {
+    if (next === submitted.current) return;
+    submitted.current = next;
+    filter('q', next || undefined, true);
+  });
+  useEffect(() => {
     const next = term.trim();
-    if (next === (q ?? '')) return;
-    const timer = setTimeout(() => filter('q', next || undefined, true), 300);
+    if (next === submitted.current) return;
+    const timer = setTimeout(() => submit(next), 300);
     return () => clearTimeout(timer);
-  }, [term, q, filter]);
+  }, [term, otherFilters]);
 
   return (
     <div className="relative w-full sm:w-72">
@@ -432,6 +455,9 @@ export function MyReports() {
   const rawStatus = search.get('status') || undefined;
   const sort = PORTAL_REPORT_SORTS.find((value) => value === search.get('sort')) ?? 'updated';
   const q = search.get('q')?.trim() || undefined;
+  // Restart the debounce for other filter changes, but not when our own search lands.
+  const otherFilters = new URLSearchParams(search);
+  otherFilters.delete('q');
   const overviewQuery = useStatusOverview({ projectId, q });
   const overview = overviewQuery.data;
   // Without a status to show as a column, the list is the only view that can show the reports.
@@ -502,7 +528,7 @@ export function MyReports() {
         </div>
       </Tabs>
       <div className="flex flex-wrap items-center gap-3">
-        <ReportSearch q={q} filter={filter} />
+        <ReportSearch q={q} otherFilters={otherFilters.toString()} filter={filter} />
         {projects.data && projects.data.length > 1 && (
           <Select
             value={projectId ?? 'all'}
