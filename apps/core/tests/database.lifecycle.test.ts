@@ -106,6 +106,45 @@ describe('database lifecycle', () => {
     expect(columns()).toEqual(order);
   });
 
+  it('surfaces a full disk and retries the reporter index on the next startup', async () => {
+    const originalPath = config.dbPath;
+    Object.assign(config, { dbPath: path.join(tempDir, 'reporter-upgrade.db') });
+    try {
+      await initDatabase();
+      await initSchema();
+      await runMigrations();
+      const db = getDb();
+      db.exec(`
+        DROP INDEX idx_reporters_created_id;
+        INSERT INTO reporters (id, email, display_name) VALUES ('a', 'a@example.com', 'A');
+        VACUUM;
+      `);
+      const migrations = db.query('SELECT * FROM migrations ORDER BY id').all();
+      const index = () =>
+        getDb()
+          .query("SELECT name FROM sqlite_schema WHERE name = 'idx_reporters_created_id'")
+          .get();
+
+      // With no free pages after VACUUM, the index needs to grow the database.
+      const { page_count } = db.query<{ page_count: number }, []>('PRAGMA page_count').get()!;
+      db.exec(`PRAGMA max_page_count = ${page_count}`);
+      await expect(initSchema()).rejects.toMatchObject({ code: 'SQLITE_FULL' });
+      expect(index()).toBeNull();
+
+      // Reopening removes the connection-local page limit.
+      closeDatabase();
+      await initDatabase();
+      await initSchema();
+      await runMigrations();
+      expect(index()).not.toBeNull();
+      expect(getDb().query('SELECT id FROM reporters').all()).toEqual([{ id: 'a' }]);
+      expect(getDb().query('SELECT * FROM migrations ORDER BY id').all()).toEqual(migrations);
+    } finally {
+      closeDatabase();
+      Object.assign(config, { dbPath: originalPath });
+    }
+  });
+
   it('adds missing report source column before creating source indexes', async () => {
     const snapshot = { ...config };
     const baseDir = fs.mkdtempSync(path.join(tmpdir(), 'bugpin-db-legacy-reports-'));
