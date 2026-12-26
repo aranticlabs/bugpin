@@ -180,6 +180,27 @@ it('repairs missing portal indexes without rebuilding an already matching report
   }
 });
 
+it('retains the named indexes required by the portal operator project lookup after upgrade', async () => {
+  await initDatabase();
+  const db = getDb();
+  db.exec(fixture);
+  await initSchema();
+  await runMigrations();
+  expect(
+    db
+      .query(
+        `SELECT name, partial FROM pragma_index_list('reports')
+         WHERE name IN ('idx_reports_claimable', 'idx_reports_project_status', 'idx_reports_reporter')
+         ORDER BY name`
+      )
+      .all()
+  ).toEqual([
+    { name: 'idx_reports_claimable', partial: 1 },
+    { name: 'idx_reports_project_status', partial: 0 },
+    { name: 'idx_reports_reporter', partial: 1 },
+  ]);
+});
+
 it('takes its snapshot before bootstrap writes and leaves existing rows and FTS results unchanged', async () => {
   await initDatabase();
   const db = getDb();

@@ -147,6 +147,74 @@ it('limits counts to accessible projects and validates the whole batch before re
   ]);
 });
 
+async function operatorProjectIds() {
+  const projects = Result.unwrap(await portalReportsService.projects({ kind: 'operator' }));
+  return projects.map((project) => project.id);
+}
+
+it('lists projects once for owned feedback and includes claimable-only projects for operators', async () => {
+  getDb().exec(`
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings) VALUES
+      ('claimable','Project','hash3','key3','{"reporterPortal":{"enabled":true}}'),
+      ('anonymous','Anonymous','hash4','key4','{"reporterPortal":{"enabled":true}}');
+    UPDATE reports SET project_id = 'anonymous' WHERE id = 'anonymous';
+    UPDATE reports SET project_id = 'claimable', reporter_id = NULL, claimable_email = 'owner@example.com'
+      WHERE id = 'regular';
+  `);
+
+  const owned = Result.unwrap(await portalReportsService.projects(owner));
+  expect(owned.map((project) => project.id)).toEqual(['project']);
+  expect(await operatorProjectIds()).toEqual(['other', 'claimable', 'project']);
+  getDb().run('UPDATE reports SET reporter_id = NULL');
+  expect(await operatorProjectIds()).toEqual(['claimable']);
+  getDb().run('UPDATE reports SET claimable_email = NULL');
+  expect(await operatorProjectIds()).toEqual([]);
+});
+
+it('keeps owned and claimable projects on both sides of the claimable probe limit', async () => {
+  const db = getDb();
+  db.exec(`
+    UPDATE reports SET reporter_id = NULL WHERE id = 'private';
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 1024)
+    INSERT INTO reports (id, project_id, title, metadata, claimable_email)
+      SELECT 'claim-' || i, 'project', 'Pending', '{}', 'pending@example.com' FROM n;
+  `);
+  const query = spyOn(db, 'query');
+  const usesProjectIndex = () =>
+    query.mock.calls.some(([sql]) => sql.includes('INDEXED BY idx_reports_project_status'));
+  expect(await operatorProjectIds()).toEqual(['project']);
+  expect(usesProjectIndex()).toBe(false);
+  db.run("UPDATE reports SET claimable_email = 'other@example.com' WHERE id = 'private'");
+  expect(await operatorProjectIds()).toEqual(['other', 'project']);
+  expect(usesProjectIndex()).toBe(true);
+  db.run("UPDATE projects SET is_active = 0 WHERE id = 'project'");
+  expect(await operatorProjectIds()).toEqual(['other']);
+});
+
+it('finds later claims and owned reports without the standalone project index', async () => {
+  const db = getDb();
+  db.exec(`
+    DROP INDEX IF EXISTS idx_reports_project;
+    UPDATE reports SET reporter_id = NULL;
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings) VALUES
+      ('empty','Empty','hash3','key3','{"reporterPortal":{"enabled":true}}');
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 256)
+    INSERT INTO reports (id, project_id, title, metadata, original_destination, status)
+      SELECT p.id || i, p.id, 'Anonymous', '{}', 'feedback', NULL
+      FROM projects p CROSS JOIN n WHERE p.id IN ('project', 'other');
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 1025)
+    INSERT INTO reports (id, project_id, title, metadata, claimable_email, original_destination, status)
+      SELECT 'claim-' || i, 'project', 'Pending', '{}', 'pending@example.com', 'feedback', NULL FROM n;
+    INSERT INTO reports (id, project_id, title, metadata, reporter_id)
+      VALUES ('owned', 'other', 'Owned', '{}', 'owner');
+  `);
+  expect(await operatorProjectIds()).toEqual(['other', 'project']);
+  db.run("UPDATE reports SET reporter_id = NULL WHERE id = 'owned'");
+  expect(await operatorProjectIds()).toEqual(['project']);
+  db.run("UPDATE projects SET is_active = 0 WHERE id = 'project'");
+  expect(await operatorProjectIds()).toEqual([]);
+});
+
 it('allows ownership-scoped feedback and conversations without exposing review decisions', async () => {
   const page = Result.unwrap(portalReportsService.feedback('owner', { limit: 1 }));
   expect(page.nextCursor).toBeTruthy();

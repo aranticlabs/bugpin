@@ -23,13 +23,54 @@ const unread = `EXISTS (SELECT 1 FROM report_messages m WHERE m.report_id = r.id
 /** Whose reports a portal request may read: one reporter's own, or every reporter-facing report for the read-only team view */
 export type PortalScope = { kind: 'reporter'; reporterId: string } | { kind: 'operator' };
 
+const operatorReport = '(r.reporter_id IS NOT NULL OR r.claimable_email IS NOT NULL)';
+
 function scoped(scope: PortalScope): { where: string; params: string[] } {
   return scope.kind === 'reporter'
     ? { where: visibleReport, params: [scope.reporterId] }
-    : {
-        where: `(r.reporter_id IS NOT NULL OR r.claimable_email IS NOT NULL) AND ${enabledProject}`,
-        params: [],
-      };
+    : { where: `${operatorReport} AND ${enabledProject}`, params: [] };
+}
+
+function projectSource(scope: PortalScope) {
+  if (scope.kind === 'reporter') {
+    // CROSS JOIN keeps SQLite on the reporter's IDs first, even with many unrelated projects.
+    return {
+      from: `(SELECT DISTINCT project_id FROM reports WHERE reporter_id = ?) owned
+        CROSS JOIN projects p ON p.id = owned.project_id`,
+      where: enabledProject,
+      params: [scope.reporterId],
+    };
+  }
+
+  // INDEXED BY requires these names in portal-schema.ts and database.ts. Keep the
+  // upgrade parity test in sync if the operator lookup or those indexes change.
+  // The claimable index lacks project_id. A modest queue is cheaper to fetch directly
+  // than to probe hundreds of projects when all claims belong to just one of them.
+  const directClaimLimit = 1024;
+  const probeLimit = 256;
+  const claimable = `FROM reports INDEXED BY idx_reports_claimable
+    WHERE reporter_id IS NULL AND claimable_email IS NOT NULL`;
+  const manyClaims = getDb()
+    .query(`SELECT 1 ${claimable} LIMIT 1 OFFSET ${directClaimLimit}`)
+    .get();
+  const claimableProjects = manyClaims
+    ? `SELECT DISTINCT project_id FROM reports INDEXED BY idx_reports_project_status
+        WHERE rowid IN (SELECT rowid ${claimable})`
+    : `SELECT project_id ${claimable}`;
+  const membership = `p.id IN (
+    SELECT project_id FROM reports INDEXED BY idx_reports_reporter WHERE reporter_id IS NOT NULL
+    UNION ALL
+    ${claimableProjects}
+  )`;
+  // A match proves visibility, and a complete scan of a small project can rule it out.
+  // Only an inconclusive sample needs the full membership set, built once by SQLite.
+  const visible = manyClaims
+    ? `COALESCE((
+        SELECT CASE WHEN MAX(${operatorReport}) THEN 1 WHEN COUNT(*) < ${probeLimit} THEN 0 END
+        FROM (SELECT reporter_id, claimable_email FROM reports WHERE project_id = p.id LIMIT ${probeLimit}) r
+      ), ${membership})`
+    : membership;
+  return { from: 'projects p', where: `${enabledProject} AND ${visible}`, params: [] };
 }
 
 // The team view has no reader of its own, so it never reports or clears unread state.
@@ -206,16 +247,16 @@ export const portalReportsRepo = {
   },
 
   projects(scope: PortalScope): ProjectRow[] {
-    const { where, params } = scoped(scope);
+    const { from, where, params } = projectSource(scope);
     return getDb()
       .query<StoredCatalog<ProjectRow>, string[]>(
-        `SELECT DISTINCT p.id, p.name,
+        `SELECT p.id, p.name,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
       json_extract(p.settings, '$.categories') AS categories,
       json_extract(p.settings, '$.priorities') AS priorities,
       json_extract(p.settings, '$.uploadLimits.maxImageUploadSizeMb') AS maxImageMb,
       json_extract(p.settings, '$.uploadLimits.maxVideoUploadSizeMb') AS maxVideoMb
-      FROM ${reportTables} WHERE ${where} ORDER BY p.name, p.id`
+      FROM ${from} WHERE ${where} ORDER BY p.name, p.id`
       )
       .all(...params)
       .map((row) => ({ ...row, categories: portalCatalog(row.categories) }));
