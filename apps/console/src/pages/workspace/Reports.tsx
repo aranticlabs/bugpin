@@ -52,7 +52,7 @@ import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import { RefreshCw } from 'lucide-react';
 import { Spinner } from '../../components/ui/spinner';
-import { downloadReportsShare, type ReportShareFormat } from '../../lib/reportsShareExport';
+import type { ReportShareHandler } from '../../lib/reportsShareExport';
 import {
   REPORT_SORT_KEYS,
   REPORT_VIEWS,
@@ -611,7 +611,7 @@ export function Reports({
     bulkDeleteMutation.mutate(Array.from(selectedIds));
   };
 
-  const handleBulkShare = (format: ReportShareFormat) => {
+  const handleBulkShare: ReportShareHandler = (label, download) => {
     const selectedReports = shownReports.filter((report) => selectedIds.has(report.id));
 
     if (selectedReports.length === 0) {
@@ -620,11 +620,7 @@ export function Reports({
     }
 
     try {
-      downloadReportsShare(
-        selectedReports.map((report) => withCategoryLabel(categoryBundle, report)),
-        format
-      );
-      const label = format === 'excel' ? 'Excel' : 'CSV';
+      download(selectedReports.map((report) => withCategoryLabel(categoryBundle, report)));
       toast.success(`Shared ${selectedReports.length} reports as ${label}`);
     } catch {
       toast.error('Failed to share reports');

@@ -3,10 +3,10 @@ import type { Report } from '@shared/types';
 import {
   buildReportShareRows,
   buildReportsCsv,
-  downloadReportsAsExcel,
-  downloadReportsShare,
+  downloadReportsAsCsv,
   reportsShareFilename,
 } from '../../src/lib/reportsShareExport';
+import { downloadReportsAsExcel } from '../../src/lib/reportsExcelExport';
 import { downloadBlob, downloadTextFile } from '../../src/lib/reportDownload';
 
 const jsonToSheet = vi.fn<(rows: unknown) => object>(() => ({}));
@@ -127,7 +127,7 @@ describe('reportsShareFilename', () => {
   });
 });
 
-describe('downloadReportsShare', () => {
+describe('report downloads', () => {
   beforeEach(() => {
     jsonToSheet.mockClear();
     write.mockClear();
@@ -159,7 +159,7 @@ describe('downloadReportsShare', () => {
   it('exports csv via text download', () => {
     const dom = stubDownloadDom();
 
-    downloadReportsShare([makeReport()], 'csv');
+    downloadReportsAsCsv([makeReport()]);
 
     expect(dom.createObjectURL).toHaveBeenCalled();
     expect(dom.click).toHaveBeenCalled();

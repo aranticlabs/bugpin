@@ -2,7 +2,8 @@ import { ChevronDown, Share2, Trash2, X } from 'lucide-react';
 import type { Report, User } from '@shared/types';
 import { canTransitionStatus, getVisibleStatuses, type WorkflowStatus } from '@shared/workflow';
 import { getVisiblePriorities, type PriorityItem } from '@shared/priorities';
-import type { ReportShareFormat } from '../../lib/reportsShareExport';
+import { useQuery } from '@tanstack/react-query';
+import { downloadReportsAsCsv, type ReportShareHandler } from '../../lib/reportsShareExport';
 import { Button } from '../ui/button';
 import { FloatingBar } from '../FloatingBar';
 import {
@@ -30,8 +31,35 @@ interface ReportsBulkActionBarProps {
   onStatusChange: (status: string) => void;
   onPriorityChange: (priority: string) => void;
   onAssigneeChange: (assigneeId: string | null) => void;
-  onShare: (format: ReportShareFormat) => void;
+  onShare: ReportShareHandler;
   onDelete: () => void;
+}
+
+// Mount only inside the open menu. Keep the download synchronous with the user's
+// click even if fetching the Excel writer takes longer than browser activation lasts.
+function ExcelMenuItem({ onShare }: Pick<ReportsBulkActionBarProps, 'onShare'>) {
+  const { data, isError } = useQuery({
+    queryKey: ['reportsExcelExport'],
+    queryFn: () => import('../../lib/reportsExcelExport'),
+    staleTime: Infinity,
+    retry: false,
+    networkMode: 'always',
+  });
+
+  if (isError) {
+    return (
+      <DropdownMenuItem disabled>Excel unavailable. Reload the page to retry.</DropdownMenuItem>
+    );
+  }
+
+  return (
+    <DropdownMenuItem
+      disabled={!data}
+      onSelect={() => data && onShare('Excel', data.downloadReportsAsExcel)}
+    >
+      {data ? 'Download Excel (.xlsx)' : 'Loading Excel…'}
+    </DropdownMenuItem>
+  );
 }
 
 type WorkflowLookup = ReturnType<typeof useWorkflow>['workflowForProject'];
@@ -195,10 +223,10 @@ export function ReportsBulkActionBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => onShare('excel')}>
-              Download Excel (.xlsx)
+            <ExcelMenuItem onShare={onShare} />
+            <DropdownMenuItem onSelect={() => onShare('CSV', downloadReportsAsCsv)}>
+              Download CSV (.csv)
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onShare('csv')}>Download CSV (.csv)</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
 
