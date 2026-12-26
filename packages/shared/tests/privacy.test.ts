@@ -8,6 +8,22 @@ describe('redactSensitiveText', () => {
     );
   });
 
+  it('keeps all other redactions with and without email addresses', () => {
+    const id = '7a53f8d2-1c9b-4e6a-9f0d-3b2a5c7e9d10';
+    const token = 'a'.repeat(40);
+    const message =
+      `eyJabc.def.ghi | ${id} | 4111 1111 1111 1111 | +44 7911 123456 | ` +
+      `Bearer ${token} | token=${token}`;
+    const expected =
+      '[bugpin:redacted-token] | [bugpin:redacted-id] | [bugpin:redacted-card] | ' +
+      '[bugpin:redacted-phone] | Bearer [bugpin:redacted-token] | token=[bugpin:redacted-token]';
+
+    expect(redactSensitiveText(message)).toBe(expected);
+    expect(redactSensitiveText(`a@b.co | ${message} | ${id}@example.com`)).toBe(
+      `[bugpin:redacted-email] | ${expected} | [bugpin:redacted-email]`
+    );
+  });
+
   it('redacts JWTs before generic token matching', () => {
     const jwt =
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';

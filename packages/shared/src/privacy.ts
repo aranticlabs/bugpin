@@ -30,8 +30,11 @@ function passesLuhnCheck(value: string): boolean {
 }
 
 export function redactSensitiveText(value: string): string {
-  return value
-    .replace(EMAIL_PATTERN, '[bugpin:redacted-email]')
+  // Without an @, the email pattern can repeatedly scan long runs such as base64 data URLs.
+  const emailRedacted = value.includes('@')
+    ? value.replace(EMAIL_PATTERN, '[bugpin:redacted-email]')
+    : value;
+  return emailRedacted
     .replace(JWT_PATTERN, '[bugpin:redacted-token]')
     .replace(UUID_PATTERN, '[bugpin:redacted-id]')
     .replace(CARD_PATTERN, (match) => (passesLuhnCheck(match) ? '[bugpin:redacted-card]' : match))
