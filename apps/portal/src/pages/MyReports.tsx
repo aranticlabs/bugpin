@@ -377,6 +377,46 @@ function ReportsBoard({
   );
 }
 
+// Keep keystrokes local so the list and board only see the committed search.
+function ReportSearch({
+  q,
+  filter,
+}: {
+  q?: string;
+  filter: (key: string, value: string | undefined, replace: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const [term, setTerm] = useState(q ?? '');
+
+  useEffect(() => {
+    setTerm((current) => (current.trim() === (q ?? '') ? current : (q ?? '')));
+  }, [q]);
+  useEffect(() => {
+    const next = term.trim();
+    if (next === (q ?? '')) return;
+    const timer = setTimeout(() => filter('q', next || undefined, true), 300);
+    return () => clearTimeout(timer);
+  }, [term, q, filter]);
+
+  return (
+    <div className="relative w-full sm:w-72">
+      <Search
+        className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        aria-hidden
+      />
+      <Input
+        type="search"
+        value={term}
+        maxLength={200}
+        onChange={(event) => setTerm(event.target.value)}
+        placeholder={t('search')}
+        aria-label={t('search')}
+        className="pl-8"
+      />
+    </div>
+  );
+}
+
 export function MyReports() {
   const { t, tStatus, locale } = useI18n();
   const heading = useAuth().operator ? 'teamReports' : 'myReports';
@@ -392,7 +432,6 @@ export function MyReports() {
   const rawStatus = search.get('status') || undefined;
   const sort = PORTAL_REPORT_SORTS.find((value) => value === search.get('sort')) ?? 'updated';
   const q = search.get('q')?.trim() || undefined;
-  const [term, setTerm] = useState(q ?? '');
   const overviewQuery = useStatusOverview({ projectId, q });
   const overview = overviewQuery.data;
   // Without a status to show as a column, the list is the only view that can show the reports.
@@ -404,6 +443,21 @@ export function MyReports() {
       ? undefined
       : rawStatus;
   const list = useReportList({ projectId, status, q, sort }, !board);
+
+  const filter = useCallback(
+    (key: string, value: string | undefined, replace = false) => {
+      setSearch(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (value === undefined) next.delete(key);
+          else next.set(key, value);
+          return next;
+        },
+        { replace }
+      );
+    },
+    [setSearch]
+  );
 
   useEffect(() => {
     if (staleProjectId) filter('projectId', undefined, true);
@@ -418,27 +472,6 @@ export function MyReports() {
       document.title = `${t('portalTitle')} | ${branding?.appName ?? 'BugPin'}`;
     };
   }, [unread, locale, branding?.appName, heading]);
-  useEffect(() => {
-    setTerm((current) => (current.trim() === (q ?? '') ? current : (q ?? '')));
-  }, [q]);
-  useEffect(() => {
-    const next = term.trim();
-    if (next === (q ?? '')) return;
-    const timer = setTimeout(() => filter('q', next || undefined, true), 300);
-    return () => clearTimeout(timer);
-  }, [term, q, search]);
-
-  function filter(key: string, value: string | undefined, replace = false) {
-    setSearch(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (value === undefined) next.delete(key);
-        else next.set(key, value);
-        return next;
-      },
-      { replace }
-    );
-  }
 
   return (
     <div className="min-w-0 space-y-6">
@@ -469,21 +502,7 @@ export function MyReports() {
         </div>
       </Tabs>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative w-full sm:w-72">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            value={term}
-            maxLength={200}
-            onChange={(event) => setTerm(event.target.value)}
-            placeholder={t('search')}
-            aria-label={t('search')}
-            className="pl-8"
-          />
-        </div>
+        <ReportSearch q={q} filter={filter} />
         {projects.data && projects.data.length > 1 && (
           <Select
             value={projectId ?? 'all'}

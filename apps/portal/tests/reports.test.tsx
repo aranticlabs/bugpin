@@ -14,6 +14,7 @@ import type {
 } from '@shared/portal-types';
 import { DEFAULT_WORKFLOW_STATUSES } from '@shared/types';
 import { PortalApiError, portalFetch } from '../src/api/client';
+import { portalApi } from '../src/api/reports';
 import { App } from '../src/App';
 import { AuthProvider } from '../src/auth/AuthProvider';
 import { I18nProvider } from '../src/i18n/I18nProvider';
@@ -267,6 +268,65 @@ it('keeps the status, search, and sort in the URL and the list request', async (
   expect(last()?.get('q')).toBe('checkout');
   await user.click(screen.getByRole('tab', { name: 'All 6' }));
   await waitFor(() => expect(last()?.has('status')).toBe(false));
+});
+
+it('keeps drafts local and commits trimmed searches and clears after 300 ms', async () => {
+  const readTitle = vi.fn(() => summary.title);
+  const list = vi.spyOn(portalApi, 'list').mockResolvedValue({
+    reports: [
+      {
+        ...summary,
+        get title() {
+          return readTitle();
+        },
+      },
+    ],
+    nextCursor: null,
+    total: 1,
+    unreadCount: 0,
+    statuses,
+    statusCounts,
+  });
+  mount('/reports?q=initial&status=resolved');
+  await screen.findByText(summary.title);
+  const input = screen.getByRole('searchbox');
+  expect(input).toHaveValue('initial');
+  expect(readTitle).toHaveBeenCalled();
+  readTitle.mockClear();
+  list.mockClear();
+  vi.useFakeTimers();
+  const advance = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+  try {
+    fireEvent.change(input, { target: { value: '  che' } });
+    expect(readTitle).not.toHaveBeenCalled();
+    await advance(200);
+    fireEvent.change(input, { target: { value: '  checkout ' } });
+    await advance(299);
+    expect(input).toHaveValue('  checkout ');
+    expect(list).not.toHaveBeenCalled();
+    await advance(1);
+    expect(input).toHaveValue('  checkout ');
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'checkout', status: 'resolved' }),
+      expect.any(AbortSignal)
+    );
+
+    list.mockClear();
+    fireEvent.change(input, { target: { value: '' } });
+    await advance(299);
+    expect(list).not.toHaveBeenCalled();
+    await advance(1);
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({ q: undefined, status: 'resolved' }),
+      expect.any(AbortSignal)
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('keeps a filter picked while a search is pending and searches for any word', async () => {
