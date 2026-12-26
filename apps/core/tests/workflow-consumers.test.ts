@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, mock } from 'bun:test';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, mock, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
@@ -277,6 +277,42 @@ describe('dashboard with custom workflows', () => {
 });
 
 describe('open reports across projects', () => {
+  it('counts feedback only after promotion without loading report pages', async () => {
+    const feedback = await reportsRepo.create({
+      projectId: reviewProjectId,
+      originalDestination: 'feedback',
+      title: 'Feedback',
+      metadata,
+    });
+    const find = spyOn(reportsRepo, 'find');
+    try {
+      const before = await workspaceViewsService.getViewCounts(user.id);
+      expect(before.success && before.value).toEqual({ assignedToMe: 0, unassigned: 0, open: 0 });
+
+      reportsRepo.promote(feedback.id, {
+        promotedBy: user.id,
+        status: 'review',
+        priority: 'p2',
+        assignedTo: user.id,
+        title: feedback.title,
+      });
+      await createReport({
+        projectId: shippingProjectId,
+        status: 'review',
+        assignedTo: user.id,
+        createdAt: ago(DAY),
+      });
+      const fallback = await projectsRepo.create({ name: 'Default workflow' });
+      await createReport({ projectId: fallback.id, status: 'in_progress', createdAt: ago(DAY) });
+
+      const after = await workspaceViewsService.getViewCounts(user.id);
+      expect(after.success && after.value).toEqual({ assignedToMe: 1, unassigned: 1, open: 2 });
+      expect(find).not.toHaveBeenCalled();
+    } finally {
+      find.mockRestore();
+    }
+  });
+
   it('judges each report by its own project, in the list and the view counts', async () => {
     const createdAt = ago(DAY);
     const triage = await createReport({

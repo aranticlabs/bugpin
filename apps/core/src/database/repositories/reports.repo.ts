@@ -13,6 +13,7 @@ import type {
   ReportAssignee,
   ReportBoardScope,
   ReportFilter,
+  ReportViewCounts,
   ReportStatus,
   ReportPriority,
   ReportMetadata,
@@ -937,6 +938,21 @@ export const reportsRepo = {
     }
 
     return count;
+  },
+
+  getViewCounts(userId: string, workflows: WorkflowScope): ReportViewCounts {
+    const open = statusInCategories(workflows, 'status', 'project_id', ['open']);
+    // The lifecycle CHECK makes status non-null exactly when intake_at is non-null.
+    // Using status here lets the covering index serve even per-project CASE expressions.
+    return getDb()
+      .query<ReportViewCounts, string[]>(
+        `SELECT COUNT(*) FILTER (WHERE assigned_to = ?) AS assignedToMe,
+                COUNT(*) FILTER (WHERE assigned_to IS NULL) AS unassigned,
+                COUNT(*) AS open
+         FROM reports
+         WHERE status IS NOT NULL AND ${open.sql}`
+      )
+      .get(userId, ...open.params)!;
   },
 
   countReporterActivity(): number {
