@@ -678,7 +678,7 @@ describe('placing large blocks between neighbors', () => {
       reads++;
       return originalReportsRepo.adjacentBoardPosition(...args);
     };
-    reportsRepo.hasTiedBoardPositions = () => {
+    reportsRepo.untiedBoardColumnSize = () => {
       throw new Error('Unexpected tie scan');
     };
 
@@ -694,6 +694,71 @@ describe('placing large blocks between neighbors', () => {
         sortOrder === 'asc' ? expected : expected.toReversed()
       );
     }
+  });
+
+  it.each([
+    [41, 1],
+    [60, 1],
+    [100, 0.125],
+  ])(
+    'matches sequential positions and cross-status cursors for %i cards in a gap of %f',
+    async (count, gap) => {
+      const { ids, upper, lower, target } = await block(count);
+      reportsRepo.setBoardPosition(lower.id, positionsOf([upper])[0] + gap);
+      const inProject = await projectsRepo.create({ name: 'Other project' });
+      const other = await createReport('Other', 'resolved', { inProject });
+      reportsRepo.setBoardPosition(other.id, 40.5);
+      const all = [upper.id, lower.id, other.id, ...ids];
+      const before = reportsRepo.boardPlacements(all);
+      const pages = async () => {
+        const result = [];
+        for (const sortOrder of ['asc', 'desc'] as const) {
+          const sort = { sortBy: 'position', sortOrder } as const;
+          const first = await reportsRepo.find({ ...sort, limit: 41 });
+          const rest = await reportsRepo.find({ ...sort, limit: 100, after: first.nextCursor! });
+          result.push(
+            first.nextCursor,
+            [...first.data, ...rest.data].map((row) => row.id)
+          );
+        }
+        return result;
+      };
+
+      let previousId = upper.id;
+      for (const id of ids) {
+        expect((await reportsService.moveOnBoard(id, { ...target, previousId })).success).toBe(
+          true
+        );
+        previousId = id;
+      }
+      const expected = reportsRepo.boardPlacements(all);
+      const expectedPages = await pages();
+      for (const [id, { position }] of before) reportsRepo.setBoardPosition(id, position);
+
+      let renumbers = 0;
+      reportsRepo.renumberBoardColumn = (status) => {
+        renumbers++;
+        originalReportsRepo.renumberBoardColumn(status);
+      };
+      expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
+      expect(renumbers).toBe(1);
+      expect(reportsRepo.boardPlacements(all)).toEqual(expected);
+      expect(await pages()).toEqual(expectedPages);
+    }
+  );
+
+  it('rolls back the mixed-board renumber when the last card fails', async () => {
+    const { ids, upper, lower, target } = await block(41);
+    await createReport('Other', 'closed');
+    const placements = () => reportsRepo.boardPlacements([upper.id, lower.id, ...ids]);
+    const before = placements();
+    reportsRepo.setBoardPosition = (id, position) => {
+      if (id === ids.at(-1)) throw new Error('disk full');
+      originalReportsRepo.setBoardPosition(id, position);
+    };
+
+    await expect(reportsService.moveManyOnBoard(ids, target)).rejects.toThrow('disk full');
+    expect(placements()).toEqual(before);
   });
 
   it.each(['a narrow gap', 'a tie elsewhere', 'a missing neighbor'])(

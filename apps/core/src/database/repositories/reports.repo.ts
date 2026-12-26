@@ -855,13 +855,17 @@ export const reportsRepo = {
       .get(status, status);
   },
 
-  hasTiedBoardPositions(status: ReportStatus): boolean {
-    return !!getDb()
+  /** Renumbering can change the relative order of ties on a descending board. */
+  untiedBoardColumnSize(status: ReportStatus): number | undefined {
+    // Group in (status, board_position) index order without building a DISTINCT table.
+    const row = getDb()
       .query(
-        `SELECT 1 FROM reports WHERE status = ?
-         GROUP BY board_position HAVING COUNT(*) > 1 LIMIT 1`
+        `SELECT COUNT(*) AS size FROM (
+           SELECT COUNT(*) AS copies FROM reports WHERE status = ? GROUP BY board_position
+         ) HAVING MAX(copies) = 1`
       )
-      .get(status);
+      .get(status) as { size: number } | null;
+    return row?.size;
   },
 
   /** Rewrites a column's positions as 0, 1, 2, ... in their current order */
