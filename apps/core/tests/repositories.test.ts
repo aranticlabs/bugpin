@@ -100,6 +100,45 @@ const baseMetadata: ReportMetadata = {
 };
 
 describe('projectsRepo', () => {
+  it('lists default assignees in project order, including inactive projects', () => {
+    const insert = getDb().query(
+      `INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings, position, is_active, deleted_at)
+       VALUES (?1, 'Project ' || ?1, ?1, 'key', ?2, ?3, ?4, ?5)`
+    );
+    expect(projectsRepo.findDefaultAssignees()).toEqual([]);
+    insert.run('Alpha', '{"defaultAssigneeUserId":"usr_1"}', 3, 1, null);
+    insert.run('Beta', '{"defaultAssigneeUserId":"usr_2"}', 1, 0, null);
+    insert.run('Gamma', '{"defaultAssigneeUserId":"usr_1"}', 2, 1, null);
+    insert.run('Deleted', '{"defaultAssigneeUserId":"usr_1"}', 0, 1, '2026-01-01');
+    insert.run('Missing', '{}', 0, 1, null);
+    insert.run('Unrelated', '{"correspondenceLanguage":"de"}', 0, 1, null);
+    for (const value of [null, '', 1, true, ['usr_1'], { id: 'usr_1' }]) {
+      insert.run(
+        JSON.stringify(value),
+        JSON.stringify({ defaultAssigneeUserId: value }),
+        0,
+        1,
+        null
+      );
+    }
+
+    expect(projectsRepo.findDefaultAssignees()).toEqual([
+      { id: 'Beta', name: 'Project Beta', userId: 'usr_2' },
+      { id: 'Gamma', name: 'Project Gamma', userId: 'usr_1' },
+      { id: 'Alpha', name: 'Project Alpha', userId: 'usr_1' },
+    ]);
+  });
+
+  it('rejects malformed project settings unless the project is deleted', async () => {
+    const project = await createProject();
+    for (const settings of ['{', '{"defaultAssigneeUserId":"usr_1",}', 'null', null]) {
+      getDb().run('UPDATE projects SET settings = ? WHERE id = ?', [settings, project.id]);
+      expect(() => projectsRepo.findDefaultAssignees()).toThrow();
+    }
+    await projectsRepo.delete(project.id);
+    expect(projectsRepo.findDefaultAssignees()).toEqual([]);
+  });
+
   it('creates, updates, and deletes projects', async () => {
     const project = await projectsRepo.create({ name: 'Alpha' });
     expect(project.apiKey).toContain('proj_');

@@ -10,6 +10,7 @@ import type {
   Project,
   ProjectSettings,
   ProjectSummary,
+  DefaultProjectReference,
   RecentReport,
   UserPreferences,
   User,
@@ -132,6 +133,10 @@ export interface CreateProjectData {
   settings?: ProjectSettings;
 }
 
+export interface ProjectDefaultAssignee extends DefaultProjectReference {
+  userId: string;
+}
+
 export interface IProjectsRepository {
   create(data: CreateProjectData, id?: string): Promise<Project>;
   findDeleted(id: string): Project | null;
@@ -143,6 +148,7 @@ export interface IProjectsRepository {
   delete(id: string): Promise<boolean>;
   regenerateApiKey(id: string): Promise<string | null>;
   count(): Promise<number>;
+  findDefaultAssignees(): ProjectDefaultAssignee[];
 }
 
 // User Repository Interface
