@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Send } from 'lucide-react';
-import type { PortalReportDetail } from '@shared/portal-types';
+import type { PortalProject, PortalReportDetail } from '@shared/portal-types';
 import { StarRating } from '@shared-ui/components/StarRating';
 import type { Rating } from '@shared/ratings';
 import { Button } from '@shared-ui/components/ui/button';
@@ -32,6 +32,37 @@ import { isPrivatePortalQuery } from '../api/private-query';
 import { FilePicker } from '../components/FilePicker';
 import { QueryState } from '../components/QueryState';
 
+const ProjectPicker = memo(function ProjectPicker({
+  projects,
+  value,
+  disabled,
+  onChange,
+}: {
+  projects: PortalProject[];
+  value: string;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="project">{t('project')}</Label>
+      <Select value={value} disabled={disabled} onValueChange={onChange}>
+        <SelectTrigger id="project">
+          <SelectValue placeholder={t('project')} />
+        </SelectTrigger>
+        <SelectContent>
+          {projects.map((project) => (
+            <SelectItem key={project.id} value={project.id}>
+              {project.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+});
+
 export function NewReport() {
   const { t } = useI18n();
   const projects = useProjects();
@@ -40,8 +71,14 @@ export function NewReport() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]);
-  const allowed = projects.data?.filter((project) => project.allowNewReports) ?? [];
-  const project = projectId ? allowed.find((value) => value.id === projectId) : allowed[0];
+  const allowed = useMemo(
+    () => projects.data?.filter((project) => project.allowNewReports) ?? [],
+    [projects.data]
+  );
+  const project = useMemo(
+    () => (projectId ? allowed.find((value) => value.id === projectId) : allowed[0]),
+    [allowed, projectId]
+  );
   const [categoryId, setCategoryId] = useState('');
   const [rating, setRating] = useState<Rating>();
   const [priority, setPriority] = useState('');
@@ -59,13 +96,20 @@ export function NewReport() {
     (fields?.description !== 'required' || !!description.trim()) &&
     (fields?.priority !== 'required' || !!priority) &&
     (fields?.media !== 'required' || files.length > 0);
-  function resetCategory(id: string) {
+  const resetCategory = useCallback((id: string) => {
     setCategoryId(id);
     setPriority('');
     setRating(undefined);
     setFiles([]);
     setSubmissionId(crypto.randomUUID());
-  }
+  }, []);
+  const changeProject = useCallback(
+    (id: string) => {
+      setProjectId(id);
+      resetCategory('');
+    },
+    [resetCategory]
+  );
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -132,28 +176,12 @@ export function NewReport() {
         ) : (
           <form onSubmit={submit}>
             <CardContent className="space-y-5">
-              <div className="space-y-2">
-                <Label htmlFor="project">{t('project')}</Label>
-                <Select
-                  value={project?.id ?? ''}
-                  disabled={mutation.isPending}
-                  onValueChange={(id) => {
-                    setProjectId(id);
-                    resetCategory('');
-                  }}
-                >
-                  <SelectTrigger id="project">
-                    <SelectValue placeholder={t('project')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {allowed.map((value) => (
-                      <SelectItem key={value.id} value={value.id}>
-                        {value.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <ProjectPicker
+                projects={allowed}
+                value={project?.id ?? ''}
+                disabled={mutation.isPending}
+                onChange={changeProject}
+              />
               {!!project?.categories?.length && (
                 <div className="space-y-2">
                   <Label htmlFor="report-category">{t('category')}</Label>
