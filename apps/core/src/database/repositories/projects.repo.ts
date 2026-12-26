@@ -34,7 +34,8 @@ interface ProjectRow {
 
 // Row to Entity Mapping
 
-function applySettingsDefaults(settings: ProjectSettings): ProjectSettings {
+function parseProjectSettings(json: string): ProjectSettings {
+  const settings = readProjectSettings(json);
   const next: ProjectSettings = Object.fromEntries(
     Object.entries(settings).filter(([key]) => !isRetiredWidgetSetting(key))
   );
@@ -51,13 +52,12 @@ function applySettingsDefaults(settings: ProjectSettings): ProjectSettings {
 }
 
 function mapRowToProject(row: ProjectRow): Project {
-  const parsed = readProjectSettings(row.settings);
   return {
     id: row.id,
     name: row.name,
     widgetProfileId: row.widget_profile_id ?? null,
     apiKey: row.api_key || row.api_key_prefix, // Full key if available, otherwise prefix for legacy projects
-    settings: applySettingsDefaults(parsed),
+    settings: parseProjectSettings(row.settings),
     reportsCount: row.reports_count,
     isActive: row.is_active === 1,
     position: row.position,
@@ -156,6 +156,18 @@ export const projectsRepo = {
       .query('SELECT * FROM projects WHERE api_key_hash = ? AND deleted_at IS NULL')
       .get(apiKeyHash) as ProjectRow | null;
     return row ? mapRowToProject(row) : null;
+  },
+
+  /** Client bundles only need potential overrides. Keep NULL and malformed settings visible to the parser. */
+  async findNonDefaultSettings(): Promise<Pick<Project, 'id' | 'settings'>[]> {
+    const rows = getDb()
+      .query<Pick<ProjectRow, 'id' | 'settings'>, []>(
+        `SELECT id, settings FROM projects
+         WHERE deleted_at IS NULL AND settings IS NOT '{}'
+         ORDER BY position ASC`
+      )
+      .all();
+    return rows.map(({ id, settings }) => ({ id, settings: parseProjectSettings(settings) }));
   },
 
   /**

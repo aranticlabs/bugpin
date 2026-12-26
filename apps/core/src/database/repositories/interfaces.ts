@@ -138,6 +138,7 @@ export interface IProjectsRepository {
   restore(id: string): Project | null;
   findById(id: string): Promise<Project | null>;
   findByApiKey(apiKey: string): Promise<Project | null>;
+  findNonDefaultSettings(): Promise<Pick<Project, 'id' | 'settings'>[]>;
   findAll(): Promise<Project[]>;
   update(id: string, updates: Partial<Project>): Promise<Project | null>;
   delete(id: string): Promise<boolean>;
