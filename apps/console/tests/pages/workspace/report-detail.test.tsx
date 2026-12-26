@@ -260,6 +260,42 @@ describe('ReportDetail', () => {
       expect(sent).toEqual([{ message: 'Resolved with a workaround', ccSender: true }])
     );
     expect(await screen.findByText('Resolved with a workaround')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the resolution draft across updates and collapsed Details until explicitly canceled', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderReportDetail();
+    await screen.findByRole('region', { name: 'Conversation' });
+    await chooseStep(user, /Resolved/);
+    const prompt = 'Send a message to the reporter?';
+    const placeholder = 'Optional message to send to the reporter...';
+    await user.click(await screen.findByRole('button', { name: prompt }));
+    const input = screen.getByPlaceholderText(placeholder);
+    await user.type(input, '  ');
+    expect(screen.getAllByRole('button', { name: 'Send Message' })[1]).toBeDisabled();
+    await user.type(input, 'Fixed');
+    await user.click(screen.getAllByRole('checkbox', { name: 'Send me a copy' })[1]);
+
+    queryClient.setQueryData(['reporterMessages', 'report-1'], {
+      messages: mockConversationMessages,
+      portal: mockStaffConversationPortal,
+    });
+    expect(await screen.findByText(mockConversationMessages[1].message)).toBeInTheDocument();
+    expect(input).toHaveValue('  Fixed');
+    const details = screen.getByRole('button', { name: 'Details' });
+    await user.click(details);
+    expect(screen.queryByPlaceholderText(placeholder)).not.toBeInTheDocument();
+    await user.click(details);
+    expect(screen.getByPlaceholderText(placeholder)).toHaveValue('  Fixed');
+    expect(screen.getAllByRole('button', { name: 'Send Message' })[1]).toBeEnabled();
+    expect(screen.getAllByRole('checkbox', { name: 'Send me a copy' })[1]).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel message' }));
+    await user.click(screen.getByRole('button', { name: prompt }));
+    expect(screen.getByPlaceholderText(placeholder)).toHaveValue('');
+    expect(screen.getAllByRole('button', { name: 'Send Message' })[1]).toBeDisabled();
+    expect(screen.getAllByRole('checkbox', { name: 'Send me a copy' })[1]).toBeChecked();
   });
 
   it('offers the resolution message when a custom resolved status is chosen', async () => {
@@ -864,12 +900,16 @@ it('pre-checks resolution access, preserves the draft on cancel, and sends expli
   expect(screen.getByPlaceholderText('Optional message to send to the reporter...')).toHaveValue(
     'Resolution draft'
   );
+  await user.type(
+    screen.getByPlaceholderText('Optional message to send to the reporter...'),
+    ' edited  '
+  );
   await user.click(screen.getAllByRole('button', { name: 'Send Message' })[1]);
   dialog = await screen.findByRole('dialog', { name: 'Grant portal access?' });
   await user.click(within(dialog).getByRole('button', { name: 'Grant access and send' }));
   await waitFor(() =>
     expect(sent).toEqual([
-      { message: 'Resolution draft', ccSender: false, confirmPortalAccess: true },
+      { message: 'Resolution draft edited', ccSender: false, confirmPortalAccess: true },
     ])
   );
 });
