@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
@@ -608,6 +608,24 @@ describe('Reports Page - Bulk Actions', () => {
 
     await user.click(dialog.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Create Report' }));
+    expect(screen.getByLabelText('Title')).toHaveValue('');
+  });
+
+  it('clears the title when Create Report reopens before the dialog unmounts', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Reports />);
+    const open = await screen.findByRole('button', { name: 'Create Report' });
+    await user.click(open);
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Title'), 'Discarded draft');
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+
+    // Batch both clicks to keep the dialog mounted, as during its exit animation.
+    act(() => {
+      cancel.click();
+      open.click();
+    });
+
     expect(screen.getByLabelText('Title')).toHaveValue('');
   });
 

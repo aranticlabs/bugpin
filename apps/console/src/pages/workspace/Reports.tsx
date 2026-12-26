@@ -283,6 +283,7 @@ export function Reports({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [createDialogKey, setCreateDialogKey] = useState(0);
   const [createForm, setCreateForm] = useState<CreateReportFormState>(() =>
     buildCreateReportForm(fixedProjectId ?? (searchParams.get('projectId') || undefined))
   );
@@ -584,6 +585,8 @@ export function Reports({
       )
     );
     setCreateFormErrors({});
+    // Reset the title even during the exit animation. Unlike submissionId, this key survives category changes.
+    setCreateDialogKey((key) => key + 1);
     setShowCreateDialog(true);
   };
 
@@ -966,6 +969,7 @@ export function Reports({
                 />
               )}
               <CreateReportTitle
+                key={createDialogKey}
                 rule={fields?.title}
                 error={createFormErrors.title}
                 onErrorChange={(title) => setCreateFormErrors((current) => ({ ...current, title }))}
