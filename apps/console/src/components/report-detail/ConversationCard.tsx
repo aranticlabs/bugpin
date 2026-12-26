@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, Download, MessageSquare, Paperclip, Send } from 'lucide-react';
 import { LinkifiedText } from '@shared-ui/components/LinkifiedText';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -11,7 +11,7 @@ import { Alert, AlertDescription } from '../ui/alert';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import { Spinner } from '../ui/spinner';
 import { FileDropzone } from '../FileDropzone';
-import { ImageLightbox } from '../report/ImageLightbox';
+import { ImageLightbox, type LightboxImage } from '../report/ImageLightbox';
 import { ReporterActivityIndicator } from '../report/ReporterActivityIndicator';
 import { usePreference, useUserPreferences } from '../../hooks/useUserPreferences';
 import { PortalAccessConfirmation } from './PortalAccessConfirmation';
@@ -23,7 +23,8 @@ import type { useReporterMessages } from '../../hooks/useReporterMessages';
 const ACCEPTED_MEDIA =
   'image/png,image/jpeg,image/jpg,image/gif,image/webp,video/mp4,video/webm,video/quicktime';
 
-type ConversationMessages = ReturnType<typeof useReporterMessages>['messages'];
+type Conversation = ReturnType<typeof useReporterMessages>;
+type ConversationMessages = Conversation['messages'];
 type AttachmentFile = Pick<ConversationMessages[number]['files'][number], 'type' | 'mimeType'>;
 type AttachmentName = { label: string; filename: string };
 
@@ -76,6 +77,123 @@ function MessageText({ text }: { text: string }) {
   );
 }
 
+// Keep draft edits independent of the number of messages in the thread.
+const MessageList = memo(function MessageList({
+  reportId,
+  messages,
+  originalFiles,
+  canEdit,
+  isModerating,
+  moderatingMessageId,
+  setHidden,
+  onViewImage,
+}: Pick<Conversation, 'messages' | 'isModerating' | 'moderatingMessageId' | 'setHidden'> & {
+  reportId: string;
+  originalFiles?: readonly AttachmentFile[];
+  canEdit: boolean;
+  onViewImage: (image: LightboxImage) => void;
+}) {
+  const names = useMemo(
+    () => attachmentNames(messages, originalFiles ?? []),
+    [messages, originalFiles]
+  );
+
+  return (
+    <ol aria-label="Messages" className="space-y-3">
+      {messages.map((entry) => (
+        <li key={entry.id}>
+          <article
+            aria-label={`${entry.authorKind === 'reporter' ? 'Reporter' : 'Staff'} message from ${entry.authorName}`}
+            className="min-w-0 space-y-3 rounded-lg border bg-muted/30 p-3"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">
+                {entry.authorName}
+              </span>
+              <Badge variant={entry.authorKind === 'reporter' ? 'secondary' : 'outline'}>
+                {entry.authorKind === 'reporter' ? 'Reporter' : 'Staff'}
+              </Badge>
+              <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>
+              {entry.hiddenAt && <Badge variant="outline">Hidden from reporter</Badge>}
+              {canEdit && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto min-h-11 sm:min-h-8"
+                  disabled={isModerating}
+                  aria-label={`${entry.hiddenAt ? 'Unhide' : 'Hide'} message from ${entry.authorName}`}
+                  onClick={() => {
+                    void setHidden({ messageId: entry.id, hidden: !entry.hiddenAt }).catch(
+                      () => undefined
+                    );
+                  }}
+                >
+                  {moderatingMessageId === entry.id && <Spinner size="sm" className="mr-1" />}
+                  {entry.hiddenAt ? 'Unhide' : 'Hide'}
+                </Button>
+              )}
+            </div>
+            {entry.message && <MessageText text={entry.message} />}
+            {entry.files.length > 0 && (
+              <ul
+                aria-label={`Attachments from ${entry.authorName}`}
+                className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"
+              >
+                {entry.files.map((file) => {
+                  const url = apiUrl(`/reports/${reportId}/files/${file.id}`);
+                  const { label, filename } = names.get(file.id) ?? {
+                    label: file.filename,
+                    filename: file.filename,
+                  };
+                  return (
+                    <li key={file.id} className="min-w-0 space-y-2">
+                      {file.mimeType.startsWith('video/') ? (
+                        <video
+                          src={url}
+                          aria-label={label}
+                          controls
+                          preload="metadata"
+                          className="max-h-48 w-full rounded-md border bg-black object-contain"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`View ${label}`}
+                          onClick={() => onViewImage({ url, filename })}
+                          className="block w-full cursor-zoom-in rounded-md focus-visible:focus-ring"
+                        >
+                          <img
+                            src={url}
+                            alt={label}
+                            loading="lazy"
+                            className="max-h-48 w-full rounded-md border bg-muted object-contain"
+                          />
+                        </button>
+                      )}
+                      <a
+                        href={url}
+                        download={filename}
+                        className="flex min-h-11 min-w-0 items-center gap-2 rounded-sm text-sm text-primary underline-offset-2 hover:underline focus-visible:focus-ring"
+                        aria-label={`Download ${label}`}
+                      >
+                        <Download className="size-4 shrink-0" aria-hidden />
+                        <span className="truncate" title={label}>
+                          {label}
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </article>
+        </li>
+      ))}
+    </ol>
+  );
+});
+
 export function ConversationCard({
   reportId,
   conversation,
@@ -92,7 +210,7 @@ export function ConversationCard({
   maxVideoMb = 50,
 }: {
   reportId: string;
-  conversation: ReturnType<typeof useReporterMessages>;
+  conversation: Conversation;
   originalFiles?: readonly AttachmentFile[];
   canEdit: boolean;
   messagingEnabled: boolean;
@@ -116,11 +234,7 @@ export function ConversationCard({
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [fileError, setFileError] = useState('');
   const [confirming, setConfirming] = useState(false);
-  const [image, setImage] = useState<{ url: string; filename: string } | null>(null);
-  const names = useMemo(
-    () => attachmentNames(conversation.messages, originalFiles ?? []),
-    [conversation.messages, originalFiles]
-  );
+  const [image, setImage] = useState<LightboxImage | null>(null);
   const { isSettled: openStateKnown } = useUserPreferences();
   const acknowledgedAt = useRef<string | undefined>(undefined);
 
@@ -257,100 +371,16 @@ export function ConversationCard({
             ) : conversation.messages.length === 0 ? (
               <p className="py-4 text-sm text-muted-foreground">No messages yet.</p>
             ) : (
-              <ol aria-label="Messages" className="space-y-3">
-                {conversation.messages.map((entry) => (
-                  <li key={entry.id}>
-                    <article
-                      aria-label={`${entry.authorKind === 'reporter' ? 'Reporter' : 'Staff'} message from ${entry.authorName}`}
-                      className="min-w-0 space-y-3 rounded-lg border bg-muted/30 p-3"
-                    >
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">
-                          {entry.authorName}
-                        </span>
-                        <Badge variant={entry.authorKind === 'reporter' ? 'secondary' : 'outline'}>
-                          {entry.authorKind === 'reporter' ? 'Reporter' : 'Staff'}
-                        </Badge>
-                        <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>
-                        {entry.hiddenAt && <Badge variant="outline">Hidden from reporter</Badge>}
-                        {canEdit && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="ml-auto min-h-11 sm:min-h-8"
-                            disabled={conversation.isModerating}
-                            aria-label={`${entry.hiddenAt ? 'Unhide' : 'Hide'} message from ${entry.authorName}`}
-                            onClick={() => {
-                              void conversation
-                                .setHidden({ messageId: entry.id, hidden: !entry.hiddenAt })
-                                .catch(() => undefined);
-                            }}
-                          >
-                            {conversation.moderatingMessageId === entry.id && (
-                              <Spinner size="sm" className="mr-1" />
-                            )}
-                            {entry.hiddenAt ? 'Unhide' : 'Hide'}
-                          </Button>
-                        )}
-                      </div>
-                      {entry.message && <MessageText text={entry.message} />}
-                      {entry.files.length > 0 && (
-                        <ul
-                          aria-label={`Attachments from ${entry.authorName}`}
-                          className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"
-                        >
-                          {entry.files.map((file) => {
-                            const url = apiUrl(`/reports/${reportId}/files/${file.id}`);
-                            const { label, filename } = names.get(file.id) ?? {
-                              label: file.filename,
-                              filename: file.filename,
-                            };
-                            return (
-                              <li key={file.id} className="min-w-0 space-y-2">
-                                {file.mimeType.startsWith('video/') ? (
-                                  <video
-                                    src={url}
-                                    aria-label={label}
-                                    controls
-                                    preload="metadata"
-                                    className="max-h-48 w-full rounded-md border bg-black object-contain"
-                                  />
-                                ) : (
-                                  <button
-                                    type="button"
-                                    aria-label={`View ${label}`}
-                                    onClick={() => setImage({ url, filename })}
-                                    className="block w-full cursor-zoom-in rounded-md focus-visible:focus-ring"
-                                  >
-                                    <img
-                                      src={url}
-                                      alt={label}
-                                      loading="lazy"
-                                      className="max-h-48 w-full rounded-md border bg-muted object-contain"
-                                    />
-                                  </button>
-                                )}
-                                <a
-                                  href={url}
-                                  download={filename}
-                                  className="flex min-h-11 min-w-0 items-center gap-2 rounded-sm text-sm text-primary underline-offset-2 hover:underline focus-visible:focus-ring"
-                                  aria-label={`Download ${label}`}
-                                >
-                                  <Download className="size-4 shrink-0" aria-hidden />
-                                  <span className="truncate" title={label}>
-                                    {label}
-                                  </span>
-                                </a>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </article>
-                  </li>
-                ))}
-              </ol>
+              <MessageList
+                reportId={reportId}
+                messages={conversation.messages}
+                originalFiles={originalFiles}
+                canEdit={canEdit}
+                isModerating={conversation.isModerating}
+                moderatingMessageId={conversation.moderatingMessageId}
+                setHidden={conversation.setHidden}
+                onViewImage={setImage}
+              />
             )}
             {conversation.moderationError && (
               <Alert variant="destructive">
