@@ -529,6 +529,47 @@ describe('integrationsRepo', () => {
 });
 
 describe('reportsRepo', () => {
+  it('counts workflow usage across included projects and only counts feedback after promotion', async () => {
+    const first = await createProject('First');
+    const second = await createProject('Second');
+    const custom = await createProject('Custom');
+    const report = { title: 'Report', metadata: baseMetadata };
+    for (const project of [first, second, custom]) {
+      await reportsRepo.create({ ...report, projectId: project.id });
+    }
+    const feedback = await reportsRepo.create({
+      ...report,
+      projectId: first.id,
+      originalDestination: 'feedback',
+      priority: 'high',
+    });
+    const inherited = { excludeProjectIds: [custom.id] };
+    const project = { projectId: first.id };
+    expect(reportsRepo.getWorkflowUsageCounts().statuses).toEqual({ open: 3 });
+    expect(reportsRepo.getWorkflowUsageCounts(inherited).statuses).toEqual({ open: 2 });
+    expect(reportsRepo.getWorkflowUsageCounts(project).statuses).toEqual({ open: 1 });
+
+    reportsRepo.promote(feedback.id, {
+      promotedBy: 'editor',
+      title: 'Promoted',
+      status: 'in_progress',
+      priority: 'high',
+    });
+    expect(reportsRepo.getWorkflowUsageCounts().statuses).toEqual({ open: 3, in_progress: 1 });
+    expect(reportsRepo.getWorkflowUsageCounts(inherited).statuses).toEqual({
+      open: 2,
+      in_progress: 1,
+    });
+    expect(reportsRepo.getWorkflowUsageCounts(project).statuses).toEqual({
+      open: 1,
+      in_progress: 1,
+    });
+    expect(
+      reportsRepo.getWorkflowUsageCounts({ excludeProjectIds: [first.id, second.id, custom.id] })
+        .statuses
+    ).toEqual({});
+  });
+
   it('preserves the resolution time and resolver when saving an already resolved report', async () => {
     const project = await createProject('Resolution history');
     const resolver = await createUser('resolver@example.com');
