@@ -397,12 +397,13 @@ describe('report buffer', () => {
     stopAutoSync();
   });
 
-  it('reuses the stored submission ID on every retry', async () => {
+  it('reuses the stored submission ID and screenshot bytes on every retry', async () => {
     const { bufferReport, syncPendingReports, getPendingReports, clearBuffer } =
       await import('../../src/storage/report-buffer');
     await clearBuffer();
     await bufferReport({
       submissionId: 'submission-retry',
+      media: [{ dataUrl: 'data:image/png;base64,AID/', mimeType: 'image/png' }],
       apiKey: 'proj_key',
       serverUrl: 'https://example.com',
       title: 'Bug report',
@@ -412,9 +413,12 @@ describe('report buffer', () => {
 
     globalThis.navigator = { onLine: true } as Navigator;
     const sentIds: string[] = [];
+    const screenshots: Uint8Array[] = [];
     let attempt = 0;
     globalThis.fetch = (async (_input, init) => {
-      const data = JSON.parse((init?.body as FormData).get('data') as string);
+      const body = init?.body as FormData;
+      const data = JSON.parse(body.get('data') as string);
+      screenshots.push(new Uint8Array(await (body.get('media') as File).arrayBuffer()));
       sentIds.push(data.submissionId);
       attempt++;
       return attempt === 1
@@ -435,6 +439,7 @@ describe('report buffer', () => {
     }
 
     expect(sentIds).toEqual(['submission-retry', 'submission-retry']);
+    expect(screenshots).toEqual([new Uint8Array([0, 128, 255]), new Uint8Array([0, 128, 255])]);
     expect(await getPendingReports()).toEqual([]);
   });
 
