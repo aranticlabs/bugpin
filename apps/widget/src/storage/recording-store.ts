@@ -225,9 +225,10 @@ async function begin(input: BeginRecordingInput): Promise<string | null> {
       width: input.width,
       height: input.height,
     });
-    // Expiry in another tab can clear the flag while the session write is queued.
+    // Another tab can clear the flag while the write is queued. A local read
+    // may still see the previous value, so always set it again after commit.
     try {
-      if (!isStorageUsed()) localStorage.setItem(STORAGE_USED_KEY, 'true');
+      localStorage.setItem(STORAGE_USED_KEY, 'true');
     } catch {
       // The pending pointer still allows recovery if storage became unavailable.
     }

@@ -1,5 +1,6 @@
 import { chromium, type Page } from 'playwright-core';
 import { build } from 'vite';
+import { checkRecordingExpiry } from './recording-expiry';
 
 interface Check {
   entry: string;
@@ -1054,6 +1055,10 @@ async function bundle(entry: string, styled: boolean): Promise<string> {
 
 const browser = await chromium.launch();
 try {
+  await checkRecordingExpiry(
+    browser,
+    await bundle(`${import.meta.dir}/../../src/storage/recording-store.ts`, false)
+  );
   for (const { entry, passed, drive, hasTouch, isMobile, styled = false } of checks) {
     const script = await bundle(`${import.meta.dir}/${entry}`, styled);
 

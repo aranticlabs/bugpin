@@ -422,13 +422,17 @@ describe('recording store', () => {
     expect(localStorage.getItem(STORAGE_USED_KEY)).toBe('true');
   });
 
-  it('restores the storage flag if another tab finishes expiry while begin is queued', async () => {
+  it('restores the storage flag even if the writer still reads a stale value after expiry', async () => {
     // @ts-expect-error - Query params isolate the module-level database handle.
     const { recordingStore } = await import('../../src/storage/recording-store?queued');
     const apiKey = 'queued';
     const start = recordingStore.begin({ apiKey, mimeType: 'video/webm', hasAudio: false });
     localStorage.removeItem(STORAGE_USED_KEY);
-    const id = await start;
+    const getItem = localStorage.getItem.bind(localStorage);
+    const staleRead = spyOn(window.Storage.prototype, 'getItem').mockImplementation((key) =>
+      key === STORAGE_USED_KEY ? 'true' : getItem(key)
+    );
+    const id = await start.finally(() => staleRead.mockRestore());
     expect(id).not.toBeNull();
     expect(localStorage.getItem(STORAGE_USED_KEY)).toBe('true');
     expect(localStorage.getItem(PENDING_KEY_PREFIX + apiKey)).toBe(id);
