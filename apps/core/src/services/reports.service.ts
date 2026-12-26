@@ -982,6 +982,8 @@ function validateChannelField(
 class BoardPlacementError extends Error {}
 
 const MAX_BOARD_MOVE = 100;
+// A unit gap fits 20 midpoint insertions. Keep shorter moves on the original path even in tight gaps.
+const MIN_BOARD_BLOCK_SIZE = 21;
 
 /** Keep the usual positions for small moves and leave rounding ties to placeOnBoard. */
 function wouldRenumber(above: number, below: number, count: number): boolean {
@@ -1001,8 +1003,10 @@ function boardBlockPositions(
 ): number[] | undefined {
   const { previousId, nextId, status } = target;
   const count = moves.length;
-  if (count < 2 || !previousId || !nextId) return;
+  if (!previousId || !nextId) return;
   if (moves.some(({ report }) => report.status !== status)) return;
+  // A position cursor can span statuses. Skipping a renumber could interleave columns differently.
+  if (reportsRepo.hasOtherBoardColumns(status)) return;
 
   const neighbors = reportsRepo.boardPlacements([previousId, nextId]);
   const previous = neighbors.get(previousId);
@@ -1016,7 +1020,8 @@ function boardBlockPositions(
   // Check the whole column after sort adoption, including hidden and still-to-be-moved cards.
   if (!wouldRenumber(above, below, count)) return;
   if (reportsRepo.adjacentBoardPosition(status, previousId, { after: above }) !== below) return;
-  if (!reportsRepo.hasSingleBoardColumnWithDistinctPositions(status)) return;
+  // Renumbering breaks ties in ascending order, which can change their descending order.
+  if (reportsRepo.hasTiedBoardPositions(status)) return;
 
   const positions: number[] = [];
   let last = above;
@@ -1538,7 +1543,10 @@ export const reportsService = {
               scopeWorkflows
             );
           }
-          const positions = boardBlockPositions(existing, target);
+          const positions =
+            existing.length >= MIN_BOARD_BLOCK_SIZE
+              ? boardBlockPositions(existing, target)
+              : undefined;
           if (positions) {
             existing.forEach(({ report }, i) =>
               reportsRepo.setBoardPosition(report.id, positions[i])

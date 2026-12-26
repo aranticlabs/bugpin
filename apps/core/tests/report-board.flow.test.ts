@@ -550,14 +550,28 @@ describe('placing large blocks between neighbors', () => {
     return { ids, upper, lower, target };
   }
 
-  it('keeps the existing midpoint positions up to the renumber threshold', async () => {
-    const { ids, upper, lower, target } = await block(20);
+  it.each([1, 2, 5, 20])('uses only the usual neighbor reads for %i card(s)', async (count) => {
+    const { ids, upper, lower, target } = await block(count);
     const [above, below] = positionsOf([upper, lower]);
+    let reads = 0;
+    reportsRepo.boardPlacements = (neighbors) => {
+      reads++;
+      return originalReportsRepo.boardPlacements(neighbors);
+    };
+    reportsRepo.hasOtherBoardColumns = () => {
+      throw new Error('Unexpected column check');
+    };
 
-    expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
+    const result =
+      count === 1
+        ? await reportsService.moveOnBoard(ids[0], target)
+        : await reportsService.moveManyOnBoard(ids, target);
+
+    expect(result.success).toBe(true);
+    expect(reads).toBe(count);
     const placements = reportsRepo.boardPlacements(ids);
     expect(placements.get(ids[0])?.position).toBe((above + below) / 2);
-    expect(placements.get(ids[19])?.position).toBe(below - 2 ** -20);
+    expect(placements.get(ids[count - 1])?.position).toBe(below - 2 ** -count);
   });
 
   it('moves 100 cards without renumbering and pages through the block in both directions', async () => {
@@ -627,7 +641,34 @@ describe('placing large blocks between neighbors', () => {
     expect(page.data.map((report) => report.id)).toEqual([upper.id, ...ids, hidden.id, lower.id]);
   });
 
-  it.each(['a narrow gap', 'a tie elsewhere', 'another status', 'a missing neighbor'])(
+  it('preserves cross-status cursor order without probing the gap or scanning for ties', async () => {
+    const { ids, upper, lower, target } = await block();
+    const other = await createReport('Other', 'closed');
+    reportsRepo.setBoardPosition(other.id, 1.5);
+    let reads = 0;
+    reportsRepo.adjacentBoardPosition = (...args) => {
+      reads++;
+      return originalReportsRepo.adjacentBoardPosition(...args);
+    };
+    reportsRepo.hasTiedBoardPositions = () => {
+      throw new Error('Unexpected tie scan');
+    };
+
+    expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
+    // One read per card and a retry after the 21st placement renumbers the open column.
+    expect(reads).toBe(ids.length + 1);
+    const expected = [upper.id, ids[0], other.id, ...ids.slice(1), lower.id];
+    for (const sortOrder of ['asc', 'desc'] as const) {
+      const sort = { sortBy: 'position', sortOrder } as const;
+      const first = await reportsRepo.find({ ...sort, limit: 2 });
+      const rest = await reportsRepo.find({ ...sort, limit: 100, after: first.nextCursor! });
+      expect([...first.data, ...rest.data].map((report) => report.id)).toEqual(
+        sortOrder === 'asc' ? expected : expected.toReversed()
+      );
+    }
+  });
+
+  it.each(['a narrow gap', 'a tie elsewhere', 'a missing neighbor'])(
     'keeps sequential renumbering for %s',
     async (scenario) => {
       const { ids, upper, lower, target } = await block();
@@ -640,7 +681,6 @@ describe('placing large blocks between neighbors', () => {
           reportsRepo.setBoardPosition(tied.id, 5);
         }
       }
-      if (scenario === 'another status') await createReport('Other', 'closed');
       if (scenario === 'a missing neighbor') target.nextId = 'rpt_missing';
 
       expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);

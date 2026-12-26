@@ -848,18 +848,15 @@ export const reportsRepo = {
     getDb().run('UPDATE reports SET board_position = ? WHERE id = ?', [position, id]);
   },
 
-  /**
-   * Position sorts can span statuses, and descending sorts still break ties by newest first.
-   * With one column and no ties, skipping a renumber preserves both orders.
-   */
-  hasSingleBoardColumnWithDistinctPositions(status: ReportStatus): boolean {
-    const db = getDb();
-    // Use indexed status ranges to find other columns. Feedback has NULL status.
-    if (
-      db.query('SELECT 1 FROM reports WHERE status < ? OR status > ? LIMIT 1').get(status, status)
-    )
-      return false;
-    return !db
+  /** Check both indexed ranges, ignoring feedback with NULL status. */
+  hasOtherBoardColumns(status: ReportStatus): boolean {
+    return !!getDb()
+      .query('SELECT 1 FROM reports WHERE status < ? OR status > ? LIMIT 1')
+      .get(status, status);
+  },
+
+  hasTiedBoardPositions(status: ReportStatus): boolean {
+    return !!getDb()
       .query(
         `SELECT 1 FROM reports WHERE status = ?
          GROUP BY board_position HAVING COUNT(*) > 1 LIMIT 1`
