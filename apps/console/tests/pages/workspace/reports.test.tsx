@@ -229,6 +229,50 @@ describe('Reports Page', () => {
     );
   });
 
+  it('keeps a search draft across pages and applies or clears it only on submit', async () => {
+    const user = userEvent.setup();
+    const requests: URLSearchParams[] = [];
+    const latest = () => requests[requests.length - 1];
+    server.use(
+      http.get('/api/v2/reports', ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push(params);
+        return HttpResponse.json({
+          success: true,
+          data: mockReports,
+          total: 60,
+          page: Number(params.get('page')),
+          limit: 10,
+          totalPages: 6,
+        });
+      })
+    );
+    renderWithProviders(<Reports />, {
+      initialEntries: ['/reports?search=old&priority=high&page=2'],
+    });
+
+    const input = await screen.findByRole('textbox', { name: 'Search reports' });
+    expect(input).toHaveValue('old');
+    await user.clear(input);
+    await user.type(input, '新 & new');
+    await user.click((await screen.findAllByRole('button', { name: 'Next page' }))[0]);
+    await waitFor(() => expect(latest().get('page')).toBe('3'));
+    expect(requests.every((params) => params.get('search') === 'old')).toBe(true);
+    expect(input).toHaveValue('新 & new');
+
+    await user.click(input);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(latest().get('search')).toBe('新 & new'));
+    expect(latest().get('page')).toBe('1');
+    expect(latest().get('priority')).toBe('high');
+
+    await user.clear(input);
+    expect(latest().get('search')).toBe('新 & new');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(latest().has('search')).toBe(false));
+    expect(latest().get('priority')).toBe('high');
+  });
+
   it('navigates to the next page', async () => {
     const requestedPages: string[] = [];
     const user = userEvent.setup();
@@ -951,10 +995,12 @@ describe('Reports Page - Sorting', () => {
       renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
 
       await screen.findByRole('table');
+      await user.type(screen.getByRole('textbox', { name: 'Search reports' }), 'draft');
       await user.click(screen.getByRole('tab', { name: 'Board' }));
 
       expect(await screen.findByRole('region', { name: /^Open, / })).toBeInTheDocument();
       await waitFor(() => expect(saved).toContainEqual({ reportsView: 'board' }));
+      expect(screen.getByRole('textbox', { name: 'Search reports' })).toHaveValue('draft');
     });
 
     it('changes the status through the card menu', async () => {

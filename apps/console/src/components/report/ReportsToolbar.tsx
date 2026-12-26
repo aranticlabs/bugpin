@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react';
+import { useState } from 'react';
 import { ArrowUpDown, Search } from 'lucide-react';
 import {
   ACTIVE_REPORT_STATUSES,
@@ -48,10 +48,36 @@ const BOARD_SORT_OPTIONS: { key: ReportSortKey; label: string }[] = [
   { key: 'assignee', label: 'Assignee' },
 ];
 
-interface ReportsToolbarProps {
-  search: string;
-  onSearchChange: (value: string) => void;
-  onSearchSubmit: (event: FormEvent) => void;
+interface ReportSearchFormProps {
+  initialSearch: string;
+  onSearchSubmit: (search: string) => void;
+}
+
+function ReportSearchForm({ initialSearch, onSearchSubmit }: ReportSearchFormProps) {
+  const [search, setSearch] = useState(initialSearch);
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSearchSubmit(search);
+      }}
+      className="relative min-w-40 flex-1 xl:min-w-32 xl:max-w-72 xl:flex-[2_1_0%]"
+    >
+      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        type="text"
+        aria-label="Search reports"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search reports"
+        className="pl-10"
+      />
+    </form>
+  );
+}
+
+interface ReportsToolbarProps extends ReportSearchFormProps {
   filters: Record<ReportsFilterKey, string>;
   onFilterChange: (key: ReportsFilterKey, value: string) => void;
   projects?: ProjectSummary[];
@@ -68,8 +94,7 @@ interface ReportsToolbarProps {
 
 /** Search, filters, board sort, view switcher, and the create button above the reports */
 export function ReportsToolbar({
-  search,
-  onSearchChange,
+  initialSearch,
   onSearchSubmit,
   filters,
   onFilterChange,
@@ -98,20 +123,7 @@ export function ReportsToolbar({
   // the wrapper dissolves so everything shares one row.
   return (
     <div className="flex flex-wrap items-center gap-2 2xl:flex-nowrap">
-      <form
-        onSubmit={onSearchSubmit}
-        className="relative min-w-40 flex-1 xl:min-w-32 xl:max-w-72 xl:flex-[2_1_0%]"
-      >
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="text"
-          aria-label="Search reports"
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search reports"
-          className="pl-10"
-        />
-      </form>
+      <ReportSearchForm initialSearch={initialSearch} onSearchSubmit={onSearchSubmit} />
 
       <div className="order-last flex w-full flex-wrap items-center gap-2 2xl:contents">
         <Select value={status || 'all'} onValueChange={(value) => onFilterChange('status', value)}>
