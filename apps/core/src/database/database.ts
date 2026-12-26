@@ -315,6 +315,9 @@ export async function initSchema(): Promise<void> {
   );
 
   db.exec(REPORT_MESSAGES_SCHEMA);
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_report_messages_reporter ON report_messages(reporter_id) WHERE reporter_id IS NOT NULL`
+  );
 
   // Files table
   const filesExist = hasColumn(db, 'files', 'id');
