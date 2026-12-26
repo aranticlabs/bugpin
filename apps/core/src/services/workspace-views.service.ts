@@ -27,6 +27,8 @@ async function countOpenReports(filter: ReportFilter, workflows: WorkflowScope):
 export const workspaceViewsService = {
   async listPinnedProjects(userId: string): Promise<Result<PinnedProject[]>> {
     const projects = await pinnedProjectsRepo.listForUser(userId);
+    if (projects.length === 0) return Result.ok([]);
+
     const openCounts = await workflowService.countOpenPerProject();
     return Result.ok(
       projects.map((project) => ({

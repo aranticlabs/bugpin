@@ -186,6 +186,38 @@ beforeEach(async () => {
   });
 });
 
+it('counts promoted feedback on pinned projects using their own workflows', async () => {
+  for (const projectId of [shippingProjectId, reviewProjectId]) {
+    await workspaceViewsService.pinProject(user.id, projectId);
+    await createReport({ projectId, status: 'review', createdAt: ago(DAY) });
+  }
+  const feedback = await reportsRepo.create({
+    projectId: reviewProjectId,
+    title: 'Feedback',
+    originalDestination: 'feedback',
+    priority: 'p2',
+    metadata,
+  });
+  const groups = reportsRepo.countByProjectAndStatus();
+  expect(groups.filter((row) => row.projectId === reviewProjectId)).toEqual([
+    { projectId: reviewProjectId, status: 'review', count: 1 },
+  ]);
+  expect(
+    reportsRepo.promote(feedback.id, {
+      promotedBy: user.id,
+      status: 'review',
+      priority: 'p2',
+      title: feedback.title,
+    })
+  ).toBe(true);
+
+  const pinned = await workspaceViewsService.listPinnedProjects(user.id);
+  expect(pinned.success && pinned.value).toMatchObject([
+    { id: shippingProjectId, openReportsCount: 0 },
+    { id: reviewProjectId, openReportsCount: 2 },
+  ]);
+});
+
 describe('dashboard with custom workflows', () => {
   it('counts custom resolved-category statuses as done, per project', async () => {
     await createReport({ projectId: shippingProjectId, status: 'triage', createdAt: ago(3 * DAY) });
