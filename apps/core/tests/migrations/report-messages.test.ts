@@ -158,6 +158,40 @@ it('migrates authoritative sent times and preserves the legacy JSON API and staf
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
+it('indexes both reporter deletion lookups on fresh and already migrated databases', async () => {
+  await initSchema();
+  await runMigrations();
+  const expectIndexedLookups = (db: Database) => {
+    for (const sql of [
+      "UPDATE report_messages SET author_name = 'Deleted reporter' WHERE author_kind = 'reporter' AND reporter_id = ?",
+      'DELETE FROM reporters WHERE id = ?',
+    ]) {
+      const plan = db.query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${sql}`).all('idle');
+      expect(plan.map((row) => row.detail).join('\n')).toMatch(
+        /SEARCH report_messages .*idx_report_messages_reporter/
+      );
+    }
+  };
+  expectIndexedLookups(getDb());
+  closeDatabase();
+
+  // Simulate an installation that already applied the message migration without this index.
+  await initDatabase();
+  const db = getDb();
+  db.exec('DROP INDEX idx_report_messages_reporter');
+  seedReport();
+  db.exec(`
+    INSERT INTO reporters (id, email, display_name) VALUES ('idle', 'idle@example.com', 'Idle');
+    INSERT INTO report_messages (id, report_id, author_kind, reporter_id, author_name, body)
+    VALUES ('reply', 'report', 'reporter', 'idle', 'Idle', 'Saved reply');
+  `);
+  const messages = db.query('SELECT * FROM report_messages').all();
+  await initSchema();
+  await runMigrations();
+  expectIndexedLookups(db);
+  expect(db.query('SELECT * FROM report_messages').all()).toEqual(messages);
+});
+
 it('keeps author snapshots, returns both authors and their files, and counts only staff for XP', async () => {
   await initSchema();
   await runMigrations();

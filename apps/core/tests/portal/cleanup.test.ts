@@ -158,8 +158,9 @@ it('keeps idle reporters when retention is zero while still cleaning old credent
   expect(reportersRepo.findById(reporter.id)).not.toBeNull();
 });
 
-it('anonymizes message snapshots when cleanup removes an idle reporter', async () => {
+it('anonymizes only messages from the deleted reporter and keeps the conversation intact', async () => {
   const reporter = account('idle', 40);
+  const recent = account('recent', 1);
   const project = await projectsRepo.create({ name: 'Project' });
   const report = await reportsRepo.create({
     projectId: project.id,
@@ -167,14 +168,21 @@ it('anonymizes message snapshots when cleanup removes an idle reporter', async (
     metadata: { timestamp: ago(0) },
   });
   getDb().run(
-    "INSERT INTO report_messages (id, report_id, reporter_id, author_kind, author_name, body) VALUES ('original', ?, ?, 'reporter', 'Original', 'Kept text')",
-    [report.id, reporter.id]
+    `INSERT INTO report_messages (id, report_id, reporter_id, author_kind, author_name, body) VALUES
+      ('original', ?, ?, 'reporter', 'Original', 'Kept text'),
+      ('recent', ?, ?, 'reporter', 'Recent', 'Other reply'),
+      ('staff', ?, NULL, 'staff', 'Staff', 'Staff reply')`,
+    [report.id, reporter.id, report.id, recent.id, report.id]
   );
   expect(Result.unwrap(await reportersService.cleanup()).reporters).toBe(1);
-  expect(getDb().query('SELECT reporter_id, author_name FROM report_messages').get()).toEqual({
-    reporter_id: null,
-    author_name: 'Deleted reporter',
-  });
+  expect(
+    getDb().query('SELECT reporter_id, author_name, body FROM report_messages ORDER BY id').all()
+  ).toEqual([
+    { reporter_id: null, author_name: 'Deleted reporter', body: 'Kept text' },
+    { reporter_id: recent.id, author_name: 'Recent', body: 'Other reply' },
+    { reporter_id: null, author_name: 'Staff', body: 'Staff reply' },
+  ]);
+  expect(getDb().query('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
 it('continues report retention by creation date even with recent activity and a conversation', async () => {
