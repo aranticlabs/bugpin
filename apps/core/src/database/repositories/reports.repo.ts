@@ -968,9 +968,13 @@ export const reportsRepo = {
   },
 
   countByProjectAndStatus(): { projectId: string; status: ReportStatus; count: number }[] {
+    // Migration 027 requires status exactly when intake_at is set. Filtering on status
+    // lets SQLite answer this query entirely from idx_reports_project_status.
     return getDb()
       .query(
-        'SELECT project_id AS projectId, status, COUNT(*) AS count FROM actionable_reports GROUP BY project_id, status'
+        `SELECT project_id AS projectId, status, COUNT(*) AS count
+         FROM reports WHERE status IS NOT NULL
+         GROUP BY project_id, status`
       )
       .all() as { projectId: string; status: ReportStatus; count: number }[];
   },
