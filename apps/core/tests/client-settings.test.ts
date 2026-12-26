@@ -1,18 +1,20 @@
 import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
+import { Hono } from 'hono';
 import {
   DEFAULT_CHANNEL_SETTINGS,
   DEFAULT_PRIORITY_SETTINGS,
   DEFAULT_WORKFLOW_SETTINGS,
   toCategoryCatalog,
 } from '@shared/types';
-import { createApp } from '../src/app';
 import { getDb } from '../src/database/database';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { sessionsRepo } from '../src/database/repositories/sessions.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
+import { errorHandler } from '../src/middleware/error-handler';
+import { settingsRoutes } from '../src/routes/api/settings';
 import { openPortalDatabase, portalOrigin } from './portal/helpers';
 
-const app = createApp();
+const app = new Hono().route('/api/settings', settingsRoutes).onError(errorHandler);
 let close: () => void;
 let cookie: string;
 
