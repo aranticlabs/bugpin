@@ -23,6 +23,8 @@ const LASER_COLOR = '#ef4444';
 const LASER_TRAIL_MS = 800;
 const LASER_DOT_RADIUS = 4;
 const LASER_GLOW_RADIUS = 18;
+// Cover the 6px stroke and antialiasing. The shadow extends beyond the source rect.
+const LASER_TRAIL_PADDING = 8;
 const RIPPLE_MS = 520;
 const RIPPLE_FALLBACK_COLOR = '#02658D';
 const WHEEL_LINE_PX = 16;
@@ -283,9 +285,17 @@ function drawLaser(
     trailContext.lineCap = 'butt';
     trailContext.lineJoin = 'round';
     let start: Point = trail[0];
+    let minX = start.x;
+    let minY = start.y;
+    let maxX = start.x;
+    let maxY = start.y;
     for (let i = 1; i < trail.length; i += 1) {
       const previous = trail[i - 1];
       const current = trail[i];
+      minX = Math.min(minX, current.x);
+      minY = Math.min(minY, current.y);
+      maxX = Math.max(maxX, current.x);
+      maxY = Math.max(maxY, current.y);
       const end = { x: (previous.x + current.x) / 2, y: (previous.y + current.y) / 2 };
       const life = 1 - (now - trail[i].time) / LASER_TRAIL_MS;
       trailContext.strokeStyle = `rgb(239 68 68 / ${life})`;
@@ -297,12 +307,24 @@ function drawLaser(
       trailContext.stroke();
       start = end;
     }
-    context.save();
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.shadowColor = LASER_COLOR;
-    context.shadowBlur = 10;
-    context.drawImage(layer, 0, 0);
-    context.restore();
+
+    // The curves stay inside the sample bounds. Blur only that part of the layer,
+    // rounding outwards in backing pixels so the copy stays aligned at any DPR.
+    const ratio = window.devicePixelRatio || 1;
+    const left = Math.max(0, Math.floor((minX - LASER_TRAIL_PADDING) * ratio));
+    const top = Math.max(0, Math.floor((minY - LASER_TRAIL_PADDING) * ratio));
+    const right = Math.min(layer.width, Math.ceil((maxX + LASER_TRAIL_PADDING) * ratio));
+    const bottom = Math.min(layer.height, Math.ceil((maxY + LASER_TRAIL_PADDING) * ratio));
+    const width = right - left;
+    const height = bottom - top;
+    if (width > 0 && height > 0) {
+      context.save();
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.shadowColor = LASER_COLOR;
+      context.shadowBlur = 10;
+      context.drawImage(layer, left, top, width, height, left, top, width, height);
+      context.restore();
+    }
   }
 
   if (!head) return;
@@ -409,7 +431,8 @@ export const RecordingAnnotationLayer: FunctionComponent<RecordingAnnotationLaye
       effects.trail = effects.trail.filter((point) => now - point.time < LASER_TRAIL_MS);
       laserLayerRef.current ??= document.createElement('canvas');
       drawLaser(context, laserLayerRef.current, effects.trail, effects.head, now);
-      if (effects.ripples.length || effects.trail.length || effects.head) {
+      // A stationary head stays painted until the next movement, resize or tool change.
+      if (effects.ripples.length || effects.trail.length) {
         effects.frame = requestAnimationFrame(render);
       }
     };
@@ -418,22 +441,31 @@ export const RecordingAnnotationLayer: FunctionComponent<RecordingAnnotationLaye
   }, []);
 
   useEffect(() => {
+    const effectsCanvas = effectsCanvasRef.current;
+    // Both resize and context restoration reset the transform and erase the idle dot.
+    const resetEffects = () => {
+      if (effectsCanvas) scaleCanvas(effectsCanvas);
+      if (effectsRef.current.head) wakeEffects();
+    };
+
     const resize = () => {
       if (penCanvasRef.current) scaleCanvas(penCanvasRef.current);
-      if (effectsCanvasRef.current) scaleCanvas(effectsCanvasRef.current);
+      resetEffects();
       redrawStrokes();
     };
 
     const handleScroll = () => redrawStrokes(false);
 
     resize();
+    effectsCanvas?.addEventListener('contextrestored', resetEffects);
     window.addEventListener('resize', resize);
     window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
     return () => {
+      effectsCanvas?.removeEventListener('contextrestored', resetEffects);
       window.removeEventListener('resize', resize);
       window.removeEventListener('scroll', handleScroll, { capture: true });
     };
-  }, [redrawStrokes]);
+  }, [redrawStrokes, wakeEffects]);
 
   // Anchors also move through layout changes and scrolling that fires no window
   // event, such as inside shadow roots, so placements are checked every frame.
@@ -463,9 +495,18 @@ export const RecordingAnnotationLayer: FunctionComponent<RecordingAnnotationLaye
 
     const effects = effectsRef.current;
     const showHostCursor = hideHostCursor();
+    const hideHead = () => {
+      if (!effects.head) return;
+      effects.head = null;
+      // While idle there is no pending frame to erase the last dot.
+      if (!effects.frame) {
+        const context = effectsCanvasRef.current?.getContext('2d');
+        if (context) clearCanvas(context);
+      }
+    };
     const handlePointerMove = (event: PointerEvent) => {
       if (isWidgetEvent(event)) {
-        effects.head = null;
+        hideHead();
         return;
       }
       effects.head = { x: event.clientX, y: event.clientY };
@@ -480,7 +521,7 @@ export const RecordingAnnotationLayer: FunctionComponent<RecordingAnnotationLaye
     window.addEventListener('pointermove', handlePointerMove, { capture: true, passive: true });
     return () => {
       window.removeEventListener('pointermove', handlePointerMove, { capture: true });
-      effects.head = null;
+      hideHead();
       showHostCursor();
     };
   }, [tool, wakeEffects]);
