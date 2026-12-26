@@ -58,6 +58,11 @@ function selection(scope: FeedbackScope): Selection {
 const REVIEW = `CASE WHEN r.original_destination = 'reports' THEN NULL WHEN r.promoted_at IS NOT NULL THEN 'promoted'
       WHEN r.reviewed_at IS NOT NULL THEN 'reviewed' ELSE 'new' END`;
 
+// Migration 027 requires NULL workflow status until promotion. Include it so SQLite
+// can seek by both project and status for the page, its facets and the overview count.
+const UNPROMOTED_FEEDBACK =
+  "r.original_destination = 'feedback' AND r.promoted_at IS NULL AND r.status IS NULL";
+
 type Facet = 'status' | 'rating' | 'category' | 'source';
 
 interface ListQuery {
@@ -68,8 +73,7 @@ interface ListQuery {
 /** Builds the list selection; `skip` leaves one filter out so its facet counts every value. */
 function listSelection({ projectIds, filters }: ListQuery, skip?: Facet) {
   const where = selection({ projectIds });
-  // Promoted submissions are handled in Reports from then on.
-  where.sql += " AND r.original_destination = 'feedback' AND r.promoted_at IS NULL";
+  where.sql += ` AND ${UNPROMOTED_FEEDBACK}`;
   if (filters.search) {
     where.sql +=
       " AND (instr(lower(r.title), lower(?)) > 0 OR instr(lower(COALESCE(r.original_description, '')), lower(?)) > 0)";
@@ -214,7 +218,7 @@ export const feedbackDashboardRepo = {
     return (
       getDb()
         .query<{ total: number }, string[]>(
-          `SELECT COUNT(*) AS total ${where.sql} AND r.original_destination='feedback' AND r.promoted_at IS NULL AND r.reviewed_at IS NULL`
+          `SELECT COUNT(*) AS total ${where.sql} AND ${UNPROMOTED_FEEDBACK} AND r.reviewed_at IS NULL`
         )
         .get(...where.params)?.total ?? 0
     );

@@ -60,6 +60,40 @@ describe('steps with transitions from any status', () => {
     ]);
   });
 
+  it('keeps the first match of each kind and orders steps by the winning transitions', () => {
+    const mixed = {
+      ...workflow,
+      transitions: [
+        { id: 'fallback', from: 'any', to: 'closed' },
+        { id: 'resolve', from: 'any', to: 'resolved' },
+        { id: 'close', from: 'open', to: 'closed', label: ' Reject ', requiresReason: true },
+        { id: 'another_close', from: 'open', to: 'closed' },
+        { id: 'another_resolve', from: 'any', to: 'resolved' },
+        { id: 'last_fallback', from: 'any', to: 'closed' },
+      ],
+    };
+
+    const steps = getNextSteps(mixed, 'open');
+    expect(steps.map((step) => step.transition.id)).toEqual(['resolve', 'close']);
+    expect(steps[1].name).toBe('Reject');
+    for (const step of steps) {
+      expect(findTransition(mixed, 'open', step.status.id)).toBe(step.transition);
+    }
+  });
+
+  it('skips self moves, unrelated sources and missing targets', () => {
+    const invalid = {
+      ...workflow,
+      transitions: [
+        { id: 'self', from: 'open', to: 'open' },
+        { id: 'global_self', from: 'any', to: 'open' },
+        { id: 'unrelated', from: 'resolved', to: 'closed' },
+        { id: 'missing', from: 'open', to: 'removed' },
+      ],
+    };
+    expect(getNextSteps(invalid, 'open')).toEqual([]);
+  });
+
   it('gives transitions with a generated or missing label no name', () => {
     expect(getNextSteps(workflow, 'resolved').map((step) => step.name)).toEqual([
       undefined,

@@ -404,6 +404,29 @@ describe('message writes', () => {
     }
   });
 
+  it('rolls back a failed activity update and records the next reply on its own report', async () => {
+    const db = getDb();
+    db.exec(`
+      UPDATE reports SET reporter_id = 'other' WHERE id = 'second';
+      CREATE TRIGGER reject_activity BEFORE UPDATE OF last_reporter_activity_at ON reports
+      WHEN NEW.id = 'report' BEGIN SELECT RAISE(ABORT, 'Activity unavailable'); END;
+    `);
+    expect(await reportMessagesService.sendReporter('report', 'reporter', 'First')).toMatchObject({
+      success: false,
+      code: 'MESSAGE_WRITE_FAILED',
+    });
+    expect(counts()).toEqual({ messages: 0, files: 0 });
+
+    const reply = await reportMessagesService.sendReporter('second', 'other', 'Next');
+    if (!reply.success) throw new Error(reply.error);
+    expect(db.query('SELECT id, last_reporter_activity_at FROM reports ORDER BY id').all()).toEqual(
+      [
+        { id: 'report', last_reporter_activity_at: null },
+        { id: 'second', last_reporter_activity_at: reply.value.createdAt },
+      ]
+    );
+  });
+
   it('rolls back the message and all file records if an insert fails', async () => {
     const insert = filesRepo.insert;
     let calls = 0;

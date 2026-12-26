@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:test';
 import { resetScrollSupport } from '../../src/capture/scroll-support';
 
 let lastOptions: Record<string, unknown> | undefined;
@@ -198,6 +198,134 @@ describe('captureScreenshot', () => {
       expect(image.decode.mock.calls.length).toBe(decodeCalls);
     });
   }
+
+  describe('waiting for native lazy images', () => {
+    // A pending image that loads as soon as the capture starts listening.
+    function lazyImage(top = 6000) {
+      const events = new EventTarget();
+      const rect = { top, bottom: top + 100, left: 0, right: 100, width: 100, height: 100 };
+      return Object.assign(new FakeElement('img'), {
+        complete: false,
+        loading: 'lazy',
+        isConnected: true,
+        getAttribute: (name: string): string | null =>
+          name === 'width' || name === 'height' ? '100' : null,
+        getBoundingClientRect: () => rect,
+        decode: mock(async () => {}),
+        addEventListener: mock((type: string, listener: EventListener) => {
+          events.addEventListener(type, listener);
+          if (type === 'load') queueMicrotask(() => events.dispatchEvent(new Event('load')));
+        }),
+        removeEventListener: (type: string, listener: EventListener) =>
+          events.removeEventListener(type, listener),
+      });
+    }
+
+    it('skips only pending, reserved images well below the scrolled viewport or without a box', async () => {
+      const { html } = setupDom();
+      Object.assign(window, { scrollY: 8000 });
+      const below = lazyImage();
+      const hidden = Object.assign(lazyImage(), {
+        checkVisibility: () => false,
+        getClientRects: () => [],
+      });
+      Object.assign(hidden.getBoundingClientRect(), { top: 0, width: 0, height: 0 });
+      const eager = Object.assign(lazyImage(), { loading: 'eager' });
+      const loaded = Object.assign(lazyImage(), { complete: true });
+      const unsized = Object.assign(lazyImage(), { getAttribute: () => null });
+      const resized = lazyImage();
+      resized.getBoundingClientRect().height = 50;
+      const zero = lazyImage();
+      Object.assign(zero.getBoundingClientRect(), { width: 0, height: 0 });
+      const unknown = Object.assign(lazyImage(), {
+        getBoundingClientRect: () => {
+          throw new Error('unavailable');
+        },
+      });
+      const waited = [
+        lazyImage(-2000),
+        lazyImage(599),
+        lazyImage(650),
+        lazyImage(NaN),
+        eager,
+        loaded,
+        unsized,
+        resized,
+        zero,
+        unknown,
+      ];
+      html.querySelectorAll = (selector) => (selector === 'img' ? [below, hidden, ...waited] : []);
+      const { captureScreenshot } = await import('../../src/capture/screenshot');
+
+      await captureScreenshot();
+
+      for (const image of [below, hidden]) {
+        expect(image.addEventListener).not.toHaveBeenCalled();
+        expect(image.decode).not.toHaveBeenCalled();
+        expect(image.loading).toBe('lazy');
+      }
+      for (const image of waited) expect(image.decode).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps waiting for images inside a panned capture, full page or element', async () => {
+      const { html, selectorElement } = setupDom();
+      const image = lazyImage();
+      html.querySelectorAll = (selector) => (selector === 'img' ? [image] : []);
+      selectorElement!.querySelectorAll = html.querySelectorAll;
+      const { captureScreenshot } = await import('../../src/capture/screenshot');
+
+      await captureScreenshot({ viewportOffset: { x: 0, y: 5900 } });
+      await captureScreenshot({ method: 'fullpage' });
+      await captureScreenshot({ method: 'element', selector: '#target' });
+
+      expect(image.decode).toHaveBeenCalledTimes(3);
+    });
+
+    it('uses the remaining image timeout when a deferred image moves into view', async () => {
+      const { html } = setupDom();
+      const { captureScreenshot } = await import('../../src/capture/screenshot');
+      const first = lazyImage(10);
+      const deferred = lazyImage();
+      html.querySelectorAll = (selector) => (selector === 'img' ? [first, deferred] : []);
+      const now = spyOn(performance, 'now').mockReturnValue(0);
+      const timers = spyOn(globalThis, 'setTimeout');
+      try {
+        first.decode.mockImplementation(async () => {
+          now.mockReturnValue(2500);
+          deferred.getBoundingClientRect().top = 50;
+        });
+
+        await captureScreenshot();
+
+        expect(timers.mock.calls.map(([, timeout]) => timeout)).toEqual([3000, 500]);
+      } finally {
+        timers.mockRestore();
+        now.mockRestore();
+      }
+    });
+
+    for (const change of ['layout', 'scroll']) {
+      it(`rechecks deferred images after a ${change} change during another decode`, async () => {
+        const { html } = setupDom();
+        const first = lazyImage(10);
+        const deferred = lazyImage();
+        let alreadyWaiting = false;
+        first.decode.mockImplementation(async () => {
+          alreadyWaiting = deferred.addEventListener.mock.calls.length > 0;
+          if (change === 'layout') deferred.getBoundingClientRect().top = 50;
+          else Object.assign(window, { scrollY: 300 });
+        });
+        html.querySelectorAll = (selector) => (selector === 'img' ? [deferred, first] : []);
+        const { captureScreenshot } = await import('../../src/capture/screenshot');
+
+        await captureScreenshot({
+          beforeRender: () => expect(deferred.decode).toHaveBeenCalledTimes(1),
+        });
+        expect(alreadyWaiting).toBe(false);
+        expect(first.decode).toHaveBeenCalledTimes(1);
+      });
+    }
+  });
 
   it('uses Screen Capture API when enabled', async () => {
     let trackStopped = false;

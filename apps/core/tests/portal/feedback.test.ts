@@ -3,6 +3,8 @@ import { categoriesRepo } from '../../src/database/repositories/categories.repo'
 import { withReportDeletionFence } from '../../src/storage/files';
 import { prioritiesService } from '../../src/services/priorities.service';
 import { getDb } from '../../src/database/database';
+import { feedbackDashboardRepo } from '../../src/database/repositories/feedback-dashboard.repo';
+import { feedbackReviewRepo } from '../../src/database/repositories/feedback-review.repo';
 import { reportsService } from '../../src/services/reports.service';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { sessionsRepo } from '../../src/database/repositories/sessions.repo';
@@ -68,6 +70,39 @@ async function expectReviewQueue(expected: string[], projectId?: string) {
   expect(overview.outstanding).toBe(queue.total);
   expect(queue.entries.map((entry) => entry.id).sort()).toEqual(expected);
 }
+
+it('uses indexed workflow status lookups for the feedback queue, facets and counts', () => {
+  const db = getDb();
+  db.exec(`
+    UPDATE reports SET status='open', promoted_at='2026-02-01', promoted_by='editor' WHERE id='first';
+    UPDATE reports SET category_id='rating', source='manual' WHERE id='private';
+  `);
+  const projects = ['project', 'other'];
+  const queries = spyOn(db, 'query');
+  const page = feedbackDashboardRepo.list(projects, { status: 'new' }, 1);
+  expect(page.total).toBe(2);
+  expect(page.entries.map(({ id }) => id)).toEqual(['private', 'anonymous']);
+  expect(page.facets.status).toEqual({ all: 3, new: 2, reviewed: 1 });
+  expect(page.facets.categories).toEqual([
+    { id: 'rating', projectId: 'other', count: 1 },
+    { id: 'uncategorized', projectId: 'project', count: 1 },
+  ]);
+  expect(page.facets.sources).toEqual([
+    { source: 'manual', count: 1 },
+    { source: 'widget', count: 1 },
+  ]);
+  expect(feedbackDashboardRepo.outstanding(projects)).toBe(2);
+  expect(feedbackReviewRepo.outstanding()).toEqual([
+    { projectId: 'other', count: 1 },
+    { projectId: 'project', count: 1 },
+  ]);
+  expect(feedbackReviewRepo.outstanding('project')).toEqual([{ projectId: 'project', count: 1 }]);
+
+  for (const [sql] of queries.mock.calls) {
+    const plan = db.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all();
+    expect(plan.map(({ detail }) => detail).join('\n')).toMatch(/SEARCH r .*status=\?/);
+  }
+});
 
 it('limits counts to accessible projects and validates the whole batch before review', async () => {
   spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
@@ -145,6 +180,74 @@ it('limits counts to accessible projects and validates the whole batch before re
     { user_id: 'editor', action: 'feedback_reviewed' },
     { user_id: 'editor', action: 'feedback_reopened' },
   ]);
+});
+
+async function operatorProjectIds() {
+  const projects = Result.unwrap(await portalReportsService.projects({ kind: 'operator' }));
+  return projects.map((project) => project.id);
+}
+
+it('lists projects once for owned feedback and includes claimable-only projects for operators', async () => {
+  getDb().exec(`
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings) VALUES
+      ('claimable','Project','hash3','key3','{"reporterPortal":{"enabled":true}}'),
+      ('anonymous','Anonymous','hash4','key4','{"reporterPortal":{"enabled":true}}');
+    UPDATE reports SET project_id = 'anonymous' WHERE id = 'anonymous';
+    UPDATE reports SET project_id = 'claimable', reporter_id = NULL, claimable_email = 'owner@example.com'
+      WHERE id = 'regular';
+  `);
+
+  const owned = Result.unwrap(await portalReportsService.projects(owner));
+  expect(owned.map((project) => project.id)).toEqual(['project']);
+  expect(await operatorProjectIds()).toEqual(['other', 'claimable', 'project']);
+  getDb().run('UPDATE reports SET reporter_id = NULL');
+  expect(await operatorProjectIds()).toEqual(['claimable']);
+  getDb().run('UPDATE reports SET claimable_email = NULL');
+  expect(await operatorProjectIds()).toEqual([]);
+});
+
+it('keeps owned and claimable projects on both sides of the claimable probe limit', async () => {
+  const db = getDb();
+  db.exec(`
+    UPDATE reports SET reporter_id = NULL WHERE id = 'private';
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 1024)
+    INSERT INTO reports (id, project_id, title, metadata, claimable_email)
+      SELECT 'claim-' || i, 'project', 'Pending', '{}', 'pending@example.com' FROM n;
+  `);
+  const query = spyOn(db, 'query');
+  const usesProjectIndex = () =>
+    query.mock.calls.some(([sql]) => sql.includes('INDEXED BY idx_reports_project_status'));
+  expect(await operatorProjectIds()).toEqual(['project']);
+  expect(usesProjectIndex()).toBe(false);
+  db.run("UPDATE reports SET claimable_email = 'other@example.com' WHERE id = 'private'");
+  expect(await operatorProjectIds()).toEqual(['other', 'project']);
+  expect(usesProjectIndex()).toBe(true);
+  db.run("UPDATE projects SET is_active = 0 WHERE id = 'project'");
+  expect(await operatorProjectIds()).toEqual(['other']);
+});
+
+it('finds later claims and owned reports without the standalone project index', async () => {
+  const db = getDb();
+  db.exec(`
+    DROP INDEX IF EXISTS idx_reports_project;
+    UPDATE reports SET reporter_id = NULL;
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings) VALUES
+      ('empty','Empty','hash3','key3','{"reporterPortal":{"enabled":true}}');
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 256)
+    INSERT INTO reports (id, project_id, title, metadata, original_destination, status)
+      SELECT p.id || i, p.id, 'Anonymous', '{}', 'feedback', NULL
+      FROM projects p CROSS JOIN n WHERE p.id IN ('project', 'other');
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 1025)
+    INSERT INTO reports (id, project_id, title, metadata, claimable_email, original_destination, status)
+      SELECT 'claim-' || i, 'project', 'Pending', '{}', 'pending@example.com', 'feedback', NULL FROM n;
+    INSERT INTO reports (id, project_id, title, metadata, reporter_id)
+      VALUES ('owned', 'other', 'Owned', '{}', 'owner');
+  `);
+  expect(await operatorProjectIds()).toEqual(['other', 'project']);
+  db.run("UPDATE reports SET reporter_id = NULL WHERE id = 'owned'");
+  expect(await operatorProjectIds()).toEqual(['project']);
+  db.run("UPDATE projects SET is_active = 0 WHERE id = 'project'");
+  expect(await operatorProjectIds()).toEqual([]);
 });
 
 it('allows ownership-scoped feedback and conversations without exposing review decisions', async () => {
