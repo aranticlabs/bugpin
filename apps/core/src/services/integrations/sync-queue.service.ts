@@ -44,20 +44,30 @@ export const syncQueueService = {
   async enqueueBatch(reportIds: string[], integrationId: string): Promise<Result<number>> {
     if (!reportIds.every((id) => typeof id === 'string' && id.length > 0))
       return Result.fail('Report IDs must be nonempty strings', 'INVALID_PARAMS');
-    const ids = [...new Set(reportIds)];
-    if (ids.length === 0) return Result.ok(0);
+    const ids = new Set(reportIds);
+    if (ids.size === 0) return Result.ok(0);
     const integration = await integrationsRepo.findById(integrationId);
     if (!integration) return Result.fail('Integration not found', 'NOT_FOUND');
+    const projectIds = reportsRepo.actionableProjectIdsByReportId([...ids]);
+    // Validate in request order, including reports that are already queued.
     for (const id of ids) {
-      const report = await reportsRepo.findById(id);
-      if (!report || report.status === null) return Result.fail('Report not found', 'NOT_FOUND');
-      if (report.projectId !== integration.projectId)
+      const projectId = projectIds.get(id);
+      if (projectId === undefined) return Result.fail('Report not found', 'NOT_FOUND');
+      if (projectId !== integration.projectId)
         return Result.fail('Integration does not belong to this project', 'PROJECT_MISMATCH');
     }
     const access = checkProjectLicense(integration.projectId);
     if (!access.success) return access;
-    const pendingIds = ids.filter((id) => !queue.some((task) => task.reportId === id));
-    if (pendingIds.length === 0) return Result.ok(0);
+    if (ids.size === 1) {
+      const [id] = ids;
+      if (queue.some((task) => task.reportId === id)) return Result.ok(0);
+    } else {
+      for (const task of queue) {
+        ids.delete(task.reportId);
+        if (ids.size === 0) return Result.ok(0);
+      }
+    }
+    const pendingIds = [...ids];
     const now = Date.now();
     const tasks: SyncTask[] = pendingIds.map((reportId) => ({
       id: `${reportId}-${now}`,

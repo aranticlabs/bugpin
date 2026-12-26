@@ -568,6 +568,16 @@ export const reportsRepo = {
     return getDb().query('SELECT 1 FROM actionable_reports WHERE id = ?').get(id) !== null;
   },
 
+  actionableProjectIdsByReportId(ids: string[]): Map<string, string> {
+    const rows = getDb()
+      .query<{ id: string; projectId: string }, [string]>(
+        `SELECT id, project_id AS projectId FROM actionable_reports
+         WHERE id IN (SELECT value FROM json_each(?))`
+      )
+      .all(JSON.stringify(ids));
+    return new Map(rows.map(({ id, projectId }) => [id, projectId]));
+  },
+
   /** A submission ID is unique within its project, across all sources. */
   findIdBySubmission(
     projectId: string,
