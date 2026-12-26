@@ -87,8 +87,9 @@ for (const [frontend, scheme] of [
               },
             });
           }
-          return new Response('backend', {
+          return new Response(path === '/widget.js' ? 'widget();'.repeat(256) : 'backend', {
             headers: {
+              ...(path === '/widget.js' ? { 'Content-Type': 'application/javascript' } : {}),
               'Cross-Origin-Resource-Policy':
                 path === '/widget.js' ? 'cross-origin' : 'same-origin',
             },
@@ -99,6 +100,7 @@ for (const [frontend, scheme] of [
       try {
         const shared = join(directory, 'shared');
         const html = join(directory, 'html');
+        const assetBody = '/* bundled asset */'.repeat(128);
         await mkdir(shared);
         await mkdir(join(directory, 'logs'));
         for (const bundle of frontend === 'console'
@@ -111,10 +113,12 @@ for (const [frontend, scheme] of [
             'nested/extra.HTML',
             'nested/index.html',
             'assets/extra.html',
-            'assets/test-hash.js',
+            'assets/small-hash.js',
           ])
             await Bun.write(join(html, bundle, file), 'static');
-          await Bun.write(join(html, bundle, 'index.html'), '<html>entry</html>');
+          for (const ext of ['js', 'css', 'woff2'])
+            await Bun.write(join(html, bundle, `assets/test-hash.${ext}`), assetBody);
+          await Bun.write(join(html, bundle, 'index.html'), '<html>entry</html>'.repeat(128));
         }
         const substitutions: Record<string, string> = {
           BUGPIN_CORE_SCHEME: scheme,
@@ -152,7 +156,19 @@ for (const [frontend, scheme] of [
           const server = template.replace(/listen 73[01]0;/, `listen 127.0.0.1:${listenPort};`);
           await Bun.write(
             configuration,
-            `pid ${directory}/nginx.pid;\nerror_log stderr;\nevents {}\nhttp { access_log off; client_body_temp_path ${directory}/body; proxy_temp_path ${directory}/proxy;\n${server}\n}`
+            `pid ${directory}/nginx.pid;
+            error_log stderr;
+            events {}
+            http {
+              access_log off;
+              client_body_temp_path ${directory}/body;
+              proxy_temp_path ${directory}/proxy;
+              fastcgi_temp_path ${directory}/fastcgi;
+              uwsgi_temp_path ${directory}/uwsgi;
+              scgi_temp_path ${directory}/scgi;
+              types { text/html html; application/javascript js; text/css css; font/woff2 woff2; }
+              ${server}
+            }`
           );
         };
         const request = async (path: string) => {
@@ -170,6 +186,8 @@ for (const [frontend, scheme] of [
               '-',
               '--header',
               'Host: public.test',
+              '--header',
+              'Accept-Encoding: gzip',
               '--header',
               'X-BugPin-Proxy-Token: client-token',
               '--header',
@@ -290,14 +308,34 @@ for (const [frontend, scheme] of [
             expect(seen.length).toBe(count);
           }
           const count = seen.length;
-          const asset = await request(`${bundle}assets/test-hash.js`);
-          expect(asset.status).toBe(200);
-          expect(asset.headers).toContain('immutable');
+          for (const ext of ['js', 'css']) {
+            const url = `http://127.0.0.1:${port}${bundle}assets/test-hash.${ext}`;
+            for (const encoding of ['gzip', 'br', 'gzip;q=0']) {
+              const asset = await fetch(url, {
+                headers: { 'Accept-Encoding': encoding },
+                decompress: false,
+              });
+              expect(asset.status).toBe(200);
+              expect(asset.headers.get('Cache-Control')).toContain('immutable');
+              expect(asset.headers.get('X-Content-Type-Options')).toBe('nosniff');
+              expect(asset.headers.get('Vary')).toContain('Accept-Encoding');
+              const gzip = encoding === 'gzip';
+              expect(asset.headers.get('Content-Encoding')).toBe(gzip ? 'gzip' : null);
+              const body = await asset.arrayBuffer();
+              expect(new TextDecoder().decode(gzip ? Bun.gunzipSync(body) : body)).toBe(assetBody);
+            }
+          }
+          for (const file of ['small-hash.js', 'test-hash.woff2']) {
+            const asset = await request(`${bundle}assets/${file}`);
+            expect(asset.status).toBe(200);
+            expect(asset.headers).not.toContain('Content-Encoding:');
+          }
           expect(seen.length).toBe(count);
           for (const entry of ['index.html', 'nested/', 'nested/index.html']) {
             const count = seen.length;
             const response = await request(`${bundle}${entry}`);
             expect(response.status).toBe(entry === 'index.html' ? 200 : 404);
+            expect(response.headers).not.toContain('Content-Encoding:');
             if (entry === 'index.html') expect(seen.length).toBe(count + 1);
           }
         }
@@ -357,6 +395,7 @@ for (const [frontend, scheme] of [
           expect((await request('/admin/a%2fb')).status).toBe(400);
           const widget = await request('/widget.js');
           expect(widget.status).toBe(200);
+          expect(widget.headers).not.toContain('Content-Encoding:');
           expect(widget.headers).toContain('Cross-Origin-Resource-Policy: cross-origin');
           await request('/reporter-portal/login');
           expect(seen.at(-1)?.headers.get('X-BugPin-Frontend')).toBe('console');

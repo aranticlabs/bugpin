@@ -45,6 +45,7 @@ server {
     location = /console { return 302 /console/$is_args$args; }
 
     location /console/assets/ {
+        include /etc/nginx/conf.d/shared/asset-gzip.conf;
         include /etc/nginx/conf.d/shared/security-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable" always;
         try_files $uri =404;
