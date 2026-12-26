@@ -426,48 +426,42 @@ describe('dashboardRepo.listActivity', () => {
     expect(dashboardRepo.listActivity('missing', 30)).toEqual([]);
   });
 
-  it('preserves scoped tie order within a page and across its limit', async () => {
+  it('orders events that share a timestamp by insertion, with and without the recent probe', async () => {
     const first = await createReport({ createdAt: ago(3 * DAY) });
     const second = await createReport({ createdAt: ago(2 * DAY) });
-    addHistory(first, null, 'created', null, null, ago(HOUR));
-    addHistory(second, null, 'created', null, null, ago(HOUR));
-    addHistory(first, null, 'status_changed', 'open', 'resolved', ago(2 * HOUR));
-    const one = dashboardRepo.listActivity(projectId, 1);
-    const two = dashboardRepo.listActivity(projectId, 2);
+    addHistory(second, null, 'status_changed', 'open', 'resolved', ago(HOUR));
+    addHistory(first, null, 'status_changed', 'open', 'closed', ago(HOUR));
+    addHistory(second, null, 'priority_changed', 'medium', 'high', ago(HOUR));
+    addHistory(first, null, 'assignee_changed', null, 'editor', ago(HOUR));
+    addHistory(first, null, 'created', null, null, ago(0));
+    const expected = [
+      [first, 'created'],
+      [second, 'status_changed'],
+      [first, 'status_changed'],
+      [second, 'priority_changed'],
+      [first, 'assignee_changed'],
+    ];
+    const pages = () =>
+      [1, 2, 3, 4, 5].map((limit) =>
+        dashboardRepo
+          .listActivity([projectId], limit)
+          .map(({ reportId, action }) => [reportId, action])
+      );
+    const expectedPages = [1, 2, 3, 4, 5].map((limit) => expected.slice(0, limit));
+    expect(pages()).toEqual(expectedPages);
+
     addOlderHistory(first);
-    expect(dashboardRepo.listActivity(projectId, 1)).toEqual(one);
-    expect(dashboardRepo.listActivity(projectId, 2)).toEqual(two);
-  });
-
-  it('keeps complete multi-field edits in scoped order without rerunning the full query', async () => {
-    const report = await createReport({ createdAt: ago(2 * DAY) });
-    addHistory(report, null, 'status_changed', 'open', 'resolved', ago(HOUR));
-    addHistory(report, null, 'priority_changed', 'medium', 'high', ago(HOUR));
-    addHistory(report, null, 'assignee_changed', null, 'editor', ago(HOUR));
-    const expected = dashboardRepo.listActivity([projectId], 3);
-    addOlderHistory(report);
-
     const query = spyOn(getDb(), 'query');
     try {
-      expect(dashboardRepo.listActivity([projectId], 3)).toEqual(expected);
-      expect(query.mock.calls.filter(([sql]) => sql.startsWith('SELECT '))).toHaveLength(1);
+      expect(pages()).toEqual(expectedPages);
+      // Each page came from the probe alone.
+      expect(query).toHaveBeenCalledTimes(5);
     } finally {
       query.mockRestore();
     }
   });
 
-  it('falls back when the extra row hides another report in the same timestamp group', async () => {
-    const first = await createReport({ createdAt: ago(3 * DAY) });
-    const second = await createReport({ createdAt: ago(2 * DAY) });
-    addHistory(first, null, 'status_changed', 'open', 'resolved', ago(HOUR));
-    addHistory(first, null, 'priority_changed', 'medium', 'high', ago(HOUR));
-    addHistory(second, null, 'created', null, null, ago(HOUR));
-    const expected = dashboardRepo.listActivity(projectId, 1);
-    addOlderHistory(first);
-    expect(dashboardRepo.listActivity(projectId, 1)).toEqual(expected);
-  });
-
-  it('preserves the scoped order when an alternative index sorts same-report ties by action', async () => {
+  it('keeps the same order when another index covers the scoped lookup', async () => {
     const report = await createReport({ createdAt: ago(2 * DAY) });
     addHistory(report, null, 'status_changed', 'open', 'resolved', ago(HOUR));
     addHistory(report, null, 'priority_changed', 'medium', 'high', ago(HOUR));
@@ -477,10 +471,10 @@ describe('dashboardRepo.listActivity', () => {
       db.exec(`CREATE INDEX by_action_for_test ON report_history(
         report_id, action, created_at, id, user_id, old_value, new_value
       )`);
-      const expected = dashboardRepo.listActivity(projectId, 2);
-      expect(expected.map((row) => row.action)).toEqual(['priority_changed', 'status_changed']);
-      addOlderHistory(report);
-      expect(dashboardRepo.listActivity(projectId, 2)).toEqual(expected);
+      expect(dashboardRepo.listActivity(projectId, 2).map((row) => row.action)).toEqual([
+        'status_changed',
+        'priority_changed',
+      ]);
     } finally {
       db.exec('ROLLBACK TO alternate_plan; RELEASE alternate_plan');
     }
