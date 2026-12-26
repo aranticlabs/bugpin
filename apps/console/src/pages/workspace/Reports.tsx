@@ -229,7 +229,6 @@ export function Reports({
   const { user } = useAuth();
   const canManageReports = user?.role === 'admin' || user?.role === 'editor';
   const [searchParams, setSearchParams] = useSearchParams();
-  const [search, setSearch] = useState(searchParams.get('search') || '');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
@@ -631,8 +630,7 @@ export function Reports({
     }
   };
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSearch = (search: string) => {
     const params = new URLSearchParams(searchParams);
     if (search) {
       params.set('search', search);
@@ -769,8 +767,7 @@ export function Reports({
       )}
 
       <ReportsToolbar
-        search={search}
-        onSearchChange={setSearch}
+        initialSearch={searchParams.get('search') || ''}
         onSearchSubmit={handleSearch}
         filters={{
           status: openOnly ? OPEN_STATUSES_OPTION : status,
