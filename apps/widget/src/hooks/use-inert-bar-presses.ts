@@ -105,6 +105,22 @@ function isOwned(event: PointerEvent): boolean {
   return presses.owned?.pointerId === event.pointerId;
 }
 
+/**
+ * A modal makes the rest of the page inert. A browser press on ordinary content outside
+ * a dialog therefore cannot be an inert bar press. Look through open shadow roots in the
+ * original path, keeping the fallback for root targets and events dispatched by script.
+ */
+function couldTargetHostModal(event: PointerEvent): boolean {
+  if (!event.isTrusted) return true;
+  const path = event.composedPath();
+  const target = path[0];
+  return (
+    target === document.documentElement ||
+    target === document.body ||
+    path.some((node) => (node as Element).localName === 'dialog')
+  );
+}
+
 function isOver(control: Element, event: Event): boolean {
   const point = eventPoint(event);
   if (!point || !control.isConnected) return false;
@@ -426,8 +442,9 @@ export function useInertBarPresses(
       retain((event) => {
         const { layerIsModal: modal, enabled: active } = stateRef.current;
         const bar = barRef.current;
-        // A bar that receives the press itself is not inert and handles it on its own.
-        if (!active || modal || !bar || isLiveAnnotationUiEvent(event)) return null;
+        if (!active || modal || !bar) return null;
+        // Avoid forcing layout for ordinary page presses. The pass UI handles its own events.
+        if (!couldTargetHostModal(event) || isLiveAnnotationUiEvent(event)) return null;
         // Check the buttons first. Looking for a host modal can walk the entire page and
         // its open shadow roots, and only a hit needs the current modal state.
         const point = eventPoint(event);

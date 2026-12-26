@@ -965,6 +965,23 @@ const checks: Check[] = [
       'The blur region hid fine detail, kept its size when rotated and followed a multi-selection.',
   },
   {
+    entry: 'inert-bar-presses.tsx',
+    passed:
+      'A host press skipped bar geometry and a nested shadow modal kept the overflow control usable.',
+    hasTouch: true,
+    drive: async (page) => {
+      await page.mouse.click(30, 30);
+      if (await page.locator('html').getAttribute('data-measured')) {
+        throw new Error('A host press read the bar button rectangle');
+      }
+      if (!(await page.locator('dialog:modal').count())) throw new Error('Host modal did not open');
+      await page.touchscreen.tap(240, 170);
+      if (!(await page.locator('html[data-measured][data-activated]').count())) {
+        throw new Error('The inert overflow button missed a tap under the shadow modal');
+      }
+    },
+  },
+  {
     entry: 'live-annotation-host-modal.tsx',
     passed:
       'The inert marking bar took mouse and touch presses under a host modal in Interact mode.',
