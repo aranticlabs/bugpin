@@ -42,12 +42,17 @@ function projectSource(scope: PortalScope) {
     };
   }
 
-  // The claimable index lacks project_id. For large queues match its rowids against
-  // the covering project index instead of fetching every report in email order.
+  // INDEXED BY requires these names in portal-schema.ts and database.ts. Keep the
+  // upgrade parity test in sync if the operator lookup or those indexes change.
+  // The claimable index lacks project_id. A modest queue is cheaper to fetch directly
+  // than to probe hundreds of projects when all claims belong to just one of them.
+  const directClaimLimit = 1024;
   const probeLimit = 256;
   const claimable = `FROM reports INDEXED BY idx_reports_claimable
     WHERE reporter_id IS NULL AND claimable_email IS NOT NULL`;
-  const manyClaims = getDb().query(`SELECT 1 ${claimable} LIMIT 1 OFFSET ${probeLimit}`).get();
+  const manyClaims = getDb()
+    .query(`SELECT 1 ${claimable} LIMIT 1 OFFSET ${directClaimLimit}`)
+    .get();
   const claimableProjects = manyClaims
     ? `SELECT DISTINCT project_id FROM reports INDEXED BY idx_reports_project_status
         WHERE rowid IN (SELECT rowid ${claimable})`

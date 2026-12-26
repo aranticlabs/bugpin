@@ -175,13 +175,18 @@ it('keeps owned and claimable projects on both sides of the claimable probe limi
   const db = getDb();
   db.exec(`
     UPDATE reports SET reporter_id = NULL WHERE id = 'private';
-    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 256)
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 1024)
     INSERT INTO reports (id, project_id, title, metadata, claimable_email)
       SELECT 'claim-' || i, 'project', 'Pending', '{}', 'pending@example.com' FROM n;
   `);
+  const query = spyOn(db, 'query');
+  const usesProjectIndex = () =>
+    query.mock.calls.some(([sql]) => sql.includes('INDEXED BY idx_reports_project_status'));
   expect(await operatorProjectIds()).toEqual(['project']);
+  expect(usesProjectIndex()).toBe(false);
   db.run("UPDATE reports SET claimable_email = 'other@example.com' WHERE id = 'private'");
   expect(await operatorProjectIds()).toEqual(['other', 'project']);
+  expect(usesProjectIndex()).toBe(true);
   db.run("UPDATE projects SET is_active = 0 WHERE id = 'project'");
   expect(await operatorProjectIds()).toEqual(['other']);
 });
@@ -197,7 +202,7 @@ it('finds later claims and owned reports without the standalone project index', 
     INSERT INTO reports (id, project_id, title, metadata, original_destination, status)
       SELECT p.id || i, p.id, 'Anonymous', '{}', 'feedback', NULL
       FROM projects p CROSS JOIN n WHERE p.id IN ('project', 'other');
-    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 257)
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 1025)
     INSERT INTO reports (id, project_id, title, metadata, claimable_email, original_destination, status)
       SELECT 'claim-' || i, 'project', 'Pending', '{}', 'pending@example.com', 'feedback', NULL FROM n;
     INSERT INTO reports (id, project_id, title, metadata, reporter_id)
