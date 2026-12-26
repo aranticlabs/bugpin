@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
@@ -649,6 +649,64 @@ describe('reportsRepo', () => {
 
     expect(result.total).toBe(1);
     expect(result.data[0].title).toBe('Crash on login');
+  });
+
+  it('uses the status and intake indexes for both the count and the page', async () => {
+    const db = getDb();
+    for (const [projectId, index] of [
+      [undefined, 'idx_reports_status_intake'],
+      ['project', 'idx_reports_project_status_intake'],
+    ] as const) {
+      const queries = spyOn(db, 'query');
+      try {
+        await reportsRepo.find({ projectId, status: ['open'] });
+        const plans = queries.mock.calls.map(([sql]) =>
+          db.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all()
+        );
+        expect(plans).toHaveLength(2);
+        for (const plan of plans) {
+          expect(plan.map(({ detail }) => detail).join('\n')).toContain(index);
+        }
+      } finally {
+        queries.mockRestore();
+      }
+    }
+  });
+
+  it('pages filtered reports by intake time and ID across feedback promotion', async () => {
+    const project = await createProject();
+    const other = await createProject('Other');
+    const input = { projectId: project.id, title: 'Report', metadata: baseMetadata };
+    const earlier = '2024-01-01T00:00:00.000Z';
+    const later = '2024-02-01T00:00:00.000Z';
+    reportsRepo.insert('feedback', { ...input, originalDestination: 'feedback' }, earlier);
+    reportsRepo.insert('pending', { ...input, originalDestination: 'feedback' }, earlier);
+    reportsRepo.insert('b', input, later);
+    reportsRepo.insert('a', input, later);
+    reportsRepo.insert('closed', { ...input, status: 'closed' }, earlier);
+    reportsRepo.insert('other', { ...input, projectId: other.id }, earlier);
+
+    const filter = { projectId: project.id, status: ['open'], limit: 2 };
+    expect((await reportsRepo.find(filter)).total).toBe(2);
+    expect(
+      reportsRepo.promote('feedback', {
+        promotedBy: 'staff',
+        status: 'open',
+        priority: 'medium',
+        title: 'Promoted',
+      })
+    ).toBe(true);
+
+    const first = await reportsRepo.find(filter);
+    expect(first.total).toBe(3);
+    expect(first.data.map((report) => report.id)).toEqual(['feedback', 'a']);
+    const second = await reportsRepo.find({ ...filter, after: first.nextCursor ?? undefined });
+    expect(second.total).toBe(3);
+    expect(second.data.map((report) => report.id)).toEqual(['b']);
+    expect(second.nextCursor).toBeNull();
+    const all = await reportsRepo.find({ status: ['open', 'closed'] });
+    expect(all.total).toBe(5);
+    expect(all.data.map((report) => report.id)).toEqual(['feedback', 'a', 'b', 'closed', 'other']);
   });
 
   it('sorts by workflow status, priority rank, title, and assignee', async () => {
