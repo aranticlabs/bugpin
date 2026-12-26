@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Navigate, Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -6,7 +6,6 @@ import { ArrowLeft, Pin } from 'lucide-react';
 import { legacyProfileTab } from '../../lib/legacyRoutes';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
-import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { Alert, AlertDescription } from '../../components/ui/alert';
 import { ProjectStatusBadge } from '../../components/project/ProjectStatusBadge';
 import { Button } from '../../components/ui/button';
@@ -22,46 +21,26 @@ import {
   ProjectSettingsPanel,
   type ProjectSettingsSection,
 } from '../../components/project/ProjectSettingsPanel';
+import { deferredProjectTab } from './deferredProjectTab';
 import { Reports } from './Reports';
 import type { PinnedProject, ProjectSummary } from '@shared/types';
 
-const ProjectWidgetTab = lazy(() =>
-  import('../widget/profiles/ProjectWidgetTab').then((m) => ({ default: m.ProjectWidgetTab }))
+const ProjectWidgetTab = deferredProjectTab(
+  'ProjectWidgetTab',
+  () => import('../widget/profiles/ProjectWidgetTab')
 );
-const ProjectIntegrationsTab = lazy(() =>
-  import('./ProjectIntegrationsTab').then((m) => ({ default: m.ProjectIntegrationsTab }))
+const ProjectIntegrationsTab = deferredProjectTab(
+  'ProjectIntegrationsTab',
+  () => import('./ProjectIntegrationsTab')
 );
-const ProjectWorkflow = lazy(() =>
-  import('../../components/project/ProjectWorkflow').then((m) => ({ default: m.ProjectWorkflow }))
+const ProjectWorkflow = deferredProjectTab(
+  'ProjectWorkflow',
+  () => import('../../components/project/ProjectWorkflow')
 );
-const ProjectPrioritiesChannels = lazy(() =>
-  import('../../components/project/ProjectPrioritiesChannels').then((m) => ({
-    default: m.ProjectPrioritiesChannels,
-  }))
+const ProjectPrioritiesChannels = deferredProjectTab(
+  'ProjectPrioritiesChannels',
+  () => import('../../components/project/ProjectPrioritiesChannels')
 );
-
-// A chunk can fail after switching away, while another tab has unsaved edits.
-// Keep the other panels mounted and let the user decide when to reload.
-function DeferredTab({ children }: { children: ReactNode }) {
-  return (
-    <ErrorBoundary
-      fallback={
-        <div role="alert" className="space-y-3 py-12 text-center">
-          <p>Could not load this tab. Save any changes before reloading the page.</p>
-          <Button variant="outline" onClick={() => window.location.reload()}>
-            Reload page
-          </Button>
-        </div>
-      }
-    >
-      <Suspense
-        fallback={<Spinner label="Loading project tab" className="mx-auto my-12 text-primary" />}
-      >
-        {children}
-      </Suspense>
-    </ErrorBoundary>
-  );
-}
 
 type ApiError = Error & { response?: { data?: { message?: string } } };
 
@@ -244,28 +223,20 @@ export function ProjectDetail() {
           <Reports projectId={project.id} headerStart={tabList} />
         </TabsContent>
         <TabsContent value="widget" className="mt-6">
-          <DeferredTab>
-            <ProjectWidgetTab key={project.id} projectId={project.id} />
-          </DeferredTab>
+          <ProjectWidgetTab key={project.id} projectId={project.id} />
         </TabsContent>
         <TabsContent value="integrations" className="mt-6 max-w-4xl space-y-6">
-          <DeferredTab>
-            <ProjectIntegrationsTab projectId={project.id} />
-          </DeferredTab>
+          <ProjectIntegrationsTab projectId={project.id} />
         </TabsContent>
       </Tabs>
       {workflowMounted && (
         <div className={tab === 'workflow' ? undefined : 'hidden'}>
-          <DeferredTab>
-            <ProjectWorkflow projectId={project.id} />
-          </DeferredTab>
+          <ProjectWorkflow projectId={project.id} />
         </div>
       )}
       {prioritiesMounted && (
         <div className={tab === 'priorities-channels' ? undefined : 'hidden'}>
-          <DeferredTab>
-            <ProjectPrioritiesChannels projectId={project.id} />
-          </DeferredTab>
+          <ProjectPrioritiesChannels projectId={project.id} />
         </div>
       )}
       {/* Stays mounted across the settings tabs so unsaved edits survive switching tabs. */}
