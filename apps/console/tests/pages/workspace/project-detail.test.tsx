@@ -33,7 +33,10 @@ vi.mock('../../../src/components/project/ProjectSettingsPanel', () => ({
 }));
 
 vi.mock('../../../src/pages/widget/profiles/ProjectWidgetTab', () => ({
-  ProjectWidgetTab: ({ projectId }: { projectId: string }) => <p>Widget for {projectId}</p>,
+  ProjectWidgetTab: ({ projectId }: { projectId: string }) => {
+    if (projectId === 'project-2') throw new Error('Failed to fetch dynamically imported module');
+    return <p>Widget for {projectId}</p>;
+  },
 }));
 
 vi.mock('../../../src/components/project/ProjectWorkflow', () => ({
@@ -109,6 +112,22 @@ describe('ProjectDetail', () => {
     await user.click(screen.getByRole('tab', { name: label }));
     expect(screen.getByLabelText(label + ' draft')).toHaveValue('Edit');
     expect(screen.getByRole('tab', { name: label })).toHaveAttribute('data-state', 'active');
+  });
+
+  it('keeps the workflow draft accessible when another tab fails', async () => {
+    const user = userEvent.setup();
+    renderProject('/projects/project-2?tab=workflow');
+    await user.type(await screen.findByLabelText('Workflow draft'), 'Edit');
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await user.click(screen.getByRole('tab', { name: 'Widget' }));
+      expect(await screen.findByRole('button', { name: 'Reload page' })).toBeVisible();
+      await user.click(screen.getByRole('tab', { name: 'Workflow' }));
+      expect(screen.getByLabelText('Workflow draft')).toHaveValue('Edit');
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it('switches settings sections through the URL', async () => {

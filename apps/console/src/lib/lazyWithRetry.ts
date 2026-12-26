@@ -1,9 +1,11 @@
-import { lazy } from 'react';
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 
 // Reloads the page once when a chunk fails to load, which happens in tabs left open across a
 // deployment because the old chunk filenames no longer exist.
-export const lazyWithRetry: typeof lazy = (factory) =>
-  lazy(() =>
+export function lazyWithRetry(
+  factory: () => Promise<{ default: ComponentType }>
+): LazyExoticComponent<ComponentType> {
+  return lazy(() =>
     factory().catch((error: unknown) => {
       const isChunkError =
         error instanceof Error &&
@@ -14,10 +16,11 @@ export const lazyWithRetry: typeof lazy = (factory) =>
       if (isChunkError && !sessionStorage.getItem('chunk_reload')) {
         sessionStorage.setItem('chunk_reload', '1');
         window.location.reload();
-        return new Promise<never>(() => {});
+        return new Promise(() => {});
       }
 
       sessionStorage.removeItem('chunk_reload');
       throw error;
     })
   );
+}

@@ -1,12 +1,12 @@
-import { Suspense, useState } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Navigate, Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, Pin } from 'lucide-react';
-import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { legacyProfileTab } from '../../lib/legacyRoutes';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { Alert, AlertDescription } from '../../components/ui/alert';
 import { ProjectStatusBadge } from '../../components/project/ProjectStatusBadge';
 import { Button } from '../../components/ui/button';
@@ -25,26 +25,41 @@ import {
 import { Reports } from './Reports';
 import type { PinnedProject, ProjectSummary } from '@shared/types';
 
-const ProjectWidgetTab = lazyWithRetry(() =>
+const ProjectWidgetTab = lazy(() =>
   import('../widget/profiles/ProjectWidgetTab').then((m) => ({ default: m.ProjectWidgetTab }))
 );
-const ProjectIntegrationsTab = lazyWithRetry(() =>
+const ProjectIntegrationsTab = lazy(() =>
   import('./ProjectIntegrationsTab').then((m) => ({ default: m.ProjectIntegrationsTab }))
 );
-const ProjectWorkflow = lazyWithRetry(() =>
+const ProjectWorkflow = lazy(() =>
   import('../../components/project/ProjectWorkflow').then((m) => ({ default: m.ProjectWorkflow }))
 );
-const ProjectPrioritiesChannels = lazyWithRetry(() =>
+const ProjectPrioritiesChannels = lazy(() =>
   import('../../components/project/ProjectPrioritiesChannels').then((m) => ({
     default: m.ProjectPrioritiesChannels,
   }))
 );
 
-function TabLoader() {
+// A chunk can fail after switching away, while another tab has unsaved edits.
+// Keep the other panels mounted and let the user decide when to reload.
+function DeferredTab({ children }: { children: ReactNode }) {
   return (
-    <div className="flex justify-center py-12">
-      <Spinner label="Loading project tab" className="text-primary" />
-    </div>
+    <ErrorBoundary
+      fallback={
+        <div role="alert" className="space-y-3 py-12 text-center">
+          <p>Could not load this tab. Save any changes before reloading the page.</p>
+          <Button variant="outline" onClick={() => window.location.reload()}>
+            Reload page
+          </Button>
+        </div>
+      }
+    >
+      <Suspense
+        fallback={<Spinner label="Loading project tab" className="mx-auto my-12 text-primary" />}
+      >
+        {children}
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 
@@ -229,28 +244,28 @@ export function ProjectDetail() {
           <Reports projectId={project.id} headerStart={tabList} />
         </TabsContent>
         <TabsContent value="widget" className="mt-6">
-          <Suspense fallback={<TabLoader />}>
+          <DeferredTab>
             <ProjectWidgetTab key={project.id} projectId={project.id} />
-          </Suspense>
+          </DeferredTab>
         </TabsContent>
         <TabsContent value="integrations" className="mt-6 max-w-4xl space-y-6">
-          <Suspense fallback={<TabLoader />}>
+          <DeferredTab>
             <ProjectIntegrationsTab projectId={project.id} />
-          </Suspense>
+          </DeferredTab>
         </TabsContent>
       </Tabs>
       {workflowMounted && (
         <div className={tab === 'workflow' ? undefined : 'hidden'}>
-          <Suspense fallback={<TabLoader />}>
+          <DeferredTab>
             <ProjectWorkflow projectId={project.id} />
-          </Suspense>
+          </DeferredTab>
         </div>
       )}
       {prioritiesMounted && (
         <div className={tab === 'priorities-channels' ? undefined : 'hidden'}>
-          <Suspense fallback={<TabLoader />}>
+          <DeferredTab>
             <ProjectPrioritiesChannels projectId={project.id} />
-          </Suspense>
+          </DeferredTab>
         </div>
       )}
       {/* Stays mounted across the settings tabs so unsaved edits survive switching tabs. */}
