@@ -31,39 +31,30 @@ function scoped(scope: PortalScope): { where: string; params: string[] } {
     : { where: `${operatorReport} AND ${enabledProject}`, params: [] };
 }
 
-// Keep the probe on the two partial indexes even when SQLite's statistics are stale.
-const operatorProjectIds = `
-  SELECT project_id FROM reports INDEXED BY idx_reports_reporter WHERE reporter_id IS NOT NULL
-  UNION ALL
-  SELECT project_id FROM reports INDEXED BY idx_reports_claimable
-    WHERE reporter_id IS NULL AND claimable_email IS NOT NULL`;
-
 function projectSource(scope: PortalScope) {
-  // The probe only chooses the plan. For large portals, stop at the first match per project.
-  if (
-    scope.kind === 'operator' &&
-    getDb().query(`${operatorProjectIds} LIMIT 1 OFFSET 256`).get()
-  ) {
+  if (scope.kind === 'reporter') {
+    // CROSS JOIN keeps SQLite on the reporter's IDs first, even with many unrelated projects.
     return {
-      from: 'projects p',
-      where: `${enabledProject} AND EXISTS (
-        SELECT 1 FROM reports r WHERE r.project_id = p.id AND ${operatorReport}
-      )`,
-      params: [],
+      from: `(SELECT DISTINCT project_id FROM reports WHERE reporter_id = ?) owned
+        CROSS JOIN projects p ON p.id = owned.project_id`,
+      where: enabledProject,
+      params: [scope.reporterId],
     };
   }
 
-  // CROSS JOIN keeps SQLite on the visible IDs first, even with many unrelated projects.
-  const ids =
-    scope.kind === 'reporter'
-      ? 'SELECT project_id FROM reports WHERE reporter_id = ?'
-      : operatorProjectIds;
-  return {
-    from: `(SELECT DISTINCT project_id FROM (${ids})) visible
-      CROSS JOIN projects p ON p.id = visible.project_id`,
-    where: enabledProject,
-    params: scope.kind === 'reporter' ? [scope.reporterId] : [],
-  };
+  // Only the reporter index covers project_id. Avoid a table lookup per claimable
+  // submission when there are many. The probe selects a plan without limiting results.
+  const claimable = `FROM reports INDEXED BY idx_reports_claimable
+    WHERE reporter_id IS NULL AND claimable_email IS NOT NULL`;
+  const manyClaims = getDb().query(`SELECT 1 ${claimable} LIMIT 1 OFFSET 256`).get();
+  const visible = manyClaims
+    ? `EXISTS (SELECT 1 FROM reports r WHERE r.project_id = p.id AND ${operatorReport})`
+    : `p.id IN (
+        SELECT project_id FROM reports INDEXED BY idx_reports_reporter WHERE reporter_id IS NOT NULL
+        UNION ALL
+        SELECT project_id ${claimable}
+      )`;
+  return { from: 'projects p', where: `${enabledProject} AND ${visible}`, params: [] };
 }
 
 // The team view has no reader of its own, so it never reports or clears unread state.

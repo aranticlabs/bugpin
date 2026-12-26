@@ -171,13 +171,13 @@ it('lists projects once for owned feedback and includes claimable-only projects 
   expect(await operatorProjectIds()).toEqual([]);
 });
 
-it('keeps every visible project when the operator lookup crosses the probe limit', async () => {
+it('keeps owned and claimable projects on both sides of the claimable probe limit', async () => {
   const db = getDb();
   db.exec(`
-    UPDATE reports SET reporter_id = NULL;
+    UPDATE reports SET reporter_id = NULL WHERE id = 'private';
     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 256)
-    INSERT INTO reports (id, project_id, title, metadata, reporter_id)
-      SELECT 'owned-' || i, 'project', 'Owned', '{}', 'owner' FROM n;
+    INSERT INTO reports (id, project_id, title, metadata, claimable_email)
+      SELECT 'claim-' || i, 'project', 'Pending', '{}', 'pending@example.com' FROM n;
   `);
   expect(await operatorProjectIds()).toEqual(['project']);
   db.run("UPDATE reports SET claimable_email = 'other@example.com' WHERE id = 'private'");
