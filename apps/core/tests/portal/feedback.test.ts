@@ -3,6 +3,8 @@ import { categoriesRepo } from '../../src/database/repositories/categories.repo'
 import { withReportDeletionFence } from '../../src/storage/files';
 import { prioritiesService } from '../../src/services/priorities.service';
 import { getDb } from '../../src/database/database';
+import { feedbackDashboardRepo } from '../../src/database/repositories/feedback-dashboard.repo';
+import { feedbackReviewRepo } from '../../src/database/repositories/feedback-review.repo';
 import { reportsService } from '../../src/services/reports.service';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { sessionsRepo } from '../../src/database/repositories/sessions.repo';
@@ -68,6 +70,39 @@ async function expectReviewQueue(expected: string[], projectId?: string) {
   expect(overview.outstanding).toBe(queue.total);
   expect(queue.entries.map((entry) => entry.id).sort()).toEqual(expected);
 }
+
+it('uses indexed workflow status lookups for the feedback queue, facets and counts', () => {
+  const db = getDb();
+  db.exec(`
+    UPDATE reports SET status='open', promoted_at='2026-02-01', promoted_by='editor' WHERE id='first';
+    UPDATE reports SET category_id='rating', source='manual' WHERE id='private';
+  `);
+  const projects = ['project', 'other'];
+  const queries = spyOn(db, 'query');
+  const page = feedbackDashboardRepo.list(projects, { status: 'new' }, 1);
+  expect(page.total).toBe(2);
+  expect(page.entries.map(({ id }) => id)).toEqual(['private', 'anonymous']);
+  expect(page.facets.status).toEqual({ all: 3, new: 2, reviewed: 1 });
+  expect(page.facets.categories).toEqual([
+    { id: 'rating', projectId: 'other', count: 1 },
+    { id: 'uncategorized', projectId: 'project', count: 1 },
+  ]);
+  expect(page.facets.sources).toEqual([
+    { source: 'manual', count: 1 },
+    { source: 'widget', count: 1 },
+  ]);
+  expect(feedbackDashboardRepo.outstanding(projects)).toBe(2);
+  expect(feedbackReviewRepo.outstanding()).toEqual([
+    { projectId: 'other', count: 1 },
+    { projectId: 'project', count: 1 },
+  ]);
+  expect(feedbackReviewRepo.outstanding('project')).toEqual([{ projectId: 'project', count: 1 }]);
+
+  for (const [sql] of queries.mock.calls) {
+    const plan = db.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all();
+    expect(plan.map(({ detail }) => detail).join('\n')).toMatch(/SEARCH r .*status=\?/);
+  }
+});
 
 it('limits counts to accessible projects and validates the whole batch before review', async () => {
   spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
