@@ -147,6 +147,11 @@ it('limits counts to accessible projects and validates the whole batch before re
   ]);
 });
 
+async function operatorProjectIds() {
+  const projects = Result.unwrap(await portalReportsService.projects({ kind: 'operator' }));
+  return projects.map((project) => project.id);
+}
+
 it('lists projects once for owned feedback and includes claimable-only projects for operators', async () => {
   getDb().exec(`
     INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings) VALUES
@@ -159,15 +164,26 @@ it('lists projects once for owned feedback and includes claimable-only projects 
 
   const owned = Result.unwrap(await portalReportsService.projects(owner));
   expect(owned.map((project) => project.id)).toEqual(['project']);
-  const teamProjects = async () =>
-    Result.unwrap(await portalReportsService.projects({ kind: 'operator' })).map(
-      (project) => project.id
-    );
-  expect(await teamProjects()).toEqual(['other', 'claimable', 'project']);
+  expect(await operatorProjectIds()).toEqual(['other', 'claimable', 'project']);
   getDb().run('UPDATE reports SET reporter_id = NULL');
-  expect(await teamProjects()).toEqual(['claimable']);
+  expect(await operatorProjectIds()).toEqual(['claimable']);
   getDb().run('UPDATE reports SET claimable_email = NULL');
-  expect(await teamProjects()).toEqual([]);
+  expect(await operatorProjectIds()).toEqual([]);
+});
+
+it('keeps every visible project when the operator lookup crosses the probe limit', async () => {
+  const db = getDb();
+  db.exec(`
+    UPDATE reports SET reporter_id = NULL;
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 256)
+    INSERT INTO reports (id, project_id, title, metadata, reporter_id)
+      SELECT 'owned-' || i, 'project', 'Owned', '{}', 'owner' FROM n;
+  `);
+  expect(await operatorProjectIds()).toEqual(['project']);
+  db.run("UPDATE reports SET claimable_email = 'other@example.com' WHERE id = 'private'");
+  expect(await operatorProjectIds()).toEqual(['other', 'project']);
+  db.run("UPDATE projects SET is_active = 0 WHERE id = 'project'");
+  expect(await operatorProjectIds()).toEqual(['other']);
 });
 
 it('allows ownership-scoped feedback and conversations without exposing review decisions', async () => {

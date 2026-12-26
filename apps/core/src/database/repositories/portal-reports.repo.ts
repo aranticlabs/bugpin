@@ -15,13 +15,6 @@ import { readReportAnnotations } from '../report-annotations.js';
 
 const enabledProject = `p.deleted_at IS NULL AND p.is_active = 1 AND ${portalSetting('p', 'enabled')} = 1`;
 const visibleReport = `r.reporter_id = ? AND ${enabledProject}`;
-const operatorReport = '(r.reporter_id IS NOT NULL OR r.claimable_email IS NOT NULL)';
-// Probe the two partial indexes once so an empty portal doesn't search every project's reports.
-const hasOperatorReports = `EXISTS (
-  SELECT 1 FROM reports WHERE reporter_id IS NOT NULL
-  UNION ALL
-  SELECT 1 FROM reports WHERE reporter_id IS NULL AND claimable_email IS NOT NULL
-)`;
 const reportTables = 'reports r JOIN projects p ON p.id = r.project_id';
 const unread = `EXISTS (SELECT 1 FROM report_messages m WHERE m.report_id = r.id
   AND m.author_kind = 'staff' AND m.hidden_at IS NULL
@@ -30,10 +23,47 @@ const unread = `EXISTS (SELECT 1 FROM report_messages m WHERE m.report_id = r.id
 /** Whose reports a portal request may read: one reporter's own, or every reporter-facing report for the read-only team view */
 export type PortalScope = { kind: 'reporter'; reporterId: string } | { kind: 'operator' };
 
+const operatorReport = '(r.reporter_id IS NOT NULL OR r.claimable_email IS NOT NULL)';
+
 function scoped(scope: PortalScope): { where: string; params: string[] } {
   return scope.kind === 'reporter'
     ? { where: visibleReport, params: [scope.reporterId] }
     : { where: `${operatorReport} AND ${enabledProject}`, params: [] };
+}
+
+// Keep the probe on the two partial indexes even when SQLite's statistics are stale.
+const operatorProjectIds = `
+  SELECT project_id FROM reports INDEXED BY idx_reports_reporter WHERE reporter_id IS NOT NULL
+  UNION ALL
+  SELECT project_id FROM reports INDEXED BY idx_reports_claimable
+    WHERE reporter_id IS NULL AND claimable_email IS NOT NULL`;
+
+function projectSource(scope: PortalScope) {
+  // The probe only chooses the plan. For large portals, stop at the first match per project.
+  if (
+    scope.kind === 'operator' &&
+    getDb().query(`${operatorProjectIds} LIMIT 1 OFFSET 256`).get()
+  ) {
+    return {
+      from: 'projects p',
+      where: `${enabledProject} AND EXISTS (
+        SELECT 1 FROM reports r WHERE r.project_id = p.id AND ${operatorReport}
+      )`,
+      params: [],
+    };
+  }
+
+  // CROSS JOIN keeps SQLite on the visible IDs first, even with many unrelated projects.
+  const ids =
+    scope.kind === 'reporter'
+      ? 'SELECT project_id FROM reports WHERE reporter_id = ?'
+      : operatorProjectIds;
+  return {
+    from: `(SELECT DISTINCT project_id FROM (${ids})) visible
+      CROSS JOIN projects p ON p.id = visible.project_id`,
+    where: enabledProject,
+    params: scope.kind === 'reporter' ? [scope.reporterId] : [],
+  };
 }
 
 // The team view has no reader of its own, so it never reports or clears unread state.
@@ -210,23 +240,7 @@ export const portalReportsRepo = {
   },
 
   projects(scope: PortalScope): ProjectRow[] {
-    // Read settings once per project. Start with the reporter's indexed project IDs
-    // or stop at the first reporter-facing submission per project for operators.
-    const { from, where, params } =
-      scope.kind === 'reporter'
-        ? {
-            from: `(SELECT DISTINCT project_id FROM reports WHERE reporter_id = ?) owned
-              JOIN projects p ON p.id = owned.project_id`,
-            where: enabledProject,
-            params: [scope.reporterId],
-          }
-        : {
-            from: 'projects p',
-            where: `${hasOperatorReports} AND ${enabledProject} AND EXISTS (
-              SELECT 1 FROM reports r WHERE r.project_id = p.id AND ${operatorReport}
-            )`,
-            params: [],
-          };
+    const { from, where, params } = projectSource(scope);
     return getDb()
       .query<StoredCatalog<ProjectRow>, string[]>(
         `SELECT p.id, p.name,
