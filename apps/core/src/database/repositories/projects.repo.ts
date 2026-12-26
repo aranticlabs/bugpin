@@ -5,7 +5,7 @@ import { ProjectLicenseError } from '../../utils/project-license.js';
 import { getDb } from '../database.js';
 import { generateId, generateApiKey } from '../../utils/id.js';
 import { hashApiKey } from '../../utils/crypto.js';
-import type { CreateProjectData } from './interfaces.js';
+import type { CreateProjectData, ProjectDefaultAssignee } from './interfaces.js';
 import type { Project, ProjectSettings } from '@shared/types';
 import {
   readProjectSettings,
@@ -168,6 +168,23 @@ export const projectsRepo = {
       .query(`SELECT * FROM projects ${whereClause} ORDER BY position ASC`)
       .all() as ProjectRow[];
     return rows.map(mapRowToProject);
+  },
+
+  findDefaultAssignees(): ProjectDefaultAssignee[] {
+    // Skip the stored default, but keep the same JSON parsing as findAll for overrides.
+    const rows = getDb()
+      .query<Pick<ProjectRow, 'id' | 'name' | 'settings'>, []>(
+        `SELECT id, name, settings FROM projects
+         WHERE deleted_at IS NULL AND settings IS NOT '{}'
+         ORDER BY position ASC`
+      )
+      .all();
+    const assignees: ProjectDefaultAssignee[] = [];
+    for (const { id, name, settings } of rows) {
+      const userId = readProjectSettings(settings).defaultAssigneeUserId;
+      if (typeof userId === 'string' && userId) assignees.push({ id, name, userId });
+    }
+    return assignees;
   },
 
   /**

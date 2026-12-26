@@ -478,26 +478,35 @@ describe('usersService lookups', () => {
     expect(result.success).toBe(true);
   });
 
-  it('lists users', async () => {
-    projects = [
-      {
-        id: 'prj_1',
-        name: 'Alpha',
-        apiKey: 'key-1',
-        settings: { defaultAssigneeUserId: 'usr_1' },
-        reportsCount: 0,
-        isActive: true,
-        position: 0,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
+  it('lists users with ordered default projects and two-factor status', async () => {
+    const second = { ...baseUser, id: 'usr_2' };
+    const third = { ...baseUser, id: 'usr_3' };
+    usersRepo.findAll = async () => [second, baseUser, third];
+    projectsRepo.findDefaultAssignees = () => [
+      { id: 'prj_2', name: 'Beta', userId: 'usr_1' },
+      { id: 'prj_3', name: 'Gamma', userId: 'usr_2' },
+      { id: 'prj_5', name: 'Orphan', userId: 'missing' },
+      { id: 'prj_1', name: 'Alpha', userId: 'usr_1' },
     ];
     const result = await usersService.list();
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.value.length).toBe(1);
-      expect(result.value[0].defaultProjects).toEqual([{ id: 'prj_1', name: 'Alpha' }]);
-      expect(result.value[0].twoFactorEnabled).toBe(true);
+      expect(result.value).toEqual([
+        {
+          ...second,
+          defaultProjects: [{ id: 'prj_3', name: 'Gamma' }],
+          twoFactorEnabled: false,
+        },
+        {
+          ...baseUser,
+          defaultProjects: [
+            { id: 'prj_2', name: 'Beta' },
+            { id: 'prj_1', name: 'Alpha' },
+          ],
+          twoFactorEnabled: true,
+        },
+        { ...third, defaultProjects: [], twoFactorEnabled: false },
+      ]);
     }
   });
 
