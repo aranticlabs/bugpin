@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { widgetRoutes } from '../../src/routes/widget/submit';
+import { getDb } from '../../src/database/database';
 import { projectsRepo } from '../../src/database/repositories/projects.repo';
 import { reportsRepo } from '../../src/database/repositories/reports.repo';
 import { portalReportsRepo } from '../../src/database/repositories/portal-reports.repo';
@@ -120,10 +121,12 @@ describe('reporter visibility with instance defaults', () => {
     await setDefault({ enabled: true, allowNewReports: false });
     expect(listedIds(reporter.id)).toEqual([report.id]);
     expect(teamIds()).toEqual([report.id]);
+    expect(reporterOwnershipRepo.canAccess(report.id, reporter.id)).toBe(true);
 
     await setDefault({ enabled: false, allowNewReports: false });
     expect(listedIds(reporter.id)).toEqual([]);
     expect(teamIds()).toEqual([]);
+    expect(reporterOwnershipRepo.canAccess(report.id, reporter.id)).toBe(false);
   });
 
   it('lets a project override win over the default in both directions', async () => {
@@ -137,9 +140,27 @@ describe('reporter visibility with instance defaults', () => {
 
     await setDefault({ enabled: true, allowNewReports: false });
     expect(listedIds(reporter.id)).toEqual([onReport.id]);
+    expect(reporterOwnershipRepo.canAccess(offReport.id, reporter.id)).toBe(false);
 
     await setDefault({ enabled: false, allowNewReports: false });
     expect(listedIds(reporter.id)).toEqual([onReport.id]);
+    expect(reporterOwnershipRepo.canAccess(onReport.id, reporter.id)).toBe(true);
+  });
+
+  it('reads the instance default only when the owned report inherits it', async () => {
+    const inheriting = await project();
+    const enabled = await project({ enabled: true, allowNewReports: false });
+    const reporter = login('jane@example.com').reporter;
+    const first = await reportsRepo.create({ projectId: inheriting.id, title: 'A', metadata });
+    const second = await reportsRepo.create({ projectId: enabled.id, title: 'B', metadata });
+    reporterOwnershipRepo.setOwner(first.id, reporter.id, null);
+    reporterOwnershipRepo.setOwner(second.id, reporter.id, null);
+
+    // A malformed default exposes any unnecessary reads of the other project's settings.
+    getDb().run("INSERT OR REPLACE INTO settings (key, value) VALUES ('reporter_portal', '{')");
+    expect(reporterOwnershipRepo.canAccess(second.id, reporter.id)).toBe(true);
+    expect(reporterOwnershipRepo.canAccess(first.id, 'other')).toBe(false);
+    expect(() => reporterOwnershipRepo.canAccess(first.id, reporter.id)).toThrow('malformed JSON');
   });
 
   it('returns a project to inheriting when the override is cleared with null', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../mocks/server';
@@ -227,6 +227,50 @@ describe('Reports Page', () => {
       },
       { timeout: 5000 }
     );
+  });
+
+  it('keeps a search draft across pages and applies or clears it only on submit', async () => {
+    const user = userEvent.setup();
+    const requests: URLSearchParams[] = [];
+    const latest = () => requests[requests.length - 1];
+    server.use(
+      http.get('/api/v2/reports', ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push(params);
+        return HttpResponse.json({
+          success: true,
+          data: mockReports,
+          total: 60,
+          page: Number(params.get('page')),
+          limit: 10,
+          totalPages: 6,
+        });
+      })
+    );
+    renderWithProviders(<Reports />, {
+      initialEntries: ['/reports?search=old&priority=high&page=2'],
+    });
+
+    const input = await screen.findByRole('textbox', { name: 'Search reports' });
+    expect(input).toHaveValue('old');
+    await user.clear(input);
+    await user.type(input, '新 & new');
+    await user.click((await screen.findAllByRole('button', { name: 'Next page' }))[0]);
+    await waitFor(() => expect(latest().get('page')).toBe('3'));
+    expect(requests.every((params) => params.get('search') === 'old')).toBe(true);
+    expect(input).toHaveValue('新 & new');
+
+    await user.click(input);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(latest().get('search')).toBe('新 & new'));
+    expect(latest().get('page')).toBe('1');
+    expect(latest().get('priority')).toBe('high');
+
+    await user.clear(input);
+    expect(latest().get('search')).toBe('新 & new');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(latest().has('search')).toBe(false));
+    expect(latest().get('priority')).toBe('high');
   });
 
   it('navigates to the next page', async () => {
@@ -584,6 +628,85 @@ describe('Reports Page - Bulk Actions', () => {
       expect(screen.getByRole('heading', { name: 'Reports' })).toBeInTheDocument();
     });
     postSpy.mockRestore();
+  });
+
+  it('keeps the title across category changes and resets it on cancel', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Reports />);
+    await user.click(await screen.findByRole('button', { name: 'Create Report' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const title = dialog.getByLabelText('Title');
+    await user.type(title, '  {Enter}');
+    expect(title).toHaveAccessibleDescription('Title is required');
+    await user.type(title, 'ABC');
+    expect(title).toHaveAccessibleDescription('Title must be at least 4 characters');
+    await user.type(title, 'D');
+    expect(title).toHaveAttribute('aria-invalid', 'false');
+
+    await user.click(dialog.getByRole('combobox', { name: 'Category' }));
+    await user.click(await screen.findByRole('option', { name: /rating/i }));
+    expect(dialog.queryByLabelText('Title')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('combobox', { name: 'Category' }));
+    await user.click(await screen.findByRole('option', { name: 'Bug Report' }));
+    expect(dialog.getByLabelText('Title')).toHaveValue('  ABCD');
+
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Create Report' }));
+    expect(screen.getByLabelText('Title')).toHaveValue('');
+  });
+
+  it('clears the title when Create Report reopens before the dialog unmounts', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Reports />);
+    const open = await screen.findByRole('button', { name: 'Create Report' });
+    await user.click(open);
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Title'), 'Discarded draft');
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+
+    // Batch both clicks to keep the dialog mounted, as during its exit animation.
+    act(() => {
+      cancel.click();
+      open.click();
+    });
+
+    expect(screen.getByLabelText('Title')).toHaveValue('');
+  });
+
+  it('preserves the title on failure and submits the latest edit on retry', async () => {
+    const user = userEvent.setup();
+    let fail!: (error: Error) => void;
+    const pending = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    const post = vi
+      .spyOn(api, 'post')
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({ data: { report: mockReports[0] } });
+    try {
+      renderWithProviders(<Reports />);
+      await user.click(await screen.findByRole('button', { name: 'Create Report' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const title = dialog.getByLabelText('Title');
+      await user.type(title, '  Slow button{Enter}');
+      expect(await dialog.findByRole('button', { name: /Creating/ })).toBeDisabled();
+      expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      fail(new Error('Upload failed'));
+      expect(await dialog.findByRole('button', { name: 'Create Report' })).toBeEnabled();
+      expect(title).toHaveValue('  Slow button');
+      await user.type(title, ' click  {Enter}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+      const attempts = post.mock.calls.map(([, body]) =>
+        JSON.parse(String((body as FormData).get('data')))
+      );
+      expect(attempts.map(({ title }) => title)).toEqual(['Slow button', 'Slow button click']);
+      expect(attempts[1].submissionId).toBe(attempts[0].submissionId);
+      await user.click(screen.getByRole('button', { name: 'Create Report' }));
+      expect(screen.getByLabelText('Title')).toHaveValue('');
+    } finally {
+      post.mockRestore();
+    }
   });
 
   it('validates reporter email before submitting a manual report', async () => {
@@ -951,10 +1074,12 @@ describe('Reports Page - Sorting', () => {
       renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
 
       await screen.findByRole('table');
+      await user.type(screen.getByRole('textbox', { name: 'Search reports' }), 'draft');
       await user.click(screen.getByRole('tab', { name: 'Board' }));
 
       expect(await screen.findByRole('region', { name: /^Open, / })).toBeInTheDocument();
       await waitFor(() => expect(saved).toContainEqual({ reportsView: 'board' }));
+      expect(screen.getByRole('textbox', { name: 'Search reports' })).toHaveValue('draft');
     });
 
     it('changes the status through the card menu', async () => {
@@ -1008,6 +1133,7 @@ it('records a standalone manual score with its channel and no hidden fields', as
   try {
     renderWithProviders(<Reports />);
     await user.click(await screen.findByRole('button', { name: 'Create Report' }));
+    await user.type(screen.getByLabelText('Title'), 'Hidden draft');
     await user.click(await screen.findByRole('combobox', { name: 'Category' }));
     await user.click(await screen.findByRole('option', { name: /rating/i }));
     expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();

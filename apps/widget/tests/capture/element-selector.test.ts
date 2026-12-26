@@ -69,6 +69,45 @@ describe('describeElement', () => {
     expect(resolveMarkElement(description)).toBe(target);
   });
 
+  it('skips full match lists for repeated selectors that find another element first', () => {
+    const root = shadowHost(document.body, 'shell').shadowRoot!;
+    root.innerHTML = '<article><button class="edit">Edit</button></article>'.repeat(3);
+    const target = root.lastElementChild!.firstElementChild!;
+    const queryAll = root.querySelectorAll.bind(root);
+    const fullQueries: string[] = [];
+    Object.defineProperty(root, 'querySelectorAll', {
+      value: (selector: string) => {
+        fullQueries.push(selector);
+        return queryAll(selector);
+      },
+    });
+
+    const description = describeTarget(target);
+    expect(description).toEqual({
+      selector: 'article:nth-of-type(3)>button',
+      shadowHostSelectors: ['#shell'],
+      tag: 'button',
+      text: 'Edit',
+    });
+    expect(fullQueries).toEqual([description.selector]);
+    expect(resolveMarkElement(description)).toBe(target);
+  });
+
+  it('skips a candidate when its first-match query throws', () => {
+    document.body.innerHTML = '<button class="edit">Edit</button><button></button>';
+    const target = document.body.firstElementChild!;
+    const query = document.querySelector.bind(document);
+    Object.defineProperty(document, 'querySelector', {
+      value: (selector: string) => {
+        if (selector === '.edit') throw new DOMException('Invalid selector', 'SyntaxError');
+        return query(selector);
+      },
+    });
+    const description = describeTarget(target);
+    expect(description.selector).toBe('button.edit');
+    expect(resolveMarkElement(description)).toBe(target);
+  });
+
   it('uses the first present test attribute even when it cannot identify the element', () => {
     document.body.innerHTML =
       '<button data-cy="shared" id="submit"></button><button data-cy="shared"></button>';

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
@@ -7,6 +7,7 @@ import { closeDatabase, initDatabase, initSchema, runMigrations } from '../src/d
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { workflowService } from '../src/services/workflow.service';
 import { workspaceViewsService } from '../src/services/workspace-views.service';
 import { logger } from '../src/utils/logger';
 import type { Project, ReportStatus, User } from '../../../packages/shared/src/types';
@@ -106,12 +107,21 @@ describe('pinned projects', () => {
     expect(pinned.success && pinned.value).toHaveLength(11);
   });
 
-  it('hides deleted projects', async () => {
+  it('skips report counts when the user has no pins or only deleted projects', async () => {
     await workspaceViewsService.pinProject(user.id, project.id);
     await projectsRepo.delete(project.id);
 
-    const pinned = await workspaceViewsService.listPinnedProjects(user.id);
-    expect(pinned.success && pinned.value).toEqual([]);
+    const count = spyOn(workflowService, 'countOpenPerProject');
+    try {
+      for (const id of [otherUser.id, user.id]) {
+        const pinned = await workspaceViewsService.listPinnedProjects(id);
+        expect(pinned.success && pinned.value).toEqual([]);
+      }
+      expect(count).not.toHaveBeenCalled();
+    } finally {
+      count.mockRestore();
+    }
+
     const missing = await workspaceViewsService.pinProject(user.id, project.id);
     expect(!missing.success && missing.code).toBe('NOT_FOUND');
   });

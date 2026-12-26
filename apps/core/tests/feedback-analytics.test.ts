@@ -60,7 +60,9 @@ beforeEach(() => {
       original_destination TEXT DEFAULT 'feedback', original_category_preset TEXT DEFAULT 'rating',
       original_category_label TEXT DEFAULT 'Earlier label', original_category_id TEXT DEFAULT 'survey',
       category_id TEXT DEFAULT 'survey', original_description TEXT, created_at TEXT DEFAULT '2026-03-29T22:30:00Z',
-      invitation_id TEXT, invitation_question TEXT, rating INTEGER, reviewed_at TEXT, promoted_at TEXT,submission_id TEXT, UNIQUE(project_id,submission_id));`);
+      invitation_id TEXT, invitation_question TEXT, rating INTEGER, reviewed_at TEXT, promoted_at TEXT,
+      status TEXT AS (CASE WHEN original_destination = 'reports' OR promoted_at IS NOT NULL THEN 'open' END),
+      submission_id TEXT, UNIQUE(project_id,submission_id));`);
 });
 
 describe('feedback analytics', () => {

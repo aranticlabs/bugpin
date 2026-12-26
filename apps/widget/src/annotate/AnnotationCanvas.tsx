@@ -41,6 +41,7 @@ import {
   type ZoomLimits,
 } from './viewport';
 import { EditorCanvas } from './editor-canvas';
+import { captureHistoryEntry, readHistoryEntry, type HistoryEntry } from './history';
 import { FreehandBrush } from './freehand-brush';
 import { AnnotationArrow, AnnotationLine } from './line-shapes';
 import {
@@ -285,7 +286,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     sceneScale: 1,
   });
   const [isPanning, setIsPanning] = useState(false);
-  const historyRef = useRef<string[]>([]);
+  const historyRef = useRef<HistoryEntry[]>([]);
   const historyIndexRef = useRef(-1);
   /** History entry the canvas shows; differs from the cursor while a restore loads. */
   const shownIndexRef = useRef(-1);
@@ -810,16 +811,12 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       return;
     }
 
-    // The screenshot never changes, so it stays out of the history: with it, every step would
-    // hold a copy of the whole image.
-    const state = fabricRef.current.toJSON() as Record<string, unknown>;
-    delete state.backgroundImage;
-    const json = JSON.stringify(state);
+    const entry = captureHistoryEntry(fabricRef.current.toJSON());
 
     // Remove any future history if we're not at the end
     historyRef.current = historyRef.current.slice(0, historyIndexRef.current + 1);
 
-    historyRef.current.push(json);
+    historyRef.current.push(entry);
     if (historyRef.current.length > MAX_HISTORY) {
       historyRef.current.splice(0, historyRef.current.length - MAX_HISTORY);
     }
@@ -842,7 +839,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       const background = canvas.backgroundImage;
       let loading: Promise<unknown>;
       try {
-        loading = canvas.loadFromJSON(JSON.parse(historyRef.current[index]));
+        loading = canvas.loadFromJSON(readHistoryEntry(historyRef.current[index]));
       } catch (error) {
         loading = Promise.reject(error);
       }

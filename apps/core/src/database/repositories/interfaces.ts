@@ -10,6 +10,7 @@ import type {
   Project,
   ProjectSettings,
   ProjectSummary,
+  DefaultProjectReference,
   RecentReport,
   UserPreferences,
   User,
@@ -59,7 +60,7 @@ export interface IWidgetProfilesRepository {
   summaries(): WidgetProfileSummary[];
   findById(id: string): WidgetProfile | null;
   findDefault(): WidgetProfile;
-  catalogs(): { global: CategoryCatalog; projects: WidgetProjectCatalog[] };
+  catalogs(projectId?: string): { global: CategoryCatalog; projects: WidgetProjectCatalog[] };
   usage(id: string, includeDeleted?: boolean): WidgetProfileUsage[];
   create(data: CreateWidgetProfileData): WidgetProfile;
   update(id: string, data: UpdateWidgetProfile): WidgetProfile | null;
@@ -132,17 +133,24 @@ export interface CreateProjectData {
   settings?: ProjectSettings;
 }
 
+export interface ProjectDefaultAssignee extends DefaultProjectReference {
+  userId: string;
+}
+
 export interface IProjectsRepository {
   create(data: CreateProjectData, id?: string): Promise<Project>;
   findDeleted(id: string): Project | null;
   restore(id: string): Project | null;
   findById(id: string): Promise<Project | null>;
+  findByIds(ids: readonly string[]): Promise<Project[]>;
   findByApiKey(apiKey: string): Promise<Project | null>;
+  findNonDefaultSettings(): Promise<Pick<Project, 'id' | 'settings'>[]>;
   findAll(): Promise<Project[]>;
   update(id: string, updates: Partial<Project>): Promise<Project | null>;
   delete(id: string): Promise<boolean>;
   regenerateApiKey(id: string): Promise<string | null>;
   count(): Promise<number>;
+  findDefaultAssignees(): ProjectDefaultAssignee[];
 }
 
 // User Repository Interface

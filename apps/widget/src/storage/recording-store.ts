@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { normalizeMimeType } from '@shared/mime.js';
 import type { MediaMetadata } from '@shared/media-metadata';
 
@@ -225,6 +225,13 @@ async function begin(input: BeginRecordingInput): Promise<string | null> {
       width: input.width,
       height: input.height,
     });
+    // Another tab can clear the flag while the write is queued. A local read
+    // may still see the previous value, so always set it again after commit.
+    try {
+      localStorage.setItem(STORAGE_USED_KEY, 'true');
+    } catch {
+      // The pending pointer still allows recovery if storage became unavailable.
+    }
     sessionApiKeys.set(sessionId, input.apiKey);
     heartbeatTimes.set(sessionId, Date.now());
     return sessionId;
@@ -357,46 +364,94 @@ async function recover(apiKey: string, ownerEmail?: string): Promise<RecoveredRe
   }
 }
 
+async function findExpiredRecords(
+  transaction: IDBPTransaction<RecordingStoreDB, ['sessions', 'chunks'], 'readonly' | 'readwrite'>
+) {
+  const sessionStore = transaction.objectStore(SESSION_STORE);
+  const chunkStore = transaction.objectStore(CHUNK_STORE);
+  const [sessions, chunkKeys] = await Promise.all([sessionStore.getAll(), chunkStore.getAllKeys()]);
+  const cutoff = Date.now() - RECORDING_EXPIRY_MS;
+
+  // addChunk keys are "<sessionId>:<index>". Check them independently so orphaned
+  // chunks still age out, without reading any recording blobs.
+  const expiredChunkSessionIds = new Set<string>();
+  for (const key of chunkKeys) {
+    const id = key.slice(0, key.lastIndexOf(':'));
+    const startedAt = sessionStartedAt(id);
+    if (!Number.isFinite(startedAt) || startedAt <= cutoff) expiredChunkSessionIds.add(id);
+  }
+
+  const expiredSessions: RecordingSessionRecord[] = [];
+  for (const session of sessions) {
+    const { id, apiKey } = session;
+    const startedAt = Date.parse(session.startedAt);
+    const expired = !Number.isFinite(startedAt) || startedAt <= cutoff;
+    if (!expired && !expiredChunkSessionIds.has(id)) continue;
+    if (
+      sessionApiKeys.has(id) ||
+      (getPendingSessionId(apiKey) === id && isPendingSessionLive(apiKey))
+    ) {
+      expiredChunkSessionIds.delete(id);
+      continue;
+    }
+    if (expired) {
+      expiredSessions.push(session);
+      expiredChunkSessionIds.add(id);
+    }
+  }
+
+  return {
+    expiredSessions,
+    expiredChunkSessionIds,
+    hasSessions: sessions.length > expiredSessions.length,
+  };
+}
+
+async function expireRecords(
+  transaction: IDBPTransaction<RecordingStoreDB, ['sessions', 'chunks'], 'readwrite'>
+) {
+  // Another tab may have cleaned up or resumed recording since the readonly scan.
+  const records = await findExpiredRecords(transaction);
+  const sessionStore = transaction.objectStore(SESSION_STORE);
+  const chunkStore = transaction.objectStore(CHUNK_STORE);
+  await Promise.all([
+    ...Array.from(records.expiredChunkSessionIds, (id) => chunkStore.delete(chunkRange(id))),
+    ...records.expiredSessions.map(({ id }) => sessionStore.delete(id)),
+  ]);
+  return records;
+}
+
+async function clearStorageFlagIfEmpty(
+  transaction: IDBPTransaction<RecordingStoreDB, ['sessions', 'chunks']>
+): Promise<void> {
+  const [sessions, chunks] = await Promise.all([
+    transaction.objectStore(SESSION_STORE).count(),
+    transaction.objectStore(CHUNK_STORE).count(),
+  ]);
+  // Clear the flag while both stores are still locked for reading. A new
+  // session cannot commit and restore the flag between the two counts.
+  if (sessions === 0 && chunks === 0) localStorage.removeItem(STORAGE_USED_KEY);
+}
+
 async function expire(): Promise<boolean> {
   try {
     if (localStorage.getItem(STORAGE_USED_KEY) !== 'true') return false;
     const database = await initDB();
-    const [sessions, chunks] = await Promise.all([
-      database.getAll(SESSION_STORE),
-      database.getAll(CHUNK_STORE),
-    ]);
-    const cutoff = Date.now() - RECORDING_EXPIRY_MS;
-    const expiredSessionIds = new Set(
-      sessions
-        .filter((session) => {
-          const startedAt = Date.parse(session.startedAt);
-          return !Number.isFinite(startedAt) || startedAt <= cutoff;
-        })
-        .map((session) => session.id)
-    );
-    const expiredChunks = chunks.filter((chunk) => {
-      const startedAt = sessionStartedAt(chunk.sessionId);
-      return (
-        expiredSessionIds.has(chunk.sessionId) || !Number.isFinite(startedAt) || startedAt <= cutoff
-      );
-    });
-
-    await Promise.all([
-      ...expiredChunks.map((chunk) => database.delete(CHUNK_STORE, chunk.id)),
-      ...[...expiredSessionIds].map((sessionId) => database.delete(SESSION_STORE, sessionId)),
-    ]);
-    sessions
-      .filter((session) => expiredSessionIds.has(session.id))
-      .forEach((session) => clearPendingSession(session.apiKey, session.id));
-
-    const [remainingSessions, remainingChunks] = await Promise.all([
-      database.count(SESSION_STORE),
-      database.count(CHUNK_STORE),
-    ]);
-    if (remainingSessions === 0 && remainingChunks === 0) {
-      localStorage.removeItem(STORAGE_USED_KEY);
+    const scan = database.transaction([SESSION_STORE, CHUNK_STORE], 'readonly');
+    let [records] = await Promise.all([findExpiredRecords(scan), scan.done]);
+    if (records.expiredChunkSessionIds.size > 0) {
+      const transaction = database.transaction([SESSION_STORE, CHUNK_STORE], 'readwrite');
+      [records] = await Promise.all([expireRecords(transaction), transaction.done]);
+      for (const session of records.expiredSessions)
+        clearPendingSession(session.apiKey, session.id);
     }
-    return expiredSessionIds.size > 0 || expiredChunks.length > 0;
+
+    // Recheck after commit in case another tab queued a recording during expiry.
+    if (!records.hasSessions) {
+      const check = database.transaction([SESSION_STORE, CHUNK_STORE], 'readonly');
+      await Promise.all([clearStorageFlagIfEmpty(check), check.done]);
+    }
+    return records.expiredChunkSessionIds.size > 0;
   } catch (error) {
     console.error('[BugPin] Failed to expire recording recovery storage:', error);
     return false;

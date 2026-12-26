@@ -560,15 +560,13 @@ export const githubSyncService = {
    * Get count of unsynced reports for a project
    */
   async getUnsyncedCount(projectId: string): Promise<number> {
-    const unsynced = await reportsRepo.findUnsyncedByProject(projectId);
-    return unsynced.length;
+    return reportsRepo.countUnsyncedByProject(projectId);
   },
 
   /**
    * Get all unsynced report IDs for a project
    */
   async getUnsyncedReportIds(projectId: string): Promise<string[]> {
-    const unsynced = await reportsRepo.findUnsyncedByProject(projectId);
-    return unsynced.map((r) => r.id);
+    return reportsRepo.findUnsyncedIdsByProject(projectId);
   },
 };

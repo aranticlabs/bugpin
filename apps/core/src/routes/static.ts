@@ -8,12 +8,24 @@ import { CONSOLE_BASE_PATH } from '@shared/console-base-path';
 
 const CONSOLE_BRANDING_PATH = `${CONSOLE_BASE_PATH}/branding/`;
 
+// Both Vite builds reserve /assets/ for generated files with eight-character URL-safe hashes.
+const VITE_ASSET = /^\/assets\/\w[\w.-]*-[\w-]{8}\.(?:js|css|woff2)$/;
+
+function staticFileResponse(c: Context, path: string, file: Bun.BunFile, contentType?: string) {
+  const response = new Response(file);
+  if (contentType) response.headers.set('Content-Type', contentType);
+  if ((c.req.method === 'GET' || c.req.method === 'HEAD') && VITE_ASSET.test(path)) {
+    response.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  }
+  return response;
+}
+
 export const servePortal = async (c: Context) => {
   const path = c.req.path.substring('/reporter-portal'.length) || '/';
   const filePath = resolveStaticPath(config.portalDir, path === '/' ? '/index.html' : path);
   if (filePath) {
     const file = Bun.file(filePath);
-    if (await file.exists()) return new Response(file);
+    if (await file.exists()) return staticFileResponse(c, path, file);
     if (!path.includes('.')) {
       const index = Bun.file(`${config.portalDir}/index.html`);
       if (await index.exists()) return new Response(index);
@@ -52,9 +64,7 @@ export const serveConsole = async (c: Context) => {
       };
       const contentType = contentTypes[ext || ''] || 'application/octet-stream';
 
-      return new Response(file, {
-        headers: { 'Content-Type': contentType },
-      });
+      return staticFileResponse(c, path, file, contentType);
     }
 
     // For non-asset paths, fallback to index.html for SPA routing

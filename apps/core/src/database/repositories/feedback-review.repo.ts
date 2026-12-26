@@ -6,10 +6,11 @@ const tables = 'reports r JOIN projects p ON p.id = r.project_id';
 
 export const feedbackReviewRepo = {
   outstanding(projectId?: string) {
+    // Unpromoted feedback has NULL workflow status (migration 027), which is indexed.
     return getDb()
       .query<{ projectId: string; count: number }, string[]>(
         `SELECT r.project_id AS projectId, COUNT(*) AS count FROM ${tables}
-         WHERE ${pending} AND r.reviewed_at IS NULL ${projectId ? 'AND r.project_id = ?' : ''}
+         WHERE ${pending} AND r.status IS NULL AND r.reviewed_at IS NULL ${projectId ? 'AND r.project_id = ?' : ''}
          GROUP BY r.project_id`
       )
       .all(...(projectId ? [projectId] : []));
