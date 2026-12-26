@@ -910,7 +910,20 @@ it('closes the live connection on unmount', async () => {
 });
 
 it('updates the account language and immediately localizes the page', async () => {
+  const updatedTitle = (locale: string) =>
+    new Date(summary.updatedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
   server.use(
+    http.get('/api/v2/portal/reports', () =>
+      HttpResponse.json({
+        success: true,
+        reports: [summary],
+        nextCursor: null,
+        total: 1,
+        unreadCount: 1,
+        statuses,
+        statusCounts,
+      })
+    ),
     http.patch('/api/v2/portal/me', async ({ request }) => {
       const changes = (await request.json()) as Partial<PortalMe>;
       expect(changes).toEqual({ locale: 'de' });
@@ -919,6 +932,10 @@ it('updates the account language and immediately localizes the page', async () =
     })
   );
   mount();
+  expect(await screen.findByTitle(updatedTitle('en'))).toHaveAttribute(
+    'datetime',
+    summary.updatedAt
+  );
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Jane' }));
   const language = screen.getByRole('menuitem', { name: 'Language' });
@@ -926,6 +943,7 @@ it('updates the account language and immediately localizes the page', async () =
   await user.keyboard('{ArrowRight}');
   await user.click(await screen.findByRole('menuitemradio', { name: 'Deutsch' }));
   expect(await screen.findByRole('heading', { name: 'Meine Meldungen' })).toBeVisible();
+  expect(screen.getByTitle(updatedTitle('de'))).toHaveAttribute('datetime', summary.updatedAt);
   expect(document.documentElement.lang).toBe('de');
 });
 
