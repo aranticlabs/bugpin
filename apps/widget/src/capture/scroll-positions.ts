@@ -270,6 +270,18 @@ export function recordScrollPositions(
       return included;
     },
     match: (cloneRoot) => {
+      const scrolled: [HTMLElement, ScrollState][] = [];
+      const applyScroll = () => {
+        // Outer boxes come first: scrolling one resets the snap areas inside it.
+        if (viewport && (viewport.x || viewport.y)) {
+          scrollRoot(cloneRoot as HTMLElement, viewport, bodyOverflowOnViewport);
+        }
+        for (const [clone, scroll] of scrolled) scrollClone(asBox(clone), scroll);
+      };
+
+      // The viewport can still need scrolling when there are no inner boxes to match.
+      if (!reliable || !snapshots.some(({ scroll }) => scroll !== null)) return applyScroll;
+
       // html-to-image copies SVG content without cloning it node by node, so it was never
       // measured. The clone root itself sits in an SVG wrapper that does not count.
       const isSvgContent = (element: Element) => {
@@ -283,21 +295,14 @@ export function recordScrollPositions(
           !isSvgContent(element) &&
           isScrollable(element.localName, element.style)
       );
-      const scrolled: [HTMLElement, ScrollState][] = [];
-      const count = reliable ? Math.min(clones.length, snapshots.length) : 0;
+      const count = Math.min(clones.length, snapshots.length);
       for (let index = 0; index < count; index += 1) {
         const { scroll } = snapshots[index];
         if (!matchesSnapshot(clones[index], snapshots[index])) break;
         if (scroll) scrolled.push([clones[index], scroll]);
       }
 
-      return () => {
-        // Outer boxes come first: scrolling one resets the snap areas inside it.
-        if (viewport && (viewport.x || viewport.y)) {
-          scrollRoot(cloneRoot as HTMLElement, viewport, bodyOverflowOnViewport);
-        }
-        for (const [clone, scroll] of scrolled) scrollClone(asBox(clone), scroll);
-      };
+      return applyScroll;
     },
   };
 }
