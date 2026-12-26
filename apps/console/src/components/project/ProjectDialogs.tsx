@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Check, Copy, Download, ExternalLink, Settings } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -15,8 +16,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
-import { generateApiKeyPdf } from '../../lib/generate-api-key-pdf';
 import { useBranding } from '../../contexts/BrandingContext';
+import { getPdfRetryUrl, importApiKeyPdf } from '../../lib/import-api-key-pdf';
 
 const createProjectSchema = z.object({
   name: z.string().min(1, 'Project name is required'),
@@ -102,6 +103,21 @@ export function CreateProjectDialog({
   );
 }
 
+// Browsers can cache a failed module fetch for the lifetime of the page.
+// Retry only this Vite chunk, relative to our own module, without reloading the key dialog.
+let pdfRetryUrl: string | undefined;
+
+async function loadPdfModule() {
+  try {
+    return await importApiKeyPdf(pdfRetryUrl);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      pdfRetryUrl = getPdfRetryUrl(error.message, import.meta.url);
+    }
+    throw error;
+  }
+}
+
 export function ApiKeyDialog({
   apiKey,
   projectName,
@@ -125,6 +141,7 @@ export function ApiKeyDialog({
   const handleDownloadPdf = async () => {
     setIsGeneratingPdf(true);
     try {
+      const { generateApiKeyPdf } = await loadPdfModule();
       await generateApiKeyPdf({
         projectName,
         apiKey,
@@ -139,6 +156,8 @@ export function ApiKeyDialog({
             }
           : undefined,
       });
+    } catch {
+      toast.error('Could not download the PDF. Try again or copy the API key.');
     } finally {
       setIsGeneratingPdf(false);
     }
