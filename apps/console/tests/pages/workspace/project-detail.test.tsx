@@ -33,8 +33,20 @@ vi.mock('../../../src/components/project/ProjectSettingsPanel', () => ({
 }));
 
 vi.mock('../../../src/pages/widget/profiles/ProjectWidgetTab', () => ({
-  ProjectWidgetTab: () => null,
+  ProjectWidgetTab: ({ projectId }: { projectId: string }) => {
+    if (projectId === 'project-2') throw new Error('Failed to fetch dynamically imported module');
+    return <p>Widget for {projectId}</p>;
+  },
 }));
+
+vi.mock('../../../src/components/project/ProjectWorkflow', () => ({
+  ProjectWorkflow: () => <input aria-label="Workflow draft" />,
+}));
+
+vi.mock('../../../src/components/project/ProjectPrioritiesChannels', () => ({
+  ProjectPrioritiesChannels: () => <input aria-label="Report Settings draft" />,
+}));
+
 function SignedIn({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   return isLoading || !user ? null : <>{children}</>;
@@ -85,6 +97,39 @@ describe('ProjectDetail', () => {
     ]);
   });
 
+  it.each([
+    ['workflow', 'Workflow'],
+    ['priorities-channels', 'Report Settings'],
+  ])('opens a %s deep link and preserves the draft across tab switches', async (tab, label) => {
+    const user = userEvent.setup();
+    renderProject('/projects/project-1?tab=' + tab);
+
+    const draft = await screen.findByLabelText(label + ' draft', {}, { timeout: 5000 });
+    await user.type(draft, 'Edit');
+    await user.click(screen.getByRole('tab', { name: 'Reports' }));
+    expect(screen.getByText('Reports for project-1')).toBeVisible();
+
+    await user.click(screen.getByRole('tab', { name: label }));
+    expect(screen.getByLabelText(label + ' draft')).toHaveValue('Edit');
+    expect(screen.getByRole('tab', { name: label })).toHaveAttribute('data-state', 'active');
+  });
+
+  it('keeps the workflow draft accessible when another tab fails', async () => {
+    const user = userEvent.setup();
+    renderProject('/projects/project-2?tab=workflow');
+    await user.type(await screen.findByLabelText('Workflow draft'), 'Edit');
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await user.click(screen.getByRole('tab', { name: 'Widget' }));
+      expect(await screen.findByRole('button', { name: 'Reload page' })).toBeVisible();
+      await user.click(screen.getByRole('tab', { name: 'Workflow' }));
+      expect(screen.getByLabelText('Workflow draft')).toHaveValue('Edit');
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('switches settings sections through the URL', async () => {
     const user = userEvent.setup();
     renderProject('/projects/project-1');
@@ -118,6 +163,7 @@ describe('ProjectDetail', () => {
   });
   it('preserves the preview fragment and other parameters on legacy widget links', async () => {
     renderProject('/projects/project-1?tab=prompts&source=setup#feedback-preview');
+    expect(await screen.findByText('Widget for project-1')).toBeVisible();
     await waitFor(() =>
       expect(screen.getByLabelText('Current URL')).toHaveTextContent(
         '/projects/project-1?tab=widget&source=setup&profileTab=invitations#feedback-preview'
