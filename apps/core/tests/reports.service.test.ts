@@ -159,6 +159,7 @@ beforeEach(() => {
   categoriesRepo.presetConstraints = () => [];
   projectsRepo.findByApiKey = async () => projectByApiKey;
   projectsRepo.findById = async () => baseProject;
+  projectsRepo.findByIds = async (ids) => (ids.includes(baseProject.id) ? [baseProject] : []);
   projectsRepo.findAll = async () => [baseProject];
   reportsRepo.create = async (input) => {
     createdReportInput = input;
