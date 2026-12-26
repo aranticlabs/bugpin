@@ -1,6 +1,6 @@
 import { categorySettingsPath } from '../../lib/feedbackSettings';
 import { FeedbackSetup } from '../../components/dashboard/FeedbackSetup';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Check, CircleCheck, ExternalLink, Inbox, Mail, Search, Undo2 } from 'lucide-react';
@@ -262,11 +262,26 @@ function FeedbackSearch({
   search?: string;
   onSearch: (value: string | undefined) => void;
 }) {
+  const { key } = useLocation();
   const [draft, setDraft] = useState(search ?? '');
-  useEffect(() => setDraft(search ?? ''), [search]);
+  const previousSearch = useRef(search);
+  const submittedDraft = useRef<string | null>(null);
+
+  useEffect(() => {
+    // A different navigation can supersede a submit without changing the search.
+    const submitted = submittedDraft.current;
+    submittedDraft.current = null;
+    if (previousSearch.current === search) return;
+    previousSearch.current = search;
+
+    // Keep edits made while the router was applying this submission.
+    const next = search ?? '';
+    setDraft((current) => (submitted?.trim() === next && current !== submitted ? current : next));
+  }, [key, search]);
 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
+    submittedDraft.current = draft;
     onSearch(draft.trim() || undefined);
   };
 

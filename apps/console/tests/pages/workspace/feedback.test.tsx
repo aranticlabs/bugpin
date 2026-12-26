@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { renderWithProviders } from '../../utils';
@@ -166,6 +166,26 @@ describe('Feedback workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(input).toHaveValue(''));
   });
+  it.each(['log', ''])(
+    'keeps newer edits while navigation for search "%s" is pending',
+    async (submitted) => {
+      const { requests } = workspace([entry], false, '/feedback?q=old');
+      await screen.findByLabelText('Select Checkout');
+      const input = screen.getByRole<HTMLInputElement>('searchbox');
+      fireEvent.change(input, { target: { value: submitted } });
+
+      // Batch the events so the next edit arrives before the router commits.
+      act(() => {
+        fireEvent.submit(input.form!);
+        fireEvent.change(input, { target: { value: 'login' } });
+      });
+      await waitFor(() => expect(requests[1]?.get('search')).toBe(submitted || null));
+      expect(input).toHaveValue('login');
+
+      fireEvent.submit(input.form!);
+      await waitFor(() => expect(requests[2]?.get('search')).toBe('login'));
+    }
+  );
   it('only reviews explicitly selected items', async () => {
     const user = userEvent.setup();
     const { review } = workspace([
