@@ -8,6 +8,22 @@ describe('redactSensitiveText', () => {
     );
   });
 
+  it('preserves long unrelated runs while redacting the entire local part of an email', () => {
+    const data = 'QUJD'.repeat(9000);
+    expect(redactSensitiveText(`data:text/plain;base64,${data} a@b.co`)).toBe(
+      `data:text/plain;base64,${data} [bugpin:redacted-email]`
+    );
+    expect(redactSensitiveText(`${data}.%_+-9@ex-ample.co.uk`)).toBe('[bugpin:redacted-email]');
+  });
+
+  it('keeps email matches greedy and non-overlapping across adjacent domains', () => {
+    const email = '[bugpin:redacted-email]';
+    expect(redactSensitiveText('a@b.co@c.de')).toBe(`${email}@c.de`);
+    expect(redactSensitiveText('a@b.co1@c.de')).toBe(`${email}${email}`);
+    expect(redactSensitiveText('@b.co@c.de')).toBe(`@${email}`);
+    expect(redactSensitiveText('a@b.c @b.co a@b.co.uk.123')).toBe(`a@b.c @b.co ${email}.123`);
+  });
+
   it('keeps all other redactions with and without email addresses', () => {
     const id = '7a53f8d2-1c9b-4e6a-9f0d-3b2a5c7e9d10';
     const token = 'a'.repeat(40);
