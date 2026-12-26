@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderWithProviders, screen, userEvent, waitFor } from '../../utils';
+import { EmailSettings } from '../../../src/pages/settings/EmailSettings';
 import { EmailTemplates } from '../../../src/pages/settings/EmailTemplates';
 import { api } from '../../../src/api/client';
 import { toast } from 'sonner';
@@ -110,6 +111,45 @@ describe('EmailTemplates', () => {
 
     return { calls, putSpy, deleteSpy };
   }
+
+  it('waits for Templates to open and keeps drafts on both tabs registered for saving', async () => {
+    const { calls } = mockApi();
+    const user = userEvent.setup();
+    renderWithProviders(<EmailSettings />);
+
+    await user.type(await screen.findByLabelText('Legal footer'), 'ACME');
+    expect(licenseApiMocks.getFeatures).not.toHaveBeenCalled();
+    expect(calls.some(({ path }) => path.startsWith('/templates'))).toBe(false);
+
+    const templates = screen.getByRole('tab', { name: 'Templates' });
+    await user.click(templates);
+    const subject = await screen.findByDisplayValue('Default subject');
+    await user.type(subject, ' draft');
+    await user.click(screen.getByRole('tab', { name: 'SMTP' }));
+    expect(screen.getByLabelText('Legal footer')).toHaveValue('ACME');
+
+    await user.click(templates);
+    expect(screen.getByLabelText('Subject Line')).toHaveValue('Default subject draft');
+    await user.click(screen.getByRole('tab', { name: 'SMTP' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(calls.filter(({ method }) => method === 'PUT').map(({ path }) => path)).toEqual([
+        '/settings',
+        '/templates/newReport/locales',
+      ])
+    );
+  });
+
+  it('shows the upgrade prompt without requesting templates when the feature is unavailable', async () => {
+    licenseApiMocks.getFeatures.mockResolvedValue({ features: {} });
+    const { calls } = mockApi();
+    const user = userEvent.setup();
+    renderWithProviders(<EmailSettings />);
+
+    await user.click(screen.getByRole('tab', { name: 'Templates' }));
+    expect(await screen.findByText('Upgrade to Enterprise')).toBeInTheDocument();
+    expect(calls.some(({ path }) => path.startsWith('/templates'))).toBe(false);
+  });
 
   it.each([
     ['Reporter Login', 'reporter.loginUrl'],
