@@ -162,6 +162,34 @@ it('resolves and persists the new preference with user, project, then global pre
   ).toBe(false);
 });
 
+it.each(['sparse', 'dense'])(
+  'counts only actionable unread reports with %s activity',
+  async (density) => {
+    const db = getDb();
+    if (density === 'sparse') {
+      db.exec(`
+        WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM seq WHERE i < 100)
+        INSERT INTO reports (id, project_id, title, metadata)
+        SELECT 'inactive-' || i, 'project', 'Inactive', '{}' FROM seq;
+      `);
+    }
+    expect(reportsRepo.countReporterActivity()).toBe(0);
+    db.exec(`
+      INSERT INTO reports (id, project_id, title, metadata, last_reporter_activity_at, reporter_activity_seen_at) VALUES
+        ('new', 'project', 'New', '{}', '2026-01-01 11:00:01', '2026-01-01T11:00:00Z'),
+        ('equal', 'project', 'Equal', '{}', '2026-01-01T11:00:00Z', '2026-01-01 11:00:00'),
+        ('older', 'project', 'Older', '{}', '2026-01-01T11:00:00Z', '2026-01-01T11:00:01Z');
+      INSERT INTO reports (id, project_id, title, metadata, original_destination, status, priority, last_reporter_activity_at) VALUES
+        ('feedback', 'project', 'Feedback', '{}', 'feedback', NULL, NULL, '2026-01-01T11:00:00Z');
+    `);
+    expect(reportsRepo.countReporterActivity()).toBe(1);
+    db.run(`UPDATE reports SET promoted_at = '2026-01-02', promoted_by = 'editor',
+      status = 'open', priority = 'medium' WHERE id = 'feedback'`);
+    expect(reportsRepo.countReporterActivity()).toBe(2);
+    expect((await reportsRepo.find({ reporterActivity: 'new' })).total).toBe(2);
+  }
+);
+
 it('keeps reporter activity through a detail view, clears it through each staff action, and restores it for later replies', async () => {
   const hints = spyOn(realtimeService, 'publish');
   expect(

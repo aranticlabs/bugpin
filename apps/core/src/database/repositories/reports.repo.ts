@@ -940,9 +940,21 @@ export const reportsRepo = {
   },
 
   countReporterActivity(): number {
+    const count = `SELECT COUNT(*) FROM actionable_reports reports WHERE ${NEW_REPORTER_ACTIVITY}`;
+    // Avoid building a large rowid list when activity is dense. Project counters only
+    // set the probe limit, so stale counters cannot change the unread count.
     return getDb()
       .query<{ count: number }, []>(
-        `SELECT COUNT(*) AS count FROM actionable_reports reports WHERE ${NEW_REPORTER_ACTIVITY}`
+        `WITH activity AS NOT MATERIALIZED (
+           SELECT rowid FROM reports WHERE last_reporter_activity_at IS NOT NULL
+         )
+         SELECT CASE
+           WHEN EXISTS (
+             SELECT 1 FROM activity LIMIT 1
+             OFFSET (SELECT COALESCE(SUM(reports_count), 0) / 4 FROM projects)
+           ) THEN (${count})
+           ELSE (${count} AND reports.rowid IN (SELECT rowid FROM activity))
+         END AS count`
       )
       .get()!.count;
   },
