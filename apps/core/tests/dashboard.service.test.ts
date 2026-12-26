@@ -14,11 +14,8 @@ import {
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
-import { widgetProfilesRepo } from '../src/database/repositories/widget-profiles.repo';
 import { feedbackDashboardService } from '../src/services/feedback-dashboard.service';
-import { widgetProfilesService } from '../src/services/widget-profiles.service';
 import { toCategoryCatalog } from '@shared/categories';
-import { defaultWidgetProfileConfig } from '@shared/widget-profiles';
 import * as license from '../src/utils/project-license';
 import { reportsService } from '../src/services/reports.service';
 import { dashboardService, median } from '../src/services/dashboard.service';
@@ -48,6 +45,9 @@ import {
   type User,
   type UserRole,
 } from '../../../packages/shared/src/types';
+import { widgetProfilesRepo } from '../src/database/repositories/widget-profiles.repo';
+import { widgetProfilesService } from '../src/services/widget-profiles.service';
+import { defaultWidgetProfileConfig } from '@shared/widget-profiles';
 
 const originalConfig = { ...config };
 let tempDir = '';
@@ -359,109 +359,6 @@ describe('buildProgress', () => {
   });
 });
 
-describe('feedbackDashboardService', () => {
-  it('checks each inherited profile once and keeps the first accessible match for each form', async () => {
-    const feedback = widgetProfilesRepo.create({
-      name: 'Dashboard survey',
-      config: defaultWidgetProfileConfig(['feedback']),
-    });
-    // New projects are inserted first. The last project should never be needed.
-    widgetProfilesRepo.assign(projectId, feedback.id);
-    const first = await projectsRepo.create({ name: 'First feedback' });
-    widgetProfilesRepo.assign(first.id, feedback.id);
-    const categories = toCategoryCatalog();
-    const bug = categories.categories.find((item) => item.id === 'bug-report');
-    if (!bug) throw new Error('Missing bug report preset');
-    bug.fields.rating = 'optional';
-    const ratings = await projectsRepo.create({ name: 'Ratings', settings: { categories } });
-    const incompatible = await projectsRepo.create({
-      name: 'No feedback forms',
-      settings: { categories: { defaultCategoryId: bug.id, categories: [bug] } },
-    });
-    widgetProfilesRepo.assign(incompatible.id, feedback.id);
-    await projectsRepo.create({ name: 'Duplicate' });
-    const reports = await projectsRepo.create({ name: 'Reports' });
-    const locked = await projectsRepo.create({ name: 'Locked' });
-    widgetProfilesRepo.assign(locked.id, feedback.id);
-
-    const access = spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
-      id === locked.id ? Result.fail('Read-only', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
-    );
-    const resolve = spyOn(widgetProfilesService, 'resolveForProject');
-    try {
-      const page = Result.unwrap(
-        await feedbackDashboardService.submissions({ status: 'new', page: 1 })
-      );
-      expect(page.collection).toEqual({
-        hasProjects: true,
-        ratingsProjectId: ratings.id,
-        feedbackProjectId: first.id,
-      });
-      expect(resolve.mock.calls.map(([project]) => project.id)).toEqual([
-        reports.id,
-        incompatible.id,
-        ratings.id,
-        first.id,
-      ]);
-      widgetProfilesRepo.assign(reports.id, feedback.id);
-      const next = Result.unwrap(await feedbackDashboardService.overview({ range: 7 }, NOW));
-      expect(next.collection).toEqual({
-        hasProjects: true,
-        ratingsProjectId: reports.id,
-        feedbackProjectId: reports.id,
-      });
-    } finally {
-      resolve.mockRestore();
-      access.mockRestore();
-    }
-  });
-
-  it('uses the loaded settings for historical labels without reading projects again', async () => {
-    const rating = toCategoryCatalog().categories.find((item) => item.id === 'rating');
-    if (!rating) throw new Error('Missing rating preset');
-    const archive = { ...rating, id: 'legacy', label: 'Archived survey', archived: true };
-    projectsRepo.mutateSettings(projectId, () => ({ archivedCategories: [archive] }));
-    const other = await projectsRepo.create({
-      name: 'Custom',
-      settings: {
-        categories: { defaultCategoryId: rating.id, categories: [{ ...rating, label: 'Local' }] },
-      },
-    });
-    for (const [id, category] of [
-      [projectId, archive],
-      [other.id, rating],
-    ] as const) {
-      await reportsRepo.create({
-        projectId: id,
-        title: 'Survey',
-        originalCategoryId: category.id,
-        originalCategoryPreset: 'rating',
-        originalCategoryLabel: 'Old name',
-        originalDestination: 'feedback',
-        metadata,
-      });
-    }
-    const lookup = spyOn(projectsRepo, 'findById');
-    try {
-      const all = Result.unwrap(await feedbackDashboardService.overview({ range: 7 }, NOW));
-      expect(lookup).not.toHaveBeenCalled();
-      expect(all.categoryOptions).toEqual([
-        { id: archive.id, label: archive.label, projectId },
-        { id: rating.id, label: rating.label, projectId: undefined },
-      ]);
-      const local = Result.unwrap(
-        await feedbackDashboardService.overview({ range: 7, projectId: other.id }, NOW)
-      );
-      expect(lookup).toHaveBeenCalledTimes(1);
-      expect(local.categoryOptions).toEqual([
-        { id: rating.id, label: 'Local', projectId: other.id },
-      ]);
-    } finally {
-      lookup.mockRestore();
-    }
-  });
-});
-
 describe('dashboardService.getOverview', () => {
   it('keeps feedback in January and measures intake and resolution from February promotion', async () => {
     const settings = toCategoryCatalog();
@@ -743,6 +640,109 @@ describe('dashboardService.getPersonal', () => {
     const off = await dashboardService.getPersonal(optedOut, 'UTC', NOW);
     if (!off.success) throw new Error(off.error);
     expect(off.value.gamification).toBeNull();
+  });
+});
+
+describe('feedbackDashboardService', () => {
+  it('checks each inherited profile once and keeps the first accessible match for each form', async () => {
+    const feedback = widgetProfilesRepo.create({
+      name: 'Dashboard survey',
+      config: defaultWidgetProfileConfig(['feedback']),
+    });
+    // New projects are inserted first. The last project should never be needed.
+    widgetProfilesRepo.assign(projectId, feedback.id);
+    const first = await projectsRepo.create({ name: 'First feedback' });
+    widgetProfilesRepo.assign(first.id, feedback.id);
+    const categories = toCategoryCatalog();
+    const bug = categories.categories.find((item) => item.id === 'bug-report');
+    if (!bug) throw new Error('Missing bug report preset');
+    bug.fields.rating = 'optional';
+    const ratings = await projectsRepo.create({ name: 'Ratings', settings: { categories } });
+    const incompatible = await projectsRepo.create({
+      name: 'No feedback forms',
+      settings: { categories: { defaultCategoryId: bug.id, categories: [bug] } },
+    });
+    widgetProfilesRepo.assign(incompatible.id, feedback.id);
+    await projectsRepo.create({ name: 'Duplicate' });
+    const reports = await projectsRepo.create({ name: 'Reports' });
+    const locked = await projectsRepo.create({ name: 'Locked' });
+    widgetProfilesRepo.assign(locked.id, feedback.id);
+
+    const access = spyOn(license, 'checkProjectLicense').mockImplementation((id) =>
+      id === locked.id ? Result.fail('Read-only', 'PROJECT_NOT_LICENSED') : Result.ok(undefined)
+    );
+    const resolve = spyOn(widgetProfilesService, 'resolveForProject');
+    try {
+      const page = Result.unwrap(
+        await feedbackDashboardService.submissions({ status: 'new', page: 1 })
+      );
+      expect(page.collection).toEqual({
+        hasProjects: true,
+        ratingsProjectId: ratings.id,
+        feedbackProjectId: first.id,
+      });
+      expect(resolve.mock.calls.map(([project]) => project.id)).toEqual([
+        reports.id,
+        incompatible.id,
+        ratings.id,
+        first.id,
+      ]);
+      widgetProfilesRepo.assign(reports.id, feedback.id);
+      const next = Result.unwrap(await feedbackDashboardService.overview({ range: 7 }, NOW));
+      expect(next.collection).toEqual({
+        hasProjects: true,
+        ratingsProjectId: reports.id,
+        feedbackProjectId: reports.id,
+      });
+    } finally {
+      resolve.mockRestore();
+      access.mockRestore();
+    }
+  });
+
+  it('uses the loaded settings for historical labels without reading projects again', async () => {
+    const rating = toCategoryCatalog().categories.find((item) => item.id === 'rating');
+    if (!rating) throw new Error('Missing rating preset');
+    const archive = { ...rating, id: 'legacy', label: 'Archived survey', archived: true };
+    projectsRepo.mutateSettings(projectId, () => ({ archivedCategories: [archive] }));
+    const other = await projectsRepo.create({
+      name: 'Custom',
+      settings: {
+        categories: { defaultCategoryId: rating.id, categories: [{ ...rating, label: 'Local' }] },
+      },
+    });
+    for (const [id, category] of [
+      [projectId, archive],
+      [other.id, rating],
+    ] as const) {
+      await reportsRepo.create({
+        projectId: id,
+        title: 'Survey',
+        originalCategoryId: category.id,
+        originalCategoryPreset: 'rating',
+        originalCategoryLabel: 'Old name',
+        originalDestination: 'feedback',
+        metadata,
+      });
+    }
+    const lookup = spyOn(projectsRepo, 'findById');
+    try {
+      const all = Result.unwrap(await feedbackDashboardService.overview({ range: 7 }, NOW));
+      expect(lookup).not.toHaveBeenCalled();
+      expect(all.categoryOptions).toEqual([
+        { id: archive.id, label: archive.label, projectId },
+        { id: rating.id, label: rating.label, projectId: undefined },
+      ]);
+      const local = Result.unwrap(
+        await feedbackDashboardService.overview({ range: 7, projectId: other.id }, NOW)
+      );
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(local.categoryOptions).toEqual([
+        { id: rating.id, label: 'Local', projectId: other.id },
+      ]);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 });
 
