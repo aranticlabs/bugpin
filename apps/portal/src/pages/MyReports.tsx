@@ -44,7 +44,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useBranding } from '../branding/BrandingProvider';
 import { QueryState } from '../components/QueryState';
 import { PersonAvatar } from '../components/PersonAvatar';
-import { absoluteTime, relativeTime } from '../lib/time';
+import { createTimeFormatters } from '../lib/time';
 
 const sortLabels: Record<PortalReportSort, MessageKey> = {
   updated: 'sortUpdated',
@@ -74,8 +74,13 @@ function useReplyAuthor() {
         : reply.authorName;
 }
 
-function ReportRow({ report }: { report: PortalReportSummary }) {
-  const { t, tStatus, locale } = useI18n();
+interface ReportItemProps {
+  report: PortalReportSummary;
+  time: ReturnType<typeof createTimeFormatters>;
+}
+
+function ReportRow({ report, time }: ReportItemProps) {
+  const { t, tStatus } = useI18n();
   const replyAuthor = useReplyAuthor();
   const reply = report.latestReply;
   const waiting = report.statusInfo.category === 'open';
@@ -103,7 +108,7 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
           <p className="text-xs text-muted-foreground">
             {report.category && <>{report.category.label} · </>}
             {report.project.name} · {tStatus(report.statusInfo)} ·{' '}
-            {t('openedAgo', { time: relativeTime(report.createdAt, locale) })}
+            {t('openedAgo', { time: time.relativeTime(report.createdAt) })}
           </p>
           {reply ? (
             <div className="flex min-w-0 items-center gap-2 pt-1 text-sm">
@@ -129,8 +134,8 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
           )}
         </div>
         <div className="hidden shrink-0 flex-col items-end gap-2 text-xs text-muted-foreground sm:flex">
-          <time dateTime={report.updatedAt} title={absoluteTime(report.updatedAt, locale)}>
-            {relativeTime(report.updatedAt, locale)}
+          <time dateTime={report.updatedAt} title={time.absoluteTime(report.updatedAt)}>
+            {time.relativeTime(report.updatedAt)}
           </time>
           {report.replyCount > 0 && (
             <span className="inline-flex items-center gap-1">
@@ -145,8 +150,8 @@ function ReportRow({ report }: { report: PortalReportSummary }) {
   );
 }
 
-function BoardCard({ report }: { report: PortalReportSummary }) {
-  const { t, tStatus, locale } = useI18n();
+function BoardCard({ report, time }: ReportItemProps) {
+  const { t, tStatus } = useI18n();
   return (
     <div className="min-w-0 space-y-2">
       <span className="flex min-w-0 items-start gap-2 font-medium">
@@ -174,8 +179,8 @@ function BoardCard({ report }: { report: PortalReportSummary }) {
             <span className="sr-only">{t('replies', { count: report.replyCount })}</span>
           </span>
         )}
-        <time dateTime={report.updatedAt} title={absoluteTime(report.updatedAt, locale)}>
-          {relativeTime(report.updatedAt, locale)}
+        <time dateTime={report.updatedAt} title={time.absoluteTime(report.updatedAt)}>
+          {time.relativeTime(report.updatedAt)}
         </time>
       </span>
     </div>
@@ -193,10 +198,11 @@ function useReportList(filters: Filters, enabled: boolean) {
 }
 
 function ReportList({ query }: { query: ReturnType<typeof useReportList> }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (query.isPending) return <QueryState loading />;
   if (query.isError && !query.data) return <QueryState retry={() => void query.refetch()} />;
   const reports = unique(query.data?.pages.flatMap((page) => page.reports) ?? []);
+  const time = createTimeFormatters(locale);
   return (
     <div className="space-y-4">
       {reports.length === 0 ? (
@@ -213,7 +219,7 @@ function ReportList({ query }: { query: ReturnType<typeof useReportList> }) {
         <Card className="overflow-hidden">
           <ul className="divide-y">
             {reports.map((report) => (
-              <ReportRow key={report.id} report={report} />
+              <ReportRow key={report.id} report={report} time={time} />
             ))}
           </ul>
         </Card>
@@ -323,7 +329,7 @@ function ReportsBoard({
   /** Set when the statuses failed to load */
   onRetry?: () => void;
 }) {
-  const { t, tStatus } = useI18n();
+  const { t, tStatus, locale } = useI18n();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [columnData, setColumnData] = useState<Record<string, BoardColumn>>({});
@@ -331,6 +337,7 @@ function ReportsBoard({
     setColumnData((current) => (current[id] === column ? current : { ...current, [id]: column }));
   }, []);
   if (!statuses) return onRetry ? <QueryState retry={onRetry} /> : <QueryState loading />;
+  const time = createTimeFormatters(locale);
   return (
     <>
       {statuses.map((info) => (
@@ -367,7 +374,7 @@ function ReportsBoard({
           )
         }
         getItemLabel={(report) => report.title}
-        renderCard={(report) => <BoardCard report={report} />}
+        renderCard={(report) => <BoardCard report={report} time={time} />}
         onOpen={(report) => navigate(`/reports/${encodeURIComponent(report.id)}`)}
         emptyColumnText={t('emptyColumn')}
         labels={{
