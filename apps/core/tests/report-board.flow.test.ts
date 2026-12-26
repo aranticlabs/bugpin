@@ -535,6 +535,128 @@ describe('moving several reports', () => {
   });
 });
 
+describe('placing large blocks between neighbors', () => {
+  beforeEach(() => {
+    // Position sorts and renumbering span projects, so each case needs a fresh board.
+    getDb().exec('DELETE FROM reports');
+  });
+
+  async function block(count = 21) {
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) ids.push((await createReport(`Card ${i}`)).id);
+    const lower = await createReport('B');
+    const upper = await createReport('A');
+    const target = { status: 'open', previousId: upper.id, nextId: lower.id };
+    return { ids, upper, lower, target };
+  }
+
+  it('keeps the existing midpoint positions up to the renumber threshold', async () => {
+    const { ids, upper, lower, target } = await block(20);
+    const [above, below] = positionsOf([upper, lower]);
+
+    expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
+    const placements = reportsRepo.boardPlacements(ids);
+    expect(placements.get(ids[0])?.position).toBe((above + below) / 2);
+    expect(placements.get(ids[19])?.position).toBe(below - 2 ** -20);
+  });
+
+  it('moves 100 cards without renumbering and pages through the block in both directions', async () => {
+    const { ids, upper, lower, target } = await block(100);
+    const before = positionsOf([upper, lower]);
+    const first = await reportsRepo.find({ sortBy: 'position', sortOrder: 'asc', limit: 1 });
+    reportsRepo.renumberBoardColumn = () => {
+      throw new Error('Unexpected renumber');
+    };
+
+    const result = await reportsService.moveManyOnBoard(ids, target);
+
+    expect(result.success && result.value.map((report) => report.id)).toEqual(ids);
+    expect(positionsOf([upper, lower])).toEqual(before);
+    for (const sortOrder of ['asc', 'desc'] as const) {
+      // The ascending walk resumes from the upper neighbor using its pre-move cursor.
+      const ascending = sortOrder === 'asc';
+      const seen = ascending ? first.data.map((report) => report.id) : [];
+      let after = ascending ? first.nextCursor : null;
+      do {
+        const page = await reportsRepo.find({
+          sortBy: 'position',
+          sortOrder,
+          limit: 17,
+          after: after ?? undefined,
+        });
+        seen.push(...page.data.map((report) => report.id));
+        after = page.nextCursor;
+      } while (after && seen.length <= ids.length + 2);
+      const expected = [upper.id, ...ids, lower.id];
+      expect(seen).toEqual(ascending ? expected : expected.reverse());
+      expect(after).toBeNull();
+    }
+  });
+
+  it('uses the adopted slots and rolls the sort and block back on a failed write', async () => {
+    const { ids, upper, lower, target } = await block();
+    const [first, second] = positionsOf([upper, lower]);
+    reportsRepo.setBoardPosition(upper.id, second);
+    reportsRepo.setBoardPosition(lower.id, first);
+    const placements = () => reportsRepo.boardPlacements([upper.id, lower.id, ...ids]);
+    const before = placements();
+    const adoptSort = { sortBy: 'title', sortOrder: 'asc' } as const;
+    const move = () => reportsService.moveManyOnBoard(ids, { ...target, adoptSort });
+    reportsRepo.setBoardPosition = (id, position) => {
+      if (id === ids[1]) throw new Error('disk full');
+      originalReportsRepo.setBoardPosition(id, position);
+    };
+
+    await expect(move()).rejects.toThrow('disk full');
+    expect(placements()).toEqual(before);
+
+    reportsRepo.setBoardPosition = originalReportsRepo.setBoardPosition;
+    expect((await move()).success).toBe(true);
+    expect(positionsOf([upper, lower])).toEqual([first, second]);
+  });
+
+  it('respects a hidden card between stale neighbors from a filtered board', async () => {
+    const { ids, upper, lower, target } = await block();
+    const inProject = await projectsRepo.create({ name: 'Hidden project' });
+    const hidden = await createReport('Hidden', 'open', { inProject });
+    const [above, below] = positionsOf([upper, lower]);
+    reportsRepo.setBoardPosition(hidden.id, (above + below) / 2);
+
+    expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
+    const page = await reportsRepo.find({ sortBy: 'position', sortOrder: 'asc', limit: 100 });
+    expect(page.data.map((report) => report.id)).toEqual([upper.id, ...ids, hidden.id, lower.id]);
+  });
+
+  it.each(['a narrow gap', 'a tie elsewhere', 'another status', 'a missing neighbor'])(
+    'keeps sequential renumbering for %s',
+    async (scenario) => {
+      const { ids, upper, lower, target } = await block();
+      if (scenario === 'a narrow gap')
+        reportsRepo.setBoardPosition(lower.id, positionsOf([upper])[0] + 1e-9);
+      if (scenario === 'a tie elsewhere') {
+        const inProject = await projectsRepo.create({ name: 'Tied project' });
+        for (const title of ['Tie 1', 'Tie 2']) {
+          const tied = await createReport(title, 'open', { inProject });
+          reportsRepo.setBoardPosition(tied.id, 5);
+        }
+      }
+      if (scenario === 'another status') await createReport('Other', 'closed');
+      if (scenario === 'a missing neighbor') target.nextId = 'rpt_missing';
+
+      expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
+      expect(positionsOf([upper])[0]).toBe(0);
+      const page = await reportsRepo.find({
+        projectId: project.id,
+        status: ['open'],
+        sortBy: 'position',
+        sortOrder: 'asc',
+        limit: 100,
+      });
+      expect(page.data.map((report) => report.id)).toEqual([upper.id, ...ids, lower.id]);
+    }
+  );
+});
+
 describe('positionBetween', () => {
   it('returns a position between, above, or below its neighbors', () => {
     expect(positionBetween(undefined, undefined)).toBe(0);
