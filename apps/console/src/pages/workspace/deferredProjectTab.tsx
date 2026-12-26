@@ -2,38 +2,22 @@ import { lazy, Suspense, useState, type ComponentType } from 'react';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { Button } from '../../components/ui/button';
 import { Spinner } from '../../components/ui/spinner';
+import { retryableImport } from '../../lib/retryableImport';
 
 type TabProps = { projectId: string };
-
-// A browser can cache a rejected module URL for the lifetime of the page.
-// Only retry this tab's hashed entry in the same asset directory as this module.
-export function projectTabRetryUrl(name: string, attempt: number) {
-  const file = `./${name}-`;
-  const prefix = new URL(file, import.meta.url).href;
-  const preloads = document.head.querySelectorAll<HTMLLinkElement>(
-    'link[rel="modulepreload"], link[rel="preload"][as="script"]'
-  );
-  for (const link of preloads) {
-    if (link.href.startsWith(prefix) && /^[\w-]+\.js$/.test(link.href.slice(prefix.length))) {
-      return `${link.href}?retry=${attempt}`;
-    }
-  }
-  return undefined;
-}
 
 export function deferredProjectTab<Name extends string>(
   name: Name,
   load: () => Promise<Record<Name, ComponentType<TabProps>>>
 ) {
+  const loadTab = retryableImport(name, load);
+
   function createAttempt(attempt: number) {
     const Panel = lazy<ComponentType<TabProps>>(async () => {
       // Avoid caching failures for the whole dependency graph while offline. Let
       // an explicit retry through even if a local network is reported as offline.
       if (attempt === 0 && navigator.onLine === false) throw new TypeError('Offline');
-      const url = attempt > 0 && projectTabRetryUrl(name, attempt);
-      const module: Record<Name, ComponentType<TabProps>> = url
-        ? await import(/* @vite-ignore */ url)
-        : await load();
+      const module = await loadTab();
       return { default: module[name] };
     });
     return { attempt, Panel };

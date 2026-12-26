@@ -1,9 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { render, screen, userEvent } from '../../utils';
-import {
-  deferredProjectTab,
-  projectTabRetryUrl,
-} from '../../../src/pages/workspace/deferredProjectTab';
+import { deferredProjectTab } from '../../../src/pages/workspace/deferredProjectTab';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -35,30 +32,6 @@ it('retries a rejected import without resetting a sibling draft and reuses the r
   rerender(<Workflow projectId="two" />);
   expect(screen.getByText('Workflow for two')).toBeVisible();
   expect(load).toHaveBeenCalledTimes(2);
-});
-
-it('uses only the matching local preload and changes the URL on each retry', () => {
-  const path = '../../../src/pages/workspace/ProjectWorkflow-A_bc123.js';
-  const asset = new URL(path, import.meta.url).href;
-  const links = [
-    'https://example.org/ProjectWorkflow-A_bc123.js',
-    asset + '?other',
-    asset.replace('ProjectWorkflow', 'ProjectWidgetTab'),
-    asset,
-  ].map((href) => {
-    const link = document.createElement('link');
-    link.rel = 'modulepreload';
-    link.href = href;
-    return link;
-  });
-  document.head.append(...links);
-  try {
-    expect(projectTabRetryUrl('ProjectWorkflow', 1)).toBe(asset + '?retry=1');
-    expect(projectTabRetryUrl('ProjectWorkflow', 2)).toBe(asset + '?retry=2');
-    expect(projectTabRetryUrl('ProjectIntegrationsTab', 1)).toBeUndefined();
-  } finally {
-    links.forEach((link) => link.remove());
-  }
 });
 
 it('waits for retry before fetching a cold tab when the browser is offline', async () => {
