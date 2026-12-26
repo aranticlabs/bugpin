@@ -1017,7 +1017,7 @@ function boardBlockPositions(
   const step = (below - above) / (count + 1);
   if (!Number.isFinite(step) || step < MIN_BOARD_GAP) return;
 
-  // Check the whole column after sort adoption, including hidden and still-to-be-moved cards.
+  // Check the whole column, including hidden and still-to-be-moved cards.
   if (!wouldRenumber(above, below, count)) return;
   if (reportsRepo.adjacentBoardPosition(status, previousId, { after: above }) !== below) return;
   // Renumbering breaks ties in ascending order, which can change their descending order.
@@ -1542,16 +1542,15 @@ export const reportsService = {
               sortOrder,
               scopeWorkflows
             );
-          }
-          const positions =
-            existing.length >= MIN_BOARD_BLOCK_SIZE
-              ? boardBlockPositions(existing, target)
-              : undefined;
-          if (positions) {
-            existing.forEach(({ report }, i) =>
-              reportsRepo.setBoardPosition(report.id, positions[i])
-            );
-            return Result.ok(existing);
+          } else if (existing.length >= MIN_BOARD_BLOCK_SIZE) {
+            // Sort adoption can move unselected cards across a cursor. Keep its usual placement.
+            const positions = boardBlockPositions(existing, target);
+            if (positions) {
+              existing.forEach(({ report }, i) =>
+                reportsRepo.setBoardPosition(report.id, positions[i])
+              );
+              return Result.ok(existing);
+            }
           }
           existing.forEach(({ report, status, category, from, details }, index) => {
             if (report.status !== status) {

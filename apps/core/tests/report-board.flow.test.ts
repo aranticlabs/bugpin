@@ -607,27 +607,55 @@ describe('placing large blocks between neighbors', () => {
     }
   });
 
-  it('uses the adopted slots and rolls the sort and block back on a failed write', async () => {
-    const { ids, upper, lower, target } = await block();
-    const [first, second] = positionsOf([upper, lower]);
-    reportsRepo.setBoardPosition(upper.id, second);
-    reportsRepo.setBoardPosition(lower.id, first);
-    const placements = () => reportsRepo.boardPlacements([upper.id, lower.id, ...ids]);
-    const before = placements();
-    const adoptSort = { sortBy: 'title', sortOrder: 'asc' } as const;
-    const move = () => reportsService.moveManyOnBoard(ids, { ...target, adoptSort });
-    reportsRepo.setBoardPosition = (id, position) => {
-      if (id === ids[1]) throw new Error('disk full');
-      originalReportsRepo.setBoardPosition(id, position);
-    };
+  it('keeps a filtered cursor on an untouched project stable across a manual move', async () => {
+    const inProject = await projectsRepo.create({ name: 'Other project' });
+    await createReport('Bottom', 'open', { inProject });
+    const { ids, target } = await block();
+    await createReport('Top', 'open', { inProject });
+    const filter = { projectId: inProject.id, sortBy: 'position', limit: 1 } as const;
+    const top = await reportsRepo.find({ ...filter, sortOrder: 'asc' });
+    const bottom = await reportsRepo.find({ ...filter, sortOrder: 'desc' });
 
-    await expect(move()).rejects.toThrow('disk full');
-    expect(placements()).toEqual(before);
-
-    reportsRepo.setBoardPosition = originalReportsRepo.setBoardPosition;
-    expect((await move()).success).toBe(true);
-    expect(positionsOf([upper, lower])).toEqual([first, second]);
+    expect((await reportsService.moveManyOnBoard(ids, target)).success).toBe(true);
+    const next = await reportsRepo.find({ ...filter, sortOrder: 'asc', after: top.nextCursor! });
+    const previous = await reportsRepo.find({
+      ...filter,
+      sortOrder: 'desc',
+      after: bottom.nextCursor!,
+    });
+    expect(next.data).toEqual(bottom.data);
+    expect(previous.data).toEqual(top.data);
+    expect(next.nextCursor).toBeNull();
+    expect(previous.nextCursor).toBeNull();
   });
+
+  it.each([false, true])(
+    'rolls back a failed block and preserves placement with sort adoption = %s',
+    async (adopt) => {
+      const { ids, upper, lower, target } = await block();
+      const [first, second] = positionsOf([upper, lower]);
+      if (adopt) {
+        reportsRepo.setBoardPosition(upper.id, second);
+        reportsRepo.setBoardPosition(lower.id, first);
+      }
+      const placements = () => reportsRepo.boardPlacements([upper.id, lower.id, ...ids]);
+      const before = placements();
+      const adoptSort = adopt ? ({ sortBy: 'title', sortOrder: 'asc' } as const) : undefined;
+      const move = () => reportsService.moveManyOnBoard(ids, { ...target, adoptSort });
+      reportsRepo.setBoardPosition = (id, position) => {
+        if (id === ids[1]) throw new Error('disk full');
+        originalReportsRepo.setBoardPosition(id, position);
+      };
+
+      await expect(move()).rejects.toThrow('disk full');
+      expect(placements()).toEqual(before);
+
+      reportsRepo.setBoardPosition = originalReportsRepo.setBoardPosition;
+      expect((await move()).success).toBe(true);
+      // Adoption keeps the sequential renumber on card 21, including the anchors' cursor values.
+      expect(positionsOf([upper, lower])).toEqual(adopt ? [0, 21] : [first, second]);
+    }
+  );
 
   it('respects a hidden card between stale neighbors from a filtered board', async () => {
     const { ids, upper, lower, target } = await block();
