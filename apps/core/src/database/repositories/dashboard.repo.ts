@@ -143,6 +143,35 @@ function scope(reports: ReportScope): SqlFragment {
   return fragment;
 }
 
+function preferRecentHistory(
+  reports: ReportScope,
+  since: string,
+  project: SqlFragment,
+  isOpen: SqlFragment
+): boolean {
+  // Category and source filters would require reading report rows during the estimate.
+  if (typeof reports === 'object' && 'projectIds' in reports) {
+    if (reports.categoryId || reports.source) return false;
+  }
+
+  // Stop at the cap and leave dense windows to SQLite's usual join order.
+  const db = getDb();
+  const cap = 1024;
+  const { count } = db
+    .query(
+      'SELECT COUNT(*) AS count FROM (SELECT 1 FROM report_history WHERE created_at >= ? LIMIT ?)'
+    )
+    .get(since, cap) as { count: number };
+  if (count === cap) return false;
+  if (count === 0) return true;
+
+  // Only prefer global history if there are more open reports in scope. The project/status
+  // index covers this estimate. The result query still checks actionable_reports.
+  return !!db
+    .query(`SELECT 1 FROM reports r WHERE ${isOpen.sql} ${project.sql} LIMIT 1 OFFSET ?`)
+    .get(...isOpen.params, ...project.params, count);
+}
+
 function mapAttention(row: AttentionDbRow): AttentionRow {
   return {
     id: row.id,
@@ -234,11 +263,13 @@ export const dashboardRepo = {
     const columns = attentionColumns(priorities);
     const wasReopened = reopened(workflows);
     const isOpen = openStatus(workflows);
+    // CROSS JOIN keeps the recent history range ahead of the report lookup in SQLite.
+    const join = preferRecentHistory(reports, since, project, isOpen) ? 'CROSS JOIN' : 'JOIN';
     const rows = getDb()
       .query(
         `SELECT ${columns.sql}, MAX(h.created_at) AS since
          FROM report_history h
-         JOIN actionable_reports r ON r.id = h.report_id
+         ${join} actionable_reports r ON r.id = h.report_id
          ${ATTENTION_JOINS}
          WHERE ${wasReopened.sql}
            AND h.created_at >= ? AND ${isOpen.sql} ${project.sql}

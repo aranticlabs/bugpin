@@ -11,9 +11,11 @@ import {
   closeDatabase,
   getDb,
 } from '../src/database/database';
+import { dashboardRepo } from '../src/database/repositories/dashboard.repo';
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { DEFAULT_PRIORITY_SCOPE, DEFAULT_WORKFLOW_SCOPE } from '../src/database/workflow-sql';
 import { feedbackDashboardService } from '../src/services/feedback-dashboard.service';
 import { toCategoryCatalog } from '@shared/categories';
 import * as license from '../src/utils/project-license';
@@ -353,6 +355,63 @@ describe('buildProgress', () => {
       target: 25,
       unlockedAt: undefined,
     });
+  });
+});
+
+describe('dashboardRepo.listReopened', () => {
+  it('keeps the same latest reopenings and tied limit as unrelated history grows', async () => {
+    const workflow = DEFAULT_WORKFLOW_SCOPE.fallback;
+    const custom = {
+      ...workflow,
+      statuses: workflow.statuses.map((status) =>
+        status.id === 'resolved' ? { ...status, id: 'fixed' } : status
+      ),
+    };
+    const workflows = { fallback: workflow, byProject: new Map([[projectId, custom]]) };
+    const since = ago(DAY);
+    const urgent = await createReport({ createdAt: ago(2 * DAY), priority: 'highest' });
+    addHistory(urgent, null, 'status_changed', 'fixed', 'open', since);
+    addHistory(urgent, null, 'status_changed', 'closed', 'open', ago(HOUR));
+    const tied: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = await createReport({ createdAt: ago(2 * DAY) });
+      addHistory(id, null, 'status_changed', 'fixed', 'open', since);
+      tied.push(id);
+    }
+    for (let i = 0; i < 4; i++) await createReport({ createdAt: ago(2 * DAY) });
+
+    const list = () =>
+      dashboardRepo.listReopened([projectId], since, 3, workflows, DEFAULT_PRIORITY_SCOPE);
+    const sparse = list();
+    expect(sparse.map((row) => [row.id, row.since])).toEqual([
+      [urgent, ago(HOUR)],
+      ...tied
+        .sort()
+        .slice(0, 2)
+        .map((id) => [id, since]),
+    ]);
+
+    for (const id of tied) addHistory(id, null, 'status_changed', 'resolved', 'open', ago(HOUR));
+    expect(list()).toEqual(sparse);
+  });
+
+  it('finds a reopening behind a full window of newer priority changes', async () => {
+    const id = await createReport({ createdAt: ago(2 * DAY) });
+    addHistory(id, null, 'status_changed', 'resolved', 'open', ago(DAY));
+    getDb().run(
+      `WITH RECURSIVE events(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM events WHERE n < 1024)
+       INSERT INTO report_history (id, report_id, action, old_value, new_value, created_at)
+       SELECT 'priority-' || n, ?, 'priority_changed', 'high', 'medium', ? FROM events`,
+      [id, ago(HOUR)]
+    );
+    const rows = dashboardRepo.listReopened(
+      projectId,
+      ago(DAY),
+      1,
+      DEFAULT_WORKFLOW_SCOPE,
+      DEFAULT_PRIORITY_SCOPE
+    );
+    expect(rows).toMatchObject([{ id, since: ago(DAY) }]);
   });
 });
 
