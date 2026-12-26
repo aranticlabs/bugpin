@@ -13,6 +13,7 @@ import type {
   PortalStatusInfo,
 } from '@shared/portal-types';
 import { DEFAULT_WORKFLOW_STATUSES } from '@shared/types';
+import * as select from '@shared-ui/components/ui/select';
 import { PortalApiError, portalFetch } from '../src/api/client';
 import { App } from '../src/App';
 import { AuthProvider } from '../src/auth/AuthProvider';
@@ -762,6 +763,87 @@ it('submits a new report only to an eligible owned project and opens its detail'
   await user.type(screen.getByLabelText('Description'), 'Details');
   await user.click(screen.getByRole('button', { name: 'Submit' }));
   expect(await screen.findByRole('heading', { name: detail.title })).toBeVisible();
+});
+
+it('reuses the project picker while typing and refreshes it when permissions change', async () => {
+  const picker = vi.spyOn(select, 'Select');
+  const user = userEvent.setup();
+  mount('/new');
+  const title = await screen.findByLabelText('Title');
+  const submit = screen.getByRole('button', { name: 'Submit' });
+  const renderedProject = () => picker.mock.calls.some(([props]) => props.value === project.id);
+  expect(renderedProject()).toBe(true);
+  picker.mockClear();
+  await user.type(title, 'New');
+  expect(submit).toBeDisabled();
+  await user.type(title, ' issue');
+  await user.type(screen.getByLabelText('Description'), 'Details');
+  expect(submit).toBeEnabled();
+  expect(renderedProject()).toBe(false);
+
+  server.use(
+    http.get('/api/v2/portal/projects', () =>
+      HttpResponse.json({
+        success: true,
+        projects: [
+          { ...project, allowNewReports: false },
+          { ...project, id: 'blog', name: 'Blog' },
+        ],
+      })
+    )
+  );
+  act(() => TestEventSource.instances[0].dispatchEvent(new Event('workflow.updated')));
+  await waitFor(() => expect(title).toBeDisabled());
+  expect(submit).toBeDisabled();
+  await user.click(screen.getByRole('combobox', { name: 'Project' }));
+  expect(screen.queryByRole('option', { name: 'Shop' })).not.toBeInTheDocument();
+  await user.click(await screen.findByRole('option', { name: 'Blog' }));
+  expect(title).toHaveValue('New issue');
+  expect(submit).toBeEnabled();
+});
+
+it('resets the category when switching projects and locks the picker during submission', async () => {
+  const categories = defaultCategorySettings().categories.filter(
+    (item) => item.id === 'bug-report' || item.id === 'rating'
+  );
+  const shop = { ...project, categories };
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  server.use(
+    http.get('/api/v2/portal/projects', () =>
+      HttpResponse.json({ success: true, projects: [shop, { ...shop, id: 'blog', name: 'Blog' }] })
+    ),
+    http.post('/api/v2/portal/reports', async () => {
+      await pending;
+      return HttpResponse.json({ success: false, error: 'REQUEST_FAILED' }, { status: 503 });
+    })
+  );
+  const user = userEvent.setup();
+  mount('/new');
+  const picker = await screen.findByRole('combobox', { name: 'Project' });
+  const category = screen.getByRole('combobox', { name: 'Category' });
+  await user.click(category);
+  await user.click(await screen.findByRole('option', { name: 'Product Rating' }));
+  await user.click(screen.getByRole('radio', { name: 'Rating 5 out of 5' }));
+  await user.click(picker);
+  await user.click(await screen.findByRole('option', { name: 'Blog' }));
+  expect(category).toHaveTextContent('Bug Report');
+  expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  await user.click(category);
+  await user.click(await screen.findByRole('option', { name: 'Product Rating' }));
+  expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  await user.click(screen.getByRole('radio', { name: 'Rating 4 out of 5' }));
+  try {
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(picker).toBeDisabled());
+  } finally {
+    finish();
+  }
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(picker).toBeEnabled();
+  expect(picker).toHaveTextContent('Blog');
 });
 
 it('requires an eligible selection instead of silently switching an ineligible project', async () => {
