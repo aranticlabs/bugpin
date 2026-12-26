@@ -15,6 +15,13 @@ import { readReportAnnotations } from '../report-annotations.js';
 
 const enabledProject = `p.deleted_at IS NULL AND p.is_active = 1 AND ${portalSetting('p', 'enabled')} = 1`;
 const visibleReport = `r.reporter_id = ? AND ${enabledProject}`;
+const operatorReport = '(r.reporter_id IS NOT NULL OR r.claimable_email IS NOT NULL)';
+// Probe the two partial indexes once so an empty portal doesn't search every project's reports.
+const hasOperatorReports = `EXISTS (
+  SELECT 1 FROM reports WHERE reporter_id IS NOT NULL
+  UNION ALL
+  SELECT 1 FROM reports WHERE reporter_id IS NULL AND claimable_email IS NOT NULL
+)`;
 const reportTables = 'reports r JOIN projects p ON p.id = r.project_id';
 const unread = `EXISTS (SELECT 1 FROM report_messages m WHERE m.report_id = r.id
   AND m.author_kind = 'staff' AND m.hidden_at IS NULL
@@ -26,10 +33,7 @@ export type PortalScope = { kind: 'reporter'; reporterId: string } | { kind: 'op
 function scoped(scope: PortalScope): { where: string; params: string[] } {
   return scope.kind === 'reporter'
     ? { where: visibleReport, params: [scope.reporterId] }
-    : {
-        where: `(r.reporter_id IS NOT NULL OR r.claimable_email IS NOT NULL) AND ${enabledProject}`,
-        params: [],
-      };
+    : { where: `${operatorReport} AND ${enabledProject}`, params: [] };
 }
 
 // The team view has no reader of its own, so it never reports or clears unread state.
@@ -206,16 +210,32 @@ export const portalReportsRepo = {
   },
 
   projects(scope: PortalScope): ProjectRow[] {
-    const { where, params } = scoped(scope);
+    // Read settings once per project. Start with the reporter's indexed project IDs
+    // or stop at the first reporter-facing submission per project for operators.
+    const { from, where, params } =
+      scope.kind === 'reporter'
+        ? {
+            from: `(SELECT DISTINCT project_id FROM reports WHERE reporter_id = ?) owned
+              JOIN projects p ON p.id = owned.project_id`,
+            where: enabledProject,
+            params: [scope.reporterId],
+          }
+        : {
+            from: 'projects p',
+            where: `${hasOperatorReports} AND ${enabledProject} AND EXISTS (
+              SELECT 1 FROM reports r WHERE r.project_id = p.id AND ${operatorReport}
+            )`,
+            params: [],
+          };
     return getDb()
       .query<StoredCatalog<ProjectRow>, string[]>(
-        `SELECT DISTINCT p.id, p.name,
+        `SELECT p.id, p.name,
       ${portalSetting('p', 'allowNewReports')} AS allowNewReports,
       json_extract(p.settings, '$.categories') AS categories,
       json_extract(p.settings, '$.priorities') AS priorities,
       json_extract(p.settings, '$.uploadLimits.maxImageUploadSizeMb') AS maxImageMb,
       json_extract(p.settings, '$.uploadLimits.maxVideoUploadSizeMb') AS maxVideoMb
-      FROM ${reportTables} WHERE ${where} ORDER BY p.name, p.id`
+      FROM ${from} WHERE ${where} ORDER BY p.name, p.id`
       )
       .all(...params)
       .map((row) => ({ ...row, categories: portalCatalog(row.categories) }));

@@ -147,6 +147,29 @@ it('limits counts to accessible projects and validates the whole batch before re
   ]);
 });
 
+it('lists projects once for owned feedback and includes claimable-only projects for operators', async () => {
+  getDb().exec(`
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings) VALUES
+      ('claimable','Project','hash3','key3','{"reporterPortal":{"enabled":true}}'),
+      ('anonymous','Anonymous','hash4','key4','{"reporterPortal":{"enabled":true}}');
+    UPDATE reports SET project_id = 'anonymous' WHERE id = 'anonymous';
+    UPDATE reports SET project_id = 'claimable', reporter_id = NULL, claimable_email = 'owner@example.com'
+      WHERE id = 'regular';
+  `);
+
+  const owned = Result.unwrap(await portalReportsService.projects(owner));
+  expect(owned.map((project) => project.id)).toEqual(['project']);
+  const teamProjects = async () =>
+    Result.unwrap(await portalReportsService.projects({ kind: 'operator' })).map(
+      (project) => project.id
+    );
+  expect(await teamProjects()).toEqual(['other', 'claimable', 'project']);
+  getDb().run('UPDATE reports SET reporter_id = NULL');
+  expect(await teamProjects()).toEqual(['claimable']);
+  getDb().run('UPDATE reports SET claimable_email = NULL');
+  expect(await teamProjects()).toEqual([]);
+});
+
 it('allows ownership-scoped feedback and conversations without exposing review decisions', async () => {
   const page = Result.unwrap(portalReportsService.feedback('owner', { limit: 1 }));
   expect(page.nextCursor).toBeTruthy();
