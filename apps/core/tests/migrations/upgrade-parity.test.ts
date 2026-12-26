@@ -74,6 +74,12 @@ it('produces identical sqlite_schema for a fresh bootstrap and an existing insta
   await initDatabase();
   await initSchema();
   await runMigrations();
+  // Portal lists pin this index and probe its first two keys without reading report rows.
+  expect(
+    getDb()
+      .query("SELECT name FROM pragma_index_info('idx_reports_reporter') ORDER BY seqno LIMIT 2")
+      .all()
+  ).toEqual([{ name: 'reporter_id' }, { name: 'project_id' }]);
   const fresh = schema(getDb());
   closeDatabase();
 
