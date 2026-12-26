@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hono } from '../../node_modules/hono';
@@ -28,6 +28,7 @@ beforeEach(() => {
   writeFileSync(join(directory, 'assets', 'main.js'), 'console.log("console");');
   Object.assign(config, {
     consoleDir: directory,
+    portalDir: directory,
     isProd: true,
     isDev: false,
     trustProxy: 'never',
@@ -80,6 +81,7 @@ describe('Admin Console routes', () => {
     const branding = await app.request(`${STAFF}/console/branding/light/icon-light.svg`);
     expect(branding.status).toBe(200);
     expect(branding.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(branding.headers.get('Cache-Control')).toBe('no-cache');
   });
 
   it('keeps the developer root response outside production', async () => {
@@ -88,6 +90,74 @@ describe('Admin Console routes', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('Location')).toBeNull();
   });
+});
+
+describe('Vite asset caching', () => {
+  it('reserves the assets directories for generated bundles', () => {
+    for (const frontend of ['console', 'portal']) {
+      expect(existsSync(join(import.meta.dir, '../../../', frontend, 'public/assets'))).toBe(false);
+    }
+  });
+
+  it.each(['/console', '/reporter-portal'])(
+    'caches only deployed hashed files under %s/assets',
+    async (base) => {
+      settings.portalBaseUrl = PORTAL;
+      const [host, otherHost] = base === '/console' ? [STAFF, PORTAL] : [PORTAL, STAFF];
+      const root = host + base;
+      for (const [name, type] of [
+        [
+          'index.es-BIIU5CL_.js',
+          base === '/console' ? 'application/javascript' : 'text/javascript',
+        ],
+        ['index-2bfs2sAp.css', 'text/css'],
+        [
+          'geist-latin-ext-DC-KSUi6.woff2',
+          base === '/console' ? 'application/octet-stream' : 'font/woff2',
+        ],
+      ]) {
+        writeFileSync(join(directory, 'assets', name), name);
+        const url = root + '/assets/' + name;
+        const response = await app.request(url);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe(name);
+        expect(response.headers.get('Content-Type')?.split(';')[0]).toBe(type);
+        expect(response.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+        expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+        const head = await app.request(url, { method: 'HEAD' });
+        expect(head.headers.get('Cache-Control')).toBe(response.headers.get('Cache-Control'));
+        expect(await head.text()).toBe('');
+      }
+
+      const post = await app.request(root + '/assets/index-2bfs2sAp.css', { method: 'POST' });
+      expect(post.headers.get('Cache-Control')).toBeNull();
+      for (const path of [
+        'assets/main.js',
+        'assets/main-short.js',
+        'assets/main-123456789.js',
+        'assets/config-ABcd1234.json',
+        'index-ABcd1234.js',
+      ]) {
+        writeFileSync(join(directory, path), path);
+        const response = await app.request(root + '/' + path);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Cache-Control')).toBeNull();
+      }
+      for (const path of ['/', '/index.html', '/reports/123']) {
+        const response = await app.request(root + path);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Cache-Control')).toBe(base === '/console' ? null : 'no-store');
+      }
+      for (const url of [
+        root + '/assets/missing-ABcd1234.js',
+        otherHost + base + '/assets/index.es-BIIU5CL_.js',
+      ]) {
+        const response = await app.request(url);
+        expect(response.status).toBe(404);
+        expect(response.headers.get('Cache-Control')).toBeNull();
+      }
+    }
+  );
 });
 
 describe('legacy console path', () => {
