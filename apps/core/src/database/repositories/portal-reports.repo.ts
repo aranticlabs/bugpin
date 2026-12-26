@@ -49,7 +49,7 @@ function projectSource(scope: PortalScope) {
     WHERE reporter_id IS NULL AND claimable_email IS NOT NULL`;
   const manyClaims = getDb().query(`SELECT 1 ${claimable} LIMIT 1 OFFSET ${probeLimit}`).get();
   const claimableProjects = manyClaims
-    ? `SELECT DISTINCT project_id FROM reports INDEXED BY idx_reports_project
+    ? `SELECT DISTINCT project_id FROM reports INDEXED BY idx_reports_project_status
         WHERE rowid IN (SELECT rowid ${claimable})`
     : `SELECT project_id ${claimable}`;
   const membership = `p.id IN (
