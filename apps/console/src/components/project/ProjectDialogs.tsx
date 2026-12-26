@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from '../ui/dialog';
 import { useBranding } from '../../contexts/BrandingContext';
-import { getPdfRetryUrl, importApiKeyPdf } from '../../lib/import-api-key-pdf';
+import { retryableImport } from '../../lib/retryableImport';
 
 const createProjectSchema = z.object({
   name: z.string().min(1, 'Project name is required'),
@@ -103,20 +103,10 @@ export function CreateProjectDialog({
   );
 }
 
-// Browsers can cache a failed module fetch for the lifetime of the page.
-// Retry only this Vite chunk, relative to our own module, without reloading the key dialog.
-let pdfRetryUrl: string | undefined;
-
-async function loadPdfModule() {
-  try {
-    return await importApiKeyPdf(pdfRetryUrl);
-  } catch (error) {
-    if (error instanceof TypeError) {
-      pdfRetryUrl = getPdfRetryUrl(error.message, import.meta.url);
-    }
-    throw error;
-  }
-}
+const loadPdfModule = retryableImport(
+  'generate-api-key-pdf',
+  () => import('../../lib/generate-api-key-pdf')
+);
 
 export function ApiKeyDialog({
   apiKey,
