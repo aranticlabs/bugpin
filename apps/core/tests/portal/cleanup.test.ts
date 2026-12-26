@@ -168,20 +168,27 @@ it('anonymizes only messages from the deleted reporter and keeps the conversatio
     metadata: { timestamp: ago(0) },
   });
   getDb().run(
-    `INSERT INTO report_messages (id, report_id, reporter_id, author_kind, author_name, body) VALUES
-      ('original', ?, ?, 'reporter', 'Original', 'Kept text'),
-      ('recent', ?, ?, 'reporter', 'Recent', 'Other reply'),
-      ('staff', ?, NULL, 'staff', 'Staff', 'Staff reply')`,
-    [report.id, reporter.id, report.id, recent.id, report.id]
+    `INSERT INTO report_messages (id, report_id, reporter_id, author_kind, author_name, body, hidden_at) VALUES
+      ('detached', ?1, NULL, 'reporter', 'Former reporter', 'Old reply', NULL),
+      ('hidden', ?1, ?2, 'reporter', 'Original', 'Hidden reply', '2026-01-01'),
+      ('original', ?1, ?2, 'reporter', 'Original', 'Kept text', NULL),
+      ('recent', ?1, ?3, 'reporter', 'Recent', 'Other reply', NULL),
+      ('staff', ?1, NULL, 'staff', 'Staff', 'Staff reply', NULL)`,
+    [report.id, reporter.id, recent.id]
   );
   expect(Result.unwrap(await reportersService.cleanup()).reporters).toBe(1);
   expect(
     getDb().query('SELECT reporter_id, author_name, body FROM report_messages ORDER BY id').all()
   ).toEqual([
+    { reporter_id: null, author_name: 'Former reporter', body: 'Old reply' },
+    { reporter_id: null, author_name: 'Deleted reporter', body: 'Hidden reply' },
     { reporter_id: null, author_name: 'Deleted reporter', body: 'Kept text' },
     { reporter_id: recent.id, author_name: 'Recent', body: 'Other reply' },
     { reporter_id: null, author_name: 'Staff', body: 'Staff reply' },
   ]);
+  expect(getDb().query("SELECT hidden_at FROM report_messages WHERE id = 'hidden'").get()).toEqual({
+    hidden_at: '2026-01-01',
+  });
   expect(getDb().query('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 

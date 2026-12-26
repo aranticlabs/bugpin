@@ -161,23 +161,29 @@ it('migrates authoritative sent times and preserves the legacy JSON API and staf
 it('indexes both reporter deletion lookups on fresh and already migrated databases', async () => {
   await initSchema();
   await runMigrations();
-  const expectIndexedLookups = (db: Database) => {
+  const db = getDb();
+  const expectIndexedLookups = () => {
+    expect(
+      db
+        .query(
+          "SELECT partial FROM pragma_index_list('report_messages') WHERE name = 'idx_report_messages_reporter'"
+        )
+        .get()
+    ).toEqual({ partial: 1 });
     for (const sql of [
       "UPDATE report_messages SET author_name = 'Deleted reporter' WHERE author_kind = 'reporter' AND reporter_id = ?",
       'DELETE FROM reporters WHERE id = ?',
     ]) {
-      const plan = db.query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${sql}`).all('idle');
+      using statement = db.prepare<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${sql}`);
+      const plan = statement.all('idle');
       expect(plan.map((row) => row.detail).join('\n')).toMatch(
         /SEARCH report_messages .*idx_report_messages_reporter/
       );
     }
   };
-  expectIndexedLookups(getDb());
-  closeDatabase();
+  expectIndexedLookups();
 
   // Simulate an installation that already applied the message migration without this index.
-  await initDatabase();
-  const db = getDb();
   db.exec('DROP INDEX idx_report_messages_reporter');
   seedReport();
   db.exec(`
@@ -188,7 +194,7 @@ it('indexes both reporter deletion lookups on fresh and already migrated databas
   const messages = db.query('SELECT * FROM report_messages').all();
   await initSchema();
   await runMigrations();
-  expectIndexedLookups(db);
+  expectIndexedLookups();
   expect(db.query('SELECT * FROM report_messages').all()).toEqual(messages);
 });
 
