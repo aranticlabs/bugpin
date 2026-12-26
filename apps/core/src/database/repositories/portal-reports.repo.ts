@@ -18,6 +18,7 @@ const visibleReport = `r.reporter_id = ? AND ${enabledProject}`;
 const projectJoin = 'JOIN projects p ON p.id = r.project_id';
 const reportTables = `reports r ${projectJoin}`;
 const reporterTable = 'reports r INDEXED BY idx_reports_reporter';
+const smallListLimit = 256;
 const unread = `EXISTS (SELECT 1 FROM report_messages m WHERE m.report_id = r.id
   AND m.author_kind = 'staff' AND m.hidden_at IS NULL
   AND (r.owner_seen_at IS NULL OR julianday(m.created_at) > julianday(r.owner_seen_at)))`;
@@ -150,7 +151,7 @@ function listTables(
   const largeScope = getDb()
     .query<{ found: number }, string[]>(
       `SELECT 1 AS found FROM ${reporterTable} WHERE r.reporter_id = ?
-       ${input.projectId ? 'AND r.project_id = ?' : ''} LIMIT 1 OFFSET 256`
+       ${input.projectId ? 'AND r.project_id = ?' : ''} LIMIT 1 OFFSET ${smallListLimit}`
     )
     .get(scope.reporterId, ...(input.projectId ? [input.projectId] : []));
   return largeScope ? reportTables : `${reporterTable} ${projectJoin}`;
@@ -295,12 +296,19 @@ export const portalReportsRepo = {
       );
       params.push(input.cursor.at, input.cursor.at, input.cursor.id);
     }
+    const order = `ORDER BY julianday(${column}) ${descending ? 'DESC' : 'ASC'}, r.id ASC`;
+    const page = `WHERE ${where.join(' AND ')} ${order} LIMIT ?`;
+    const select = `SELECT ${summaryColumns(scope)}, ${listColumns}`;
+    // On large lists SQLite otherwise looks up the latest reply for every match before sorting.
+    // Keep the direct join for small lists and explicitly restore page order after the lookup.
+    const sql =
+      counts.total <= smallListLimit
+        ? `${select} FROM ${tables} ${latestMessage} ${page}`
+        : `WITH page AS MATERIALIZED (SELECT r.rowid AS reportRowid FROM ${tables} ${page})
+           ${select} FROM page CROSS JOIN reports r ON r.rowid = page.reportRowid
+           ${projectJoin} ${latestMessage} ${order}`;
     const rows = getDb()
-      .query<ListRow, (string | number)[]>(
-        `SELECT ${summaryColumns(scope)}, ${listColumns} FROM ${tables} ${latestMessage}
-      WHERE ${where.join(' AND ')}
-      ORDER BY julianday(${column}) ${descending ? 'DESC' : 'ASC'}, r.id ASC LIMIT ?`
-      )
+      .query<ListRow, (string | number)[]>(sql)
       .all(...params, input.limit + 1);
     return { rows, ...counts };
   },
