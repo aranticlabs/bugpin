@@ -5,6 +5,7 @@ import { http, HttpResponse, delay } from 'msw';
 import { api } from '../../src/api/client';
 import { ConversationCard } from '../../src/components/report-detail/ConversationCard';
 import { useReporterMessages } from '../../src/hooks/useReporterMessages';
+import * as format from '../../src/lib/format';
 import { server } from '../mocks/server';
 import { mockConversationMessages, mockStaffConversationPortal } from '../mocks/reporter-messages';
 import { renderWithProviders, screen, userEvent, waitFor } from '../utils';
@@ -133,6 +134,46 @@ describe('ConversationCard', () => {
     await user.click(trigger);
     await user.click(trigger);
     await waitFor(() => expect(onMarkSeen).toHaveBeenCalledTimes(2));
+  });
+
+  it('skips unchanged history while typing and shows incoming replies without losing the draft', async () => {
+    const formatDateTime = vi.spyOn(format, 'formatDateTime');
+    const { queryClient } = renderWithProviders(<Harness />);
+    await screen.findByRole('list', { name: 'Messages' });
+    expect(formatDateTime).toHaveBeenCalledWith(messages[0].createdAt);
+
+    formatDateTime.mockClear();
+    const draft = screen.getByRole('textbox');
+    fireEvent.change(draft, { target: { value: 'In progress' } });
+    expect(formatDateTime).not.toHaveBeenCalled();
+
+    queryClient.setQueryData(['reporterMessages', 'report-1'], {
+      messages: [
+        { ...messages[0], authorName: 'Updated Staff' },
+        messages[1],
+        { ...messages[1], id: 'incoming', message: 'One more detail', files: [] },
+      ],
+    });
+    expect(await screen.findByText('One more detail')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide message from Updated Staff' })).toBeEnabled();
+    expect(screen.getByRole('textbox')).toHaveValue('In progress');
+  });
+
+  it('updates attachment names and moderation permissions with unchanged messages', async () => {
+    const { rerender } = renderWithProviders(<Harness />);
+    await screen.findByRole('button', { name: 'View Screenshot 1' });
+
+    const originals = [{ type: 'screenshot', mimeType: 'image/png' }] as const;
+    rerender(<Harness originalFiles={originals} />);
+    expect(screen.getByRole('link', { name: 'Download Screenshot 2' })).toHaveAttribute(
+      'download',
+      'screenshot-2.png'
+    );
+    expect(screen.getByRole('button', { name: 'Hide message from Anna Staff' })).toBeEnabled();
+
+    rerender(<Harness originalFiles={originals} canEdit={false} />);
+    expect(screen.queryByRole('button', { name: /Hide message/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View Screenshot 2' })).toBeInTheDocument();
   });
 
   it('numbers visible reply media after original files and before hidden replies', async () => {
@@ -520,16 +561,24 @@ describe('ConversationCard', () => {
     await waitFor(() => expect(screen.queryByText('Hidden from reporter')).not.toBeInTheDocument());
   });
 
-  it('shows moderation failures and leaves the message visible', async () => {
-    server.use(
-      http.post('/api/v2/reports/:id/reporter-messages/:messageId/hide', () =>
-        HttpResponse.json({ message: 'Cannot change visibility' }, { status: 400 })
-      )
-    );
+  it('locks moderation while pending and leaves the message visible on failure', async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    server.use(http.post('/api/v2/reports/:id/reporter-messages/:messageId/hide', () => pending));
     const user = userEvent.setup();
     renderWithProviders(<Harness />);
-    await user.click(await screen.findByRole('button', { name: 'Hide message from Anna Staff' }));
+    const hide = await screen.findByRole('button', { name: 'Hide message from Anna Staff' });
+    await user.click(hide);
+    await waitFor(() => expect(hide).toBeDisabled());
+    expect(
+      screen.getByRole('button', { name: 'Hide message from Taylor Reporter' })
+    ).toBeDisabled();
+
+    finish(HttpResponse.json({ message: 'Cannot change visibility' }, { status: 400 }));
     expect(await screen.findByText('Cannot change visibility')).toBeInTheDocument();
+    expect(hide).toBeEnabled();
     expect(screen.queryByText('Hidden from reporter')).not.toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
