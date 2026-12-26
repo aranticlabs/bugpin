@@ -143,6 +143,42 @@ function scope(reports: ReportScope): SqlFragment {
   return fragment;
 }
 
+function preferRecentHistory(reports: ReportScope, since: string, isOpen: SqlFragment): boolean {
+  const filter =
+    typeof reports === 'string' || Array.isArray(reports) ? { projectIds: reports } : reports;
+  if (filter.categoryId || filter.source) return false;
+
+  // A project-dependent CASE cannot seek by status. Compare project size instead.
+  // Inherited workflows can still share a plain status predicate.
+  const sharedOpen = isOpen.sql.includes('r.project_id') ? undefined : isOpen;
+  const ids = JSON.stringify(
+    Array.isArray(filter.projectIds) ? filter.projectIds : [filter.projectIds]
+  );
+  const db = getDb();
+  const recent = db.query(
+    'SELECT COUNT(*) AS count FROM (SELECT 1 FROM report_history WHERE created_at >= ? LIMIT ?)'
+  );
+  // Start small so a busy workspace does not make a tiny project's probe expensive.
+  const maxEvents = 32768;
+  for (const cap of [1024, maxEvents]) {
+    const { count } = recent.get(since, cap) as { count: number };
+    if (count === maxEvents) return false;
+    if (count === 0) return true;
+
+    // Leave close calls to SQLite. A history row can require a second lookup by report ID.
+    const largerScope = db
+      .query(
+        `SELECT 1 FROM reports r WHERE r.project_id IN (SELECT value FROM json_each(?))
+         ${sharedOpen ? `AND ${sharedOpen.sql}` : ''}
+         LIMIT 1 OFFSET ?`
+      )
+      .get(ids, ...(sharedOpen?.params ?? []), count * 2);
+    if (!largerScope) return false;
+    if (count < cap) return true;
+  }
+  return false;
+}
+
 function mapAttention(row: AttentionDbRow): AttentionRow {
   return {
     id: row.id,
@@ -234,11 +270,13 @@ export const dashboardRepo = {
     const columns = attentionColumns(priorities);
     const wasReopened = reopened(workflows);
     const isOpen = openStatus(workflows);
+    // CROSS JOIN keeps the recent history range ahead of the report lookup in SQLite.
+    const join = preferRecentHistory(reports, since, isOpen) ? 'CROSS JOIN' : 'JOIN';
     const rows = getDb()
       .query(
         `SELECT ${columns.sql}, MAX(h.created_at) AS since
          FROM report_history h
-         JOIN actionable_reports r ON r.id = h.report_id
+         ${join} actionable_reports r ON r.id = h.report_id
          ${ATTENTION_JOINS}
          WHERE ${wasReopened.sql}
            AND h.created_at >= ? AND ${isOpen.sql} ${project.sql}
