@@ -251,6 +251,7 @@ export async function initSchema(): Promise<void> {
   `);
 
   db.exec(REPORTERS_SCHEMA);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_reporters_created_id ON reporters(created_at, id)`);
   db.exec(PORTAL_OPERATOR_SCHEMA);
   db.exec(REPORTS_SCHEMA);
 
