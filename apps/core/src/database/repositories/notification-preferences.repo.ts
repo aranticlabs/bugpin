@@ -1,3 +1,4 @@
+import type { Statement } from 'bun:sqlite';
 import { randomUUID } from 'crypto';
 import { getDb } from '../database.js';
 import type {
@@ -5,6 +6,10 @@ import type {
   NotificationPreferences,
   ProjectNotificationDefaults,
 } from '@shared/types';
+
+const selectPreferences =
+  'SELECT * FROM notification_preferences WHERE user_id = ? AND project_id = ?';
+const selectDefaults = 'SELECT * FROM project_notification_defaults WHERE project_id = ?';
 
 const toFlag = (value: boolean): number => (value ? 1 : 0);
 
@@ -90,8 +95,8 @@ export const notificationPreferencesRepo = {
   ): Promise<NotificationPreferences | null> {
     const db = getDb();
     const row = db
-      .query('SELECT * FROM notification_preferences WHERE user_id = ? AND project_id = ?')
-      .get(userId, projectId) as NotificationPreferencesRow | null;
+      .query<NotificationPreferencesRow, [string, string]>(selectPreferences)
+      .get(userId, projectId);
 
     return row ? mapRowToPreferences(row) : null;
   },
@@ -166,74 +171,65 @@ export const notificationPreferencesRepo = {
   async upsert(
     userId: string,
     projectId: string,
-    preferences: Partial<
-      Omit<NotificationPreferences, 'id' | 'userId' | 'projectId' | 'createdAt' | 'updatedAt'>
-    >,
+    preferences: Partial<NotificationDefaultSettings>,
     globalDefaults: NotificationDefaultSettings
   ): Promise<NotificationPreferences> {
+    return this.upsertForProjects(userId, [projectId], preferences, globalDefaults)[0];
+  },
+
+  /**
+   * Reuse statements for the patch, but keep each project independently committed
+   * in the caller's order. A failure must leave earlier projects updated.
+   */
+  upsertForProjects(
+    userId: string,
+    projectIds: string[],
+    preferences: Partial<NotificationDefaultSettings>,
+    globalDefaults: NotificationDefaultSettings
+  ): NotificationPreferences[] {
+    if (!projectIds.length) return [];
+
     const db = getDb();
-    const now = new Date().toISOString();
+    const sets = ['updated_at = ?'];
+    const flags: number[] = [];
+    function setFlag(column: string, value: boolean | undefined) {
+      if (value === undefined) return;
+      sets.push(`${column} = ?`);
+      flags.push(toFlag(value));
+    }
+    setFlag('notify_on_new_report', preferences.notifyOnNewReport);
+    setFlag('notify_on_status_change', preferences.notifyOnStatusChange);
+    setFlag('notify_on_priority_change', preferences.notifyOnPriorityChange);
+    setFlag('notify_on_assignment', preferences.notifyOnAssignment);
+    setFlag('notify_on_deletion', preferences.notifyOnDeletion);
+    setFlag('notify_on_new_feedback', preferences.notifyOnNewFeedback);
+    setFlag('notify_on_reporter_reply', preferences.notifyOnReporterReply);
+    setFlag('email_enabled', preferences.emailEnabled);
 
-    // Check if exists
-    const existing = await this.findByUserAndProject(userId, projectId);
+    const find = db.query<NotificationPreferencesRow, [string, string]>(selectPreferences);
+    let update: Statement;
+    let findDefaults: Statement<ProjectNotificationDefaultsRow, [string]>;
+    let insert: Statement;
 
-    if (existing) {
-      // Update
-      const sets: string[] = ['updated_at = ?'];
-      const params: (string | number)[] = [now];
-
-      if (preferences.notifyOnNewReport !== undefined) {
-        sets.push('notify_on_new_report = ?');
-        params.push(preferences.notifyOnNewReport ? 1 : 0);
-      }
-      if (preferences.notifyOnStatusChange !== undefined) {
-        sets.push('notify_on_status_change = ?');
-        params.push(preferences.notifyOnStatusChange ? 1 : 0);
-      }
-      if (preferences.notifyOnPriorityChange !== undefined) {
-        sets.push('notify_on_priority_change = ?');
-        params.push(preferences.notifyOnPriorityChange ? 1 : 0);
-      }
-      if (preferences.notifyOnAssignment !== undefined) {
-        sets.push('notify_on_assignment = ?');
-        params.push(preferences.notifyOnAssignment ? 1 : 0);
-      }
-      if (preferences.notifyOnDeletion !== undefined) {
-        sets.push('notify_on_deletion = ?');
-        params.push(preferences.notifyOnDeletion ? 1 : 0);
-      }
-      if (preferences.notifyOnNewFeedback !== undefined) {
-        sets.push('notify_on_new_feedback = ?');
-        params.push(preferences.notifyOnNewFeedback ? 1 : 0);
-      }
-      if (preferences.notifyOnReporterReply !== undefined) {
-        sets.push('notify_on_reporter_reply = ?');
-        params.push(preferences.notifyOnReporterReply ? 1 : 0);
-      }
-      if (preferences.emailEnabled !== undefined) {
-        sets.push('email_enabled = ?');
-        params.push(preferences.emailEnabled ? 1 : 0);
-      }
-
-      db.run(`UPDATE notification_preferences SET ${sets.join(', ')} WHERE id = ?`, [
-        ...params,
-        existing.id,
-      ]);
-
-      return (await this.findByUserAndProject(userId, projectId))!;
-    } else {
-      // Create with defaults from project, then global defaults
-      const defaults = await projectNotificationDefaultsRepo.findByProject(projectId);
-
-      const id = randomUUID();
-      db.run(
-        `INSERT INTO notification_preferences (
-          id, user_id, project_id,
-          notify_on_new_report, notify_on_status_change, notify_on_priority_change, notify_on_assignment,
-          notify_on_deletion, notify_on_new_feedback, notify_on_reporter_reply, email_enabled, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          id,
+    return projectIds.map((projectId) => {
+      const now = new Date().toISOString();
+      const existing = find.get(userId, projectId);
+      if (existing) {
+        update ??= db.query(`UPDATE notification_preferences SET ${sets.join(', ')} WHERE id = ?`);
+        update.run(now, ...flags, existing.id);
+      } else {
+        findDefaults ??= db.query<ProjectNotificationDefaultsRow, [string]>(selectDefaults);
+        insert ??= db.query(
+          `INSERT INTO notification_preferences (
+            id, user_id, project_id,
+            notify_on_new_report, notify_on_status_change, notify_on_priority_change, notify_on_assignment,
+            notify_on_deletion, notify_on_new_feedback, notify_on_reporter_reply, email_enabled, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        );
+        const row = findDefaults.get(projectId);
+        const defaults = row && mapRowToDefaults(row);
+        insert.run(
+          randomUUID(),
           userId,
           projectId,
           toFlag(
@@ -275,12 +271,13 @@ export const notificationPreferencesRepo = {
             preferences.emailEnabled ?? defaults?.defaultEmailEnabled ?? globalDefaults.emailEnabled
           ),
           now,
-          now,
-        ]
-      );
+          now
+        );
+      }
 
-      return (await this.findByUserAndProject(userId, projectId))!;
-    }
+      const saved = find.get(userId, projectId);
+      return (saved && mapRowToPreferences(saved))!;
+    });
   },
 
   /**
@@ -320,9 +317,7 @@ export const projectNotificationDefaultsRepo = {
    */
   async findByProject(projectId: string): Promise<ProjectNotificationDefaults | null> {
     const db = getDb();
-    const row = db
-      .query('SELECT * FROM project_notification_defaults WHERE project_id = ?')
-      .get(projectId) as ProjectNotificationDefaultsRow | null;
+    const row = db.query<ProjectNotificationDefaultsRow, [string]>(selectDefaults).get(projectId);
 
     return row ? mapRowToDefaults(row) : null;
   },

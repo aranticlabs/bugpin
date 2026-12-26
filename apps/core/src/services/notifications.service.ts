@@ -1016,18 +1016,12 @@ export const notificationsService = {
     input: UpdateNotificationPreferencesInput
   ): Promise<Result<NotificationPreferences[]>> {
     const projects = await projectsRepo.findAll();
-    const results: NotificationPreferences[] = [];
-
-    const globalDefaults = await getGlobalNotificationDefaults();
-    for (const project of projects) {
-      const prefs = await notificationPreferencesRepo.upsert(
-        userId,
-        project.id,
-        input,
-        globalDefaults
-      );
-      results.push(prefs);
-    }
+    const results = notificationPreferencesRepo.upsertForProjects(
+      userId,
+      projects.map((project) => project.id),
+      input,
+      await getGlobalNotificationDefaults()
+    );
 
     logger.info('User notification preferences updated for all projects', {
       userId,
