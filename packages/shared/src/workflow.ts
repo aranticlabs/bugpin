@@ -396,11 +396,25 @@ export interface NextStep {
 
 /** The steps a report can take from a status, in the order of the workflow's transitions */
 export function getNextSteps(workflow: WorkflowSettings, fromStatus: string): NextStep[] {
-  return workflow.transitions.flatMap((transition) => {
-    if (findTransition(workflow, fromStatus, transition.to) !== transition) return [];
+  // Match findTransition for all targets at once: only the first exact match replaces a global one.
+  const byTarget = new Map<string, WorkflowTransition>();
+  for (const transition of workflow.transitions) {
+    if (transition.to === fromStatus) continue;
+    if (transition.from !== fromStatus && transition.from !== ANY_TRANSITION_SOURCE) continue;
+    const current = byTarget.get(transition.to);
+    if (!current || (current.from !== fromStatus && transition.from === fromStatus)) {
+      byTarget.set(transition.to, transition);
+    }
+  }
+
+  // Walk the original order because replacing a global match keeps its earlier Map position.
+  const steps: NextStep[] = [];
+  for (const transition of workflow.transitions) {
+    if (byTarget.get(transition.to) !== transition) continue;
     const status = workflow.statuses.find((s) => s.id === transition.to && !s.archived);
-    return status ? [{ transition, status, name: getTransitionName(transition) }] : [];
-  });
+    if (status) steps.push({ transition, status, name: getTransitionName(transition) });
+  }
+  return steps;
 }
 
 function getAllowedNextStatusIds(workflow: WorkflowSettings, fromStatus: string): string[] {
