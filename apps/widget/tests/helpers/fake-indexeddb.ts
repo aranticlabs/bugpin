@@ -49,7 +49,7 @@ class FakeStore {
   name: string;
   keyPath: string;
   records = new Map<string, unknown>();
-  indexes = new Map<string, FakeIndex>();
+  indexes = new Map<string, string>();
 
   constructor(name: string, keyPath: string) {
     this.name = name;
@@ -58,24 +58,31 @@ class FakeStore {
 }
 
 class FakeIndex {
-  private store: FakeStore;
-  private keyPath: string;
+  constructor(
+    private store: FakeStore,
+    private keyPath: string,
+    private transaction?: FakeTransaction
+  ) {}
 
-  constructor(store: FakeStore, keyPath: string) {
-    this.store = store;
-    this.keyPath = keyPath;
+  getAll(query?: FakeQuery, count?: number) {
+    return this.read(query, count, false);
   }
 
-  getAll() {
+  getAllKeys(query?: FakeQuery, count?: number) {
+    return this.read(query, count, true);
+  }
+
+  private read(query: FakeQuery, count: number | undefined, keysOnly: boolean) {
     const request = new FakeRequest();
     queueMicrotask(() => {
-      const values = Array.from(this.store.records.values());
-      values.sort((a, b) => {
-        const left = (a as Record<string, string>)[this.keyPath] || '';
-        const right = (b as Record<string, string>)[this.keyPath] || '';
-        return left.localeCompare(right);
-      });
-      request.succeed(values);
+      const key = (value: unknown) => (value as Record<string, string>)[this.keyPath];
+      const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      const entries = Array.from(this.store.records.entries())
+        .filter(([, value]) => matchesQuery(key(value), query))
+        .sort(([a, left], [b, right]) => compare(key(left), key(right)) || compare(a, b))
+        .slice(0, count);
+      request.succeed(entries.map(([id, value]) => (keysOnly ? id : value)));
+      this.transaction?.complete();
     });
     return request;
   }
@@ -84,15 +91,23 @@ class FakeIndex {
 class FakeKeyRange {
   constructor(
     readonly lower: string,
-    readonly upper: string
+    readonly upper?: string,
+    readonly lowerOpen = false
   ) {}
+
+  static lowerBound(lower: string, open = false) {
+    return new FakeKeyRange(lower, undefined, open);
+  }
 
   static bound(lower: string, upper: string) {
     return new FakeKeyRange(lower, upper);
   }
 
   includes(key: string) {
-    return key >= this.lower && key <= this.upper;
+    return (
+      (this.lowerOpen ? key > this.lower : key >= this.lower) &&
+      (this.upper === undefined || key <= this.upper)
+    );
   }
 }
 
@@ -119,17 +134,16 @@ class FakeObjectStore {
   }
 
   createIndex(name: string, keyPath: string) {
-    const index = new FakeIndex(this.store, keyPath);
-    this.store.indexes.set(name, index);
-    return index;
+    this.store.indexes.set(name, keyPath);
+    return this.index(name);
   }
 
   index(name: string) {
-    const index = this.store.indexes.get(name);
-    if (!index) {
+    const keyPath = this.store.indexes.get(name);
+    if (!keyPath) {
       throw new Error(`Missing index ${name}`);
     }
-    return index;
+    return new FakeIndex(this.store, keyPath, this.transaction);
   }
 
   put(value: Record<string, unknown>) {

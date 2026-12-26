@@ -693,3 +693,112 @@ it('deduplicates offline ratings and retains a private, project-scoped recovery 
     clock.mockRestore();
   }
 });
+
+describe('recovery lookup', () => {
+  const draft = {
+    submissionId: 'draft',
+    apiKey: 'key',
+    serverUrl: 'https://example.com',
+    createdAt: '2026-01-01T00:00:00Z',
+    retryCount: 0,
+    recoverUntil: Number.MAX_SAFE_INTEGER,
+    expectedDestination: 'reports' as const,
+    ownerEmail: 'owner@example.net',
+    media: [{ mimeType: 'image/png', dataUrl: 'data:image/png;base64,QQ==' }],
+  };
+
+  it('only reads the oldest value for a match and upgrades and sanitizes legacy data', async () => {
+    // @ts-expect-error - Isolate the cached handle so openDB uses this test's database.
+    const { saveRecovery, nextRecovery } = await import('../../src/storage/report-buffer?legacy');
+    await saveRecovery({ ...draft, id: 'later', createdAt: '2026-01-02T00:00:00Z' });
+    // Seed a pre-sanitization record, bypassing saveRecovery's write-time cleanup.
+    const { openDB } = await import('idb');
+    const database = await openDB('bugpin-reports');
+    await database.put('pending-reports', {
+      ...draft,
+      id: 'oldest',
+      promptId: 'checkout',
+      promptQuestion: 'How was it?',
+      metadata: { url: 'private' },
+      media: [{ ...draft.media[0], imagePixelRatio: 2 }],
+    });
+    const read = spyOn(IDBIndex.prototype, 'getAll');
+    try {
+      const match = await nextRecovery('key', draft.serverUrl, ' Owner@example.net ', 'reports');
+      expect(match).toMatchObject({
+        id: 'oldest',
+        invitationId: 'checkout',
+        invitationQuestion: 'How was it?',
+      });
+      expect(match).not.toHaveProperty('promptId');
+      expect(match?.metadata).toBeUndefined();
+      expect(match?.media).toEqual(draft.media);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledWith(undefined, 1);
+
+      expect(await nextRecovery('other', draft.serverUrl)).toBeUndefined();
+      expect(read).toHaveBeenLastCalledWith(IDBKeyRange.lowerBound(draft.createdAt, true));
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('keeps timestamp ties in primary key order and reads the fallback in one transaction', async () => {
+    const { clearBuffer, saveRecovery, nextRecovery } =
+      await import('../../src/storage/report-buffer');
+    await clearBuffer();
+    await saveRecovery({ ...draft, id: 'c' });
+    await saveRecovery({ ...draft, id: 'b' });
+    await saveRecovery({ ...draft, id: 'a', expectedDestination: 'feedback' });
+    const transaction = spyOn(IDBDatabase.prototype, 'transaction');
+    try {
+      const match = await nextRecovery('key', draft.serverUrl, draft.ownerEmail, 'reports');
+      expect(match?.id).toBe('b');
+      expect(transaction).toHaveBeenCalledTimes(1);
+    } finally {
+      transaction.mockRestore();
+    }
+  });
+
+  it('expires only in-scope drafts before the match and skips pending submissions', async () => {
+    const { clearBuffer, saveRecovery, nextRecovery, getPendingReports } =
+      await import('../../src/storage/report-buffer');
+    await clearBuffer();
+    const expired = { ...draft, recoverUntil: 0 };
+    await saveRecovery({
+      ...expired,
+      id: 'a',
+      ownerEmail: undefined,
+      expectedDestination: 'feedback',
+    });
+    const later = { ...draft, createdAt: '2026-01-02T00:00:00Z' };
+    await saveRecovery({ ...later, id: 'b', apiKey: 'other', recoverUntil: 0 });
+    await saveRecovery({ ...later, id: 'c', serverUrl: 'https://other.example', recoverUntil: 0 });
+    await saveRecovery({ ...later, id: 'd', recoverUntil: undefined });
+    await saveRecovery({ ...later, id: 'e', ownerEmail: undefined });
+    await saveRecovery({ ...later, id: 'f' });
+    await saveRecovery({ ...later, id: 'g', recoverUntil: 0 });
+
+    const match = await nextRecovery('key', draft.serverUrl, draft.ownerEmail, 'reports');
+    expect(match?.id).toBe('f');
+    expect((await getPendingReports()).map((r) => r.id)).toEqual(['b', 'c', 'd', 'e', 'f', 'g']);
+  });
+
+  it('does not delete expired drafts when the fallback fails', async () => {
+    const { clearBuffer, saveRecovery, nextRecovery, getPendingCount } =
+      await import('../../src/storage/report-buffer');
+    await clearBuffer();
+    await saveRecovery({ ...draft, id: 'expired', recoverUntil: 0 });
+    const keys = spyOn(IDBIndex.prototype, 'getAllKeys').mockImplementationOnce(() => {
+      throw new DOMException('Connection closed', 'InvalidStateError');
+    });
+    try {
+      expect(await nextRecovery('key', draft.serverUrl, draft.ownerEmail)).toBeUndefined();
+      expect(keys).toHaveBeenCalledTimes(1);
+      expect(await getPendingCount()).toBe(1);
+    } finally {
+      keys.mockRestore();
+      await clearBuffer();
+    }
+  });
+});

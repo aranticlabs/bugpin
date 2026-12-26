@@ -133,6 +133,11 @@ export async function bufferReport(
   return pendingReport.id;
 }
 
+function preparePendingReport(report: PendingReport): PendingReport {
+  upgradeInvitationAttribution(report);
+  return sanitizeSubmission(report, report.recoverUntil !== undefined);
+}
+
 /**
  * Get all pending reports
  */
@@ -140,8 +145,7 @@ export async function getPendingReports(): Promise<PendingReport[]> {
   try {
     const database = await initDB();
     const reports = await database.getAllFromIndex(STORE_NAME, 'by-created');
-    for (const report of reports) upgradeInvitationAttribution(report);
-    return reports.map((report) => sanitizeSubmission(report, report.recoverUntil !== undefined));
+    return reports.map(preparePendingReport);
   } catch {
     return [];
   }
@@ -153,20 +157,43 @@ export async function nextRecovery(
   ownerEmail?: string,
   purpose?: PendingReport['expectedDestination']
 ): Promise<PendingReport | undefined> {
-  const reports = await getPendingReports();
-  for (const report of reports) {
-    if (
-      report.recoverUntil === undefined ||
-      report.apiKey !== apiKey ||
-      report.serverUrl !== serverUrl
-    )
-      continue;
-    if (Date.now() >= report.recoverUntil) {
-      await removeBufferedReport(report.id);
-      continue;
+  const owner = ownerEmail?.trim().toLowerCase() || undefined;
+  const inScope = (report: PendingReport): report is PendingReport & { recoverUntil: number } =>
+    report.recoverUntil !== undefined && report.apiKey === apiKey && report.serverUrl === serverUrl;
+  const matches = (report: PendingReport) =>
+    (!purpose || report.expectedDestination === purpose) && report.ownerEmail === owner;
+
+  try {
+    const database = await initDB();
+    const tx = database.transaction(STORE_NAME);
+    const read = async () => {
+      const index = tx.store.index('by-created');
+      const [first] = await index.getAll(undefined, 1);
+      if (!first) return {};
+      if (inScope(first) && matches(first) && Date.now() < first.recoverUntil)
+        return { match: preparePendingReport(first) };
+
+      // Bulk-read misses in the same snapshot. Skip cloning the first report's media
+      // again unless a timestamp tie requires the index's primary-key ordering.
+      if (first.media?.length && (await index.getAllKeys(first.createdAt, 2)).length === 1) {
+        const rest = await index.getAll(IDBKeyRange.lowerBound(first.createdAt, true));
+        return { reports: [first, ...rest] };
+      }
+      return { reports: await index.getAll() };
+    };
+    const [{ match, reports }] = await Promise.all([read(), tx.done]);
+    if (!reports) return match;
+
+    for (const report of reports.map(preparePendingReport)) {
+      if (!inScope(report)) continue;
+      if (Date.now() >= report.recoverUntil) {
+        await removeBufferedReport(report.id);
+        continue;
+      }
+      if (matches(report)) return report;
     }
-    if (purpose && report.expectedDestination !== purpose) continue;
-    if (report.ownerEmail === (ownerEmail?.trim().toLowerCase() || undefined)) return report;
+  } catch {
+    return undefined;
   }
   return undefined;
 }
