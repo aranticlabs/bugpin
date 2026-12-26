@@ -626,9 +626,10 @@ export const reportsRepo = {
     }
 
     // Migration 027 guarantees that a non-null status implies an actionable report.
-    // An explicit status IN filter already excludes feedback, so the existing status
-    // indexes can count matches without reading each row to check intake_at.
-    const countSource = filter.status?.length ? 'reports' : 'actionable_reports reports';
+    // Both status lists and workflow categories match only non-null statuses, so
+    // indexes can count them without checking intake_at. Feedback can have a priority.
+    const hasStatusFilter = Boolean(filter.status?.length || filter.statusCategory);
+    const countSource = hasStatusFilter ? 'reports' : 'actionable_reports reports';
     const countQuery = `SELECT COUNT(*) as count FROM ${countSource} ${join} ${whereClause(conditions)}`;
     const countResult = db.query(countQuery).get(...params) as { count: number };
     const total = countResult.count;
@@ -687,7 +688,7 @@ export const reportsRepo = {
     const candidateLimit = 8 * (limit + 1);
     let rows: PageRow[] | undefined;
     if (
-      filter.status?.length &&
+      hasStatusFilter &&
       sortBy === 'createdAt' &&
       !filter.after &&
       offset === 0 &&

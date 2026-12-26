@@ -19,8 +19,10 @@ import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
 import { filesRepo } from '../src/database/repositories/files.repo';
 import {
+  DEFAULT_WORKFLOW_SETTINGS,
   UNASSIGNED_FILTER,
   type NotificationDefaultSettings,
+  type ReportFilter,
   type ReportSortKey,
 } from '../../../packages/shared/src/types';
 import { webhooksRepo } from '../src/database/repositories/webhooks.repo';
@@ -658,13 +660,15 @@ describe('reportsRepo', () => {
     for (let id = 49; id >= 10; id--) {
       reportsRepo.insert(String(id), input, '2024-01-01T00:00:00.000Z');
     }
-    for (const [projectId, index] of [
-      [undefined, 'idx_reports_intake'],
-      [project.id, 'idx_reports_project_intake'],
-    ] as const) {
+    for (const [filter, index] of [
+      [{ status: ['open'] }, 'idx_reports_intake'],
+      [{ statusCategory: 'open' }, 'idx_reports_intake'],
+      [{ projectId: project.id, status: ['open'] }, 'idx_reports_project_intake'],
+      [{ projectId: project.id, statusCategory: 'open' }, 'idx_reports_project_intake'],
+    ] satisfies [ReportFilter, string][]) {
       const queries = spyOn(db, 'query');
       try {
-        const first = await reportsRepo.find({ projectId, status: ['open'], limit: 2 });
+        const first = await reportsRepo.find({ ...filter, limit: 2 });
         expect(first.total).toBe(40);
         expect(first.data.map((report) => report.id)).toEqual(['10', '11']);
         const plans = queries.mock.calls.map(([sql]) =>
@@ -681,6 +685,37 @@ describe('reportsRepo', () => {
         queries.mockRestore();
       }
     }
+  });
+
+  it('counts and pages categories using each project workflow, including empty categories', async () => {
+    const project = await createProject();
+    const other = await createProject('Other');
+    const workflow = {
+      ...DEFAULT_WORKFLOW_SETTINGS,
+      statuses: DEFAULT_WORKFLOW_SETTINGS.statuses.map((status) =>
+        status.id === 'open' ? status : { ...status, category: 'resolved' as const }
+      ),
+    };
+    const scope = {
+      fallback: DEFAULT_WORKFLOW_SETTINGS,
+      byProject: new Map([[other.id, workflow]]),
+    };
+    const input = { title: 'Report', metadata: baseMetadata, status: 'in_progress' };
+    for (let id = 10; id < 50; id++) {
+      reportsRepo.insert(String(id), { ...input, projectId: project.id }, '2024-01-01');
+      reportsRepo.insert('other-' + id, { ...input, projectId: other.id }, '2024-02-01');
+    }
+    reportsRepo.insert('reclassified', { ...input, projectId: other.id, status: 'closed' });
+
+    const open = await reportsRepo.find({ statusCategory: 'open', limit: 2 }, undefined, scope);
+    expect(open.total).toBe(40);
+    expect(open.data.map((report) => report.id)).toEqual(['10', '11']);
+    const closed = await reportsRepo.find(
+      { projectId: other.id, statusCategory: 'closed' },
+      undefined,
+      scope
+    );
+    expect(closed).toEqual({ total: 0, data: [], nextCursor: null });
   });
 
   it('looks beyond recent reports when the first page is full but lacks a lookahead row', async () => {
@@ -715,7 +750,11 @@ describe('reportsRepo', () => {
     const earlier = '2024-01-01T00:00:00.000Z';
     const later = '2024-02-01T00:00:00.000Z';
     reportsRepo.insert('feedback', { ...input, originalDestination: 'feedback' }, earlier);
-    reportsRepo.insert('pending', { ...input, originalDestination: 'feedback' }, earlier);
+    reportsRepo.insert(
+      'pending',
+      { ...input, originalDestination: 'feedback', priority: 'high' },
+      earlier
+    );
     reportsRepo.insert('b', input, later);
     reportsRepo.insert('a', input, later);
     reportsRepo.insert('closed', { ...input, status: 'closed' }, earlier);
@@ -723,6 +762,8 @@ describe('reportsRepo', () => {
 
     const filter = { projectId: project.id, status: ['open'], limit: 2 };
     expect((await reportsRepo.find(filter)).total).toBe(2);
+    expect((await reportsRepo.find({ priority: ['high'] })).total).toBe(0);
+    expect((await reportsRepo.find({ statusCategory: 'open' })).total).toBe(3);
     expect(
       reportsRepo.promote('feedback', {
         promotedBy: 'staff',
@@ -734,6 +775,7 @@ describe('reportsRepo', () => {
 
     const first = await reportsRepo.find(filter);
     expect(first.total).toBe(3);
+    expect((await reportsRepo.find({ statusCategory: 'open' })).total).toBe(4);
     expect(first.data.map((report) => report.id)).toEqual(['feedback', 'a']);
     const second = await reportsRepo.find({ ...filter, after: first.nextCursor ?? undefined });
     expect(second.total).toBe(3);
