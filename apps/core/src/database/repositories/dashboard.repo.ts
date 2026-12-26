@@ -117,6 +117,13 @@ const LIVE_PROJECT = `EXISTS (
   SELECT 1 FROM projects lp WHERE lp.id = r.project_id AND lp.deleted_at IS NULL
 )`;
 
+// Strictly newer than the 257th event bounds the probe even when many events share a
+// timestamp. With less history the subquery yields NULL and we use the scoped query.
+const ACTIVITY_PROBE_SIZE = 256;
+const RECENT_ACTIVITY = `AND h.created_at > (
+  SELECT created_at FROM report_history ORDER BY created_at DESC LIMIT 1 OFFSET ${ACTIVITY_PROBE_SIZE}
+)`;
+
 /** One project id or a list of them, optionally narrowed by category and source */
 export type ReportScope =
   string | string[] | { projectIds: string | string[]; categoryId?: string; source?: ReportSource };
@@ -353,20 +360,37 @@ export const dashboardRepo = {
   },
 
   listActivity(reports: ReportScope, limit: number): ActivityRow[] {
+    const ids =
+      typeof reports === 'object' && 'projectIds' in reports ? reports.projectIds : reports;
+    if (Array.isArray(ids) && ids.length === 0) return [];
+
     const project = scope(reports);
-    const rows = getDb()
-      .query(
-        `SELECT h.id, h.report_id, r.title AS report_title, r.source AS report_source,
+    // CROSS JOIN keeps history first so SQLite can stop in idx_report_history_recent order.
+    const read = (recent: boolean) =>
+      getDb()
+        .query(
+          `SELECT h.id, h.report_id, r.title AS report_title, r.source AS report_source,
            r.intake_at AS report_created_at, h.user_id, u.name AS user_name,
            h.action, h.old_value, h.new_value, h.created_at
          FROM report_history h
-         JOIN actionable_reports r ON r.id = h.report_id
+         ${recent ? 'CROSS JOIN' : 'JOIN'} actionable_reports r ON r.id = h.report_id
          LEFT JOIN users u ON u.id = h.user_id
          WHERE (r.promoted_at IS NULL OR h.created_at >= r.promoted_at) ${project.sql}
+           ${recent ? RECENT_ACTIVITY : ''}
          ORDER BY h.created_at DESC
          LIMIT ?`
-      )
-      .all(...project.params, limit) as ActivityDbRow[];
+        )
+        .all(...project.params, recent ? limit + 1 : limit) as ActivityDbRow[];
+
+    // One extra match detects ties across the page boundary. Keep the original query's
+    // tie order for the entire page, and let it find older events in sparse scopes.
+    const recent = limit > 0 && limit < ACTIVITY_PROBE_SIZE ? read(true) : null;
+    const rows =
+      recent &&
+      recent.length === limit + 1 &&
+      !recent.some((row, i) => row.created_at === recent[i - 1]?.created_at)
+        ? recent.slice(0, limit)
+        : read(false);
     return rows.map((row) => ({
       id: row.id,
       reportId: row.report_id,
