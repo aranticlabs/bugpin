@@ -1,6 +1,6 @@
 import { Disclosure } from '../../components/Disclosure';
 import { ReportCategoryBadge } from '../../components/report/ReportCategoryBadge';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import { readReportOrigin } from '../../lib/reportOrigin';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -198,7 +198,8 @@ function ReportDetailPage() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [viewingImage, setViewingImage] = useState<LightboxImage | null>(null);
   const [videoMetadata, setVideoMetadata] = useState<Record<string, MediaMetadata>>({});
-  const [resolveMessage, setResolveMessage] = useState('');
+  // Details can unmount while a draft or portal confirmation is still active.
+  const resolutionDraft = useRef('');
   const [confirmResolutionAccess, setConfirmResolutionAccess] = useState(false);
   const [resolveCcSender, setResolveCcSender] = useState(false);
   const [showResolveMessage, setShowResolveMessage] = useState(false);
@@ -433,7 +434,7 @@ function ReportDetailPage() {
     } else {
       setJustResolved(false);
       setShowResolveMessage(false);
-      setResolveMessage('');
+      resolutionDraft.current = '';
       setResolveCcSender(false);
     }
     statusMutation.mutate(
@@ -487,7 +488,8 @@ function ReportDetailPage() {
   };
 
   const handleSendResolveMessage = (confirmPortalAccess = false) => {
-    if (!resolveMessage.trim() || resolutionSend.isPending) return;
+    const message = resolutionDraft.current.trim();
+    if (!message || resolutionSend.isPending) return;
     if (!confirmPortalAccess && conversation.portal?.requiresPortalAccessConfirmation) {
       resolutionSend.reset();
       setConfirmResolutionAccess(true);
@@ -495,7 +497,7 @@ function ReportDetailPage() {
     }
     resolutionSend.mutate(
       {
-        message: resolveMessage.trim(),
+        message,
         ccSender: resolveCcSender,
         confirmPortalAccess: confirmPortalAccess || undefined,
       },
@@ -506,7 +508,7 @@ function ReportDetailPage() {
           else setConfirmResolutionAccess(false);
         },
         onSuccess: () => {
-          setResolveMessage('');
+          resolutionDraft.current = '';
           setConfirmResolutionAccess(false);
           setResolveCcSender(false);
           setShowResolveMessage(false);
@@ -1101,7 +1103,7 @@ function ReportDetailPage() {
                                     onClick={() => {
                                       setShowResolveMessage(!showResolveMessage);
                                       if (showResolveMessage) {
-                                        setResolveMessage('');
+                                        resolutionDraft.current = '';
                                         resolutionSend.reset();
                                       }
                                     }}
@@ -1112,56 +1114,13 @@ function ReportDetailPage() {
                                       : 'Send a message to the reporter?'}
                                   </Button>
                                   {showResolveMessage && (
-                                    <>
-                                      <Textarea
-                                        placeholder="Optional message to send to the reporter..."
-                                        value={resolveMessage}
-                                        onChange={(e) => setResolveMessage(e.target.value)}
-                                        rows={3}
-                                        className="text-sm"
-                                      />
-                                      {resolutionSend.error &&
-                                        !(
-                                          isApiError(resolutionSend.error) &&
-                                          resolutionSend.error.response?.data?.error ===
-                                            'CONFIRMATION_REQUIRED'
-                                        ) && (
-                                          <p role="alert" className="text-sm text-destructive">
-                                            {getApiErrorMessage(
-                                              resolutionSend.error,
-                                              'Failed to send message'
-                                            )}
-                                          </p>
-                                        )}
-                                      <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                                        <Checkbox
-                                          checked={resolveCcSender}
-                                          onCheckedChange={(checked) =>
-                                            setResolveCcSender(checked === true)
-                                          }
-                                        />
-                                        Send me a copy
-                                      </label>
-                                      <Button
-                                        size="sm"
-                                        onClick={() => handleSendResolveMessage()}
-                                        disabled={
-                                          !resolveMessage.trim() || resolutionSend.isPending
-                                        }
-                                      >
-                                        {resolutionSend.isPending ? (
-                                          <>
-                                            <Spinner size="sm" className="mr-2" />
-                                            Sending...
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Send className="h-4 w-4 mr-2" />
-                                            Send Message
-                                          </>
-                                        )}
-                                      </Button>
-                                    </>
+                                    <ResolutionMessageForm
+                                      draft={resolutionDraft}
+                                      ccSender={resolveCcSender}
+                                      onCcSenderChange={setResolveCcSender}
+                                      send={resolutionSend}
+                                      onSend={() => handleSendResolveMessage()}
+                                    />
                                   )}
                                 </div>
                               )}
@@ -1505,6 +1464,65 @@ function ReportDetailPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function ResolutionMessageForm({
+  draft,
+  ccSender,
+  onCcSenderChange,
+  send,
+  onSend,
+}: {
+  draft: RefObject<string>;
+  ccSender: boolean;
+  onCcSenderChange: (checked: boolean) => void;
+  send: ReturnType<typeof useSendReporterMessage>;
+  onSend: () => void;
+}) {
+  const [message, setMessage] = useState(() => draft.current);
+
+  return (
+    <>
+      <Textarea
+        placeholder="Optional message to send to the reporter..."
+        value={message}
+        onChange={(e) => {
+          draft.current = e.target.value;
+          setMessage(e.target.value);
+        }}
+        rows={3}
+        className="text-sm"
+      />
+      {send.error &&
+        !(
+          isApiError(send.error) && send.error.response?.data?.error === 'CONFIRMATION_REQUIRED'
+        ) && (
+          <p role="alert" className="text-sm text-destructive">
+            {getApiErrorMessage(send.error, 'Failed to send message')}
+          </p>
+        )}
+      <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+        <Checkbox
+          checked={ccSender}
+          onCheckedChange={(checked) => onCcSenderChange(checked === true)}
+        />
+        Send me a copy
+      </label>
+      <Button size="sm" onClick={onSend} disabled={!message.trim() || send.isPending}>
+        {send.isPending ? (
+          <>
+            <Spinner size="sm" className="mr-2" />
+            Sending...
+          </>
+        ) : (
+          <>
+            <Send className="h-4 w-4 mr-2" />
+            Send Message
+          </>
+        )}
+      </Button>
+    </>
   );
 }
 
