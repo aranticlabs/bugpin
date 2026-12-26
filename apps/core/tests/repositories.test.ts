@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
@@ -19,8 +19,10 @@ import { reportsRepo } from '../src/database/repositories/reports.repo';
 import { reportHistoryRepo } from '../src/database/repositories/report-history.repo';
 import { filesRepo } from '../src/database/repositories/files.repo';
 import {
+  DEFAULT_WORKFLOW_SETTINGS,
   UNASSIGNED_FILTER,
   type NotificationDefaultSettings,
+  type ReportFilter,
   type ReportSortKey,
 } from '../../../packages/shared/src/types';
 import { webhooksRepo } from '../src/database/repositories/webhooks.repo';
@@ -100,6 +102,45 @@ const baseMetadata: ReportMetadata = {
 };
 
 describe('projectsRepo', () => {
+  it('lists default assignees in project order, including inactive projects', () => {
+    const insert = getDb().query(
+      `INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings, position, is_active, deleted_at)
+       VALUES (?1, 'Project ' || ?1, ?1, 'key', ?2, ?3, ?4, ?5)`
+    );
+    expect(projectsRepo.findDefaultAssignees()).toEqual([]);
+    insert.run('Alpha', '{"defaultAssigneeUserId":"usr_1"}', 3, 1, null);
+    insert.run('Beta', '{"defaultAssigneeUserId":"usr_2"}', 1, 0, null);
+    insert.run('Gamma', '{"defaultAssigneeUserId":"usr_1"}', 2, 1, null);
+    insert.run('Deleted', '{"defaultAssigneeUserId":"usr_1"}', 0, 1, '2026-01-01');
+    insert.run('Missing', '{}', 0, 1, null);
+    insert.run('Unrelated', '{"correspondenceLanguage":"de"}', 0, 1, null);
+    for (const value of [null, '', 1, true, ['usr_1'], { id: 'usr_1' }]) {
+      insert.run(
+        JSON.stringify(value),
+        JSON.stringify({ defaultAssigneeUserId: value }),
+        0,
+        1,
+        null
+      );
+    }
+
+    expect(projectsRepo.findDefaultAssignees()).toEqual([
+      { id: 'Beta', name: 'Project Beta', userId: 'usr_2' },
+      { id: 'Gamma', name: 'Project Gamma', userId: 'usr_1' },
+      { id: 'Alpha', name: 'Project Alpha', userId: 'usr_1' },
+    ]);
+  });
+
+  it('rejects malformed project settings unless the project is deleted', async () => {
+    const project = await createProject();
+    for (const settings of ['{', '{"defaultAssigneeUserId":"usr_1",}', 'null', null]) {
+      getDb().run('UPDATE projects SET settings = ? WHERE id = ?', [settings, project.id]);
+      expect(() => projectsRepo.findDefaultAssignees()).toThrow();
+    }
+    await projectsRepo.delete(project.id);
+    expect(projectsRepo.findDefaultAssignees()).toEqual([]);
+  });
+
   it('creates, updates, and deletes projects', async () => {
     const project = await projectsRepo.create({ name: 'Alpha' });
     expect(project.apiKey).toContain('proj_');
@@ -440,6 +481,25 @@ describe('settingsRepo', () => {
     expect(await settingsRepo.get('widget_launcher_button')).toEqual({ buttonText: 'Old' });
   });
 
+  it('keeps custom email templates separate from general settings', async () => {
+    const templates = { newReport: { en: { subject: 'Report', html: '<p>New report</p>' } } };
+    const before = await settingsRepo.getAll();
+    await settingsRepo.set('email_templates', templates);
+
+    expect(await settingsRepo.getAll()).toEqual(before);
+    await settingsRepo.updateNested('branding', { primaryColor: '#123456' });
+    expect(await settingsRepo.get('email_templates')).toEqual(templates);
+  });
+
+  it('only parses malformed template JSON on explicit access', async () => {
+    getDb().run("INSERT INTO settings (key, value) VALUES ('email_templates', '{')");
+
+    expect((await settingsRepo.getAll()).appName).toBe('BugPin');
+    const updated = await settingsRepo.updateNested('branding', { primaryColor: '#123456' });
+    expect(updated.branding.primaryColor).toBe('#123456');
+    await expect(settingsRepo.get('email_templates')).rejects.toThrow(SyntaxError);
+  });
+
   it('updates and reads settings', async () => {
     await settingsRepo.set('app_name', 'BugPin');
     const appName = await settingsRepo.get<string>('app_name');
@@ -529,6 +589,47 @@ describe('integrationsRepo', () => {
 });
 
 describe('reportsRepo', () => {
+  it('counts workflow usage across included projects and only counts feedback after promotion', async () => {
+    const first = await createProject('First');
+    const second = await createProject('Second');
+    const custom = await createProject('Custom');
+    const report = { title: 'Report', metadata: baseMetadata };
+    for (const project of [first, second, custom]) {
+      await reportsRepo.create({ ...report, projectId: project.id });
+    }
+    const feedback = await reportsRepo.create({
+      ...report,
+      projectId: first.id,
+      originalDestination: 'feedback',
+      priority: 'high',
+    });
+    const inherited = { excludeProjectIds: [custom.id] };
+    const project = { projectId: first.id };
+    expect(reportsRepo.getWorkflowUsageCounts().statuses).toEqual({ open: 3 });
+    expect(reportsRepo.getWorkflowUsageCounts(inherited).statuses).toEqual({ open: 2 });
+    expect(reportsRepo.getWorkflowUsageCounts(project).statuses).toEqual({ open: 1 });
+
+    reportsRepo.promote(feedback.id, {
+      promotedBy: 'editor',
+      title: 'Promoted',
+      status: 'in_progress',
+      priority: 'high',
+    });
+    expect(reportsRepo.getWorkflowUsageCounts().statuses).toEqual({ open: 3, in_progress: 1 });
+    expect(reportsRepo.getWorkflowUsageCounts(inherited).statuses).toEqual({
+      open: 2,
+      in_progress: 1,
+    });
+    expect(reportsRepo.getWorkflowUsageCounts(project).statuses).toEqual({
+      open: 1,
+      in_progress: 1,
+    });
+    expect(
+      reportsRepo.getWorkflowUsageCounts({ excludeProjectIds: [first.id, second.id, custom.id] })
+        .statuses
+    ).toEqual({});
+  });
+
   it('preserves the resolution time and resolver when saving an already resolved report', async () => {
     const project = await createProject('Resolution history');
     const resolver = await createUser('resolver@example.com');
@@ -651,6 +752,139 @@ describe('reportsRepo', () => {
     expect(result.data[0].title).toBe('Crash on login');
   });
 
+  it('counts by status and reads the first page in intake order, including ID ties', async () => {
+    const db = getDb();
+    const project = await createProject();
+    const input = { projectId: project.id, title: 'Report', metadata: baseMetadata };
+    for (let id = 49; id >= 10; id--) {
+      reportsRepo.insert(String(id), input, '2024-01-01T00:00:00.000Z');
+    }
+    for (const [filter, index] of [
+      [{ status: ['open'] }, 'idx_reports_intake'],
+      [{ statusCategory: 'open' }, 'idx_reports_intake'],
+      [{ projectId: project.id, status: ['open'] }, 'idx_reports_project_intake'],
+      [{ projectId: project.id, statusCategory: 'open' }, 'idx_reports_project_intake'],
+    ] satisfies [ReportFilter, string][]) {
+      const queries = spyOn(db, 'query');
+      try {
+        const first = await reportsRepo.find({ ...filter, limit: 2 });
+        expect(first.total).toBe(40);
+        expect(first.data.map((report) => report.id)).toEqual(['10', '11']);
+        const plans = queries.mock.calls.map(([sql]) =>
+          db
+            .prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`)
+            .all()
+            .map(({ detail }) => detail)
+            .join('\n')
+        );
+        expect(plans).toHaveLength(2);
+        expect(plans[0]).toContain('COVERING INDEX');
+        expect(plans[1]).toContain(index);
+      } finally {
+        queries.mockRestore();
+      }
+    }
+  });
+
+  it('counts and pages categories using each project workflow, including empty categories', async () => {
+    const project = await createProject();
+    const other = await createProject('Other');
+    const workflow = {
+      ...DEFAULT_WORKFLOW_SETTINGS,
+      statuses: DEFAULT_WORKFLOW_SETTINGS.statuses.map((status) =>
+        status.id === 'open' ? status : { ...status, category: 'resolved' as const }
+      ),
+    };
+    const scope = {
+      fallback: DEFAULT_WORKFLOW_SETTINGS,
+      byProject: new Map([[other.id, workflow]]),
+    };
+    const input = { title: 'Report', metadata: baseMetadata, status: 'in_progress' };
+    for (let id = 10; id < 50; id++) {
+      reportsRepo.insert(String(id), { ...input, projectId: project.id }, '2024-01-01');
+      reportsRepo.insert('other-' + id, { ...input, projectId: other.id }, '2024-02-01');
+    }
+    reportsRepo.insert('reclassified', { ...input, projectId: other.id, status: 'closed' });
+
+    const open = await reportsRepo.find({ statusCategory: 'open', limit: 2 }, undefined, scope);
+    expect(open.total).toBe(40);
+    expect(open.data.map((report) => report.id)).toEqual(['10', '11']);
+    const closed = await reportsRepo.find(
+      { projectId: other.id, statusCategory: 'closed' },
+      undefined,
+      scope
+    );
+    expect(closed).toEqual({ total: 0, data: [], nextCursor: null });
+  });
+
+  it('looks beyond recent reports when the first page is full but lacks a lookahead row', async () => {
+    const project = await createProject();
+    const input = { projectId: project.id, title: 'Report', metadata: baseMetadata };
+    for (let id = 10; id < 50; id++) {
+      reportsRepo.insert(String(id), input, '2024-01-01T00:00:00.000Z');
+      reportsRepo.insert(
+        'closed-' + id,
+        { ...input, status: 'closed' },
+        '2024-02-01T00:00:00.000Z'
+      );
+    }
+    reportsRepo.insert('a', input, '2024-03-01T00:00:00.000Z');
+    reportsRepo.insert('b', input, '2024-03-01T00:00:00.000Z');
+
+    const filter = { projectId: project.id, status: ['open'], limit: 2 };
+    const first = await reportsRepo.find(filter);
+    expect(first.total).toBe(42);
+    expect(first.data.map((report) => report.id)).toEqual(['a', 'b']);
+    expect(first.nextCursor).toBeTruthy();
+    const second = await reportsRepo.find({ ...filter, after: first.nextCursor ?? undefined });
+    expect(second.data.map((report) => report.id)).toEqual(['10', '11']);
+    const ascending = await reportsRepo.find({ ...filter, sortOrder: 'asc' });
+    expect(ascending.data.map((report) => report.id)).toEqual(['10', '11']);
+  });
+
+  it('pages filtered reports by intake time and ID across feedback promotion', async () => {
+    const project = await createProject();
+    const other = await createProject('Other');
+    const input = { projectId: project.id, title: 'Report', metadata: baseMetadata };
+    const earlier = '2024-01-01T00:00:00.000Z';
+    const later = '2024-02-01T00:00:00.000Z';
+    reportsRepo.insert('feedback', { ...input, originalDestination: 'feedback' }, earlier);
+    reportsRepo.insert(
+      'pending',
+      { ...input, originalDestination: 'feedback', priority: 'high' },
+      earlier
+    );
+    reportsRepo.insert('b', input, later);
+    reportsRepo.insert('a', input, later);
+    reportsRepo.insert('closed', { ...input, status: 'closed' }, earlier);
+    reportsRepo.insert('other', { ...input, projectId: other.id }, earlier);
+
+    const filter = { projectId: project.id, status: ['open'], limit: 2 };
+    expect((await reportsRepo.find(filter)).total).toBe(2);
+    expect((await reportsRepo.find({ priority: ['high'] })).total).toBe(0);
+    expect((await reportsRepo.find({ statusCategory: 'open' })).total).toBe(3);
+    expect(
+      reportsRepo.promote('feedback', {
+        promotedBy: 'staff',
+        status: 'open',
+        priority: 'medium',
+        title: 'Promoted',
+      })
+    ).toBe(true);
+
+    const first = await reportsRepo.find(filter);
+    expect(first.total).toBe(3);
+    expect((await reportsRepo.find({ statusCategory: 'open' })).total).toBe(4);
+    expect(first.data.map((report) => report.id)).toEqual(['feedback', 'a']);
+    const second = await reportsRepo.find({ ...filter, after: first.nextCursor ?? undefined });
+    expect(second.total).toBe(3);
+    expect(second.data.map((report) => report.id)).toEqual(['b']);
+    expect(second.nextCursor).toBeNull();
+    const all = await reportsRepo.find({ status: ['open', 'closed'] });
+    expect(all.total).toBe(5);
+    expect(all.data.map((report) => report.id)).toEqual(['feedback', 'a', 'b', 'closed', 'other']);
+  });
+
   it('sorts by workflow status, priority rank, title, and assignee', async () => {
     const project = await createProject('Sorting');
     const zoe = await usersRepo.create({
@@ -746,8 +980,56 @@ describe('reportsRepo', () => {
     expect(pending).toHaveLength(1);
 
     await reportsRepo.clearGitHubSyncStatus(report.id);
-    const unsynced = await reportsRepo.findUnsyncedByProject(project.id);
-    expect(unsynced).toHaveLength(1);
+    expect(await reportsRepo.countUnsyncedByProject(project.id)).toBe(1);
+    expect(await reportsRepo.findUnsyncedIdsByProject(project.id)).toEqual([report.id]);
+  });
+
+  it('counts only unsynced reports in the project and keeps their existing queue order', async () => {
+    const project = await createProject('GitHub');
+    const other = await createProject('Other');
+    const db = getDb();
+    db.run(
+      `INSERT INTO reports (id, project_id, title, metadata, created_at, github_sync_status)
+       VALUES ('z', ?1, 'First', json_object('diagnostic', printf('%065536d', 1)), '2026-01-01', NULL),
+              ('b', ?1, 'Second', '{}', '2026-01-02', NULL),
+              ('a', ?1, 'Tied', '{}', '2026-01-02', NULL),
+              ('pending', ?1, 'Pending', '{}', '2026-01-02', 'pending'),
+              ('error', ?1, 'Error', '{}', '2026-01-02', 'error'),
+              ('synced', ?1, 'Synced', '{}', '2026-01-02', 'synced'),
+              ('other', ?2, 'Other', '{}', '2026-01-02', NULL)`,
+      [project.id, other.id]
+    );
+
+    const previousIds = db
+      .query<{ id: string }, [string]>(
+        'SELECT * FROM actionable_reports WHERE project_id = ? AND github_sync_status IS NULL'
+      )
+      .all(project.id)
+      .map((row) => row.id);
+    expect(await reportsRepo.countUnsyncedByProject(project.id)).toBe(3);
+    expect(await reportsRepo.findUnsyncedIdsByProject(project.id)).toEqual(previousIds);
+  });
+
+  it('finds the first missing, unpromoted or other-project report in request order', async () => {
+    const project = await createProject('Reports');
+    const other = await createProject('Feedback');
+    const data = { projectId: project.id, title: 'Issue', metadata: baseMetadata };
+    reportsRepo.insert('report', data);
+    reportsRepo.insert('other', { ...data, projectId: other.id });
+    reportsRepo.insert('feedback', { ...data, originalDestination: 'feedback' });
+
+    const check = (ids: string[]) => reportsRepo.firstReportOutsideProject(ids, project.id);
+    expect(check(['report', 'missing', 'other'])).toEqual({ projectId: null });
+    expect(check(['report', 'other', 'missing'])).toEqual({ projectId: other.id });
+    expect(check(['feedback', 'other'])).toEqual({ projectId: null });
+
+    reportsRepo.promote('feedback', {
+      promotedBy: 'user',
+      status: 'open',
+      priority: 'medium',
+      title: 'Promoted',
+    });
+    expect(check(['report', 'feedback'])).toBeNull();
   });
 
   it('rolls back every pending status when a batch report disappears', async () => {
@@ -763,6 +1045,65 @@ describe('reportsRepo', () => {
     expect(await reportsRepo.findById(report.id)).toEqual(before);
     reportsRepo.markPendingSyncBatch([report.id]);
     expect((await reportsRepo.findById(report.id))?.githubSyncStatus).toBe('pending');
+  });
+
+  it('combines status and priority counts across groups and projects', async () => {
+    const first = await createProject('First');
+    const second = await createProject('Second');
+    for (const [projectId, status, priority] of [
+      [first.id, 'triage', 'urgent'],
+      [first.id, 'triage', 'urgent'],
+      [first.id, 'triage', 'low'],
+      [first.id, 'open', 'urgent'],
+      [second.id, 'triage', 'urgent'],
+    ]) {
+      await reportsRepo.create({
+        projectId,
+        title: 'Issue',
+        status,
+        priority,
+        metadata: baseMetadata,
+      });
+    }
+
+    expect(await reportsRepo.getStats(first.id)).toEqual({
+      total: 4,
+      byStatus: { open: 1, in_progress: 0, resolved: 0, closed: 0, triage: 3 },
+      byPriority: { lowest: 0, low: 1, medium: 0, high: 0, highest: 0, urgent: 3 },
+    });
+    expect(await reportsRepo.getStats()).toEqual({
+      total: 5,
+      byStatus: { open: 1, in_progress: 0, resolved: 0, closed: 0, triage: 4 },
+      byPriority: { lowest: 0, low: 1, medium: 0, high: 0, highest: 0, urgent: 4 },
+    });
+  });
+
+  it('counts feedback with a priority only after promotion', async () => {
+    const project = await createProject('Feedback');
+    const feedback = await reportsRepo.create({
+      projectId: project.id,
+      title: 'Suggestion',
+      originalDestination: 'feedback',
+      priority: 'high',
+      metadata: baseMetadata,
+    });
+    expect(await reportsRepo.getStats()).toEqual({
+      total: 0,
+      byStatus: { open: 0, in_progress: 0, resolved: 0, closed: 0 },
+      byPriority: { lowest: 0, low: 0, medium: 0, high: 0, highest: 0 },
+    });
+
+    reportsRepo.promote(feedback.id, {
+      promotedBy: 'staff',
+      title: 'Investigate',
+      status: 'in_progress',
+      priority: 'medium',
+    });
+    expect(await reportsRepo.getStats(project.id)).toEqual({
+      total: 1,
+      byStatus: { open: 0, in_progress: 1, resolved: 0, closed: 0 },
+      byPriority: { lowest: 0, low: 0, medium: 1, high: 0, highest: 0 },
+    });
   });
 
   it('returns stats and bulk updates', async () => {

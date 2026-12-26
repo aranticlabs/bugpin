@@ -91,16 +91,12 @@ async function attachDefaultProjects(user: User): Promise<User> {
   };
 }
 
-async function attachDefaultProjectsToMany(users: User[]): Promise<User[]> {
-  const projects = await projectsRepo.findAll();
+function attachDefaultProjectsToMany(users: User[]): User[] {
   const defaultsByUserId = new Map<string, DefaultProjectReference[]>();
 
-  for (const project of projects) {
-    const userId = project.settings?.defaultAssigneeUserId;
-    if (!userId) continue;
-
+  for (const { id, name, userId } of projectsRepo.findDefaultAssignees()) {
     const existing = defaultsByUserId.get(userId) ?? [];
-    existing.push({ id: project.id, name: project.name });
+    existing.push({ id, name });
     defaultsByUserId.set(userId, existing);
   }
 
@@ -194,7 +190,7 @@ export const usersService = {
   async list(): Promise<Result<User[]>> {
     const users = await usersRepo.findAll();
     const withTwoFactor = await twoFactorRepo.listUserIdsWithTwoFactor();
-    const withProjects = await attachDefaultProjectsToMany(users);
+    const withProjects = attachDefaultProjectsToMany(users);
     return Result.ok(
       withProjects.map((user) => ({ ...user, twoFactorEnabled: withTwoFactor.has(user.id) }))
     );

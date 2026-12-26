@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import {
   closestAcrossShadow,
   clippingContainersOf,
@@ -183,6 +183,21 @@ describe('elementInTreeAtPoint', () => {
     expect(elementInTreeAtPoint(root, 300, 300)).toBeUndefined();
   });
 
+  it('skips style reads for missed leaves and keeps the later hit at a shared edge', () => {
+    const root = boxed('', full, document.body);
+    boxed('', full, root);
+    const missed = boxed('position: relative; z-index: 1', { ...full, width: 50 }, root);
+    missed.textContent = 'Choose';
+    const hit = boxed('', { ...full, left: 50, width: 150 }, root);
+    const style = spyOn(globalThis, 'getComputedStyle');
+    try {
+      expect(elementInTreeAtPoint(root, 50, 5)).toBe(hit);
+      expect(style).not.toHaveBeenCalledWith(missed);
+    } finally {
+      style.mockRestore();
+    }
+  });
+
   it('takes the sibling painted on top', () => {
     const root = boxed('', full, document.body);
     const raised = boxed('position: relative; z-index: 2', full, root);
@@ -313,6 +328,14 @@ describe('elementInTreeAtPoint', () => {
 
     list.style.overflowY = 'visible';
     expect(elementInTreeAtPoint(root, 5, 30)).toBe(scrolledOut);
+  });
+
+  it('finds overflow in an open shadow root even when its host has no light children', () => {
+    const root = boxed('', full, document.body);
+    const host = boxed('overflow: visible', { ...full, width: 50 }, root);
+    const badge = boxed('', full, host.attachShadow({ mode: 'open' }));
+
+    expect(elementInTreeAtPoint(root, 100, 5)).toBe(badge);
   });
 
   it('looks into open shadow roots and finds slotted elements', () => {

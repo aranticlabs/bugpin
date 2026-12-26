@@ -122,6 +122,8 @@ function validateSelection(
 }
 
 export const categoriesService = {
+  effective,
+
   async getGlobal(): Promise<CategoryCatalog> {
     return (await settingsCacheService.getAll()).categories ?? toCategoryCatalog();
   },
@@ -179,7 +181,7 @@ export const categoriesService = {
     const categories = await this.getGlobal();
     const projectCategories: Record<string, CategoryCatalog> = {};
     const customProjectIds: string[] = [];
-    for (const project of await projectsRepo.findAll()) {
+    for (const project of await projectsRepo.findNonDefaultSettings()) {
       if (project.settings.categories) customProjectIds.push(project.id);
       if (project.settings.categories || project.settings.archivedCategories) {
         projectCategories[project.id] = effective(categories, project.settings);

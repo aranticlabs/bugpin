@@ -88,13 +88,13 @@ export const channelsService = {
   },
 
   async getAllForClient(): Promise<ClientChannelsBundle> {
-    const [globalConfig, allProjects] = await Promise.all([
+    const [globalConfig, projects] = await Promise.all([
       this.getGlobal(),
-      projectsRepo.findAll(),
+      projectsRepo.findNonDefaultSettings(),
     ]);
 
     const projectChannels: Record<string, ChannelSettings> = {};
-    for (const project of allProjects) {
+    for (const project of projects) {
       if (project.settings.channels) {
         projectChannels[project.id] = normalizeChannelSettings(project.settings.channels);
       }

@@ -70,18 +70,19 @@ export function useChannelsBundle(): {
 export function useChannels(projectId?: string | null): UseChannelsResult {
   const { bundle, isLoading } = useChannelsBundle();
 
-  const merged = useMemo(
-    () => mergeChannels(bundle.channels, Object.values(bundle.projectChannels)),
-    [bundle]
-  );
-
   const channelsForProject = useCallback(
     (id: string | null | undefined) =>
       (id ? bundle.projectChannels[id] : undefined) ?? bundle.channels,
     [bundle]
   );
 
-  const channels = projectId ? channelsForProject(projectId) : merged;
+  const channels = useMemo(
+    () =>
+      projectId
+        ? channelsForProject(projectId)
+        : mergeChannels(bundle.channels, Object.values(bundle.projectChannels)),
+    [bundle, projectId, channelsForProject]
+  );
 
   return useMemo(() => {
     const channelById = new Map(channels.channels.map((c) => [c.id, c]));

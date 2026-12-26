@@ -165,6 +165,22 @@ function rescaleSkew(degrees: number, ratio: number): number {
 }
 
 /**
+ * Fabric calls toDataURL() for every history entry. This patch is finished and never drawn
+ * into again. Moving or resizing the region replaces it with a new canvas and a fresh cache.
+ */
+function cacheFrostedPng(canvas: HTMLCanvasElement): void {
+  const encode = canvas.toDataURL.bind(canvas);
+  let png: string | undefined;
+  canvas.toDataURL = (...args) => {
+    if (args.length) return encode(...args);
+    if (png) return png;
+    const url = encode();
+    if (url !== 'data:,') png = url;
+    return url;
+  };
+}
+
+/**
  * Redraws `region` as frosted glass over the background it covers: a blur with a slight color
  * boost, a faint tint and fine grain. Every pixel of the region is opaque, so nothing of the
  * original shows through. The background is sampled through the region's own transform and
@@ -241,6 +257,7 @@ export function frostRegion(
   const grained = ctx.getImageData(0, 0, pixelWidth, pixelHeight);
   saturateAndGrain(grained);
   ctx.putImageData(grained, 0, 0);
+  cacheFrostedPng(frosted);
 
   // The new element has more or fewer pixels than before, so the scale shrinks by the same
   // factor and the skew is converted to the new units. Size, angle and position stay put.

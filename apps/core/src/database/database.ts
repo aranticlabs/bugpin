@@ -251,8 +251,14 @@ export async function initSchema(): Promise<void> {
   `);
 
   db.exec(REPORTERS_SCHEMA);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_reporters_created_id ON reporters(created_at, id)`);
   db.exec(PORTAL_OPERATOR_SCHEMA);
   db.exec(REPORTS_SCHEMA);
+  // Report deletion must find linked tokens for ON DELETE SET NULL.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_reporter_auth_tokens_report
+     ON reporter_auth_tokens(report_id) WHERE report_id IS NOT NULL`
+  );
 
   // Add source column to existing databases before creating indexes that depend on it.
   if (!hasColumn(db, 'reports', 'source')) {
@@ -273,7 +279,6 @@ export async function initSchema(): Promise<void> {
       'CREATE INDEX IF NOT EXISTS idx_reports_status_board_position ON reports(status, board_position)'
     );
   }
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_project ON reports(project_id)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_priority ON reports(priority)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_source ON reports(source)`);
@@ -283,6 +288,17 @@ export async function initSchema(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_reports_resolved_by ON reports(resolved_by, resolved_at)`
   );
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_project_status ON reports(project_id, status)`);
+  // The full project/status index also covers project-only lookups, including feedback.
+  // Reuse the redundant index's pages. Put priority before status so the stats index
+  // doesn't compete with the dashboard's project/status lookups.
+  transaction(() => {
+    const database = getDb();
+    database.exec('DROP INDEX IF EXISTS idx_reports_project');
+    database.exec(
+      `CREATE INDEX IF NOT EXISTS idx_reports_project_priority_status
+       ON reports(project_id, priority, status) WHERE status IS NOT NULL`
+    );
+  });
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reports_project_created ON reports(project_id, created_at DESC)`
   );
@@ -292,6 +308,7 @@ export async function initSchema(): Promise<void> {
   db.exec(
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_project_submission ON reports(project_id, submission_id) WHERE submission_id IS NOT NULL`
   );
+  // dashboardRepo.listTimeline names both completion indexes explicitly via INDEXED BY.
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reports_resolved_at ON reports(resolved_at) WHERE resolved_at IS NOT NULL`
   );
@@ -315,6 +332,9 @@ export async function initSchema(): Promise<void> {
   );
 
   db.exec(REPORT_MESSAGES_SCHEMA);
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_report_messages_reporter ON report_messages(reporter_id) WHERE reporter_id IS NOT NULL`
+  );
 
   // Files table
   const filesExist = hasColumn(db, 'files', 'id');

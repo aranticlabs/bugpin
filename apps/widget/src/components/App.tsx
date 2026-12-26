@@ -60,7 +60,7 @@ import { captureLiveAnnotation, type LiveMark } from '../capture/live-annotation
 import { composeMarks, pagePixelRatio, reducedPixelRatios } from '../capture/compose-marks.js';
 import { bakePasses } from '../capture/bake-passes.js';
 import { isCapturedPass, nextPassMarkCap } from '../lib/live-annotation-passes.js';
-import { dataUrlToBlob } from '../lib/data-url.js';
+import { canvasPngSize } from '../lib/data-url.js';
 import { loadImageSize } from '../lib/image.js';
 import { captureContext, clearUserActivity } from '../capture/context.js';
 import { isRecordingSupported, type RecordingResult } from '../capture/recorder.js';
@@ -1005,9 +1005,9 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
       // Reject oversized captures up-front instead of letting the server drop
       // them silently on submit. Surface the failure via an inline banner so the
       // user can reduce the image size or resize the window and retry.
-      const blob = dataUrlToBlob(dataUrl);
-      if (blob.size > config.maxScreenshotSize) {
-        const sizeMb = Math.round((blob.size / (1024 * 1024)) * 10) / 10;
+      const bytes = canvasPngSize(dataUrl);
+      if (bytes > config.maxScreenshotSize) {
+        const sizeMb = sizeInMb(bytes);
         const limitMb = Math.round(config.maxScreenshotSize / (1024 * 1024));
         setOversizedCapture({ sizeMb, limitMb });
         return false;
@@ -1295,20 +1295,20 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
           setToast({ message: t('toast.error.capture'), type: 'error' });
           return false;
         }
-        let blob = dataUrlToBlob(dataUrl);
+        let bytes = canvasPngSize(dataUrl);
         // Too large: the same image at lower resolutions, with the same marks, until one fits.
         const captureRatio = pixelRatio ?? pagePixelRatio(pageMarks.page);
         let imagePixelRatio = captureRatio;
         for (const ratio of reducedPixelRatios(captureRatio)) {
-          if (blob.size <= config.maxScreenshotSize) break;
+          if (bytes <= config.maxScreenshotSize) break;
           const scaled = await composeMarksFn({ dataUrl: captureUrl }, [], ratio / captureRatio);
           dataUrl = scaled.dataUrl ?? '';
-          blob = dataUrlToBlob(dataUrl);
+          bytes = canvasPngSize(dataUrl);
           imagePixelRatio = ratio;
         }
-        if (blob.size > config.maxScreenshotSize) {
+        if (bytes > config.maxScreenshotSize) {
           setOversizedCapture({
-            sizeMb: Math.round((blob.size / BYTES_PER_MB) * 10) / 10,
+            sizeMb: sizeInMb(bytes),
             limitMb: Math.round(config.maxScreenshotSize / BYTES_PER_MB),
           });
           return false;
