@@ -1,5 +1,6 @@
 import { chromium, type Page } from 'playwright-core';
 import { build } from 'vite';
+import { checkRecordingExpiry } from './recording-expiry';
 
 interface Check {
   entry: string;
@@ -1083,6 +1084,10 @@ try {
     console.log(passed);
     await page.close();
   }
+  await checkRecordingExpiry(
+    browser,
+    await bundle(`${import.meta.dir}/../../src/storage/recording-store.ts`, false)
+  );
 } finally {
   await browser.close();
 }
