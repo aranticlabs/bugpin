@@ -298,9 +298,6 @@ export async function initSchema(): Promise<void> {
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reports_closed_at ON reports(closed_at) WHERE closed_at IS NOT NULL`
   );
-  db.exec(
-    `CREATE INDEX IF NOT EXISTS idx_reports_view_counts ON reports(status, project_id, assigned_to) WHERE status IS NOT NULL`
-  );
 
   db.exec(REPORT_HISTORY_SCHEMA);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_report_history_report_id ON report_history(report_id)`);

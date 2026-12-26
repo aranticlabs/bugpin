@@ -14,6 +14,7 @@ import {
 import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { usersRepo } from '../src/database/repositories/users.repo';
 import { reportsRepo } from '../src/database/repositories/reports.repo';
+import { DEFAULT_WORKFLOW_SCOPE } from '../src/database/workflow-sql';
 import { gamificationRepo } from '../src/database/repositories/gamification.repo';
 import { dashboardService } from '../src/services/dashboard.service';
 import { buildProgress, xpForPriority } from '../src/services/gamification.service';
@@ -277,6 +278,24 @@ describe('dashboard with custom workflows', () => {
 });
 
 describe('open reports across projects', () => {
+  it('uses covering indexes for both default and mixed workflow counts', async () => {
+    const db = getDb();
+    for (const scope of [DEFAULT_WORKFLOW_SCOPE, await workflowService.getProjectScope()]) {
+      const queries = spyOn(db, 'query');
+      try {
+        reportsRepo.getViewCounts(user.id, scope);
+        expect(queries.mock.calls).toHaveLength(1);
+        const [sql] = queries.mock.calls[0]!;
+        const plan = db.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all();
+        const reads = plan.filter(({ detail }) => /^(SEARCH|SCAN) reports/.test(detail));
+        expect(reads.length).toBeGreaterThan(0);
+        for (const { detail } of reads) expect(detail).toContain('USING COVERING INDEX');
+      } finally {
+        queries.mockRestore();
+      }
+    }
+  });
+
   it('counts feedback only after promotion without loading report pages', async () => {
     const feedback = await reportsRepo.create({
       projectId: reviewProjectId,

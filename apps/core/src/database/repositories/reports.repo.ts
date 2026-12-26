@@ -942,15 +942,19 @@ export const reportsRepo = {
 
   getViewCounts(userId: string, workflows: WorkflowScope): ReportViewCounts {
     const open = statusInCategories(workflows, 'status', 'project_id', ['open']);
-    // The lifecycle CHECK makes status non-null exactly when intake_at is non-null.
-    // Using status here lets the covering index serve even per-project CASE expressions.
+    // Only actionable reports have a status (migration 027). Match the open rows
+    // against rowids from the assignee index so both filters avoid reading report bodies.
     return getDb()
       .query<ReportViewCounts, string[]>(
-        `SELECT COUNT(*) FILTER (WHERE assigned_to = ?) AS assignedToMe,
-                COUNT(*) FILTER (WHERE assigned_to IS NULL) AS unassigned,
+        `SELECT COUNT(*) FILTER (WHERE rowid IN (
+                  SELECT rowid FROM reports WHERE assigned_to = ?
+                )) AS assignedToMe,
+                COUNT(*) FILTER (WHERE rowid IN (
+                  SELECT rowid FROM reports WHERE assigned_to IS NULL
+                )) AS unassigned,
                 COUNT(*) AS open
          FROM reports
-         WHERE status IS NOT NULL AND ${open.sql}`
+         WHERE ${open.sql}`
       )
       .get(userId, ...open.params)!;
   },
