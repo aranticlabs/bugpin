@@ -53,45 +53,85 @@ async function waitForFonts(): Promise<void> {
   }
 }
 
-/**
- * Wait for images within an element to be loaded and decoded
- * Uses addEventListener to avoid clobbering existing handlers
- */
-async function waitForImages(element: HTMLElement): Promise<void> {
-  const images = element.querySelectorAll('img');
-  const promises: Promise<void>[] = [];
-
-  images.forEach((img) => {
-    promises.push(
-      new Promise<void>((resolve) => {
-        const finish = () => {
-          clearTimeout(timer);
-          img.removeEventListener('load', onLoad);
-          img.removeEventListener('error', finish);
-          resolve();
-        };
-        const onLoad = async () => {
-          try {
-            await img.decode?.();
-          } catch {
-            // Failed images must not block capture.
-          } finally {
-            finish();
-          }
-        };
-        const timer = setTimeout(finish, IMAGE_WAIT_TIMEOUT_MS);
-        if (img.complete) {
-          void onLoad();
-        } else {
-          img.addEventListener('load', onLoad, { once: true });
-          img.addEventListener('error', finish, { once: true });
-        }
-      })
+// A native lazy image may never start loading. Only skip it when the browser
+// confirms it has no box, or its reserved box is safely below the capture.
+// Images above the crop can move the content we are about to capture.
+function canSkipImageWait(img: HTMLImageElement, waitThroughY: number): boolean {
+  if (img.complete || img.loading !== 'lazy') return false;
+  try {
+    const { top, width, height } = img.getBoundingClientRect();
+    if (width === 0 && height === 0) {
+      return img.isConnected && img.checkVisibility?.() === false && !img.getClientRects().length;
+    }
+    return (
+      Number.isFinite(top) &&
+      top > waitThroughY &&
+      width > 0 &&
+      height > 0 &&
+      width === Number(img.getAttribute('width')) &&
+      height === Number(img.getAttribute('height'))
     );
-  });
+  } catch {
+    // Unavailable geometry is not evidence that an image is offscreen.
+    return false;
+  }
+}
 
-  if (promises.length > 0) {
+function waitForImage(img: HTMLImageElement, timeout: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      img.removeEventListener('load', onLoad);
+      img.removeEventListener('error', finish);
+      resolve();
+    };
+    const onLoad = async () => {
+      try {
+        await img.decode?.();
+      } catch {
+        // Failed images must not block capture.
+      } finally {
+        finish();
+      }
+    };
+    const timer = setTimeout(finish, timeout);
+    if (img.complete) {
+      void onLoad();
+    } else {
+      img.addEventListener('load', onLoad, { once: true });
+      img.addEventListener('error', finish, { once: true });
+    }
+  });
+}
+
+/** Recheck skipped images after other loads can move or reveal them, within the same timeout. */
+async function waitForImages(
+  element: HTMLElement,
+  viewport?: { scrollY: number; waitThroughY: number }
+): Promise<void> {
+  let images: NodeListOf<HTMLImageElement> | HTMLImageElement[] = element.querySelectorAll('img');
+  if (!images.length) return;
+  const deadline = performance.now() + IMAGE_WAIT_TIMEOUT_MS;
+  let timeout = IMAGE_WAIT_TIMEOUT_MS;
+
+  while (timeout > 0) {
+    const deferred: HTMLImageElement[] = [];
+    const promises: Promise<void>[] = [];
+    // The capture keeps the original scroll position. If the window has moved,
+    // a live bounding rect alone can no longer tell us what the clone will show.
+    const stable = viewport && viewport.scrollY === (window.scrollY || window.pageYOffset || 0);
+    for (const img of images) {
+      if (stable && canSkipImageWait(img, viewport.waitThroughY)) {
+        deferred.push(img);
+      } else {
+        promises.push(waitForImage(img, timeout));
+      }
+    }
+    if (!promises.length) return;
     await Promise.all(promises);
+    if (!deferred.length) return;
+    images = deferred;
+    timeout = deadline - performance.now();
   }
 }
 
@@ -649,7 +689,13 @@ export async function captureScreenshotWithArea(
   try {
     // Wait for fonts and images to be ready
     await waitForFonts();
-    await waitForImages(element);
+    // Keep an extra viewport below both the live screen and the requested crop
+    // for nearby images. The scrolled-area fallback has its own coordinate system.
+    const imageViewport =
+      method === 'visible' && !scrolledArea && viewportHeight > 0 && viewportWidth > 0
+        ? { scrollY: triggerScroll.y, waitThroughY: Math.max(0, offset.y) + 2 * viewportHeight }
+        : undefined;
+    await waitForImages(element, imageViewport);
 
     // For visible mode: render the viewport scrolled like the live page
     if (method === 'visible') {
