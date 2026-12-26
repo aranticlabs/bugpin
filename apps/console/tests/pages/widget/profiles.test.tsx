@@ -616,11 +616,10 @@ describe('Widget profiles', () => {
     ['capture', 'capture'],
     ['language', 'language'],
   ])('opens the current default for %s', async (path, tab) => {
-    const { render } = fixture();
+    const { render, main } = fixture();
     render('/settings/widget-defaults/' + path);
-    await waitFor(() =>
-      expect(screen.getByLabelText('Path')).toHaveTextContent(profilesPath + '/main/' + tab)
-    );
+    expect(await screen.findByRole('heading', { name: main.name })).toBeVisible();
+    expect(screen.getByLabelText('Path')).toHaveTextContent(profilesPath + '/main/' + tab);
   });
 });
 

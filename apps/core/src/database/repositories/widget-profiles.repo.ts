@@ -98,12 +98,13 @@ export const widgetProfilesRepo: IWidgetProfilesRepository = {
     return fromRow(row);
   },
 
-  catalogs() {
+  catalogs(projectId) {
     const db = getDb();
     const stored = db
       .query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'categories'")
       .get();
     const global = toCategoryCatalog(stored ? JSON.parse(stored.value) : undefined);
+    const params: [] | [string] = projectId === undefined ? [] : [projectId];
     const projects = db
       .query<
         {
@@ -113,13 +114,13 @@ export const widgetProfilesRepo: IWidgetProfilesRepository = {
           deletedAt: string | null;
           categories: string | null;
         },
-        []
+        typeof params
       >(
         `SELECT id AS projectId, name AS projectName, widget_profile_id AS widgetProfileId,
       deleted_at AS deletedAt, json_extract(settings, '$.categories') AS categories
-      FROM projects ORDER BY position, name, id`
+      FROM projects ${params.length ? 'WHERE id = ?' : 'ORDER BY position, name, id'}`
       )
-      .all()
+      .all(...params)
       .map(({ categories, ...row }) => ({
         ...row,
         catalog: categories ? toCategoryCatalog(JSON.parse(categories) as CategoryCatalog) : global,
