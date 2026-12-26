@@ -9,6 +9,27 @@ export type ReportShareHandler = (
 
 type ReportShareFormat = 'excel' | 'csv';
 
+export function getExcelRetryUrl(message: string, importer: string): string | undefined {
+  const chunk = /\/(reportsExcelExport-[\w-]+\.js)(?:\?retry=\d+)?$/;
+  let file = message.match(chunk)?.[1];
+
+  // WebKit can omit the URL from a failed import. Vite preloads the writer
+  // before importing it, so we can still identify the exact sibling chunk.
+  if (!file) {
+    for (const link of document.head.querySelectorAll<HTMLLinkElement>(
+      'link[rel="modulepreload"]'
+    )) {
+      const name = link.href.match(chunk)?.[1];
+      if (name && new URL(name, importer).href === link.href) {
+        file = name;
+        break;
+      }
+    }
+  }
+
+  return file ? new URL(`${file}?retry=${Date.now()}`, importer).href : undefined;
+}
+
 export interface ReportShareRow {
   Title: string;
   Description: string;

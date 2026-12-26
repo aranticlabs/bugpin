@@ -3,7 +3,11 @@ import type { Report, User } from '@shared/types';
 import { canTransitionStatus, getVisibleStatuses, type WorkflowStatus } from '@shared/workflow';
 import { getVisiblePriorities, type PriorityItem } from '@shared/priorities';
 import { useQuery } from '@tanstack/react-query';
-import { downloadReportsAsCsv, type ReportShareHandler } from '../../lib/reportsShareExport';
+import {
+  downloadReportsAsCsv,
+  getExcelRetryUrl,
+  type ReportShareHandler,
+} from '../../lib/reportsShareExport';
 import { Button } from '../ui/button';
 import { FloatingBar } from '../FloatingBar';
 import {
@@ -46,8 +50,7 @@ async function loadExcelModule(): Promise<typeof import('../../lib/reportsExcelE
       : await import('../../lib/reportsExcelExport');
   } catch (error) {
     if (error instanceof TypeError) {
-      const file = error.message.match(/\/(reportsExcelExport-[\w-]+\.js)(?:\?retry=\d+)?$/)?.[1];
-      if (file) excelRetryUrl = new URL(`${file}?retry=${Date.now()}`, import.meta.url).href;
+      excelRetryUrl = getExcelRetryUrl(error.message, import.meta.url);
     }
     throw error;
   }
