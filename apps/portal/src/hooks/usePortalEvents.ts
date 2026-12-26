@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { CancelledError, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import { portalApiUrl, portalFetch, PortalApiError } from '../api/client';
 import { isPrivatePortalQuery } from '../api/private-query';
 import type { PortalMe } from '@shared/portal-types';
+
+const REFRESH_WINDOW_MS = 50;
 
 function isNonRevokingAccessChange(event: Event): boolean {
   const data = 'data' in event ? event.data : undefined;
@@ -34,15 +36,44 @@ export function usePortalEvents() {
     let retryDelay = 1000;
     let checking = false;
     let disconnected = false;
-    const invalidate = () => {
-      void client.invalidateQueries({ predicate: isPrivatePortalQuery });
-    };
-    const accessChanged = () => {
-      void client.resetQueries({
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const pending = new Set<Promise<unknown>>();
+
+    function cancelRefresh() {
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+      pending.clear();
+    }
+
+    function invalidate(immediate = false) {
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+
+      // A read already in flight can return a snapshot from before the hint. Let it
+      // finish, then refresh it once, even if more hints arrived while it was busy.
+      const fetching = client.getQueryCache().findAll({
         predicate: isPrivatePortalQuery,
+        type: 'active',
+        fetchStatus: 'fetching',
       });
-    };
+      for (const query of fetching) {
+        const request = query.promise;
+        if (!request || pending.has(request)) continue;
+        pending.add(request);
+        const refresh = (result: unknown) => {
+          if (!pending.delete(request) || result instanceof CancelledError) return;
+          void client.invalidateQueries({ predicate: (candidate) => candidate === query });
+        };
+        void request.then(refresh, refresh);
+      }
+      void client.invalidateQueries(
+        { predicate: isPrivatePortalQuery },
+        { cancelRefetch: immediate }
+      );
+    }
+
     function stop() {
+      cancelRefresh();
       abort.abort();
       clearTimeout(retryTimer);
       events?.close();
@@ -86,19 +117,21 @@ export function usePortalEvents() {
       events?.close();
       const source = new EventSource(portalApiUrl('/events'), { withCredentials: true });
       events = source;
-      source.addEventListener('report.updated', () => {
-        if (source === events) invalidate();
-      });
-      source.addEventListener('message.created', () => {
-        if (source === events) invalidate();
-      });
-      source.addEventListener('workflow.updated', () => {
-        if (source === events) invalidate();
-      });
+      const scheduleRefresh = () => {
+        if (source !== events || refreshTimer !== undefined) return;
+        // Anchor the window to the first hint so a continuous stream cannot postpone it.
+        refreshTimer = setTimeout(() => invalidate(), REFRESH_WINDOW_MS);
+      };
+      source.addEventListener('report.updated', scheduleRefresh);
+      source.addEventListener('message.created', scheduleRefresh);
+      source.addEventListener('workflow.updated', scheduleRefresh);
       source.addEventListener('access.changed', (event) => {
         if (source !== events) return;
-        if (isNonRevokingAccessChange(event)) invalidate();
-        else accessChanged();
+        if (isNonRevokingAccessChange(event)) invalidate(true);
+        else {
+          cancelRefresh();
+          void client.resetQueries({ predicate: isPrivatePortalQuery });
+        }
       });
       source.onopen = () => {
         if (abort.signal.aborted || source !== events) return;
@@ -106,7 +139,7 @@ export function usePortalEvents() {
         retryDelay = 1000;
         if (disconnected) {
           disconnected = false;
-          invalidate();
+          invalidate(true);
         }
       };
       source.onerror = () => {

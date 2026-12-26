@@ -845,6 +845,69 @@ it('clears private report content immediately on access changes and hides revoke
   expect(client.getQueryData(['portal', 'report', 'report'])).toBeUndefined();
 });
 
+it('batches mixed live hints from the first hint and cancels pending work on unmount', async () => {
+  const client = mount();
+  await screen.findByRole('button', { name: 'Jane' });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
+  const events = TestEventSource.instances[0];
+  vi.useFakeTimers();
+  try {
+    events.dispatchEvent(new Event('workflow.updated'));
+    vi.advanceTimersByTime(40);
+    events.dispatchEvent(new Event('report.updated'));
+    events.dispatchEvent(new Event('message.created'));
+    expect(invalidate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(10);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+
+    events.dispatchEvent(new Event('message.created'));
+    vi.advanceTimersByTime(50);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    events.dispatchEvent(new Event('report.updated'));
+    cleanup();
+    events.dispatchEvent(new Event('message.created'));
+    vi.advanceTimersByTime(100);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('refreshes a stale initial report read once after live hints arrive mid-request', async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  server.use(
+    http.get('/api/v2/portal/reports/report', async () => {
+      const first = ++reads === 1;
+      if (first) await pending;
+      return HttpResponse.json({
+        success: true,
+        report: first ? detail : { ...detail, title: 'Updated during load' },
+      });
+    })
+  );
+  const client = mount('/reports/report');
+  try {
+    await waitFor(() => expect(reads).toBe(1));
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const events = TestEventSource.instances[0];
+    events.dispatchEvent(new Event('report.updated'));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1));
+    events.dispatchEvent(new Event('workflow.updated'));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2));
+    expect(reads).toBe(1);
+    release();
+    expect(await screen.findByText('Updated during load')).toBeVisible();
+    expect(reads).toBe(2);
+  } finally {
+    release();
+  }
+});
+
 it('invalidates live reports, reconnects, and expires a revoked session', async () => {
   let reads = 0;
   server.use(
@@ -1316,10 +1379,11 @@ it('replaces refused CLOSED streams with capped backoff and resets the delay aft
 });
 
 it.each(['cleanup', '401'])('cancels a refused stream retry on %s', async (reason) => {
-  mount();
+  const client = mount();
   await screen.findByRole('button', { name: 'Jane' });
   const source = TestEventSource.instances[0];
   source.readyState = TestEventSource.CLOSED;
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
   const originalFetch = globalThis.fetch;
   let expired = false;
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
@@ -1337,6 +1401,7 @@ it.each(['cleanup', '401'])('cancels a refused stream retry on %s', async (reaso
     await act(async () => {
       await source.onerror?.();
     });
+    source.dispatchEvent(new Event('report.updated'));
     if (reason === 'cleanup') cleanup();
     else {
       expired = true;
@@ -1349,6 +1414,7 @@ it.each(['cleanup', '401'])('cancels a refused stream retry on %s', async (reaso
     });
     expect(TestEventSource.instances).toHaveLength(1);
     expect(source.close).toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
     if (reason === '401') expect(screen.getByLabelText('Email address')).toBeVisible();
   } finally {
     cleanup();
@@ -1460,7 +1526,10 @@ it('invalidates private queries on SSE reconnect without resetting drafts or ref
   });
   expect(screen.getByRole('status')).toHaveTextContent('Reconnecting');
   const readsBeforeOpen = reportReads;
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  events.dispatchEvent(new Event('workflow.updated'));
   act(() => events.onopen?.());
+  expect(invalidate).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(reportReads).toBeGreaterThan(readsBeforeOpen));
   expect(resetSpy).not.toHaveBeenCalled();
   expect(configReads).toBe(1);
@@ -1485,11 +1554,14 @@ it('handles access.changed with revoked=false via invalidation and revoked=true 
   await user.type(await screen.findByLabelText('Message'), 'Keep draft on grant');
   const events = TestEventSource.instances[0];
   const readsBefore = reportReads;
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
   act(() => {
+    events.dispatchEvent(new Event('report.updated'));
     events.dispatchEvent(
       new MessageEvent('access.changed', { data: JSON.stringify({ revoked: false }) })
     );
   });
+  expect(invalidate).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(reportReads).toBeGreaterThan(readsBefore));
   expect(resetSpy).not.toHaveBeenCalled();
   expect(screen.getByLabelText('Message')).toHaveValue('Keep draft on grant');
