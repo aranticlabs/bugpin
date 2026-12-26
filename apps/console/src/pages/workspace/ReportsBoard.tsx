@@ -246,6 +246,7 @@ interface ColumnInsertion {
 interface ColumnChange {
   key: QueryKey;
   removeIds: ReadonlySet<string>;
+  preserveIds?: ReadonlySet<string>;
   insertions: ColumnInsertion[];
 }
 
@@ -311,13 +312,21 @@ function addToColumn(
 // is both a source and the destination. Count a removed ID only once across all pages.
 function updateColumn(
   data: ColumnData | undefined,
-  { removeIds, insertions }: ColumnChange
+  { removeIds, preserveIds, insertions }: ColumnChange
 ): ColumnData | undefined {
   if (!data) return data;
   const removed = new Set<string>();
+  const restored = new Set<string>();
   const pages = data.pages.map((page) => ({
     ...page,
     data: page.data.filter(({ id }) => {
+      // A refetch may have restored a source card while the move was pending. Keep
+      // its first server copy on its current page, including any edits made since the drop.
+      if (preserveIds?.has(id)) {
+        if (restored.has(id)) return false;
+        restored.add(id);
+        return true;
+      }
       if (!removeIds.has(id)) return true;
       removed.add(id);
       return false;
@@ -328,9 +337,11 @@ function updateColumn(
   // Restore in board order so each card can follow a neighbor from the same group.
   let added = 0;
   for (const { reports, neighbors } of insertions) {
+    const missing = restored.size ? reports.filter(({ id }) => !restored.has(id)) : reports;
+    if (!missing.length) continue;
     const { pageIndex, index } = insertionPoint(pages, neighbors);
-    pages[pageIndex]?.data.splice(index, 0, ...reports);
-    added += reports.length;
+    pages[pageIndex]?.data.splice(index, 0, ...missing);
+    added += missing.length;
   }
   for (const page of pages) page.total = Math.max(0, page.total - removed.size) + added;
   return { ...data, pages };
@@ -696,6 +707,7 @@ export function ReportsBoard({
       rollback.push({
         key,
         removeIds: isTarget ? movedIds : new Set(),
+        preserveIds: isTarget ? undefined : removeIds,
         insertions: originsIn(data, reports),
       });
 

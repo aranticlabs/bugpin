@@ -415,6 +415,8 @@ describe('reports board selection', () => {
       const [[key]] = queryClient.getQueriesData({ queryKey });
       const read = () => queryClient.getQueryData<InfiniteData<PaginatedResponse<Report>>>(key)!;
       return {
+        read,
+        refetch: () => queryClient.refetchQueries({ queryKey: key }),
         seed(pages: Report[][]) {
           const total = new Set(pages.flat().map((item) => item.id)).size;
           queryClient.setQueryData(key, {
@@ -468,6 +470,62 @@ describe('reports board selection', () => {
       expect(cardTitles(/^Open/)).toEqual([first.title, third.title, newer.title])
     );
   });
+
+  it.each(['partial', 'full', 'overlapping pages'])(
+    'restores only missing cards after a source refetch (%s)',
+    async (restored) => {
+      const { open, progress, disconnect } = await pendingGroupMove();
+      const [first, second, third] = ['report-1', 'report-2', 'report-3'].map(report);
+      const lead = { ...first, id: 'lead', title: 'Lead' };
+      const middle = { ...first, id: 'middle', title: 'Middle' };
+      const tail = { ...first, id: 'tail', title: 'Tail' };
+      await act(async () => open.seed([[lead], [first, middle, third, tail]]));
+      await act(async () => {
+        board.props!.onReorderGroup!([first, third], {
+          status: 'in_progress',
+          previousId: second.id,
+          nextId: null,
+        });
+      });
+      await waitFor(() => expect(open.ids()).toEqual([lead.id, middle.id, tail.id]));
+
+      // A second mutation can refetch the source before the pending move fails.
+      const updated = { ...first, title: 'Edited while saving' };
+      const overlap = restored === 'overlapping pages';
+      const firstPage = overlap ? [lead, updated] : [lead];
+      const remaining = [overlap ? first : updated, middle, tail];
+      if (restored !== 'partial') remaining.splice(2, 0, third);
+      server.use(
+        http.get('/api/v2/reports', ({ request }) => {
+          const after = new URL(request.url).searchParams.get('after');
+          return HttpResponse.json({
+            success: true,
+            data: after ? remaining : firstPage,
+            total: 1 + remaining.length,
+            page: after ? 2 : 1,
+            limit: 20,
+            totalPages: 2,
+            nextCursor: after ? null : 'cursor',
+          });
+        })
+      );
+      await act(async () => open.refetch());
+      expect(open.ids()).toEqual([...firstPage, ...remaining].map((item) => item.id));
+      const writes = open.writes();
+      disconnect();
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+
+      expect(open.totals()).toEqual([5, 5]);
+      expect(open.read().pageParams).toEqual([null, 'cursor']);
+      expect(open.read().pages.map((page) => page.data)).toEqual([
+        firstPage,
+        overlap ? [middle, third, tail] : [updated, middle, third, tail],
+      ]);
+      expect(progress.ids()).toEqual([second.id]);
+      expect(progress.totals()).toEqual([1]);
+      expect(open.writes() - writes).toBeLessThanOrEqual(1);
+    }
+  );
 
   it('keeps the group together at the first visible copy of a stale destination card', async () => {
     const { progress, disconnect } = await pendingGroupMove();
