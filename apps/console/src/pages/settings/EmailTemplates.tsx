@@ -2,11 +2,9 @@ import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '../../api/client';
-import { licenseApi } from '../../api/license';
 import { useAuth } from '../../contexts/AuthContext';
 import { Card, CardContent } from '../../components/ui/card';
 import { SettingsCard } from '../../components/ui/settings-card';
-import { UpgradePrompt } from '../../components/UpgradePrompt';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
@@ -330,20 +328,12 @@ export function EmailTemplates() {
   const [previewData, setPreviewData] = useState<{ subject: string; html: string } | null>(null);
   const [hasChanges, setHasChanges] = useState(false);
 
-  const { data: featureStatus, isLoading: isLoadingLicense } = useQuery({
-    queryKey: ['license-features'],
-    queryFn: licenseApi.getFeatures,
-  });
-
-  const isLicensed = featureStatus?.features?.['custom-templates'] ?? false;
-
-  const { data: customTemplates, isLoading: isLoadingTemplates } = useQuery({
+  const { data: customTemplates, isLoading } = useQuery({
     queryKey: ['custom-email-templates'],
     queryFn: async () => {
       const response = await api.get<CustomTemplatesResponse>('/templates');
       return response.data.templates;
     },
-    enabled: isLicensed,
   });
 
   const { data: settings } = useSettings();
@@ -355,11 +345,10 @@ export function EmailTemplates() {
       (await api.get(`/templates/${selectedType}/defaults`)).data.templates as Partial<
         Record<LocaleCode, EmailTemplate>
       >,
-    enabled: isLicensed,
   });
 
   useEffect(() => {
-    if (!isLicensed || !defaults) return;
+    if (!defaults) return;
     const typeChanged = initializedType.current !== selectedType;
     if (!typeChanged && hasChanges) return;
     const next = emptyDraft();
@@ -378,7 +367,7 @@ export function EmailTemplates() {
     setShowPreview(false);
     setPreviewData(null);
     if (typeChanged) setActiveLocale('en');
-  }, [customTemplates, selectedType, isLicensed, defaults, hasChanges]);
+  }, [customTemplates, selectedType, defaults, hasChanges]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -493,8 +482,6 @@ export function EmailTemplates() {
     setHasChanges(true);
   };
 
-  const isLoading = isLoadingLicense || (isLicensed && isLoadingTemplates);
-
   if (isLoading) {
     return (
       <Card>
@@ -502,15 +489,6 @@ export function EmailTemplates() {
           <Spinner className="mx-auto text-primary" />
         </CardContent>
       </Card>
-    );
-  }
-
-  if (!isLicensed) {
-    return (
-      <UpgradePrompt
-        title="Email Templates"
-        description="Customize the email notification templates sent to users. Personalize subject lines, content, and styling to match your brand."
-      />
     );
   }
 
