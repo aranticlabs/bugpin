@@ -1058,22 +1058,28 @@ export const reportsRepo = {
     projectId?: string;
     excludeProjectIds?: readonly string[];
   }): WorkflowUsageCounts {
-    const db = getDb();
-    const conditions: string[] = [];
-    const params: string[] = [];
-    if (scope?.projectId) {
-      conditions.push('project_id = ?');
-      params.push(scope.projectId);
-    } else if (scope?.excludeProjectIds && scope.excludeProjectIds.length > 0) {
-      const placeholders = scope.excludeProjectIds.map(() => '?').join(', ');
-      conditions.push(`project_id NOT IN (${placeholders})`);
-      params.push(...scope.excludeProjectIds);
+    // Migration 027 makes a non-null status equivalent to actionable_reports membership.
+    // Filtering on status lets SQLite count from the indexes without computing intake_at.
+    let sql: string;
+    let params: readonly string[];
+    if (!scope?.projectId && scope?.excludeProjectIds?.length) {
+      // Check exclusions once per project/status pair, keeping the scan on (project_id, status).
+      params = scope.excludeProjectIds;
+      sql = `WITH counts AS MATERIALIZED (
+               SELECT project_id, status, COUNT(*) AS total FROM reports
+               WHERE status IS NOT NULL GROUP BY project_id, status
+             )
+             SELECT status AS id, SUM(total) AS count FROM counts
+             WHERE project_id NOT IN (${params.map(() => '?').join(', ')})
+             GROUP BY status`;
+    } else {
+      params = scope?.projectId ? [scope.projectId] : [];
+      sql = `SELECT status AS id, COUNT(*) AS count FROM reports
+             WHERE status IS NOT NULL ${scope?.projectId ? 'AND project_id = ?' : ''}
+             GROUP BY status`;
     }
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const statusRows = db
-      .query(
-        `SELECT status AS id, COUNT(*) AS count FROM actionable_reports ${where} GROUP BY status`
-      )
+    const statusRows = getDb()
+      .query(sql)
       .all(...params) as { id: string; count: number }[];
     const statuses: Record<string, number> = {};
     for (const row of statusRows) statuses[row.id] = row.count;
