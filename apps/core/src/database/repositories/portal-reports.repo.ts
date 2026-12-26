@@ -42,18 +42,29 @@ function projectSource(scope: PortalScope) {
     };
   }
 
-  // Only the reporter index covers project_id. Avoid a table lookup per claimable
-  // submission when there are many. The probe selects a plan without limiting results.
+  // The claimable index lacks project_id. For large queues match its rowids against
+  // the covering project index instead of fetching every report in email order.
+  const probeLimit = 256;
   const claimable = `FROM reports INDEXED BY idx_reports_claimable
     WHERE reporter_id IS NULL AND claimable_email IS NOT NULL`;
-  const manyClaims = getDb().query(`SELECT 1 ${claimable} LIMIT 1 OFFSET 256`).get();
+  const manyClaims = getDb().query(`SELECT 1 ${claimable} LIMIT 1 OFFSET ${probeLimit}`).get();
+  const claimableProjects = manyClaims
+    ? `SELECT DISTINCT project_id FROM reports INDEXED BY idx_reports_project
+        WHERE rowid IN (SELECT rowid ${claimable})`
+    : `SELECT project_id ${claimable}`;
+  const membership = `p.id IN (
+    SELECT project_id FROM reports INDEXED BY idx_reports_reporter WHERE reporter_id IS NOT NULL
+    UNION ALL
+    ${claimableProjects}
+  )`;
+  // A match proves visibility, and a complete scan of a small project can rule it out.
+  // Only an inconclusive sample needs the full membership set, built once by SQLite.
   const visible = manyClaims
-    ? `EXISTS (SELECT 1 FROM reports r WHERE r.project_id = p.id AND ${operatorReport})`
-    : `p.id IN (
-        SELECT project_id FROM reports INDEXED BY idx_reports_reporter WHERE reporter_id IS NOT NULL
-        UNION ALL
-        SELECT project_id ${claimable}
-      )`;
+    ? `COALESCE((
+        SELECT CASE WHEN MAX(${operatorReport}) THEN 1 WHEN COUNT(*) < ${probeLimit} THEN 0 END
+        FROM (SELECT reporter_id, claimable_email FROM reports WHERE project_id = p.id LIMIT ${probeLimit}) r
+      ), ${membership})`
+    : membership;
   return { from: 'projects p', where: `${enabledProject} AND ${visible}`, params: [] };
 }
 

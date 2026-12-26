@@ -186,6 +186,29 @@ it('keeps owned and claimable projects on both sides of the claimable probe limi
   expect(await operatorProjectIds()).toEqual(['other']);
 });
 
+it('finds later claims and owned reports beyond an anonymous prefix in a large claim queue', async () => {
+  const db = getDb();
+  db.exec(`
+    UPDATE reports SET reporter_id = NULL;
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix, settings) VALUES
+      ('empty','Empty','hash3','key3','{"reporterPortal":{"enabled":true}}');
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 256)
+    INSERT INTO reports (id, project_id, title, metadata, original_destination, status)
+      SELECT p.id || i, p.id, 'Anonymous', '{}', 'feedback', NULL
+      FROM projects p CROSS JOIN n WHERE p.id IN ('project', 'other');
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 257)
+    INSERT INTO reports (id, project_id, title, metadata, claimable_email)
+      SELECT 'claim-' || i, 'project', 'Pending', '{}', 'pending@example.com' FROM n;
+    INSERT INTO reports (id, project_id, title, metadata, reporter_id)
+      VALUES ('owned', 'other', 'Owned', '{}', 'owner');
+  `);
+  expect(await operatorProjectIds()).toEqual(['other', 'project']);
+  db.run("UPDATE reports SET reporter_id = NULL WHERE id = 'owned'");
+  expect(await operatorProjectIds()).toEqual(['project']);
+  db.run("UPDATE projects SET is_active = 0 WHERE id = 'project'");
+  expect(await operatorProjectIds()).toEqual([]);
+});
+
 it('allows ownership-scoped feedback and conversations without exposing review decisions', async () => {
   const page = Result.unwrap(portalReportsService.feedback('owner', { limit: 1 }));
   expect(page.nextCursor).toBeTruthy();
