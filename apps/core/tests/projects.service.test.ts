@@ -125,12 +125,30 @@ describe('project list access', () => {
     expect(feedbackReviewService.count()).toEqual(Result.ok(feedbackCount));
   }
 
-  it('allows every project without EE', async () => {
+  it('looks up missing EE once per pass and allows every project', async () => {
     using unavailable = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(null);
     await expectAccessible([baseProject.id, second.id], 3);
+    expect(unavailable).toHaveBeenCalledTimes(4);
   });
 
   const service = ee.getEEProjectLicenseService();
+  it.skipIf(!service)('uses EE if it becomes available on the next list', async () => {
+    using lookup = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(null);
+    using status = spyOn(service!, 'getStatus').mockReturnValue({
+      projectLimit: 1,
+      usedProjects: 1,
+      licensedProjectIds: [second.id],
+      selectionRequired: false,
+    });
+    expect(Result.unwrap(await dashboardProjects())).toEqual([baseProject, second]);
+    expect(status).not.toHaveBeenCalled();
+
+    lookup.mockReturnValue(service);
+    expect(Result.unwrap(await dashboardProjects())).toEqual([second]);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
   it.skipIf(!service)(
     'keeps the original receiver for frozen and class-based providers',
     async () => {

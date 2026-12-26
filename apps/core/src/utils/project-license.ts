@@ -18,7 +18,8 @@ type ProjectAccess = Pick<ProjectLicenseService, 'checkAccess'>;
 export function projectLicenseForList(rowCount: number): ProjectAccess | undefined {
   if (rowCount < 2) return undefined;
   const service = getEEProjectLicenseService();
-  if (!service) return undefined;
+  // An undefined snapshot would repeat the missing EE lookup for every row.
+  if (!service) return { checkAccess: () => Result.ok(undefined) };
 
   // Only adapt EE's plain object with writable methods. Other providers keep their receiver.
   if (
