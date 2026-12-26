@@ -68,13 +68,14 @@ export const prioritiesService = {
   async getEffectiveForProjects(
     projectIds?: readonly string[]
   ): Promise<EffectivePrioritiesCollection> {
-    const [global, allProjects] = await Promise.all([this.getGlobal(), projectsRepo.findAll()]);
-    const targetIds = projectIds ? new Set(projectIds) : null;
+    const [global, projects] = await Promise.all([
+      this.getGlobal(),
+      projectIds ? projectsRepo.findByIds(projectIds) : projectsRepo.findAll(),
+    ]);
     const byProject = new Map<string, PrioritySettings>();
     const customOverrides: PrioritySettings[] = [];
 
-    for (const project of allProjects) {
-      if (targetIds && !targetIds.has(project.id)) continue;
+    for (const project of projects) {
       if (project.settings.priorities) {
         const normalized = normalizePrioritySettings(project.settings.priorities);
         byProject.set(project.id, normalized);

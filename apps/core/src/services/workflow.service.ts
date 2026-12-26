@@ -140,13 +140,14 @@ export const workflowService = {
   async getEffectiveForProjects(
     projectIds?: readonly string[]
   ): Promise<EffectiveWorkflowCollection> {
-    const [global, allProjects] = await Promise.all([this.getGlobal(), projectsRepo.findAll()]);
-    const targetIds = projectIds ? new Set(projectIds) : null;
+    const [global, projects] = await Promise.all([
+      this.getGlobal(),
+      projectIds ? projectsRepo.findByIds(projectIds) : projectsRepo.findAll(),
+    ]);
     const byProject = new Map<string, WorkflowSettings>();
     const customOverrides: WorkflowSettings[] = [];
 
-    for (const project of allProjects) {
-      if (targetIds && !targetIds.has(project.id)) continue;
+    for (const project of projects) {
       if (project.settings.workflow) {
         const normalized = normalizeWorkflowSettings(project.settings.workflow);
         byProject.set(project.id, normalized);

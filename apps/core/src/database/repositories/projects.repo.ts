@@ -145,6 +145,19 @@ export const projectsRepo = {
     return row ? mapRowToProject(row) : null;
   },
 
+  /** Match findAll's position index order. Rowid breaks ties for override precedence. */
+  async findByIds(ids: readonly string[]): Promise<Project[]> {
+    if (ids.length === 0) return [];
+    const rows = getDb()
+      .query<ProjectRow, [string]>(
+        `SELECT * FROM projects
+         WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))
+         ORDER BY position ASC, rowid ASC`
+      )
+      .all(JSON.stringify(ids));
+    return rows.map(mapRowToProject);
+  },
+
   /**
    * Find a project by API key
    * The incoming key is hashed and compared against stored hashes
