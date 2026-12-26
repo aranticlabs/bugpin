@@ -59,7 +59,7 @@ export interface IWidgetProfilesRepository {
   summaries(): WidgetProfileSummary[];
   findById(id: string): WidgetProfile | null;
   findDefault(): WidgetProfile;
-  catalogs(): { global: CategoryCatalog; projects: WidgetProjectCatalog[] };
+  catalogs(projectId?: string): { global: CategoryCatalog; projects: WidgetProjectCatalog[] };
   usage(id: string, includeDeleted?: boolean): WidgetProfileUsage[];
   create(data: CreateWidgetProfileData): WidgetProfile;
   update(id: string, data: UpdateWidgetProfile): WidgetProfile | null;

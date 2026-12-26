@@ -63,6 +63,49 @@ it('resolves ordered portal-hidden forms, fallback defaults and pins inside the 
   });
 });
 
+it('reads only the target project catalog for assignment and still validates inherited forms', async () => {
+  const other = await projectsRepo.create({ name: 'Unrelated' });
+  const shop = await projectsRepo.create({
+    name: 'Shop',
+    settings: { categories: catalog('bug-report') },
+  });
+  const inherited = await projectsRepo.create({ name: 'Inherited' });
+  await settingsRepo.updateAll({ categories: catalog('feedback') });
+  await projectsRepo.update(shop.id, { isActive: false });
+  getDb().run("UPDATE projects SET settings = '{' WHERE id = ?", [other.id]);
+
+  const profile = repo.findDefault();
+  expect(Result.unwrap(await service.assign(shop.id, profile.id))).toMatchObject({
+    widgetProfileId: profile.id,
+    isActive: false,
+  });
+  expect(await service.assign(inherited.id, profile.id)).toMatchObject({
+    code: 'WIDGET_PROFILE_INCOMPATIBLE',
+    issues: [{ projectId: inherited.id, projectName: inherited.name }],
+  });
+  expect(await service.assign(other.id, profile.id)).toMatchObject({
+    code: 'WIDGET_PROFILE_WRITE_FAILED',
+  });
+  expect(await service.assign('missing', profile.id)).toMatchObject({ code: 'NOT_FOUND' });
+  await projectsRepo.delete(shop.id);
+  expect(await service.assign(shop.id, null)).toMatchObject({ code: 'NOT_FOUND' });
+  expect(projectsRepo.findDeleted(shop.id)?.widgetProfileId).toBe(profile.id);
+});
+
+it('keeps the existing pin when the global catalog cannot be read', async () => {
+  const shop = await projectsRepo.create({
+    name: 'Shop',
+    settings: { categories: catalog('bug-report') },
+  });
+  const profile = repo.findDefault();
+  Result.unwrap(await service.assign(shop.id, profile.id));
+  getDb().run("UPDATE settings SET value = '{' WHERE key = 'categories'");
+  expect(await service.assign(shop.id, null)).toMatchObject({
+    code: 'WIDGET_PROFILE_WRITE_FAILED',
+  });
+  expect((await projectsRepo.findById(shop.id))?.widgetProfileId).toBe(profile.id);
+});
+
 it('checks library catalogs for unassigned recommendations, edits and copies, and the global catalog even without inheritors', async () => {
   await settingsRepo.updateAll({ categories: catalog('bug-report') });
   const local = catalog('bug-report', 'feedback');
@@ -317,8 +360,13 @@ it('serializes competing drafts and rolls back database failures after validatio
   expect(Result.unwrap(a).name).toBe('First');
   expect(b).toMatchObject({ code: 'WIDGET_PROFILE_STALE' });
   const project = await projectsRepo.create({ name: 'Shop' });
-  getDb().exec(`CREATE TRIGGER reject_assignment BEFORE UPDATE OF widget_profile_id ON projects
-    BEGIN SELECT RAISE(ABORT, 'rejected'); END`);
+  // FAIL leaves the updated pin in place unless the transaction rolls it back.
+  getDb().exec(`CREATE TRIGGER reject_assignment AFTER UPDATE OF widget_profile_id ON projects
+    BEGIN SELECT RAISE(FAIL, 'rejected'); END`);
+  expect(await service.assign(project.id, current.id)).toMatchObject({
+    code: 'WIDGET_PROFILE_WRITE_FAILED',
+  });
+  expect((await projectsRepo.findById(project.id))?.widgetProfileId).toBeNull();
   expect(
     await service.create({
       name: 'Rollback',

@@ -278,8 +278,9 @@ export const widgetProfilesService = {
   assign(projectId: string, profileId: string | null): Promise<ProfileResult<Project>> {
     return runSettingsWrite(async () => {
       const result = transaction<void>(() => {
-        const target = activeCatalogs().projects.find((p) => p.projectId === projectId);
-        if (!target) return Result.fail('Project not found.', 'NOT_FOUND');
+        const [target] = profiles.catalogs(projectId).projects;
+        if (!target || target.deletedAt !== null)
+          return Result.fail('Project not found.', 'NOT_FOUND');
         const access = checkLicenses([target]);
         if (!access.success) return access;
         const next = lookup(profileId);
