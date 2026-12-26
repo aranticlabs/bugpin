@@ -750,6 +750,28 @@ describe('reportsRepo', () => {
     expect(unsynced).toHaveLength(1);
   });
 
+  it('finds the first missing, unpromoted or other-project report in request order', async () => {
+    const project = await createProject('Reports');
+    const other = await createProject('Feedback');
+    const data = { projectId: project.id, title: 'Issue', metadata: baseMetadata };
+    reportsRepo.insert('report', data);
+    reportsRepo.insert('other', { ...data, projectId: other.id });
+    reportsRepo.insert('feedback', { ...data, originalDestination: 'feedback' });
+
+    const check = (ids: string[]) => reportsRepo.firstReportOutsideProject(ids, project.id);
+    expect(check(['report', 'missing', 'other'])).toEqual({ projectId: null });
+    expect(check(['report', 'other', 'missing'])).toEqual({ projectId: other.id });
+    expect(check(['feedback', 'other'])).toEqual({ projectId: null });
+
+    reportsRepo.promote('feedback', {
+      promotedBy: 'user',
+      status: 'open',
+      priority: 'medium',
+      title: 'Promoted',
+    });
+    expect(check(['report', 'feedback'])).toBeNull();
+  });
+
   it('rolls back every pending status when a batch report disappears', async () => {
     const project = await createProject('GitHub batch');
     const report = await reportsRepo.create({

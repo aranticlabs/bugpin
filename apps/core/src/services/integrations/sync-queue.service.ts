@@ -19,6 +19,7 @@ interface SyncTask {
 
 // Configuration
 const QUEUE_CONFIG = {
+  validationBatchSize: 512,
   processInterval: 5000, // Check queue every 5 seconds
   maxConcurrent: 3, // Max concurrent syncs
   maxAttempts: 3,
@@ -44,20 +45,40 @@ export const syncQueueService = {
   async enqueueBatch(reportIds: string[], integrationId: string): Promise<Result<number>> {
     if (!reportIds.every((id) => typeof id === 'string' && id.length > 0))
       return Result.fail('Report IDs must be nonempty strings', 'INVALID_PARAMS');
-    const ids = [...new Set(reportIds)];
-    if (ids.length === 0) return Result.ok(0);
+    if (reportIds.length === 0) return Result.ok(0);
+    // Snapshot the input before yielding, but only index IDs as validation reaches them.
+    const requested = reportIds.slice();
     const integration = await integrationsRepo.findById(integrationId);
     if (!integration) return Result.fail('Integration not found', 'NOT_FOUND');
-    for (const id of ids) {
-      const report = await reportsRepo.findById(id);
-      if (!report || report.status === null) return Result.fail('Report not found', 'NOT_FOUND');
-      if (report.projectId !== integration.projectId)
+
+    const ids = new Set<string>();
+    let index = 0;
+    while (index < requested.length) {
+      const batch: string[] = [];
+      while (index < requested.length && batch.length < QUEUE_CONFIG.validationBatchSize) {
+        const id = requested[index++];
+        if (ids.has(id)) continue;
+        ids.add(id);
+        batch.push(id);
+      }
+      if (!batch.length) break;
+      const invalid = reportsRepo.firstReportOutsideProject(batch, integration.projectId);
+      if (invalid?.projectId === null) return Result.fail('Report not found', 'NOT_FOUND');
+      if (invalid)
         return Result.fail('Integration does not belong to this project', 'PROJECT_MISMATCH');
     }
     const access = checkProjectLicense(integration.projectId);
     if (!access.success) return access;
-    const pendingIds = ids.filter((id) => !queue.some((task) => task.reportId === id));
-    if (pendingIds.length === 0) return Result.ok(0);
+    if (ids.size === 1) {
+      const [id] = ids;
+      if (queue.some((task) => task.reportId === id)) return Result.ok(0);
+    } else {
+      for (const task of queue) {
+        ids.delete(task.reportId);
+        if (ids.size === 0) return Result.ok(0);
+      }
+    }
+    const pendingIds = [...ids];
     const now = Date.now();
     const tasks: SyncTask[] = pendingIds.map((reportId) => ({
       id: `${reportId}-${now}`,
