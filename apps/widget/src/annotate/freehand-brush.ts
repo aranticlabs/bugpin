@@ -35,9 +35,23 @@ export class FreehandBrush extends fabric.PencilBrush {
 
   _render(ctx: CanvasRenderingContext2D = this.canvas.contextTop): void {
     this.canvas.clearContext(ctx);
+    const outline = this.outline(false);
+    if (outline.length < 2) return;
+
+    // Match outlineToPathData without serializing and parsing SVG on every pointer move.
+    const path = new Path2D();
+    const first = outline[0];
+    path.moveTo(first[0], first[1]);
+    for (let i = 1; i < outline.length; i++) {
+      const [x, y] = outline[i];
+      const next = outline[i + 1] ?? first;
+      path.quadraticCurveTo(x, y, (x + next[0]) / 2, (y + next[1]) / 2);
+    }
+    path.closePath();
+
     this._saveAndTransform(ctx);
     ctx.fillStyle = this.color;
-    ctx.fill(new Path2D(outlineToPathData(this.outline(false))));
+    ctx.fill(path);
     ctx.restore();
   }
 
