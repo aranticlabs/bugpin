@@ -5,6 +5,8 @@ import { portalApiUrl, portalFetch, PortalApiError } from '../api/client';
 import { isPrivatePortalQuery } from '../api/private-query';
 import type { PortalMe } from '@shared/portal-types';
 
+const REFRESH_WINDOW_MS = 50;
+
 function isNonRevokingAccessChange(event: Event): boolean {
   const data = 'data' in event ? event.data : undefined;
   if (typeof data !== 'string' || !data) return false;
@@ -34,15 +36,23 @@ export function usePortalEvents() {
     let retryDelay = 1000;
     let checking = false;
     let disconnected = false;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const cancelRefresh = () => {
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    };
     const invalidate = () => {
+      cancelRefresh();
       void client.invalidateQueries({ predicate: isPrivatePortalQuery });
     };
     const accessChanged = () => {
+      cancelRefresh();
       void client.resetQueries({
         predicate: isPrivatePortalQuery,
       });
     };
     function stop() {
+      cancelRefresh();
       abort.abort();
       clearTimeout(retryTimer);
       events?.close();
@@ -86,15 +96,13 @@ export function usePortalEvents() {
       events?.close();
       const source = new EventSource(portalApiUrl('/events'), { withCredentials: true });
       events = source;
-      source.addEventListener('report.updated', () => {
-        if (source === events) invalidate();
-      });
-      source.addEventListener('message.created', () => {
-        if (source === events) invalidate();
-      });
-      source.addEventListener('workflow.updated', () => {
-        if (source === events) invalidate();
-      });
+      const scheduleRefresh = () => {
+        // Count the window from the first hint so a steady stream cannot postpone the refresh.
+        if (source === events) refreshTimer ??= setTimeout(invalidate, REFRESH_WINDOW_MS);
+      };
+      source.addEventListener('report.updated', scheduleRefresh);
+      source.addEventListener('message.created', scheduleRefresh);
+      source.addEventListener('workflow.updated', scheduleRefresh);
       source.addEventListener('access.changed', (event) => {
         if (source !== events) return;
         if (isNonRevokingAccessChange(event)) invalidate();
