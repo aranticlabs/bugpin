@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { toSvg } from 'html-to-image';
 import { installDom } from '../helpers/dom';
 import { withCaptureClone } from '../../src/capture/capture-clone';
@@ -110,6 +110,18 @@ describe('recordScrollbars', () => {
 
     expect(include(document.getElementById('kept')!)).toBe(true);
     expect(include(document.getElementById('skipped')!)).toBe(false);
+  });
+
+  it('skips scanning the clone when there are no scroll containers', () => {
+    document.body.innerHTML = '<p>Content</p>';
+    const recorder = recordScrollbars(document.body, false);
+    recorder.observe()(document.querySelector('p')!);
+    const clone = cloneLikeHtmlToImage(document.body);
+    const scan = spyOn(clone, 'querySelectorAll');
+
+    recorder.apply(clone);
+
+    expect(scan).not.toHaveBeenCalled();
   });
 
   it('shows a visible classic scrollbar inside the live box size', () => {
