@@ -11,6 +11,7 @@ import {
   type EdgeProps,
   type EdgeTypes,
   type InternalNode,
+  type ReactFlowState,
 } from '@xyflow/react';
 import { cn } from '../../lib/utils';
 import {
@@ -134,17 +135,21 @@ function TransitionEdge({
   selected,
   data,
 }: EdgeProps<WorkflowFlowEdge>) {
-  // Nodes near the edge are obstacles for its route. They are selected as a string, so
-  // the edge is only rendered and routed again when one of them moves or changes size.
-  const obstacleKey = useStore((state) =>
-    JSON.stringify(
-      nodesInReach(
-        { x: sourceX, y: sourceY, position: sourcePosition },
-        { x: targetX, y: targetY, position: targetPosition },
-        state.nodes.map(nodeRect)
-      )
-    )
-  );
+  const selectObstacleKey = useMemo(() => {
+    const source = { x: sourceX, y: sourceY, position: sourcePosition };
+    const target = { x: targetX, y: targetY, position: targetPosition };
+    let cached: { nodes: ReactFlowState['nodes']; key: string } | undefined;
+
+    return ({ nodes }: ReactFlowState) => {
+      // React Flow replaces the nodes array on moves and resizes, but keeps it on pan and zoom.
+      if (cached?.nodes === nodes) return cached.key;
+      // Only reroute when the geometry of nearby obstacles changes.
+      const key = JSON.stringify(nodesInReach(source, target, nodes.map(nodeRect)));
+      cached = { nodes, key };
+      return key;
+    };
+  }, [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition]);
+  const obstacleKey = useStore(selectObstacleKey);
   const route = useMemo(
     () =>
       getEdgeRoute(
