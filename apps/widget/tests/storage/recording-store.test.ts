@@ -358,6 +358,22 @@ describe('recording store', () => {
     expect(localStorage.getItem(STORAGE_USED_KEY)).toBeNull();
   });
 
+  it('checks both stores in one snapshot before clearing the storage flag', async () => {
+    localStorage.setItem(STORAGE_USED_KEY, 'true');
+    // @ts-expect-error - Query params isolate the module-level database handle.
+    const { recordingStore } = await import('../../src/storage/recording-store?empty-check');
+    const count = spyOn(IDBObjectStore.prototype, 'count');
+    try {
+      expect(await recordingStore.expire()).toBe(false);
+      const [sessions, chunks] = count.mock.contexts as IDBObjectStore[];
+      expect(sessions.transaction).toBeDefined();
+      expect(chunks.transaction).toBe(sessions.transaction);
+      expect(localStorage.getItem(STORAGE_USED_KEY)).toBeNull();
+    } finally {
+      count.mockRestore();
+    }
+  });
+
   it('scans fresh recordings without opening a write transaction', async () => {
     const id = `${Date.now()}-fresh`;
     await putRecord('sessions', { id, apiKey: 'fresh', startedAt: new Date().toISOString() });

@@ -167,6 +167,7 @@ class FakeObjectStore {
     const request = new FakeRequest();
     queueMicrotask(() => {
       request.succeed(this.store.records.size);
+      setImmediate(() => this.transaction?.complete());
     });
     return request;
   }

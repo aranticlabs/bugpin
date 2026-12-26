@@ -420,6 +420,18 @@ async function expireRecords(
   return records;
 }
 
+async function clearStorageFlagIfEmpty(
+  transaction: IDBPTransaction<RecordingStoreDB, ['sessions', 'chunks']>
+): Promise<void> {
+  const [sessions, chunks] = await Promise.all([
+    transaction.objectStore(SESSION_STORE).count(),
+    transaction.objectStore(CHUNK_STORE).count(),
+  ]);
+  // Clear the flag while both stores are still locked for reading. A new
+  // session cannot commit and restore the flag between the two counts.
+  if (sessions === 0 && chunks === 0) localStorage.removeItem(STORAGE_USED_KEY);
+}
+
 async function expire(): Promise<boolean> {
   try {
     if (localStorage.getItem(STORAGE_USED_KEY) !== 'true') return false;
@@ -435,13 +447,8 @@ async function expire(): Promise<boolean> {
 
     // Recheck after commit in case another tab queued a recording during expiry.
     if (!records.hasSessions) {
-      const [remainingSessions, remainingChunks] = await Promise.all([
-        database.count(SESSION_STORE),
-        database.count(CHUNK_STORE),
-      ]);
-      if (remainingSessions === 0 && remainingChunks === 0) {
-        localStorage.removeItem(STORAGE_USED_KEY);
-      }
+      const check = database.transaction([SESSION_STORE, CHUNK_STORE], 'readonly');
+      await Promise.all([clearStorageFlagIfEmpty(check), check.done]);
     }
     return records.expiredChunkSessionIds.size > 0;
   } catch (error) {
