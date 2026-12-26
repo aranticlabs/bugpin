@@ -947,20 +947,25 @@ export const reportsRepo = {
 
   countReporterActivity(): number {
     const count = `SELECT COUNT(*) FROM actionable_reports reports WHERE ${NEW_REPORTER_ACTIVITY}`;
-    // Migration 027 makes status non-null exactly for actionable reports. Use the
-    // status index to bound the activity probe and avoid a large rowid list when dense.
+    // Migration 027 makes status non-null exactly for actionable reports. For dense
+    // activity, scan sequentially unless there is more than one unpromoted feedback
+    // row per ten actionable reports. The intake index skips those rows entirely.
     return getDb()
       .query<{ count: number }, []>(
         `WITH activity AS NOT MATERIALIZED (
            SELECT rowid FROM reports WHERE last_reporter_activity_at IS NOT NULL
+         ), actionable(n) AS MATERIALIZED (
+           SELECT COUNT(*) FROM reports WHERE status IS NOT NULL
          )
          SELECT CASE
            WHEN NOT EXISTS (SELECT 1 FROM activity) THEN 0
-           WHEN EXISTS (
-             SELECT 1 FROM activity LIMIT 1
-             OFFSET (SELECT COUNT(*) / 2 FROM reports WHERE status IS NOT NULL)
-           ) THEN (${count})
-           ELSE (${count} AND reports.rowid IN (SELECT rowid FROM activity))
+           WHEN NOT EXISTS (
+             SELECT 1 FROM activity LIMIT 1 OFFSET (SELECT n / 2 FROM actionable)
+           ) THEN (${count} AND reports.rowid IN (SELECT rowid FROM activity))
+           WHEN NOT EXISTS (
+             SELECT 1 FROM reports WHERE status IS NULL LIMIT 1 OFFSET (SELECT n / 10 FROM actionable)
+           ) THEN (SELECT COUNT(*) FROM reports NOT INDEXED WHERE status IS NOT NULL AND ${NEW_REPORTER_ACTIVITY})
+           ELSE (${count})
          END AS count`
       )
       .get()!.count;
