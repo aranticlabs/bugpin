@@ -1,4 +1,4 @@
-import type { ProjectLicenseService } from '../types/ee-plugin.js';
+import type { ProjectLicenseService, ProjectLicenseStatus } from '../types/ee-plugin.js';
 import { getEEProjectLicenseService } from './ee.js';
 import { Result } from './result.js';
 
@@ -20,10 +20,18 @@ export function projectLicenseForList(rowCount: number): ProjectAccess | undefin
   const service = getEEProjectLicenseService();
   if (!service) return undefined;
 
-  // EE's checkAccess calls this.getStatus(). Share that read without changing the EE singleton.
-  const status = service.getStatus();
+  // Only adapt EE's plain object with writable methods. Other providers keep their receiver.
+  if (
+    Object.getPrototypeOf(service) !== Object.prototype ||
+    !Object.getOwnPropertyDescriptor(service, 'getStatus')?.writable ||
+    !Object.getOwnPropertyDescriptor(service, 'checkAccess')?.writable
+  )
+    return service;
+
+  // Bound checks can ignore the receiver. Read only if checkAccess calls this.getStatus().
+  let status: ProjectLicenseStatus | undefined;
   const snapshot: ProjectLicenseService = Object.create(service);
-  snapshot.getStatus = () => status;
+  snapshot.getStatus = () => (status ??= service.getStatus());
   return snapshot;
 }
 

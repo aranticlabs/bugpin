@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:test';
 import { reporterPortalSettingsService } from '../src/services/reporter-portal-settings.service';
 import { toCategoryCatalog } from '@shared/categories';
 import { categoriesService } from '../src/services/categories.service';
@@ -123,6 +123,47 @@ describe('project list access', () => {
   });
 
   const service = ee.getEEProjectLicenseService();
+  it.skipIf(!service)(
+    'keeps the original receiver for frozen and class-based providers',
+    async () => {
+      class Provider {
+        #allowed = second.id;
+        checkAccess(id: string): Result<void> {
+          return id === this.#allowed ? Result.ok(undefined) : Result.fail('Locked');
+        }
+      }
+      const instance = Object.assign(new Provider(), {
+        ...service!,
+        checkAccess: Provider.prototype.checkAccess,
+      });
+      const frozen = Object.freeze({
+        ...service!,
+        checkAccess(id: string): Result<void> {
+          expect(this).toBe(frozen);
+          return id === second.id ? Result.ok(undefined) : Result.fail('Locked');
+        },
+      });
+      using provider = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(frozen);
+      await expectAccessible([second.id]);
+      provider.mockReturnValue(instance);
+      await expectAccessible([second.id]);
+    }
+  );
+
+  it.skipIf(!service)('avoids extra status reads when checkAccess is bound', async () => {
+    const getStatus = mock(() => ({
+      projectLimit: 1,
+      usedProjects: 1,
+      licensedProjectIds: [second.id],
+      selectionRequired: false,
+    }));
+    const bound = { ...service!, getStatus };
+    bound.checkAccess = bound.checkAccess.bind(bound);
+    using provider = spyOn(ee, 'getEEProjectLicenseService').mockReturnValue(bound);
+    await expectAccessible([second.id]);
+    expect(getStatus).toHaveBeenCalledTimes(6);
+  });
+
   it.skipIf(!service)('checks each project with one fresh status per list', async () => {
     using access = spyOn(service!, 'checkAccess');
     using status = spyOn(service!, 'getStatus');
