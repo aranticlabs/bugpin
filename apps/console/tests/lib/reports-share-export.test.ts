@@ -3,10 +3,11 @@ import type { Report } from '@shared/types';
 import {
   buildReportShareRows,
   buildReportsCsv,
-  downloadReportsAsExcel,
-  downloadReportsShare,
+  downloadReportsAsCsv,
+  getExcelRetryUrl,
   reportsShareFilename,
 } from '../../src/lib/reportsShareExport';
+import { downloadReportsAsExcel } from '../../src/lib/reportsExcelExport';
 import { downloadBlob, downloadTextFile } from '../../src/lib/reportDownload';
 
 const jsonToSheet = vi.fn<(rows: unknown) => object>(() => ({}));
@@ -64,6 +65,46 @@ function stubDownloadDom() {
     },
   };
 }
+
+describe('getExcelRetryUrl', () => {
+  const importer = 'https://example.test/console/assets/Reports-123.js';
+  const writer = 'https://example.test/console/assets/reportsExcelExport-Ab_1-x.js';
+  const webkitMessage = 'Importing a module script failed.';
+
+  it('uses the sibling Excel preload when WebKit omits the filename', () => {
+    const links = [
+      'https://other.test/console/assets/reportsExcelExport-foreign.js',
+      '/other/reportsExcelExport-unrelated.js',
+      './reportsExcelExport-incorrect.js.map',
+      './Reports-123.js',
+      writer,
+    ].map((href) => {
+      const link = document.createElement('link');
+      link.rel = 'modulepreload';
+      link.href = new URL(href, importer).href;
+      return link;
+    });
+    document.head.append(...links);
+    try {
+      expect(getExcelRetryUrl(webkitMessage, importer)).toEqual(
+        expect.stringContaining(`${writer}?retry=`)
+      );
+      links[links.length - 1].remove();
+      expect(getExcelRetryUrl(webkitMessage, importer)).toBeUndefined();
+    } finally {
+      links.forEach((link) => link.remove());
+    }
+  });
+
+  it('refreshes an existing retry URL without requiring a preload', () => {
+    const retry = getExcelRetryUrl(
+      `Failed to fetch dynamically imported module: ${writer}?retry=1`,
+      importer
+    );
+    expect(retry).toEqual(expect.stringContaining(`${writer}?retry=`));
+    expect(retry).not.toBe(`${writer}?retry=1`);
+  });
+});
 
 describe('buildReportShareRows', () => {
   it('maps title, description, and BugPin detail permalink', () => {
@@ -127,7 +168,7 @@ describe('reportsShareFilename', () => {
   });
 });
 
-describe('downloadReportsShare', () => {
+describe('report downloads', () => {
   beforeEach(() => {
     jsonToSheet.mockClear();
     write.mockClear();
@@ -159,7 +200,7 @@ describe('downloadReportsShare', () => {
   it('exports csv via text download', () => {
     const dom = stubDownloadDom();
 
-    downloadReportsShare([makeReport()], 'csv');
+    downloadReportsAsCsv([makeReport()]);
 
     expect(dom.createObjectURL).toHaveBeenCalled();
     expect(dom.click).toHaveBeenCalled();

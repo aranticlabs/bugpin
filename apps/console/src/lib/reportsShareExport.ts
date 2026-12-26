@@ -1,8 +1,34 @@
-import * as XLSX from 'xlsx';
-import { buildPermalink, type ExportReport } from './reportExport';
-import { downloadBlob, downloadTextFile } from './reportDownload';
+import { buildPermalink } from './consolePath';
+import type { ExportReport } from './reportExport';
+import { downloadTextFile } from './reportDownload';
 
-export type ReportShareFormat = 'excel' | 'csv';
+export type ReportShareHandler = (
+  label: 'Excel' | 'CSV',
+  download: (reports: ExportReport[]) => void
+) => void;
+
+type ReportShareFormat = 'excel' | 'csv';
+
+export function getExcelRetryUrl(message: string, importer: string): string | undefined {
+  const chunk = /\/(reportsExcelExport-[\w-]+\.js)(?:\?retry=\d+)?$/;
+  let file = message.match(chunk)?.[1];
+
+  // WebKit can omit the URL from a failed import. Vite preloads the writer
+  // before importing it, so we can still identify the exact sibling chunk.
+  if (!file) {
+    for (const link of document.head.querySelectorAll<HTMLLinkElement>(
+      'link[rel="modulepreload"]'
+    )) {
+      const name = link.href.match(chunk)?.[1];
+      if (name && new URL(name, importer).href === link.href) {
+        file = name;
+        break;
+      }
+    }
+  }
+
+  return file ? new URL(`${file}?retry=${Date.now()}`, importer).href : undefined;
+}
 
 export interface ReportShareRow {
   Title: string;
@@ -49,28 +75,7 @@ export function buildReportsCsv(reports: ExportReport[], origin?: string): strin
   return lines.join('\n');
 }
 
-function downloadReportsAsCsv(reports: ExportReport[]): void {
+export function downloadReportsAsCsv(reports: ExportReport[]): void {
   const content = buildReportsCsv(reports);
   downloadTextFile(content, reportsShareFilename('csv'), 'text/csv;charset=utf-8');
-}
-
-export function downloadReportsAsExcel(reports: ExportReport[]): void {
-  const rows = buildReportShareRows(reports);
-  const worksheet = XLSX.utils.json_to_sheet(rows);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Reports');
-
-  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
-  const blob = new Blob([buffer], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
-  downloadBlob(blob, reportsShareFilename('excel'));
-}
-
-export function downloadReportsShare(reports: ExportReport[], format: ReportShareFormat): void {
-  if (format === 'csv') {
-    downloadReportsAsCsv(reports);
-    return;
-  }
-  downloadReportsAsExcel(reports);
 }

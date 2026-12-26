@@ -9,6 +9,7 @@ import { createTestQueryClient, renderWithProviders } from '../../utils';
 import { ReportDetail } from '../../../src/pages/workspace/ReportDetail';
 import { Reports } from '../../../src/pages/workspace/Reports';
 import { api } from '../../../src/api/client';
+import * as reportDownload from '../../../src/lib/reportDownload';
 
 describe('Reports Page', () => {
   it.each(['list', 'board'])(
@@ -471,6 +472,99 @@ describe('Reports Page - Bulk Actions', () => {
 
     expect(await screen.findByText(/Download Excel/i)).toBeInTheDocument();
     expect(screen.getByText(/Download CSV/i)).toBeInTheDocument();
+  });
+
+  it('keeps CSV usable while Excel loads and exports the selection at click time', async () => {
+    const user = userEvent.setup();
+    const csv = vi.spyOn(reportDownload, 'downloadTextFile').mockImplementation(() => {});
+    const downloadReportsAsExcel = vi.fn();
+    let finishLoading!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishLoading = resolve;
+    });
+    const load = vi.fn(async () => {
+      await pending;
+      return { downloadReportsAsExcel };
+    });
+    vi.doMock('../../../src/lib/reportsExcelExport', load);
+    try {
+      renderWithProviders(<Reports />);
+      const checkboxes = await screen.findAllByRole('checkbox', {
+        name: /Select Button not working/,
+      });
+      await user.click(checkboxes[0]);
+      const openShare = () => user.click(screen.getByRole('button', { name: 'Share' }));
+      expect(load).not.toHaveBeenCalled();
+      await openShare();
+      expect(await screen.findByText('Loading Excel…')).toHaveAttribute('aria-disabled', 'true');
+      await user.click(screen.getByText(/Download CSV/));
+      expect(csv).toHaveBeenCalledTimes(1);
+      expect(csv.mock.calls[0][0]).toContain('Button not working');
+
+      await user.click(checkboxes[0]);
+      await user.click(screen.getAllByRole('checkbox', { name: /Select Page layout broken/ })[0]);
+      await openShare();
+      finishLoading();
+      const excel = await screen.findByText(/Download Excel/);
+      expect(downloadReportsAsExcel).not.toHaveBeenCalled();
+      await user.click(excel);
+      expect(downloadReportsAsExcel).toHaveBeenCalledTimes(1);
+      expect(downloadReportsAsExcel).toHaveBeenCalledWith([
+        expect.objectContaining({ id: 'report-2' }),
+      ]);
+    } finally {
+      finishLoading();
+      csv.mockRestore();
+      vi.doUnmock('../../../src/lib/reportsExcelExport');
+    }
+  });
+
+  it('keeps CSV available if the Excel module cannot load', async () => {
+    const user = userEvent.setup();
+    const csv = vi.spyOn(reportDownload, 'downloadTextFile').mockImplementation(() => {});
+    vi.doMock('../../../src/lib/reportsExcelExport', () => {
+      throw new Error('Failed to fetch');
+    });
+    try {
+      renderWithProviders(<Reports />);
+      await user.click(
+        (await screen.findAllByRole('checkbox', { name: /Select Button not working/ }))[0]
+      );
+      await user.click(screen.getByRole('button', { name: 'Share' }));
+      expect(await screen.findByRole('menuitem', { name: 'Retry Excel' })).toBeEnabled();
+      await user.click(screen.getByText(/Download CSV/));
+      expect(csv).toHaveBeenCalledTimes(1);
+    } finally {
+      csv.mockRestore();
+      vi.doUnmock('../../../src/lib/reportsExcelExport');
+    }
+  });
+
+  it('retries Excel in the open menu without losing the selection or starting a download', async () => {
+    const user = userEvent.setup();
+    const downloadReportsAsExcel = vi.fn();
+    vi.doMock('../../../src/lib/reportsExcelExport', () => {
+      throw new TypeError('Failed to fetch dynamically imported module');
+    });
+    try {
+      renderWithProviders(<Reports />);
+      await user.click(
+        (await screen.findAllByRole('checkbox', { name: /Select Button not working/ }))[0]
+      );
+      await user.click(screen.getByRole('button', { name: 'Share' }));
+      const retry = await screen.findByRole('menuitem', { name: 'Retry Excel' });
+      vi.doMock('../../../src/lib/reportsExcelExport', () => ({ downloadReportsAsExcel }));
+      await user.click(retry);
+      const excel = await screen.findByRole('menuitem', { name: /Download Excel/ });
+      expect(downloadReportsAsExcel).not.toHaveBeenCalled();
+      await user.click(excel);
+      expect(downloadReportsAsExcel).toHaveBeenCalledTimes(1);
+      expect(downloadReportsAsExcel).toHaveBeenCalledWith([
+        expect.objectContaining({ id: 'report-1' }),
+      ]);
+    } finally {
+      vi.doUnmock('../../../src/lib/reportsExcelExport');
+    }
   });
 
   it('asks the server for open reports by category, not by status', async () => {
