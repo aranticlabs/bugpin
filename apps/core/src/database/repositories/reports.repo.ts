@@ -13,6 +13,7 @@ import type {
   ReportAssignee,
   ReportBoardScope,
   ReportFilter,
+  ReportViewCounts,
   ReportStatus,
   ReportPriority,
   ReportMetadata,
@@ -937,6 +938,25 @@ export const reportsRepo = {
     }
 
     return count;
+  },
+
+  getViewCounts(userId: string, workflows: WorkflowScope): ReportViewCounts {
+    const open = statusInCategories(workflows, 'status', 'project_id', ['open']);
+    // Only actionable reports have a status (migration 027). Match the open rows
+    // against rowids from the assignee index so both filters avoid reading report bodies.
+    return getDb()
+      .query<ReportViewCounts, string[]>(
+        `SELECT COUNT(*) FILTER (WHERE rowid IN (
+                  SELECT rowid FROM reports WHERE assigned_to = ?
+                )) AS assignedToMe,
+                COUNT(*) FILTER (WHERE rowid IN (
+                  SELECT rowid FROM reports WHERE assigned_to IS NULL
+                )) AS unassigned,
+                COUNT(*) AS open
+         FROM reports
+         WHERE ${open.sql}`
+      )
+      .get(userId, ...open.params)!;
   },
 
   countReporterActivity(): number {
