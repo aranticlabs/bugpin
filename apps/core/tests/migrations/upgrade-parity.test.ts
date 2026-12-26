@@ -122,29 +122,42 @@ it('preserves the dashboard project/status lookup when adding the stats index', 
   ).toEqual(['project_id', 'priority', 'status']);
 });
 
-it('retains the project index if building the stats index fails', async () => {
+it('rolls back the stats index replacement on SQLITE_FULL and retries on restart', async () => {
   await initDatabase();
   await initSchema();
   await runMigrations();
   const db = getDb();
   db.exec(`DROP INDEX idx_reports_project_priority_status;
-    CREATE INDEX idx_reports_project ON reports(project_id);`);
-  const exec = db.exec.bind(db);
-  const statements = spyOn(db, 'exec').mockImplementation((sql) => {
-    if (sql.includes('CREATE INDEX IF NOT EXISTS idx_reports_project_priority_status')) {
-      throw new Error('Index build failed');
-    }
-    return exec(sql);
-  });
-  try {
-    await expect(initSchema()).rejects.toThrow('Index build failed');
-  } finally {
-    statements.mockRestore();
-  }
-  expect(
-    db.query("SELECT 1 FROM sqlite_schema WHERE name = 'idx_reports_project'").get()
-  ).toBeTruthy();
+    CREATE INDEX idx_reports_project ON reports(project_id);
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix) VALUES ('shop', 'Shop', 'hash', 'prefix');
+    WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<2048)
+    INSERT INTO reports (id, project_id, title, metadata, status, priority)
+    SELECT 'r'||i, 'shop', 'Title', '{}', 'awaiting_customer_confirmation', 'high' FROM seq;`);
+  const before = await reportsRepo.getStats();
+  const indexes = () =>
+    getDb()
+      .query(
+        "SELECT name FROM sqlite_schema WHERE name IN ('idx_reports_project', 'idx_reports_project_priority_status')"
+      )
+      .values()
+      .flat();
+
+  // The wider index needs more pages than the old one releases. Limit only this connection.
+  const { page_count } = db.query<{ page_count: number }, []>('PRAGMA page_count').get()!;
+  db.exec(`PRAGMA max_page_count = ${page_count}`);
+  await expect(initSchema()).rejects.toMatchObject({ code: 'SQLITE_FULL' });
   expect(db.inTransaction).toBe(false);
+  expect(indexes()).toEqual(['idx_reports_project']);
+  expect(db.query('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+  closeDatabase();
+
+  await initDatabase();
+  expect(indexes()).toEqual(['idx_reports_project']);
+  await initSchema();
+  await runMigrations();
+  expect(indexes()).toEqual(['idx_reports_project_priority_status']);
+  expect(await reportsRepo.getStats()).toEqual(before);
+  expect(getDb().query('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
 it('repairs a missing board-position index without reranking existing positions', async () => {
