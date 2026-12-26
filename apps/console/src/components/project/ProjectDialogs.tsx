@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from '../ui/dialog';
 import { useBranding } from '../../contexts/BrandingContext';
-import { importApiKeyPdf } from '../../lib/import-api-key-pdf';
+import { getPdfRetryUrl, importApiKeyPdf } from '../../lib/import-api-key-pdf';
 
 const createProjectSchema = z.object({
   name: z.string().min(1, 'Project name is required'),
@@ -112,8 +112,7 @@ async function loadPdfModule() {
     return await importApiKeyPdf(pdfRetryUrl);
   } catch (error) {
     if (error instanceof TypeError) {
-      const file = error.message.match(/\/(generate-api-key-pdf-[\w-]+\.js)\b/)?.[1];
-      if (file) pdfRetryUrl = new URL(`${file}?retry=${Date.now()}`, import.meta.url).href;
+      pdfRetryUrl = getPdfRetryUrl(error.message, import.meta.url);
     }
     throw error;
   }
