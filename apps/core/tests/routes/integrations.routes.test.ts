@@ -612,6 +612,13 @@ describe('integrations routes', () => {
       headers: { cookie: 'session=sess_1' },
     });
     expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      success: true,
+      syncMode: 'manual',
+      unsyncedCount: 2,
+      queueLength: 0,
+      processing: false,
+    });
   });
 
   it('returns 404 when sync status integration missing', async () => {

@@ -169,7 +169,8 @@ it('starts report intake and resolution timing at permanent promotion and retain
   expect((await reportsRepo.find({ search: 'attention' })).total).toBe(0);
   expect((await reportsRepo.getStats(projectId)).total).toBe(0);
   expect((await projectsRepo.findById(projectId))?.reportsCount).toBe(0);
-  expect(await reportsRepo.findUnsyncedByProject(projectId)).toHaveLength(0);
+  expect(await reportsRepo.countUnsyncedByProject(projectId)).toBe(0);
+  expect(await reportsRepo.findUnsyncedIdsByProject(projectId)).toEqual([]);
   expect(gamificationRepo.listReporterMessageTimes(['staff'])).toEqual([]);
   const promote = () =>
     reportsRepo.promote(item.id, {
@@ -195,7 +196,8 @@ it('starts report intake and resolution timing at permanent promotion and retain
   expect((await reportsRepo.find({ categoryId: 'bug-report', createdAfter: february })).total).toBe(
     1
   );
-  expect(await reportsRepo.findUnsyncedByProject(projectId)).toHaveLength(1);
+  expect(await reportsRepo.countUnsyncedByProject(projectId)).toBe(1);
+  expect(await reportsRepo.findUnsyncedIdsByProject(projectId)).toEqual([item.id]);
   expect(await reportsRepo.findById(item.id)).toMatchObject({
     createdAt: january,
     intakeAt: february,
