@@ -845,6 +845,232 @@ it('clears private report content immediately on access changes and hides revoke
   expect(client.getQueryData(['portal', 'report', 'report'])).toBeUndefined();
 });
 
+it('batches mixed live hints from the first hint and cancels pending work on unmount', async () => {
+  const client = mount();
+  await screen.findByRole('button', { name: 'Jane' });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
+  const events = TestEventSource.instances[0];
+  vi.useFakeTimers();
+  try {
+    events.dispatchEvent(new Event('workflow.updated'));
+    vi.advanceTimersByTime(40);
+    events.dispatchEvent(new Event('report.updated'));
+    events.dispatchEvent(new Event('message.created'));
+    expect(invalidate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(10);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+
+    events.dispatchEvent(new Event('message.created'));
+    vi.advanceTimersByTime(50);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    events.dispatchEvent(new Event('report.updated'));
+    cleanup();
+    events.dispatchEvent(new Event('message.created'));
+    vi.advanceTimersByTime(100);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('refreshes a stale initial report read once after live hints arrive mid-request', async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  server.use(
+    http.get('/api/v2/portal/reports/report', async () => {
+      const first = ++reads === 1;
+      if (first) await pending;
+      return HttpResponse.json({
+        success: true,
+        report: first ? detail : { ...detail, title: 'Updated during load' },
+      });
+    })
+  );
+  const client = mount('/reports/report');
+  try {
+    await waitFor(() => expect(reads).toBe(1));
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const events = TestEventSource.instances[0];
+    events.dispatchEvent(new Event('report.updated'));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1));
+    events.dispatchEvent(new Event('workflow.updated'));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2));
+    expect(reads).toBe(1);
+    release();
+    expect(await screen.findByText('Updated during load')).toBeVisible();
+    expect(reads).toBe(2);
+  } finally {
+    release();
+  }
+});
+
+it.each(['initial load', 'background refresh'])(
+  'restarts a stalled %s without another hint and lets a slow replacement finish',
+  async (phase) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const signals: AbortSignal[] = [];
+    let initial = phase === 'background refresh';
+    const originalFetch = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/reports/report')) return originalFetch(input, init);
+      if (initial) {
+        initial = false;
+        return originalFetch(input, init);
+      }
+      signals.push(init!.signal!);
+      const title = signals.length <= 2 ? 'Old snapshot' : 'Latest revision';
+      await held;
+      return Response.json({ success: true, report: { ...detail, title } });
+    });
+    mount('/reports/report');
+    if (phase === 'initial load') await waitFor(() => expect(signals).toHaveLength(1));
+    else await screen.findByText('Earlier message');
+    const events = TestEventSource.instances[0];
+    vi.useFakeTimers();
+    try {
+      events.dispatchEvent(new Event('report.updated'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5050);
+      });
+      expect(signals).toHaveLength(2);
+      expect(signals[0].aborted).toBe(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60000);
+      });
+      expect(signals).toHaveLength(2);
+      events.dispatchEvent(new Event('message.created'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      expect(signals).toHaveLength(2);
+      expect(signals[1].aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      release();
+    }
+    expect(await screen.findByText('Latest revision')).toBeVisible();
+    expect(signals).toHaveLength(3);
+  }
+);
+
+it.each([
+  { view: 'list', stallPage: false },
+  { view: 'board', stallPage: false },
+  { view: 'list', stallPage: true },
+])(
+  'refreshes both pages when Load more interrupts a live $view refresh (stalled page $stallPage)',
+  async ({ view, stallPage }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const cursors: (string | null)[] = [];
+    server.use(
+      http.get('/api/v2/portal/reports', async ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (params.get('limit') === '1') return unreadResponse(1);
+        const next = params.has('cursor');
+        cursors.push(params.get('cursor'));
+        const title = next
+          ? 'Second page'
+          : cursors.length === 1
+            ? 'First page'
+            : 'Updated first page';
+        if (cursors.length === 2 || (stallPage && cursors.length === 3)) await held;
+        const page = {
+          reports: [{ ...summary, id: next ? 'second' : 'first', title }],
+          nextCursor: next ? null : 'next',
+          total: 2,
+        };
+        return HttpResponse.json({
+          success: true,
+          statuses,
+          statusCounts,
+          unreadCount: 1,
+          ...(view === 'board' ? { columns: { resolved: page } } : page),
+        });
+      })
+    );
+    const client = mount('/reports?view=' + view + '&status=resolved');
+    const more = await screen.findByRole('button', { name: 'Load more' });
+    const events = TestEventSource.instances[0];
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    try {
+      events.dispatchEvent(new Event('report.updated'));
+      await waitFor(() => expect(cursors).toHaveLength(2));
+      if (view === 'board') {
+        events.dispatchEvent(new Event('message.created'));
+        await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2));
+      }
+      if (stallPage) {
+        vi.useFakeTimers();
+        fireEvent.click(more);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30001);
+        });
+        vi.useRealTimers();
+      } else await userEvent.click(more);
+      expect(await screen.findByText('Updated first page')).toBeVisible();
+      expect(screen.getByText('Second page')).toBeVisible();
+      expect(cursors).toEqual([null, null, 'next', ...(stallPage ? ['next'] : []), null, 'next']);
+    } finally {
+      vi.useRealTimers();
+      release();
+    }
+  }
+);
+
+it('discards pending refreshes when the stream detects a different reporter', async () => {
+  const client = mount('/reports/report');
+  await screen.findByText('Earlier message');
+  const source = TestEventSource.instances[0];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const originalFetch = globalThis.fetch;
+  let reads = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (!String(input).endsWith('/reports/report')) return originalFetch(input, init);
+    const old = ++reads === 1;
+    if (old) await held;
+    return Response.json({
+      success: true,
+      report: { ...detail, title: old ? 'Old account' : 'New account' },
+    });
+  });
+  try {
+    source.dispatchEvent(new Event('report.updated'));
+    await waitFor(() => expect(reads).toBe(1));
+    reporter = { ...reporter, id: 'another' };
+    await act(async () => {
+      await source.onerror?.();
+    });
+    expect(await screen.findByText('New account')).toBeVisible();
+    expect(source.close).toHaveBeenCalled();
+    vi.useFakeTimers();
+    await act(async () => {
+      release();
+      source.dispatchEvent(new Event('report.updated'));
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(reads).toBe(2);
+    expect(client.getQueryData(['portal', 'report', 'report'])).toMatchObject({
+      title: 'New account',
+    });
+  } finally {
+    vi.useRealTimers();
+    release();
+  }
+});
+
 it('invalidates live reports, reconnects, and expires a revoked session', async () => {
   let reads = 0;
   server.use(
@@ -1316,10 +1542,11 @@ it('replaces refused CLOSED streams with capped backoff and resets the delay aft
 });
 
 it.each(['cleanup', '401'])('cancels a refused stream retry on %s', async (reason) => {
-  mount();
+  const client = mount();
   await screen.findByRole('button', { name: 'Jane' });
   const source = TestEventSource.instances[0];
   source.readyState = TestEventSource.CLOSED;
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
   const originalFetch = globalThis.fetch;
   let expired = false;
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
@@ -1337,6 +1564,7 @@ it.each(['cleanup', '401'])('cancels a refused stream retry on %s', async (reaso
     await act(async () => {
       await source.onerror?.();
     });
+    source.dispatchEvent(new Event('report.updated'));
     if (reason === 'cleanup') cleanup();
     else {
       expired = true;
@@ -1349,6 +1577,7 @@ it.each(['cleanup', '401'])('cancels a refused stream retry on %s', async (reaso
     });
     expect(TestEventSource.instances).toHaveLength(1);
     expect(source.close).toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
     if (reason === '401') expect(screen.getByLabelText('Email address')).toBeVisible();
   } finally {
     cleanup();
@@ -1460,7 +1689,10 @@ it('invalidates private queries on SSE reconnect without resetting drafts or ref
   });
   expect(screen.getByRole('status')).toHaveTextContent('Reconnecting');
   const readsBeforeOpen = reportReads;
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  events.dispatchEvent(new Event('workflow.updated'));
   act(() => events.onopen?.());
+  expect(invalidate).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(reportReads).toBeGreaterThan(readsBeforeOpen));
   expect(resetSpy).not.toHaveBeenCalled();
   expect(configReads).toBe(1);
@@ -1485,11 +1717,14 @@ it('handles access.changed with revoked=false via invalidation and revoked=true 
   await user.type(await screen.findByLabelText('Message'), 'Keep draft on grant');
   const events = TestEventSource.instances[0];
   const readsBefore = reportReads;
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
   act(() => {
+    events.dispatchEvent(new Event('report.updated'));
     events.dispatchEvent(
       new MessageEvent('access.changed', { data: JSON.stringify({ revoked: false }) })
     );
   });
+  expect(invalidate).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(reportReads).toBeGreaterThan(readsBefore));
   expect(resetSpy).not.toHaveBeenCalled();
   expect(screen.getByLabelText('Message')).toHaveValue('Keep draft on grant');
