@@ -185,6 +185,7 @@ it.each(['sparse', 'dense'])(
     expect(reportsRepo.countReporterActivity()).toBe(1);
     db.run(`UPDATE reports SET promoted_at = '2026-01-02', promoted_by = 'editor',
       status = 'open', priority = 'medium' WHERE id = 'feedback'`);
+    db.run('UPDATE projects SET reports_count = ?', [density === 'sparse' ? 0 : 1000]);
     expect(reportsRepo.countReporterActivity()).toBe(2);
     expect((await reportsRepo.find({ reporterActivity: 'new' })).total).toBe(2);
   }

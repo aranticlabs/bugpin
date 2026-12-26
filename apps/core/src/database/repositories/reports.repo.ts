@@ -941,17 +941,18 @@ export const reportsRepo = {
 
   countReporterActivity(): number {
     const count = `SELECT COUNT(*) FROM actionable_reports reports WHERE ${NEW_REPORTER_ACTIVITY}`;
-    // Avoid building a large rowid list when activity is dense. Project counters only
-    // set the probe limit, so stale counters cannot change the unread count.
+    // Migration 027 makes status non-null exactly for actionable reports. Use the
+    // status index to bound the activity probe and avoid a large rowid list when dense.
     return getDb()
       .query<{ count: number }, []>(
         `WITH activity AS NOT MATERIALIZED (
            SELECT rowid FROM reports WHERE last_reporter_activity_at IS NOT NULL
          )
          SELECT CASE
+           WHEN NOT EXISTS (SELECT 1 FROM activity) THEN 0
            WHEN EXISTS (
              SELECT 1 FROM activity LIMIT 1
-             OFFSET (SELECT COALESCE(SUM(reports_count), 0) / 4 FROM projects)
+             OFFSET (SELECT COUNT(*) / 2 FROM reports WHERE status IS NOT NULL)
            ) THEN (${count})
            ELSE (${count} AND reports.rowid IN (SELECT rowid FROM activity))
          END AS count`
