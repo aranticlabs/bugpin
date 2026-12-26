@@ -185,8 +185,14 @@ function decodeCursor(
   return values;
 }
 
-const NEW_REPORTER_ACTIVITY =
-  'reports.last_reporter_activity_at IS NOT NULL AND (reports.reporter_activity_seen_at IS NULL OR julianday(reports.last_reporter_activity_at) > julianday(reports.reporter_activity_seen_at))';
+// Staff replies and status changes copy the activity timestamp verbatim. Skip parsing
+// matching timestamps, but compare different representations by their actual instant.
+const NEW_REPORTER_ACTIVITY = `reports.last_reporter_activity_at IS NOT NULL AND (
+  reports.reporter_activity_seen_at IS NULL OR (
+    reports.last_reporter_activity_at <> reports.reporter_activity_seen_at
+    AND julianday(reports.last_reporter_activity_at) > julianday(reports.reporter_activity_seen_at)
+  )
+)`;
 
 type ReportConditionFilter = Pick<
   ReportFilter,

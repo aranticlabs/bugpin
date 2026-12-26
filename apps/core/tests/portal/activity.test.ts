@@ -177,6 +177,7 @@ it.each(['sparse', 'dense'])(
     db.exec(`
       INSERT INTO reports (id, project_id, title, metadata, last_reporter_activity_at, reporter_activity_seen_at) VALUES
         ('new', 'project', 'New', '{}', '2026-01-01 11:00:01', '2026-01-01T11:00:00Z'),
+        ('seen', 'project', 'Seen', '{}', '2026-01-01T11:00:00Z', '2026-01-01T11:00:00Z'),
         ('equal', 'project', 'Equal', '{}', '2026-01-01T11:00:00Z', '2026-01-01 11:00:00'),
         ('older', 'project', 'Older', '{}', '2026-01-01T11:00:00Z', '2026-01-01T11:00:01Z');
       INSERT INTO reports (id, project_id, title, metadata, original_destination, status, priority, last_reporter_activity_at) VALUES
@@ -187,7 +188,9 @@ it.each(['sparse', 'dense'])(
       status = 'open', priority = 'medium' WHERE id = 'feedback'`);
     db.run('UPDATE projects SET reports_count = ?', [density === 'sparse' ? 0 : 1000]);
     expect(reportsRepo.countReporterActivity()).toBe(2);
-    expect((await reportsRepo.find({ reporterActivity: 'new' })).total).toBe(2);
+    const unread = await reportsRepo.find({ reporterActivity: 'new' });
+    expect(unread.total).toBe(2);
+    expect(unread.data.map((item) => item.id).sort()).toEqual(['feedback', 'new']);
   }
 );
 
