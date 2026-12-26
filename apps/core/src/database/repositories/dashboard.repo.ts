@@ -171,22 +171,27 @@ function preferCompletionIndexes(
 ): boolean {
   const ids = typeof reports === 'string' || Array.isArray(reports) ? reports : reports.projectIds;
   const projectIds = JSON.stringify(Array.isArray(ids) ? ids : [ids]);
-  const threshold = 256;
-  const row = getDb()
-    .query(
-      `SELECT 1 WHERE NOT EXISTS (
-         SELECT 1 FROM reports WHERE resolved_at >= ?
-         UNION ALL
-         SELECT 1 FROM reports WHERE closed_at >= ?
-         LIMIT 1 OFFSET ?
-       ) AND EXISTS (
-         SELECT 1 FROM reports r WHERE r.project_id IN (SELECT value FROM json_each(?))
-         ${sharedDone ? `AND ${sharedDone.sql}` : ''}
-         LIMIT 1 OFFSET ?
-       )`
-    )
-    .get(since, since, threshold, projectIds, ...(sharedDone?.params ?? []), threshold);
-  return row !== null;
+  const probe = getDb().query<{ fits: number }, (string | number)[]>(
+    `SELECT NOT EXISTS (
+       SELECT 1 FROM reports WHERE resolved_at >= ?
+       UNION ALL
+       SELECT 1 FROM reports WHERE closed_at >= ?
+       LIMIT 1 OFFSET ?
+     ) AS fits WHERE EXISTS (
+       SELECT 1 FROM reports r WHERE r.project_id IN (SELECT value FROM json_each(?))
+       ${sharedDone ? `AND ${sharedDone.sql}` : ''}
+       LIMIT 1 OFFSET ?
+     )`
+  );
+  // Start small so quiet windows and narrow projects stay cheap. The source index can
+  // be much more selective than project/status, so keep its original conservative cap.
+  const filtered = typeof reports === 'object' && 'source' in reports && reports.source;
+  for (const limit of filtered ? [256] : [256, 2048, 8192, 24576]) {
+    const row = probe.get(since, since, limit, projectIds, ...(sharedDone?.params ?? []), limit);
+    if (!row) return false;
+    if (row.fits) return true;
+  }
+  return false;
 }
 
 export const dashboardRepo = {

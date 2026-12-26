@@ -1242,6 +1242,49 @@ describe('overview edge cases', () => {
 });
 
 describe('dashboardRepo.listTimeline', () => {
+  it('uses both named time indexes for busy windows and falls back for dense or narrow scopes', async () => {
+    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
+    const { DEFAULT_WORKFLOW_SCOPE } = await import('../src/database/workflow-sql');
+    const db = getDb();
+    const old = ago(60 * DAY);
+    const since = ago(30 * DAY);
+    db.run(
+      `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 8500)
+       INSERT INTO reports (id, project_id, title, metadata, created_at, status, resolved_at, closed_at)
+       SELECT 'busy-' || n, ?1, 'History', '{}', ?2,
+              CASE WHEN n <= 2500 THEN 'closed' ELSE 'resolved' END,
+              CASE WHEN n > 5000 THEN ?2 WHEN n > 2500 THEN ?3 END,
+              CASE WHEN n <= 2500 THEN ?3 END FROM seq`,
+      [projectId, old, since]
+    );
+    const query = spyOn(db, 'query');
+    try {
+      const timeline = (start: string, source?: ReportSource) => {
+        query.mockClear();
+        const rows = dashboardRepo.listTimeline(
+          { projectIds: [projectId], source },
+          start,
+          DEFAULT_WORKFLOW_SCOPE
+        );
+        const sql = query.mock.calls.at(-1)![0];
+        return { rows, sql };
+      };
+      const busy = timeline(since);
+      expect(busy.rows).toHaveLength(5000);
+      expect(busy.sql).toContain('INDEXED BY idx_reports_resolved_at');
+      expect(busy.sql).toContain('INDEXED BY idx_reports_closed_at');
+
+      const filtered = timeline(since, 'manual');
+      expect(filtered.rows).toHaveLength(0);
+      expect(filtered.sql).not.toContain('INDEXED BY');
+      const dense = timeline(old);
+      expect(dense.rows).toHaveLength(8500);
+      expect(dense.sql).not.toContain('INDEXED BY');
+    } finally {
+      query.mockRestore();
+    }
+  });
+
   it('keeps resolution precedence and distinct reports in sparse and dense windows', async () => {
     const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
     const { DEFAULT_WORKFLOW_SCOPE } = await import('../src/database/workflow-sql');
