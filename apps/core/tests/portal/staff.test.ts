@@ -516,6 +516,54 @@ it('lists reporters with cursor pagination, literal search, status, projects, an
   expect(Result.unwrap(reportersService.lookup(' A_1@EXAMPLE.COM '))?.id).toBe(target.reporter.id);
 });
 
+it('pages through tied reporter creation times before moving to older dates', () => {
+  getDb().exec(`
+    INSERT INTO reporters (id, email, display_name, created_at) VALUES
+      ('b', 'b@example.com', 'Team', '2026-01-02'),
+      ('z', 'z@example.com', 'Team', '2026-01-01'),
+      ('d', 'd@example.com', 'Team', '2026-01-02'),
+      ('a', 'a@example.com', 'Team', '2026-01-03'),
+      ('c', 'c@example.com', 'Other', '2026-01-02')
+  `);
+
+  for (const search of [undefined, 'Team']) {
+    const first = Result.unwrap(reportersService.list({ limit: 2, search }));
+    expect(first.reporters.map((reporter) => reporter.id)).toEqual(['a', 'd']);
+    expect(first.nextCursor).not.toBeNull();
+    const rest = Result.unwrap(reportersService.list({ cursor: first.nextCursor!, search }));
+    expect(rest.reporters.map((reporter) => reporter.id)).toEqual(
+      search ? ['b', 'z'] : ['c', 'b', 'z']
+    );
+    expect(rest.total).toBe(search ? 4 : 5);
+    expect(rest.nextCursor).toBeNull();
+  }
+});
+
+it('keeps filtered totals and cursors when most reporters are suspended', () => {
+  getDb().exec(`
+    INSERT INTO reporters (id, email, display_name, created_at, suspended_at) VALUES
+      ('a', 'a@example.com', 'Team', '2026-01-01', NULL),
+      ('b', 'b@example.com', 'Team', '2026-01-01', NULL),
+      ('c', 'c@example.com', 'Other', '2026-01-01', '2026-01-02'),
+      ('d', 'd@example.com', 'Other', '2026-01-01', '2026-01-02'),
+      ('e', 'e@example.com', 'Other', '2026-01-01', '2026-01-02')
+  `);
+
+  const filter = { status: 'active', search: 'Team', limit: 1 } as const;
+  const page = Result.unwrap(reportersService.list(filter));
+  expect(page.total).toBe(2);
+  expect(page.reporters.map((reporter) => reporter.id)).toEqual(['b']);
+  const last = Result.unwrap(reportersService.list({ ...filter, cursor: page.nextCursor! }));
+  expect(last.total).toBe(2);
+  expect(last.reporters.map((reporter) => reporter.id)).toEqual(['a']);
+  expect(last.nextCursor).toBeNull();
+  expect(Result.unwrap(reportersService.list({ ...filter, status: 'suspended' }))).toEqual({
+    reporters: [],
+    total: 0,
+    nextCursor: null,
+  });
+});
+
 it('excludes soft-deleted projects and their reports from reporter list summaries', async () => {
   const target = login('owner@example.com');
   const active = await report();
