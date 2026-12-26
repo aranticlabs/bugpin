@@ -89,12 +89,12 @@ it('preserves the dashboard project/status lookup when adding the stats index', 
   await initDatabase();
   await initSchema();
   await runMigrations();
-  const db = getDb();
-  db.exec('DROP INDEX idx_reports_project_priority_status');
+  getDb().exec(`DROP INDEX idx_reports_project_priority_status;
+    CREATE INDEX idx_reports_project ON reports(project_id);`);
 
   // The multi-project dashboard filters by status and a JSON list of project IDs.
   const dashboardLookup = () =>
-    db
+    getDb()
       .query<{ detail: string }, [string]>(
         `EXPLAIN QUERY PLAN SELECT COUNT(*) FROM actionable_reports
          WHERE status IN ('open', 'in_progress') AND project_id IN (SELECT value FROM json_each(?))`
@@ -103,9 +103,15 @@ it('preserves the dashboard project/status lookup when adding the stats index', 
       .find((row) => row.detail.includes('SEARCH reports'))?.detail;
   const before = dashboardLookup();
   expect(before).toContain('idx_reports_project_status');
+  closeDatabase();
 
+  await initDatabase();
   await initSchema();
+  const db = getDb();
   expect(dashboardLookup()).toBe(before);
+  expect(
+    db.query("SELECT 1 FROM sqlite_schema WHERE name = 'idx_reports_project'").get()
+  ).toBeNull();
   expect(
     db
       .query(
@@ -114,6 +120,31 @@ it('preserves the dashboard project/status lookup when adding the stats index', 
       .values()
       .flat()
   ).toEqual(['project_id', 'priority', 'status']);
+});
+
+it('retains the project index if building the stats index fails', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  db.exec(`DROP INDEX idx_reports_project_priority_status;
+    CREATE INDEX idx_reports_project ON reports(project_id);`);
+  const exec = db.exec.bind(db);
+  const statements = spyOn(db, 'exec').mockImplementation((sql) => {
+    if (sql.includes('CREATE INDEX IF NOT EXISTS idx_reports_project_priority_status')) {
+      throw new Error('Index build failed');
+    }
+    return exec(sql);
+  });
+  try {
+    await expect(initSchema()).rejects.toThrow('Index build failed');
+  } finally {
+    statements.mockRestore();
+  }
+  expect(
+    db.query("SELECT 1 FROM sqlite_schema WHERE name = 'idx_reports_project'").get()
+  ).toBeTruthy();
+  expect(db.inTransaction).toBe(false);
 });
 
 it('repairs a missing board-position index without reranking existing positions', async () => {
