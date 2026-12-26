@@ -72,7 +72,6 @@ const actionDescriptions: Record<ReporterAction, string> = {
 
 export function Reporters() {
   const queryClient = useQueryClient();
-  const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<ReporterStatus>('all');
   const returnFocus = useRef<HTMLButtonElement | null>(null);
@@ -130,17 +129,17 @@ export function Reporters() {
         className="flex flex-col gap-3 sm:flex-row sm:items-end"
         onSubmit={(event) => {
           event.preventDefault();
-          setSearch(searchInput.trim());
+          const value = new FormData(event.currentTarget).get('search');
+          setSearch(typeof value === 'string' ? value.trim() : '');
         }}
       >
         <div className="min-w-0 flex-1 space-y-2">
           <Label htmlFor="reporter-search">Search reporters</Label>
           <Input
             id="reporter-search"
-            value={searchInput}
+            name="search"
             maxLength={200}
             placeholder="Email or display name"
-            onChange={(event) => setSearchInput(event.target.value)}
           />
         </div>
         <Button type="submit" variant="outline">

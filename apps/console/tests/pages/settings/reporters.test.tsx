@@ -77,15 +77,57 @@ describe('Reporters', () => {
     await user.click(await screen.findByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('other@example.com')).toBeInTheDocument();
     expect(requests[requests.length - 1]?.get('cursor')).toBe('next-page');
-    await user.type(screen.getByLabelText('Search reporters'), 'nobody');
+    const input = screen.getByLabelText('Search reporters');
+    await user.type(input, '  nobody  ');
+    expect(requests).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: 'Search' }));
     expect(await screen.findByText('No matching reporters')).toBeInTheDocument();
     expect(requests[requests.length - 1]?.get('search')).toBe('nobody');
     expect(requests[requests.length - 1]?.has('cursor')).toBe(false);
+    expect(input).toHaveValue('  nobody  ');
+    await user.clear(input);
+    await user.type(input, 'draft');
     await user.click(screen.getByRole('combobox', { name: 'Status' }));
     await user.click(screen.getByRole('option', { name: 'Suspended' }));
     await waitFor(() => expect(requests[requests.length - 1]?.get('status')).toBe('suspended'));
+    expect(requests[requests.length - 1]?.get('search')).toBe('nobody');
     expect(requests[requests.length - 1]?.has('cursor')).toBe(false);
+    expect(input).toHaveValue('draft');
+
+    await user.clear(input);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(requests[requests.length - 1]?.has('search')).toBe(false));
+    expect(requests[requests.length - 1]?.get('status')).toBe('suspended');
+  });
+
+  it('keeps new edits when a pending search fails and retries the submitted search', async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const searches: string[] = [];
+    server.use(
+      http.get('/api/v2/reporters', ({ request }) => {
+        const search = new URL(request.url).searchParams.get('search');
+        if (search) {
+          searches.push(search);
+          if (searches.length === 1) return pending;
+        }
+        return HttpResponse.json({ reporters: rows, total: rows.length, nextCursor: null });
+      })
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<Reporters />);
+    await screen.findByText('jane@example.com');
+    const input = screen.getByLabelText('Search reporters');
+    await user.type(input, 'Jane{Enter}');
+    await screen.findByText('Loading reporters');
+    await user.type(input, ' Doe');
+    finish(HttpResponse.error());
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByText('jane@example.com');
+    expect(searches).toEqual(['Jane', 'Jane']);
+    expect(input).toHaveValue('Jane Doe');
   });
 
   it.each([
