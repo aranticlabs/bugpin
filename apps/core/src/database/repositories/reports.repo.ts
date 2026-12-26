@@ -992,56 +992,45 @@ export const reportsRepo = {
     byStatus: Record<ReportStatus, number>;
     byPriority: Record<ReportPriority, number>;
   }> {
-    const db = getDb();
-    const whereClause = projectId ? 'WHERE project_id = ?' : '';
+    // Migration 027 enforces that only actionable reports have a non-null status.
+    // Group by project even for global stats to follow the covering index order.
     const params = projectId ? [projectId] : [];
-
-    const total = (
-      db
-        .query(`SELECT COUNT(*) as count FROM actionable_reports ${whereClause}`)
-        .get(...params) as {
-        count: number;
-      }
-    ).count;
-
-    const statusRows = db
-      .query(
-        `
-      SELECT status, COUNT(*) as count FROM actionable_reports ${whereClause} GROUP BY status
-    `
+    const rows = getDb()
+      .query<{ status: ReportStatus; priority: ReportPriority; count: number }, string[]>(
+        `SELECT status, priority, COUNT(*) AS count
+         FROM reports
+         WHERE status IS NOT NULL ${projectId ? 'AND project_id = ?' : ''}
+         GROUP BY project_id, priority, status`
       )
-      .all(...params) as { status: ReportStatus; count: number }[];
+      .iterate(...params);
 
-    const priorityRows = db
-      .query(
-        `
-      SELECT priority, COUNT(*) as count FROM actionable_reports ${whereClause} GROUP BY priority
-    `
-      )
-      .all(...params) as { priority: ReportPriority; count: number }[];
-
-    const byStatus: Record<ReportStatus, number> = {
-      open: 0,
-      in_progress: 0,
-      resolved: 0,
-      closed: 0,
-    };
-    for (const row of statusRows) {
-      byStatus[row.status] = row.count;
+    let total = 0;
+    const statuses = new Map<ReportStatus, number>();
+    const priorities = new Map<ReportPriority, number>();
+    for (const { status, priority, count } of rows) {
+      total += count;
+      statuses.set(status, (statuses.get(status) ?? 0) + count);
+      priorities.set(priority, (priorities.get(priority) ?? 0) + count);
     }
 
-    const byPriority: Record<ReportPriority, number> = {
-      lowest: 0,
-      low: 0,
-      medium: 0,
-      high: 0,
-      highest: 0,
+    return {
+      total,
+      byStatus: {
+        open: 0,
+        in_progress: 0,
+        resolved: 0,
+        closed: 0,
+        ...Object.fromEntries(statuses),
+      },
+      byPriority: {
+        lowest: 0,
+        low: 0,
+        medium: 0,
+        high: 0,
+        highest: 0,
+        ...Object.fromEntries(priorities),
+      },
     };
-    for (const row of priorityRows) {
-      byPriority[row.priority] = row.count;
-    }
-
-    return { total, byStatus, byPriority };
   },
 
   /**

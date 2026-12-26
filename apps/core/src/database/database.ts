@@ -273,7 +273,6 @@ export async function initSchema(): Promise<void> {
       'CREATE INDEX IF NOT EXISTS idx_reports_status_board_position ON reports(status, board_position)'
     );
   }
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_project ON reports(project_id)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_priority ON reports(priority)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_source ON reports(source)`);
@@ -283,6 +282,17 @@ export async function initSchema(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_reports_resolved_by ON reports(resolved_by, resolved_at)`
   );
   db.exec(`CREATE INDEX IF NOT EXISTS idx_reports_project_status ON reports(project_id, status)`);
+  // The full project/status index also covers project-only lookups, including feedback.
+  // Reuse the redundant index's pages. Put priority before status so the stats index
+  // doesn't compete with the dashboard's project/status lookups.
+  transaction(() => {
+    const database = getDb();
+    database.exec('DROP INDEX IF EXISTS idx_reports_project');
+    database.exec(
+      `CREATE INDEX IF NOT EXISTS idx_reports_project_priority_status
+       ON reports(project_id, priority, status) WHERE status IS NOT NULL`
+    );
+  });
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_reports_project_created ON reports(project_id, created_at DESC)`
   );

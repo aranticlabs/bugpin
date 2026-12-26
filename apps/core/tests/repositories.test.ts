@@ -765,6 +765,65 @@ describe('reportsRepo', () => {
     expect((await reportsRepo.findById(report.id))?.githubSyncStatus).toBe('pending');
   });
 
+  it('combines status and priority counts across groups and projects', async () => {
+    const first = await createProject('First');
+    const second = await createProject('Second');
+    for (const [projectId, status, priority] of [
+      [first.id, 'triage', 'urgent'],
+      [first.id, 'triage', 'urgent'],
+      [first.id, 'triage', 'low'],
+      [first.id, 'open', 'urgent'],
+      [second.id, 'triage', 'urgent'],
+    ]) {
+      await reportsRepo.create({
+        projectId,
+        title: 'Issue',
+        status,
+        priority,
+        metadata: baseMetadata,
+      });
+    }
+
+    expect(await reportsRepo.getStats(first.id)).toEqual({
+      total: 4,
+      byStatus: { open: 1, in_progress: 0, resolved: 0, closed: 0, triage: 3 },
+      byPriority: { lowest: 0, low: 1, medium: 0, high: 0, highest: 0, urgent: 3 },
+    });
+    expect(await reportsRepo.getStats()).toEqual({
+      total: 5,
+      byStatus: { open: 1, in_progress: 0, resolved: 0, closed: 0, triage: 4 },
+      byPriority: { lowest: 0, low: 1, medium: 0, high: 0, highest: 0, urgent: 4 },
+    });
+  });
+
+  it('counts feedback with a priority only after promotion', async () => {
+    const project = await createProject('Feedback');
+    const feedback = await reportsRepo.create({
+      projectId: project.id,
+      title: 'Suggestion',
+      originalDestination: 'feedback',
+      priority: 'high',
+      metadata: baseMetadata,
+    });
+    expect(await reportsRepo.getStats()).toEqual({
+      total: 0,
+      byStatus: { open: 0, in_progress: 0, resolved: 0, closed: 0 },
+      byPriority: { lowest: 0, low: 0, medium: 0, high: 0, highest: 0 },
+    });
+
+    reportsRepo.promote(feedback.id, {
+      promotedBy: 'staff',
+      title: 'Investigate',
+      status: 'in_progress',
+      priority: 'medium',
+    });
+    expect(await reportsRepo.getStats(project.id)).toEqual({
+      total: 1,
+      byStatus: { open: 0, in_progress: 1, resolved: 0, closed: 0 },
+      byPriority: { lowest: 0, low: 0, medium: 1, high: 0, highest: 0 },
+    });
+  });
+
   it('returns stats and bulk updates', async () => {
     const project = await createProject('Stats');
     const first = await reportsRepo.create({
