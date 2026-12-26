@@ -848,6 +848,26 @@ export const reportsRepo = {
     getDb().run('UPDATE reports SET board_position = ? WHERE id = ?', [position, id]);
   },
 
+  /** Check both indexed ranges, ignoring feedback with NULL status. */
+  hasOtherBoardColumns(status: ReportStatus): boolean {
+    return !!getDb()
+      .query('SELECT 1 FROM reports WHERE status < ? OR status > ? LIMIT 1')
+      .get(status, status);
+  },
+
+  /** Renumbering can change the relative order of ties on a descending board. */
+  untiedBoardColumnSize(status: ReportStatus): number | undefined {
+    // Group in (status, board_position) index order without building a DISTINCT table.
+    const row = getDb()
+      .query(
+        `SELECT COUNT(*) AS size FROM (
+           SELECT COUNT(*) AS copies FROM reports WHERE status = ? GROUP BY board_position
+         ) HAVING MAX(copies) = 1`
+      )
+      .get(status) as { size: number } | null;
+    return row?.size;
+  },
+
   /** Rewrites a column's positions as 0, 1, 2, ... in their current order */
   renumberBoardColumn(status: ReportStatus): void {
     getDb().run(

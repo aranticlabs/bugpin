@@ -982,6 +982,71 @@ function validateChannelField(
 class BoardPlacementError extends Error {}
 
 const MAX_BOARD_MOVE = 100;
+// A unit gap fits 20 midpoint insertions, including one when the gap equals MIN_BOARD_GAP.
+const UNIT_GAP_CAPACITY = Math.floor(Math.log2(1 / MIN_BOARD_GAP)) + 1;
+
+/** How many cards fit before the first renumber. Leave rounding ties to placeOnBoard. */
+function cardsBeforeRenumber(above: number, below: number, count: number): number | undefined {
+  for (let i = 0; i < count; i++) {
+    const midpoint = positionBetween(above, below);
+    if (midpoint === null) return i;
+    if (midpoint <= above || midpoint >= below) return;
+    above = midpoint;
+  }
+  return undefined;
+}
+
+/** Positions to write together, up to the last required renumber on mixed boards. */
+function boardBlockPositions(
+  moves: PlannedBoardMove[],
+  target: ReportBoardMove
+): number[] | undefined {
+  const { previousId, nextId, status } = target;
+  const count = moves.length;
+  if (!previousId || !nextId) return;
+  if (moves.some(({ report }) => report.status !== status)) return;
+  const mixed = reportsRepo.hasOtherBoardColumns(status);
+  if (mixed && count <= 2 * UNIT_GAP_CAPACITY) return;
+
+  const neighbors = reportsRepo.boardPlacements([previousId, nextId]);
+  const previous = neighbors.get(previousId);
+  const next = neighbors.get(nextId);
+  if (previous?.status !== status || next?.status !== status) return;
+  const above = previous.position;
+  const below = next.position;
+  const step = (below - above) / (count + 1);
+  if (!Number.isFinite(step) || step < MIN_BOARD_GAP) return;
+
+  // Check the whole column, including hidden and still-to-be-moved cards.
+  const first = cardsBeforeRenumber(above, below, count);
+  if (first === undefined) return;
+  if (reportsRepo.adjacentBoardPosition(status, previousId, { after: above }) !== below) return;
+  let prefix = count;
+  if (mixed) {
+    // Cross-status cursors need the exact positions. Each renumber restores a unit gap
+    // between the last inserted card and the lower neighbor. Skip only intermediate
+    // renumbers. The last one must have at least one card left to place.
+    const intervals = Math.floor((count - first - 1) / UNIT_GAP_CAPACITY);
+    if (intervals === 0) return;
+    prefix = first + intervals * UNIT_GAP_CAPACITY;
+  }
+
+  const size = reportsRepo.untiedBoardColumnSize(status);
+  if (size === undefined) return;
+  // Even the smallest midpoint offset must be exactly representable at the largest rank.
+  if (mixed && !Number.isSafeInteger(size * 2 ** UNIT_GAP_CAPACITY)) return;
+
+  const positions: number[] = [];
+  let last = above;
+  for (let i = 1; i <= prefix; i++) {
+    const position = above + step * i;
+    if (position - last < MIN_BOARD_GAP) return;
+    positions.push(position);
+    last = position;
+  }
+  if (below - last < MIN_BOARD_GAP) return;
+  return positions;
+}
 
 /** Writes a report's position between its neighbors, renumbering the column when they touch */
 function placeOnBoard(id: string, target: ReportBoardMove): void {
@@ -1482,6 +1547,7 @@ export const reportsService = {
               details: statusChange.value,
             });
           }
+          let placed = 0;
           if (adoptSort) {
             reportsRepo.adoptBoardOrder(
               adoptSort.sortBy,
@@ -1490,8 +1556,19 @@ export const reportsService = {
               sortOrder,
               scopeWorkflows
             );
+          } else if (existing.length > UNIT_GAP_CAPACITY) {
+            // Sort adoption can move unselected cards across a cursor. Keep its usual placement.
+            const positions = boardBlockPositions(existing, target);
+            if (positions) {
+              positions.forEach((position, i) =>
+                reportsRepo.setBoardPosition(existing[i].report.id, position)
+              );
+              placed = positions.length;
+              if (placed < existing.length) reportsRepo.renumberBoardColumn(target.status);
+            }
           }
-          existing.forEach(({ report, status, category, from, details }, index) => {
+          for (let index = placed; index < existing.length; index++) {
+            const { report, status, category, from, details } = existing[index];
             if (report.status !== status) {
               reportsRepo.applyUpdate(
                 report.id,
@@ -1512,7 +1589,7 @@ export const reportsService = {
             const slot: ReportBoardMove =
               index === 0 ? target : { ...target, previousId: existing[index - 1]!.report.id };
             placeOnBoard(report.id, slot);
-          });
+          }
           return Result.ok(existing);
         });
       } catch (error) {
