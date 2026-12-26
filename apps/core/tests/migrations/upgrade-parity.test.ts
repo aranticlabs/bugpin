@@ -85,6 +85,42 @@ it('produces identical sqlite_schema for a fresh bootstrap and an existing insta
   expect(schema(getDb())).toEqual(fresh);
 });
 
+it('widens the report stats index atomically and only once on an existing installation', async () => {
+  await initDatabase();
+  await initSchema();
+  await runMigrations();
+  const db = getDb();
+  db.exec(`DROP INDEX idx_reports_project_status;
+    CREATE INDEX idx_reports_project_status ON reports(project_id, status);
+    INSERT INTO projects (id, name, api_key_hash, api_key_prefix) VALUES ('shop', 'Shop', 'hash', 'prefix');
+    INSERT INTO reports (id, project_id, title, metadata) VALUES ('issue', 'shop', 'Issue', '{}');`);
+  const columns = () =>
+    db
+      .query("SELECT name FROM pragma_index_info('idx_reports_project_status') ORDER BY seqno")
+      .values()
+      .flat();
+
+  const exec = db.exec.bind(db);
+  const statements = spyOn(db, 'exec').mockImplementation((sql) => {
+    if (sql.startsWith('CREATE INDEX idx_reports_project_status '))
+      throw new Error('Index build failed');
+    return exec(sql);
+  });
+  try {
+    await expect(initSchema()).rejects.toThrow('Index build failed');
+  } finally {
+    statements.mockRestore();
+  }
+  expect(columns()).toEqual(['project_id', 'status']);
+
+  await initSchema();
+  expect(columns()).toEqual(['project_id', 'status', 'priority']);
+  expect((await reportsRepo.getStats('shop')).total).toBe(1);
+  const version = db.query('PRAGMA schema_version').get();
+  await initSchema();
+  expect(db.query('PRAGMA schema_version').get()).toEqual(version);
+});
+
 it('repairs a missing board-position index without reranking existing positions', async () => {
   await initDatabase();
   const db = getDb();
