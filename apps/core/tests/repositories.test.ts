@@ -589,6 +589,33 @@ describe('integrationsRepo', () => {
 });
 
 describe('reportsRepo', () => {
+  it('counts repeated manual channels within the selected projects', async () => {
+    const first = await createProject('First');
+    const second = await createProject('Second');
+    for (const [projectId, channel] of [
+      [first.id, 'phone'],
+      [first.id, 'phone'],
+      [first.id, 'email'],
+      [second.id, 'phone'],
+    ] as const) {
+      await reportsRepo.create({
+        projectId,
+        title: 'Report',
+        source: 'manual',
+        metadata: { ...baseMetadata, manualContext: { channel } },
+      });
+    }
+
+    expect(reportsRepo.getChannelUsageCounts().channels).toEqual({ phone: 3, email: 1 });
+    expect(reportsRepo.getChannelUsageCounts({ projectId: first.id }).channels).toEqual({
+      phone: 2,
+      email: 1,
+    });
+    expect(reportsRepo.getChannelUsageCounts({ excludeProjectIds: [first.id] }).channels).toEqual({
+      phone: 1,
+    });
+  });
+
   it('counts workflow usage across included projects and only counts feedback after promotion', async () => {
     const first = await createProject('First');
     const second = await createProject('Second');

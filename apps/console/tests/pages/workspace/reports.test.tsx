@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { defaultCategorySettings } from '@shared/categories';
 import { server } from '../../mocks/server';
 import { mockReports, mockUsers } from '../../mocks/handlers';
 import { Route, Routes } from 'react-router-dom';
@@ -665,6 +666,25 @@ describe('Reports Page - Bulk Actions', () => {
     postSpy.mockRestore();
   });
 
+  it('clears a short-title error when an optional title is emptied', async () => {
+    const categories = defaultCategorySettings();
+    categories.categories[0].fields.title = 'optional';
+    server.use(
+      http.get('/api/v2/settings/categories', () =>
+        HttpResponse.json({ success: true, categories, projectCategories: {} })
+      )
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<Reports />);
+    await user.click(await screen.findByRole('button', { name: 'Create Report' }));
+    const title = await screen.findByLabelText('Title');
+    expect(title).not.toBeRequired();
+    await user.type(title, 'ABC{Enter}');
+    expect(title).toHaveAccessibleDescription('Title must be at least 4 characters');
+    await user.clear(title);
+    expect(title).toHaveAttribute('aria-invalid', 'false');
+  });
+
   it('keeps the title across category changes and resets it on cancel', async () => {
     const user = userEvent.setup();
     renderWithProviders(<Reports />);
@@ -726,6 +746,9 @@ describe('Reports Page - Bulk Actions', () => {
       await user.type(title, '  Slow button{Enter}');
       expect(await dialog.findByRole('button', { name: /Creating/ })).toBeDisabled();
       expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(title).toBeDisabled();
+      await user.keyboard('{Escape}');
+      expect(title).toBeInTheDocument();
       fail(new Error('Upload failed'));
       expect(await dialog.findByRole('button', { name: 'Create Report' })).toBeEnabled();
       expect(title).toHaveValue('  Slow button');
@@ -736,6 +759,7 @@ describe('Reports Page - Bulk Actions', () => {
         JSON.parse(String((body as FormData).get('data')))
       );
       expect(attempts.map(({ title }) => title)).toEqual(['Slow button', 'Slow button click']);
+      expect(attempts[0].submissionId).toMatch(/.+/);
       expect(attempts[1].submissionId).toBe(attempts[0].submissionId);
       await user.click(screen.getByRole('button', { name: 'Create Report' }));
       expect(screen.getByLabelText('Title')).toHaveValue('');
@@ -743,6 +767,56 @@ describe('Reports Page - Bulk Actions', () => {
       post.mockRestore();
     }
   });
+
+  it.each(['unchanged', 'title', 'attachment', 'title then another lost response'])(
+    'handles a replayed submission after a lost response (%s)',
+    async (scenario) => {
+      const user = userEvent.setup();
+      const loseTwice = scenario === 'title then another lost response';
+      const post = vi.spyOn(api, 'post').mockRejectedValueOnce(new Error('Lost response'));
+      if (loseTwice) post.mockRejectedValueOnce(new Error('Lost second response'));
+      post.mockResolvedValueOnce({ data: { report: mockReports[0], replayed: true } });
+      try {
+        renderWithProviders(<Reports />);
+        await user.click(await screen.findByRole('button', { name: 'Create Report' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const title = dialog.getByLabelText('Title');
+        await user.type(title, mockReports[0].title + '{Enter}');
+        await waitFor(() => expect(title).toBeEnabled());
+        if (scenario === 'attachment') {
+          const file = new File(['details'], 'notes.txt', { type: 'text/plain' });
+          await user.upload(dialog.getByTestId('file-dropzone-input'), file);
+        }
+        const edit = scenario === 'title' || loseTwice ? ' on mobile' : '';
+        await user.type(title, edit + '{Enter}');
+        if (loseTwice) {
+          await waitFor(() => expect(title).toBeEnabled());
+          await user.type(title, '{Enter}');
+        }
+        expect(post).toHaveBeenCalledTimes(loseTwice ? 3 : 2);
+        if (scenario === 'unchanged') {
+          await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+          return;
+        }
+        expect(await dialog.findByRole('alert')).toHaveTextContent(
+          'Your earlier submission was saved'
+        );
+        expect(title).toHaveValue(mockReports[0].title + edit);
+        if (scenario === 'attachment') expect(dialog.getByText('notes.txt')).toBeInTheDocument();
+        expect(dialog.getByRole('link', { name: 'Open saved submission' })).toHaveAttribute(
+          'href',
+          `/reports/${mockReports[0].id}`
+        );
+        expect(dialog.getByRole('button', { name: 'Create Report' })).toBeDisabled();
+        await user.click(dialog.getByRole('button', { name: 'Done' }));
+        await user.click(screen.getByRole('button', { name: 'Create Report' }));
+        expect(screen.getByLabelText('Title')).toHaveValue('');
+        expect(screen.queryByText(/Your earlier submission/)).not.toBeInTheDocument();
+      } finally {
+        post.mockRestore();
+      }
+    }
+  );
 
   it('validates reporter email before submitting a manual report', async () => {
     const postSpy = vi.spyOn(api, 'post').mockResolvedValue({
@@ -847,9 +921,36 @@ describe('Reports Page - Bulk Actions', () => {
     });
   });
 
-  it('shows delete confirmation dialog when Delete is clicked', async () => {
+  it('refreshes Recent after a partial deletion and keeps only failed reports selected', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<Reports />);
+    server.use(
+      http.delete('/api/v2/reports/report-2', () => HttpResponse.json({}, { status: 409 }))
+    );
+    const { queryClient } = renderWithProviders(<Reports />);
+    const key = ['viewed-reports'];
+    queryClient.setQueryDefaults(key, { gcTime: Infinity });
+    queryClient.setQueryData(key, mockReports.slice(0, 2));
+    const table = within(await screen.findByRole('table'));
+    const first = await table.findByRole('checkbox', { name: 'Select Button not working' });
+    const second = table.getByRole('checkbox', { name: 'Select Page layout broken' });
+    await user.click(first);
+    await user.click(second);
+    await user.click(screen.getByRole('button', { name: /Delete/i }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' })
+    );
+    await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true));
+    expect(await screen.findByText('1 report selected')).toBeInTheDocument();
+    expect(first).not.toBeChecked();
+    expect(second).toBeChecked();
+  });
+
+  it('confirms deletion and refreshes Recent', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderWithProviders(<Reports />);
+    const key = ['viewed-reports'];
+    queryClient.setQueryDefaults(key, { gcTime: Infinity });
+    queryClient.setQueryData(key, [mockReports[0]]);
 
     await waitFor(
       () => {
@@ -872,6 +973,10 @@ describe('Reports Page - Bulk Actions', () => {
       expect(screen.getByText(/Delete 1 reports\?/)).toBeInTheDocument();
       expect(screen.getByText(/This action cannot be undone/)).toBeInTheDocument();
     });
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' })
+    );
+    await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true));
   });
 });
 

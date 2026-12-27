@@ -307,7 +307,7 @@ function ReportDetailPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
-      queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
+      queryClient.invalidateQueries({ queryKey: ['viewed-reports'] });
       queryClient.invalidateQueries({ queryKey: ['feedback'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       toast.success('Report deleted successfully');
@@ -1090,6 +1090,7 @@ function ReportDetailPage() {
                                     type="button"
                                     variant="link"
                                     className="h-auto gap-1 p-0 [&_svg]:size-3"
+                                    disabled={resolutionSend.isPending}
                                     onClick={() => {
                                       setShowResolveMessage(!showResolveMessage);
                                       if (showResolveMessage) {
@@ -1471,6 +1472,7 @@ function ResolutionMessageForm({
     <>
       <Textarea
         placeholder="Optional message to send to the reporter..."
+        disabled={send.isPending}
         value={message}
         onChange={(e) => {
           draft.current = e.target.value;
@@ -1490,6 +1492,7 @@ function ResolutionMessageForm({
       <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
         <Checkbox
           checked={ccSender}
+          disabled={send.isPending}
           onCheckedChange={(checked) => onCcSenderChange(checked === true)}
         />
         Send me a copy

@@ -1184,15 +1184,15 @@ export const reportsRepo = {
         : `WHERE source = 'manual'`;
     const channelRows = db
       .query(
-        `SELECT json_extract(metadata, '$.manualContext.channel') AS id, COUNT(*) AS count
+        `SELECT json_extract(metadata, '$.manualContext.channel') AS channel, COUNT(*) AS count
          FROM reports ${channelWhere}
          AND json_extract(metadata, '$.manualContext.channel') IS NOT NULL
-         GROUP BY id`
+         GROUP BY channel`
       )
-      .all(...params) as { id: string; count: number }[];
+      .all(...params) as { channel: string; count: number }[];
     const channels: Record<string, number> = {};
     for (const row of channelRows) {
-      if (row.id) channels[row.id] = row.count;
+      if (row.channel) channels[row.channel] = row.count;
     }
     return { channels };
   },

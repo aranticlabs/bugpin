@@ -223,6 +223,28 @@ describe('reports routes', () => {
     expect(edit.status).toBe(400);
   });
 
+  it('identifies a previously saved manual submission on retry', async () => {
+    reportsService.createManual = async () => ({
+      success: true,
+      value: baseReport,
+      replayed: true,
+    });
+    const res = await createApp().request('http://localhost/reports', {
+      method: 'POST',
+      headers: {
+        cookie: 'session=sess_1',
+        origin: 'http://localhost',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        projectId: 'prj_1',
+        title: 'Edited title',
+        submissionId: 'manual_01',
+      }),
+    });
+    expect(await res.json()).toMatchObject({ replayed: true, report: { id: baseReport.id } });
+  });
+
   it('creates a manual report for admin/editor', async () => {
     userRole = 'editor';
     const app = createApp();

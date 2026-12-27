@@ -595,22 +595,13 @@ describe('database lifecycle', () => {
     expect(() =>
       transaction(() => {
         db.run(
-          'INSERT INTO projects (id, name, api_key, settings, reports_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [
-            'proj_tx',
-            'Tx Project',
-            'proj_tx_key',
-            '{}',
-            0,
-            new Date().toISOString(),
-            new Date().toISOString(),
-          ]
+          'INSERT INTO projects (id, name, api_key_hash, api_key_prefix) VALUES (?, ?, ?, ?)',
+          ['proj_tx', 'Tx Project', 'hash_tx', 'prefix_tx']
         );
         throw new Error('boom');
       })
-    ).toThrow();
+    ).toThrow('boom');
 
-    const count = db.query('SELECT COUNT(*) as count FROM projects').get() as { count: number };
-    expect(count.count).toBe(0);
+    expect(db.query('SELECT id FROM projects WHERE id = ?').get('proj_tx')).toBeNull();
   });
 });

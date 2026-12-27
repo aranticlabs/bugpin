@@ -240,7 +240,7 @@ function removeFromColumn(data: ColumnData | undefined, reportId: string): Colum
 
 interface ColumnInsertion {
   reports: Report[];
-  neighbors: Neighbors;
+  neighbors?: Neighbors;
 }
 
 interface ColumnChange {
@@ -296,54 +296,48 @@ function addToColumn(
   report: Report,
   neighbors?: Neighbors
 ): ColumnData | undefined {
-  if (!data) return data;
-  const at = insertionPoint(data.pages, neighbors);
-  return {
-    ...data,
-    pages: data.pages.map((page, pageIndex) => {
-      const pageData = [...page.data];
-      if (pageIndex === at.pageIndex) pageData.splice(at.index, 0, report);
-      return { ...page, data: pageData, total: page.total + 1 };
-    }),
-  };
+  return updateColumn(data, {
+    removeIds: new Set(),
+    insertions: [{ reports: [report], neighbors }],
+  });
 }
 
 // Edit private copies of the pages so each column is published just once, even when it
-// is both a source and the destination. Count a removed ID only once across all pages.
+// is both a source and the destination. Count only distinct IDs entering or leaving the column.
 function updateColumn(
   data: ColumnData | undefined,
-  { removeIds, preserveIds, insertions }: ColumnChange
+  { removeIds, preserveIds, insertions }: Omit<ColumnChange, 'key'>
 ): ColumnData | undefined {
   if (!data) return data;
   const removed = new Set<string>();
+  const added = new Set(insertions.flatMap(({ reports }) => reports.map(({ id }) => id)));
   const restored = new Set<string>();
   const pages = data.pages.map((page) => ({
     ...page,
     data: page.data.filter(({ id }) => {
+      if (removeIds.has(id) && !preserveIds?.has(id)) {
+        removed.add(id);
+        return false;
+      }
+      added.delete(id);
       // A refetch may have restored a source card while the move was pending. Keep
       // its first server copy on its current page, including any edits made since the drop.
-      if (preserveIds?.has(id)) {
-        if (restored.has(id)) return false;
-        restored.add(id);
-        return true;
-      }
-      if (!removeIds.has(id)) return true;
-      removed.add(id);
-      return false;
+      if (!preserveIds?.has(id)) return true;
+      if (restored.has(id)) return false;
+      restored.add(id);
+      return true;
     }),
   }));
   if (!removed.size && !insertions.length) return data;
 
   // Restore in board order so each card can follow a neighbor from the same group.
-  let added = 0;
   for (const { reports, neighbors } of insertions) {
     const missing = restored.size ? reports.filter(({ id }) => !restored.has(id)) : reports;
     if (!missing.length) continue;
     const { pageIndex, index } = insertionPoint(pages, neighbors);
     pages[pageIndex]?.data.splice(index, 0, ...missing);
-    added += missing.length;
   }
-  for (const page of pages) page.total = Math.max(0, page.total - removed.size) + added;
+  for (const page of pages) page.total = Math.max(0, page.total - removed.size) + added.size;
   return { ...data, pages };
 }
 

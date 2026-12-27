@@ -430,6 +430,8 @@ function resolveAnnotationFiles(
   };
 }
 
+type CreationResult = Result<Submission> & { replayed?: true };
+
 async function createForProject(
   project: Awaited<ReturnType<typeof projectsRepo.findById>> extends infer T
     ? NonNullable<T>
@@ -448,7 +450,7 @@ async function createForProject(
     strictFileValidation: boolean;
     createdByUserId?: string | null;
   }
-): Promise<Result<Submission>> {
+): Promise<CreationResult> {
   const access = checkProjectLicense(project.id);
   if (!access.success) return access;
 
@@ -479,8 +481,7 @@ async function createForProject(
   // Queued with the settings writes, so the status, priority and channel cannot be deleted between
   // checking them and inserting the report.
   let requiresMedia = false;
-  let replay = false;
-  const inserted = await runSettingsWrite(async (): Promise<Result<Submission>> => {
+  const inserted = await runSettingsWrite(async (): Promise<CreationResult> => {
     const current = await projectsRepo.findById(project.id);
     if (!current) return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
     if (input.submissionId) {
@@ -489,8 +490,7 @@ async function createForProject(
       if (previous) {
         if (previous.source !== options.source)
           return Result.fail('Submission ID unavailable', 'INVALID_SUBMISSION_ID');
-        replay = true;
-        return Result.ok(previous);
+        return { success: true, value: previous, replayed: true };
       }
     }
     const currentSettings = await settingsCacheService.getAll();
@@ -646,7 +646,7 @@ async function createForProject(
       })
     );
   });
-  if (!inserted.success || replay) return inserted;
+  if (!inserted.success || inserted.replayed) return inserted;
   let report = inserted.value;
 
   const saveFilesResult = await saveSubmittedFiles(
@@ -1223,7 +1223,7 @@ export const reportsService = {
     );
   },
 
-  async createManual(input: CreateManualReportInput, userId: string): Promise<Result<Submission>> {
+  async createManual(input: CreateManualReportInput, userId: string): Promise<CreationResult> {
     const project = await projectsRepo.findById(input.projectId);
 
     if (!project) {

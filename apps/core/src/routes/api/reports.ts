@@ -280,6 +280,7 @@ reports.post('/', authorize(['admin', 'editor']), async (c) => {
     {
       success: true,
       report: result.value,
+      replayed: result.replayed,
     },
     201
   );
