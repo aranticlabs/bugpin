@@ -20,18 +20,6 @@ vi.mock('../src/pages/Login', () => ({
   Login: () => <div>Login Page</div>,
 }));
 
-vi.mock('../src/pages/workspace/Dashboard', () => ({
-  Dashboard: () => <div>Dashboard Page</div>,
-}));
-
-vi.mock('../src/pages/workspace/Reports', () => ({
-  Reports: () => <div>Reports Page</div>,
-}));
-
-vi.mock('../src/pages/workspace/ReportDetail', () => ({
-  ReportDetail: () => <div>Report Detail Page</div>,
-}));
-
 vi.mock('../src/pages/workspace/ProjectsPage', () => ({
   ProjectsPage: () => <div>Projects Page</div>,
 }));

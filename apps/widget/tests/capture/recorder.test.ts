@@ -15,7 +15,6 @@ const originalSetInterval = globalThis.setInterval;
 const originalClearInterval = globalThis.clearInterval;
 const originalPerformanceNow = globalThis.performance.now;
 const originalSetTimeout = globalThis.setTimeout;
-const originalClearTimeout = globalThis.clearTimeout;
 
 class FakeTrack {
   readonly kind: 'audio' | 'video';
@@ -98,9 +97,6 @@ class FakeMediaRecorder {
   omitStopEvent = false;
   ondataavailable: ((event: BlobEvent) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
-  onpause: ((event: Event) => void) | null = null;
-  onresume: ((event: Event) => void) | null = null;
-  onstart: ((event: Event) => void) | null = null;
   onstop: ((event: Event) => void) | null = null;
 
   constructor(stream: MediaStream, options: MediaRecorderOptions = {}) {
@@ -206,7 +202,6 @@ afterEach(() => {
   globalThis.setInterval = originalSetInterval;
   globalThis.clearInterval = originalClearInterval;
   globalThis.setTimeout = originalSetTimeout;
-  globalThis.clearTimeout = originalClearTimeout;
   Object.defineProperty(globalThis.performance, 'now', {
     configurable: true,
     value: originalPerformanceNow,
@@ -219,7 +214,6 @@ describe('screen recorder', () => {
 
     globalThis.MediaRecorder = undefined as unknown as typeof MediaRecorder;
     expect(isRecordingSupported()).toBe(false);
-    globalThis.MediaRecorder = FakeMediaRecorder as unknown as typeof MediaRecorder;
 
     globalThis.MediaRecorder = class {} as unknown as typeof MediaRecorder;
     expect(isRecordingSupported()).toBe(false);
@@ -655,7 +649,6 @@ describe('screen recorder', () => {
   });
 
   it('records at the bitrate of the chosen quality and preserves the preset', async () => {
-    FakeMediaRecorder.supported.add('video/webm');
     const { stream } = makeVideoStream();
 
     const session = startRecording(stream, null, {

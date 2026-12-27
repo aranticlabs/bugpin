@@ -85,13 +85,7 @@ export function ReporterPortalDefaults() {
       ? securePortalUrlsPath(settings)
       : (prerequisiteLabels[key]?.path ?? '/settings/general');
   const save = async () => {
-    try {
-      await mutation.mutateAsync({ reporterPortal: portal });
-      void queryClient.invalidateQueries({ queryKey: overviewKey });
-      return true;
-    } catch {
-      return false;
-    }
+    await mutation.mutateAsync({ reporterPortal: portal });
   };
 
   return (

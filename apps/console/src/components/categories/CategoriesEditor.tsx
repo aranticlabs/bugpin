@@ -95,13 +95,8 @@ export function CategoriesEditor({
           guardedSearchParams={projectId ? ['tab'] : undefined}
           isDirty={!sameValue(canonical(saved), canonical(draft))}
           onSave={async () => {
-            try {
-              await onSave(draft);
-              setEdits(undefined);
-              return true;
-            } catch {
-              return false;
-            }
+            await onSave(draft);
+            setEdits(undefined);
           }}
           onDiscard={() => {
             resetError();

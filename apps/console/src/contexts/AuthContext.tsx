@@ -55,7 +55,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [queryClient]
   );
 
-  // Fetch current user on mount
   useEffect(() => {
     const fetchUser = async () => {
       try {

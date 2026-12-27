@@ -140,7 +140,6 @@ describe('report downloads', () => {
 
     expect(jsonToSheet).toHaveBeenCalledTimes(1);
     const call = jsonToSheet.mock.calls[0];
-    expect(call).toBeDefined();
     const rows = call![0] as Record<string, string>[];
     expect(Object.keys(rows[0])).toEqual([
       'Title',

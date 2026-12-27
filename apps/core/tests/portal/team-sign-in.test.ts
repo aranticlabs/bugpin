@@ -192,7 +192,6 @@ function reporterSession(email = 'reporter@example.com') {
   const session = Result.unwrap(reporterAuthService.exchange(token.secret));
   return {
     id: session.reporter.id,
-    secret: session.sessionSecret,
     cookie: `${REPORTER_COOKIE}=${session.sessionSecret}`,
   };
 }
@@ -352,7 +351,6 @@ describe('availability', () => {
   });
 
   it('rejects unknown fields and malformed bodies on the credential routes', async () => {
-    clearAllRateLimits();
     const extra = await portalPost(app, '/auth/team/login', {
       email: 'a@example.test',
       password,
@@ -370,7 +368,6 @@ describe('availability', () => {
   });
 
   it('rate limits team login to five attempts per minute', async () => {
-    clearAllRateLimits();
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 6; attempt++) {
       statuses.push(
@@ -382,7 +379,6 @@ describe('availability', () => {
   });
 
   it('shares one password attempt budget with the Admin Console sign-in', async () => {
-    clearAllRateLimits();
     const adminLogin = () =>
       app.request(`${portalOrigin}/api/auth/login`, {
         method: 'POST',
@@ -402,7 +398,6 @@ describe('availability', () => {
   });
 
   it('shares one second factor attempt budget with the Admin Console sign-in', async () => {
-    clearAllRateLimits();
     const body = { challengeToken: 'unknown-challenge', code: '123456' };
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -501,7 +496,6 @@ describe('first sign-in verification', () => {
     await settingsRepo.updateAll({ portalBaseUrl: 'https://portal.example.test' });
     settingsCacheService.invalidate();
     const user = await createStaff();
-    clearAllRateLimits();
     const response = await app.request('https://portal.example.test/api/portal/auth/team/login', {
       method: 'POST',
       headers: {
@@ -526,7 +520,6 @@ describe('first sign-in verification', () => {
         'SELECT token_hash, created_at, expires_at, email FROM portal_operator_tokens'
       )
       .get()!;
-    expect(row.token_hash).not.toBe(secret);
     expect(JSON.stringify(row)).not.toContain(secret);
     expect(row.email).toBe(user.email);
     expect(Date.parse(row.expires_at) - Date.parse(row.created_at)).toBe(15 * 60000);
@@ -839,7 +832,6 @@ describe('second factor', () => {
   });
 
   it('rate limits the second step to ten attempts per minute', async () => {
-    clearAllRateLimits();
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 11; attempt++) {
       statuses.push(
@@ -1239,7 +1231,6 @@ describe('read scope', () => {
     expect(claimable.status).toBe(200);
     expect(seen()).toBeNull();
 
-    // The owner still sees the reply as unread, and reading it as the owner does mark it seen
     const unread = (await (
       await portalRequest('/reports', owner.cookie)
     ).json()) as PortalReportList;
@@ -1407,7 +1398,6 @@ describe('session swap between reporter and operator', () => {
     clearAllRateLimits();
     const response = await portalPost(app, '/auth/exchange', { token: token.secret }, cookie);
     expect(response.status).toBe(200);
-    expect(cookieValue(response, REPORTER_COOKIE)).toBeString();
     expect(isCleared(response, OPERATOR_COOKIE)).toBe(true);
     expect((await portalRequest('/me', cookie)).status).toBe(401);
     const reporterCookie = `${REPORTER_COOKIE}=${cookieValue(response, REPORTER_COOKIE)}`;

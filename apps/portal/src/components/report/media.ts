@@ -59,8 +59,6 @@ export function usePortalMedia() {
         id: file.id,
         url: file.url,
         mimeType: file.mimeType,
-        width: file.width,
-        height: file.height,
         label: t(kind, { number }),
         filename: `${kind}-${number}.${extension(file.mimeType)}`,
         details:

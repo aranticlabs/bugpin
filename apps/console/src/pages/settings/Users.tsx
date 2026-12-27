@@ -507,7 +507,6 @@ function InviteUserModal({
     },
   });
 
-  // Reset form when modal opens
   useEffect(() => {
     if (open) {
       reset({ name: '', email: '', role: 'viewer' });

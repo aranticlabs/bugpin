@@ -3,8 +3,6 @@ import { generateSessionId } from '../../utils/id.js';
 import type { CreateSessionData } from './interfaces.js';
 import type { Session } from '@shared/types';
 
-// Database Row Type
-
 interface SessionRow {
   id: string;
   user_id: string;
@@ -14,8 +12,6 @@ interface SessionRow {
   expires_at: string;
   last_activity_at: string;
 }
-
-// Row to Entity Mapping
 
 function mapRowToSession(row: SessionRow): Session {
   return {
@@ -29,14 +25,9 @@ function mapRowToSession(row: SessionRow): Session {
   };
 }
 
-// Repository
-
 export { CreateSessionData };
 
 export const sessionsRepo = {
-  /**
-   * Create a new session
-   */
   async create(data: CreateSessionData): Promise<Session> {
     const db = getDb();
     const id = generateSessionId();
@@ -55,9 +46,6 @@ export const sessionsRepo = {
     return session;
   },
 
-  /**
-   * Find a session by ID
-   */
   async findById(id: string): Promise<Session | null> {
     const db = getDb();
     const row = db.query('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | null;
@@ -76,9 +64,6 @@ export const sessionsRepo = {
     return row ? mapRowToSession(row) : null;
   },
 
-  /**
-   * Find all sessions for a user
-   */
   async findByUserId(userId: string): Promise<Session[]> {
     const db = getDb();
     const rows = db
@@ -87,36 +72,24 @@ export const sessionsRepo = {
     return rows.map(mapRowToSession);
   },
 
-  /**
-   * Update last activity timestamp
-   */
   async updateActivity(id: string): Promise<void> {
     const db = getDb();
     const now = new Date().toISOString();
     db.run('UPDATE sessions SET last_activity_at = ? WHERE id = ?', [now, id]);
   },
 
-  /**
-   * Delete a session
-   */
   async delete(id: string): Promise<boolean> {
     const db = getDb();
     const result = db.run('DELETE FROM sessions WHERE id = ?', [id]);
     return result.changes > 0;
   },
 
-  /**
-   * Delete all sessions for a user
-   */
   async deleteByUserId(userId: string): Promise<number> {
     const db = getDb();
     const result = db.run('DELETE FROM sessions WHERE user_id = ?', [userId]);
     return result.changes;
   },
 
-  /**
-   * Delete all sessions for a user except the specified one
-   */
   async deleteByUserIdExcept(userId: string, exceptSessionId: string): Promise<number> {
     const db = getDb();
     const result = db.run('DELETE FROM sessions WHERE user_id = ? AND id != ?', [
@@ -126,9 +99,6 @@ export const sessionsRepo = {
     return result.changes;
   },
 
-  /**
-   * Delete expired sessions
-   */
   async deleteExpired(): Promise<number> {
     const db = getDb();
     const now = new Date().toISOString();

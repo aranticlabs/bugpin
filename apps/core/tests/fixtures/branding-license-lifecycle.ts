@@ -62,18 +62,13 @@ async function run() {
       active = enabled;
       const result = await brandingService.getBrandingConfig();
       assert.equal(result.success, true);
-      if (result.success) {
-        assert.equal(
-          result.value.primaryColor,
-          enabled ? '#123456' : DEFAULT_BRANDING.primaryColor
-        );
-        assert.equal(
-          result.value.consoleThemeColors.lightButtonColor,
-          enabled ? '#123456' : DEFAULT_CONSOLE_BUTTON.lightButtonColor
-        );
-        assert.equal(result.value.logoLightUrl, enabled ? stored.branding.logoLightUrl : null);
-        assert.ok(!('widgetPrimaryColors' in result.value));
-      }
+      assert.equal(result.value.primaryColor, enabled ? '#123456' : DEFAULT_BRANDING.primaryColor);
+      assert.equal(
+        result.value.consoleThemeColors.lightButtonColor,
+        enabled ? '#123456' : DEFAULT_CONSOLE_BUTTON.lightButtonColor
+      );
+      assert.equal(result.value.logoLightUrl, enabled ? stored.branding.logoLightUrl : null);
+      assert.ok(!('widgetPrimaryColors' in result.value));
       for (const prefix of ['/branding', '/console/branding']) {
         const response = await app.request(prefix + '/light/logo.svg');
         assert.equal(response.status, 200);

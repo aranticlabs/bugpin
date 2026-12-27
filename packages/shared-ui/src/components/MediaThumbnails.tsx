@@ -13,8 +13,6 @@ export interface MediaItem {
   id: string;
   url: string;
   mimeType: string;
-  width: number | null;
-  height: number | null;
   /** Accessible name, for example "Screenshot 1" */
   label: string;
   /** Name used when the file is downloaded */

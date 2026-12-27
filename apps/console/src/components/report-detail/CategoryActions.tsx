@@ -91,7 +91,6 @@ export function CategoryActions({ report, users }: { report: Submission; users: 
         'report-history',
         'feedback',
         'dashboard',
-        'recent-reports',
         'dashboard-stats',
         'projects',
       ])

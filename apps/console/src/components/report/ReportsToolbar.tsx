@@ -92,7 +92,6 @@ interface ReportsToolbarProps extends ReportSearchFormProps {
   onCreate: () => void;
 }
 
-/** Search, filters, board sort, view switcher, and the create button above the reports */
 export function ReportsToolbar({
   initialSearch,
   onSearchSubmit,

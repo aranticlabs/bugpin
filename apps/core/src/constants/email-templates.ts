@@ -247,10 +247,6 @@ export function getSampleDataForTemplate(
         messageFilesHint: reporterCopy[locale].fileHint,
       };
 
-    case 'reporterLogin':
-    case 'testEmail':
-      return baseData;
-
     default:
       return baseData;
   }

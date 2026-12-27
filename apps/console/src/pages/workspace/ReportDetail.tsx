@@ -157,7 +157,6 @@ function useReportUpdate(id: string | undefined) {
       queryClient.invalidateQueries({ queryKey: ['report', id] });
       queryClient.invalidateQueries({ queryKey: ['report-history', id] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
-      queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
       queryClient.invalidateQueries({ queryKey: ['feedback'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       toast.success('Report updated successfully');
@@ -614,7 +613,6 @@ function ReportDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main content */}
         <div className="min-w-0 lg:col-span-2 space-y-6">
-          {/* Screenshots/Media */}
           {files?.length > 0 && (
             <Card>
               <CardHeader>
@@ -711,7 +709,6 @@ function ReportDetailPage() {
                         <a
                           href={fileUrl}
                           download={file.filename || `screenshot-${file.id}`}
-                          onClick={(e) => e.stopPropagation()}
                           className="absolute top-2 right-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-md bg-black/60 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity hover:bg-black/80"
                           title="Download"
                           aria-label={`Download ${file.filename || 'screenshot'}`}
@@ -726,10 +723,8 @@ function ReportDetailPage() {
             </Card>
           )}
 
-          {/* Image Lightbox */}
           <ImageLightbox image={viewingImage} onClose={() => setViewingImage(null)} />
 
-          {/* Description */}
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0">
               <CardTitle>Description</CardTitle>
@@ -790,7 +785,6 @@ function ReportDetailPage() {
             maxVideoMb={maxVideoMb}
           />
 
-          {/* Console Output */}
           {consoleErrors.length > 0 && (
             <Collapsible>
               <Card>
@@ -838,7 +832,6 @@ function ReportDetailPage() {
             </Collapsible>
           )}
 
-          {/* Network Errors */}
           {networkErrors.length > 0 && (
             <Collapsible>
               <Card>
@@ -880,7 +873,6 @@ function ReportDetailPage() {
             </Collapsible>
           )}
 
-          {/* User Activity Trail */}
           {userActivity.length > 0 && (
             <Collapsible>
               <Card>
@@ -983,7 +975,6 @@ function ReportDetailPage() {
             </Collapsible>
           )}
 
-          {/* Storage Keys */}
           {report.metadata?.storageKeys &&
             (report.metadata.storageKeys.cookies?.length > 0 ||
               report.metadata.storageKeys.localStorage?.length > 0 ||
@@ -1067,7 +1058,6 @@ function ReportDetailPage() {
 
         {/* Sidebar */}
         <div className="space-y-6">
-          {/* Status & Priority */}
           <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
             <Card>
               <CardHeader className="p-0">
@@ -1248,7 +1238,6 @@ function ReportDetailPage() {
             </Card>
           </Collapsible>
 
-          {/* Page Info */}
           {hasPageInfo && (
             <Collapsible open={pageInfoOpen} onOpenChange={setPageInfoOpen}>
               <Card>
@@ -1275,7 +1264,6 @@ function ReportDetailPage() {
             </Collapsible>
           )}
 
-          {/* Environment */}
           {hasEnvironment && (
             <Collapsible open={environmentOpen} onOpenChange={setEnvironmentOpen}>
               <Card>
@@ -1333,7 +1321,6 @@ function ReportDetailPage() {
             </Card>
           )}
 
-          {/* Forwarded To */}
           {report.forwardedTo && report.forwardedTo.length > 0 && (
             <Card>
               <CardHeader>
@@ -1368,7 +1355,6 @@ function ReportDetailPage() {
             </Card>
           )}
 
-          {/* GitHub Sync Status */}
           {(report.githubSyncStatus || report.githubIssueUrl) && (
             <Card>
               <CardHeader>
@@ -1441,7 +1427,6 @@ function ReportDetailPage() {
         </div>
       </div>
 
-      {/* Delete Confirmation */}
       {reasonDialog}
 
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>

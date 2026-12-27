@@ -151,11 +151,7 @@ class MockImage {
   onerror: (() => void) | null = null;
 
   set src(_value: string) {
-    if (typeof queueMicrotask === 'function') {
-      queueMicrotask(() => this.onload?.());
-    } else {
-      setTimeout(() => this.onload?.(), 0);
-    }
+    queueMicrotask(() => this.onload?.());
   }
 }
 
@@ -168,13 +164,9 @@ beforeEach(() => {
   submitReport.mockClear();
   clearUserActivity.mockClear();
 
-  // Install fake IndexedDB for draft storage
   installFakeIndexedDB();
 
-  // Clear localStorage
-  if (globalThis.localStorage) {
-    globalThis.localStorage.clear();
-  }
+  globalThis.localStorage.clear();
 
   globalThis.window.matchMedia = () =>
     ({
@@ -467,7 +459,6 @@ describe('App state transitions', () => {
   });
 
   it('captures screenshots from the screenshot capture bar and adds media', async () => {
-    captureScreenshot.mockResolvedValueOnce('data:image/png;base64,abc');
     // @ts-expect-error - Query params in import for test isolation
     const { App } = await import('../../src/components/App?app-state');
 
@@ -1136,7 +1127,6 @@ describe('Screenshot bar and capture API', () => {
     clickCapture(container);
     await settle();
 
-    // Stays on the capture bar with the warning visible and session still alive
     expect(barHandle(container)).not.toBeNull();
     expect(session.stop).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -1157,7 +1147,6 @@ describe('Screenshot bar and capture API', () => {
 
     expect(container.querySelector('[role="alert"]')).toBeNull();
 
-    // Retry passes pixelRatioOverride: 1 and reuses the same session
     clickCapture(container);
     await settle();
 

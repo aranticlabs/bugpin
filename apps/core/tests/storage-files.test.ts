@@ -536,7 +536,6 @@ describe('validateFile', () => {
   });
 
   it('rejects file with mismatched magic bytes', () => {
-    // Claim PNG but provide JPEG bytes
     const result = validateFile({ data: jpegBuffer, mimeType: 'image/png', type: 'screenshot' });
     expect(result.success).toBe(false);
     if (!result.success) {

@@ -12,7 +12,6 @@ export const TOOLTIP_BUILTIN_PREVIEW = {
   zh: '发现缺陷了？',
 } as const;
 
-// Available icons for the button
 export const AVAILABLE_ICONS = [
   { value: 'bug', label: 'Bug', icon: Bug },
   { value: 'message-square', label: 'Message', icon: MessageSquare },

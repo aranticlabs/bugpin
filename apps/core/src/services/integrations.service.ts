@@ -17,8 +17,6 @@ import type {
   ForwardedReference,
 } from '@shared/types';
 
-// Types
-
 export interface CreateIntegrationInput {
   projectId: string;
   type: IntegrationType;
@@ -49,14 +47,8 @@ export interface ForwardReportResult {
   url?: string;
 }
 
-// Service
-
 export const integrationsService = {
-  /**
-   * Create a new integration
-   */
   async create(input: CreateIntegrationInput): Promise<Result<Integration>> {
-    // Validate project exists
     const project = await projectsRepo.findById(input.projectId);
     if (!project) {
       return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
@@ -65,7 +57,6 @@ export const integrationsService = {
     const access = checkProjectLicense(input.projectId);
     if (!access.success) return access;
 
-    // Validate name
     if (!input.name || input.name.trim().length < 2) {
       return Result.fail('Integration name must be at least 2 characters', 'INVALID_NAME');
     }
@@ -74,7 +65,6 @@ export const integrationsService = {
       return Result.fail('Integration name must be at most 100 characters', 'INVALID_NAME');
     }
 
-    // Validate config based on type
     const configValidation = validateConfig(input.type, input.config);
     if (!configValidation.success) {
       return Result.fail(configValidation.error!, 'INVALID_CONFIG');
@@ -84,7 +74,6 @@ export const integrationsService = {
       return Result.fail('Secrets must not be masked values', 'INVALID_CONFIG');
     }
 
-    // Create integration
     const integrationData: CreateIntegrationData = {
       projectId: input.projectId,
       type: input.type,
@@ -95,7 +84,6 @@ export const integrationsService = {
 
     const integration = await integrationsRepo.create(integrationData);
 
-    // Mask sensitive config before returning
     const masked = maskIntegration(integration);
 
     logger.info('Integration created', {
@@ -107,9 +95,6 @@ export const integrationsService = {
     return Result.ok(masked);
   },
 
-  /**
-   * Get an integration by ID
-   */
   async getById(id: string): Promise<Result<Integration>> {
     const integration = await integrationsRepo.findById(id);
 
@@ -117,25 +102,17 @@ export const integrationsService = {
       return Result.fail('Integration not found', 'NOT_FOUND');
     }
 
-    // Mask sensitive config
     const masked = maskIntegration(integration);
     return Result.ok(masked);
   },
 
-  /**
-   * List integrations for a project
-   */
   async listByProject(projectId: string): Promise<Result<Integration[]>> {
     const integrations = await integrationsRepo.findByProjectId(projectId);
 
-    // Mask all integrations
     const masked = integrations.map(maskIntegration);
     return Result.ok(masked);
   },
 
-  /**
-   * Update an integration
-   */
   async update(id: string, input: UpdateIntegrationInput): Promise<Result<Integration>> {
     const existing = await integrationsRepo.findById(id);
 
@@ -146,7 +123,6 @@ export const integrationsService = {
     const access = checkProjectLicense(existing.projectId);
     if (!access.success) return access;
 
-    // Validate name if provided
     if (input.name !== undefined) {
       if (input.name.trim().length < 2) {
         return Result.fail('Integration name must be at least 2 characters', 'INVALID_NAME');
@@ -192,16 +168,12 @@ export const integrationsService = {
       return Result.fail('Failed to update integration', 'UPDATE_FAILED');
     }
 
-    // Mask sensitive config
     const masked = maskIntegration(integration);
 
     logger.info('Integration updated', { integrationId: id });
     return Result.ok(masked);
   },
 
-  /**
-   * Delete an integration
-   */
   async delete(id: string): Promise<Result<void>> {
     const existing = await integrationsRepo.findById(id);
 
@@ -218,9 +190,6 @@ export const integrationsService = {
     return Result.ok(undefined);
   },
 
-  /**
-   * Test connection for an integration
-   */
   async testConnection(id: string): Promise<Result<TestConnectionResult>> {
     const integration = await integrationsRepo.findById(id);
 
@@ -278,15 +247,11 @@ export const integrationsService = {
     }
   },
 
-  /**
-   * Forward a report to an external integration
-   */
   async forwardReport(
     reportId: string,
     integrationId: string,
     options: ForwardReportInput = {}
   ): Promise<Result<ForwardReportResult>> {
-    // Load integration
     const integration = await integrationsRepo.findById(integrationId);
     if (!integration) {
       return Result.fail('Integration not found', 'INTEGRATION_NOT_FOUND');
@@ -299,18 +264,15 @@ export const integrationsService = {
       return Result.fail('Integration is disabled', 'INTEGRATION_DISABLED');
     }
 
-    // Load report with files
     const report = await reportsRepo.findById(reportId);
     if (!report || report.status === null) {
       return Result.fail('Report not found', 'REPORT_NOT_FOUND');
     }
 
-    // Verify project matches
     if (report.projectId !== integration.projectId) {
       return Result.fail('Integration does not belong to this project', 'PROJECT_MISMATCH');
     }
 
-    // Load report files
     const files = await filesRepo.findOriginalByReportId(reportId);
 
     try {
@@ -361,7 +323,6 @@ export const integrationsService = {
           return Result.fail('Unknown integration type', 'INVALID_TYPE');
       }
 
-      // Update report's forwardedTo array
       const forwardedTo: ForwardedReference[] = report.forwardedTo ?? [];
       const newForward: ForwardedReference = {
         type: result.type as 'github' | 'jira' | 'linear' | 'webhook',
@@ -379,7 +340,6 @@ export const integrationsService = {
         await reportsRepo.update(reportId, { forwardedTo });
       }
 
-      // Update integration usage
       await integrationsRepo.updateLastUsed(integrationId);
 
       logger.info('Report forwarded to integration', {
@@ -397,8 +357,6 @@ export const integrationsService = {
     }
   },
 };
-
-// Helper Functions
 
 const SECRET_CONFIG_KEYS = ['accessToken', 'apiToken', 'webhookUrl'] as const;
 
@@ -494,9 +452,6 @@ function changesSyncedRepository(stored: IntegrationConfig, next: IntegrationCon
   );
 }
 
-/**
- * Validate integration config based on type
- */
 function validateConfig(
   type: IntegrationType,
   config: IntegrationConfig
@@ -534,9 +489,6 @@ function validateConfig(
   }
 }
 
-/**
- * Mask sensitive fields in integration config
- */
 function maskIntegration(integration: Integration): Integration {
   return {
     ...integration,
@@ -544,9 +496,6 @@ function maskIntegration(integration: Integration): Integration {
   };
 }
 
-/**
- * Mask sensitive fields in config
- */
 function maskConfig(config: IntegrationConfig): IntegrationConfig {
   const masked: Record<string, unknown> = { ...config };
 
@@ -563,9 +512,6 @@ function maskConfig(config: IntegrationConfig): IntegrationConfig {
   return masked as unknown as IntegrationConfig;
 }
 
-/**
- * Mask a token/secret string
- */
 function maskToken(token: string): string {
   if (token.length <= 8) {
     return MASK;

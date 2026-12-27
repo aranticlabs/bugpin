@@ -33,7 +33,6 @@ export function PasswordRequirements({
   );
 }
 
-/** True when the password meets every rule of the policy */
 export function passwordMeetsPolicy(password: string, policy: PasswordPolicy): boolean {
   return checkPasswordRules(password, policy).every((check) => check.met);
 }

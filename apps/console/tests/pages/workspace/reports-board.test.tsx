@@ -1001,7 +1001,6 @@ describe('reports board with a custom workflow', () => {
   it('asks once for a bulk change across projects and reports the skipped ones', async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
-    boardServer();
     const reject = { id: 'reject', from: 'open', to: 'closed', label: 'Reject' };
     server.use(
       http.get('/api/v2/reports', () =>

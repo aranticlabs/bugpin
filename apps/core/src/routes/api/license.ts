@@ -15,17 +15,11 @@ import { settingsRepo } from '../../database/repositories/settings.repo.js';
 
 const app = new Hono();
 
-/**
- * GET /api/license/status - Get license status (authenticated users only)
- */
 app.get('/status', authMiddleware, async (c) => {
   const status = getLicenseStatus();
   return c.json(status);
 });
 
-/**
- * GET /api/license/features - Check which EE features are available
- */
 app.get('/features', authMiddleware, async (c) => {
   const features: EEFeature[] = [
     'custom-branding',
@@ -52,9 +46,6 @@ app.get('/features', authMiddleware, async (c) => {
   });
 });
 
-/**
- * GET /api/license/feature/:feature - Check if a specific feature is available
- */
 app.get('/feature/:feature', authMiddleware, async (c) => {
   const feature = c.req.param('feature') as EEFeature;
   const available = hasEEFeature(feature);
@@ -66,9 +57,6 @@ app.get('/feature/:feature', authMiddleware, async (c) => {
   });
 });
 
-/**
- * POST /api/license/activate - Activate a license key (admin only)
- */
 app.post('/activate', authMiddleware, authorize(['admin']), requireLicenseAgreement, async (c) => {
   const licenseService = getEELicenseService();
 
@@ -154,9 +142,6 @@ app.post('/activate', authMiddleware, authorize(['admin']), requireLicenseAgreem
   }
 });
 
-/**
- * DELETE /api/license - Remove the current license (admin only)
- */
 app.delete('/', authMiddleware, authorize(['admin']), async (c) => {
   const licenseService = getEELicenseService();
 

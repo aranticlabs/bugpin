@@ -873,7 +873,6 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
     [request, handleOpenWidget]
   );
 
-  // Check if there's any content in the form
   const hasContent =
     formData.rating ||
     formData.title.trim() ||
@@ -911,7 +910,6 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
     setPending(null);
   }, []);
 
-  // Request to close - show confirmation if there's content
   const handleRequestClose = useCallback(() => {
     cancelStart();
     if (choosingRef.current && rejectedRef.current) {
@@ -923,7 +921,6 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
     if (hasContent) {
       setShowCloseConfirm(true);
     } else {
-      // No content, just close
       resetUserActivity();
       setStep('closed');
       setAnnotatingMediaId(null);
@@ -931,7 +928,6 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
     }
   }, [hasContent, resetUserActivity]);
 
-  // Close and keep draft
   const handleCloseKeepDraft = useCallback(async () => {
     try {
       await restoreDraft().catch((error: unknown) => {
@@ -953,7 +949,6 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
     }
   }, [restoreDraft, saveDraft, resetUserActivity]);
 
-  // Close and discard draft
   const handleCloseDiscardDraft = useCallback(() => {
     uploadControllerRef.current?.abort();
     resetUserActivity();
@@ -1817,7 +1812,6 @@ export const App: FunctionComponent<AppProps> = ({ config: initialConfig, deps }
     enter: !drawerHandoff.current,
   };
   const effectiveTheme = useEffectiveTheme(appearance.theme);
-  // Get the media item being annotated
   const annotatingMedia = annotatingMediaId
     ? media.find((item) => item.id === annotatingMediaId)
     : null;

@@ -395,7 +395,6 @@ export interface ThemeColors {
   darkTabTextHoverColor?: string;
 }
 
-// Widget Launcher Button settings
 export interface WidgetLauncherButtonSettings {
   position?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
   buttonText?: LocalizedString | null;
@@ -787,7 +786,6 @@ export interface PaginatedResponse<T> {
   nextCursor?: string | null;
 }
 
-// Notification default settings
 export interface NotificationDefaultSettings {
   emailEnabled: boolean;
   notifyOnNewReport: boolean;
@@ -799,7 +797,6 @@ export interface NotificationDefaultSettings {
   notifyOnReporterReply: boolean;
 }
 
-// Reporter notification settings
 export interface ReporterNotificationSettings {
   emailEnabled: boolean;
   notifyOnNewReport: boolean;
@@ -809,7 +806,6 @@ export interface ReporterNotificationSettings {
   messagingEnabled: boolean;
 }
 
-// Admin Console button colors
 export interface ConsoleButtonColors {
   lightButtonColor: string;
   lightTextColor: string;
@@ -830,7 +826,6 @@ export interface WhiteLabelSettings {
   customCopyright?: string;
 }
 
-// Branding settings
 export interface BrandingSettings {
   primaryColor: string;
   logoLightUrl: string | null;
@@ -906,7 +901,6 @@ export interface AppSettings {
   enforceHttps: boolean;
   twoFactorPolicy: TwoFactorPolicy;
   passwordPolicy: PasswordPolicy;
-  // Privacy settings
   privacy: PrivacySettings;
   // SMTP settings
   smtpEnabled: boolean;
@@ -932,13 +926,10 @@ export interface AppSettings {
     secretAccessKeySet?: boolean;
     endpoint?: string;
   };
-  // Notification defaults
   notifications: NotificationDefaultSettings;
-  // Branding settings
   branding: BrandingSettings;
   // Admin Console settings
   consoleButton: ConsoleButtonColors;
-  // Reporter notification settings
   reporterNotifications: ReporterNotificationSettings;
   // Reporter Portal defaults for projects without their own setting
   reporterPortal: ReporterPortalProjectSettings;

@@ -45,21 +45,14 @@ function convertTextVariablesToNodes(html: string): string {
   // Match {{variable.name}} patterns that are in text content, NOT inside HTML attributes
   // We need to avoid converting variables inside href="{{...}}", style="...", etc.
 
-  // Strategy: Only convert variables that are NOT inside an HTML tag's attributes
-  // A variable is in an attribute if it's between < and > with an = before it
-
   return html.replace(
     /(\{\{([a-zA-Z][a-zA-Z0-9_.]*)\}\})/g,
     (match, fullMatch, varName, offset, string) => {
-      // Check if this match is inside an HTML attribute
-      // Look backwards for the nearest < or > to determine context
       const beforeMatch = string.substring(0, offset);
       const lastOpenTag = beforeMatch.lastIndexOf('<');
       const lastCloseTag = beforeMatch.lastIndexOf('>');
 
-      // If we're inside a tag (last < is after last >), don't convert
       if (lastOpenTag > lastCloseTag) {
-        // We're inside a tag - check if we're in an attribute value
         const tagContent = beforeMatch.substring(lastOpenTag);
         // A value stays open until its own kind of quote, so the other kind may appear inside it
         if (/=\s*("[^"]*|'[^']*)$/.test(tagContent)) {
@@ -80,7 +73,6 @@ function convertTextVariablesToNodes(html: string): string {
 
 // Turn editor output back into the stored template: variable chips become plain text again
 function toTemplateHtml(html: string): string {
-  // Convert <span data-variable="var" class="variable-node">{{var}}</span> back to {{var}}
   const text = html.replace(
     /<span[^>]*data-variable="([^"]*)"[^>]*>\{\{[^}]*\}\}<\/span>/g,
     '{{$1}}'
@@ -146,7 +138,6 @@ export function TemplateEditor({
     },
   });
 
-  // Sync editor content when value prop changes externally
   useEffect(() => {
     if (editor) {
       // Compared as stored templates: the editor's own markup differs from the stored one, and
@@ -182,7 +173,6 @@ export function TemplateEditor({
       if (mode === 'wysiwyg' && editor) {
         editor.chain().focus().insertVariable(variable).run();
       } else {
-        // In source mode, insert at cursor position
         const textarea = document.querySelector(
           '[data-source-editor]'
         ) as HTMLTextAreaElement | null;
@@ -193,7 +183,6 @@ export function TemplateEditor({
             sourceValue.substring(0, start) + `{{${variable}}}` + sourceValue.substring(end);
           setSourceValue(newValue);
           onChange(newValue);
-          // Reset cursor position after insert
           setTimeout(() => {
             textarea.focus();
             textarea.setSelectionRange(start + variable.length + 4, start + variable.length + 4);
@@ -227,11 +216,9 @@ export function TemplateEditor({
   return (
     <TooltipProvider>
       <div className="border rounded-lg overflow-hidden">
-        {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-1 p-2 border-b bg-muted/30">
           {mode === 'wysiwyg' && (
             <>
-              {/* Text formatting */}
               <ToolbarButton
                 onClick={() => editor.chain().focus().toggleBold().run()}
                 isActive={editor.isActive('bold')}
@@ -259,7 +246,6 @@ export function TemplateEditor({
 
               <div className="w-px h-6 bg-border mx-1" />
 
-              {/* Alignment */}
               <ToolbarButton
                 onClick={() => editor.chain().focus().setTextAlign('left').run()}
                 isActive={editor.isActive({ textAlign: 'left' })}
@@ -284,7 +270,6 @@ export function TemplateEditor({
 
               <div className="w-px h-6 bg-border mx-1" />
 
-              {/* Lists */}
               <ToolbarButton
                 onClick={() => editor.chain().focus().toggleBulletList().run()}
                 isActive={editor.isActive('bulletList')}
@@ -302,7 +287,6 @@ export function TemplateEditor({
 
               <div className="w-px h-6 bg-border mx-1" />
 
-              {/* Undo/Redo */}
               <ToolbarButton
                 onClick={() => editor.chain().focus().undo().run()}
                 disabled={!editor.can().undo()}
@@ -322,7 +306,6 @@ export function TemplateEditor({
             </>
           )}
 
-          {/* Variable insertion */}
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" size="sm" className="gap-1.5">
@@ -353,17 +336,14 @@ export function TemplateEditor({
             </PopoverContent>
           </Popover>
 
-          {/* Spacer */}
           <div className="flex-1" />
 
-          {/* Mode toggle */}
           <Button variant="outline" size="sm" onClick={handleModeToggle} className="gap-1.5">
             <Code className="h-4 w-4" />
             {mode === 'wysiwyg' ? 'Source' : 'Visual'}
           </Button>
         </div>
 
-        {/* Editor content */}
         {mode === 'wysiwyg' ? (
           <EditorContent
             editor={editor}

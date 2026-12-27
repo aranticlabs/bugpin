@@ -25,17 +25,7 @@ const originalClearTimeout = globalThis.clearTimeout;
 const originalImage = globalThis.Image;
 
 class FakeStyle {
-  background = '';
-  minHeight = '';
-  minWidth = '';
-  display = '';
   visibility = '';
-
-  removeProperty(prop: string) {
-    if (prop === 'background') this.background = '';
-    if (prop === 'min-height') this.minHeight = '';
-    if (prop === 'min-width') this.minWidth = '';
-  }
 }
 
 class FakeElement {
@@ -82,8 +72,6 @@ function stylesReadByFilter(): number {
 
 function setupDom(options?: { selectorElement?: FakeElement | null }) {
   const html = new FakeElement('html');
-  html.clientWidth = 800;
-  html.clientHeight = 600;
   const body = new FakeElement('body');
   const widget = new FakeElement('div', 'bugpin-widget');
   widget.setAttribute('data-bugpin-exclude', 'true');
@@ -101,10 +89,8 @@ function setupDom(options?: { selectorElement?: FakeElement | null }) {
     getContext() {
       return {
         drawImage: () => undefined,
-        clearRect: () => undefined,
         fillRect: () => undefined,
         fillStyle: '',
-        scale: () => undefined,
       };
     }
     toDataURL() {
@@ -117,7 +103,6 @@ function setupDom(options?: { selectorElement?: FakeElement | null }) {
     body,
     querySelector: (selector: string) => (selector === '#target' ? selectorElement : null),
     querySelectorAll: (selector: string) => (selector === '[data-bugpin-exclude]' ? [widget] : []),
-    getElementById: (id: string) => (id === 'bugpin-widget' ? widget : null),
     createElement: (tag: string) => (tag === 'canvas' ? new FakeCanvas() : new FakeElement('div')),
     fonts: { ready: Promise.resolve() },
   } as unknown as Document;
@@ -609,8 +594,6 @@ describe('captureScreenshot', () => {
     const result = await captureScreenshot({ method: 'visible' });
 
     expect(result).toBe('data:image/png;base64,stub');
-    expect(toCanvasSpy).toHaveBeenCalled();
-    // Widget visibility should be restored
     expect(widget.style.visibility).toBe('visible');
     // Should capture documentElement (true document root including fixed elements)
     expect(toCanvasSpy).toHaveBeenCalledWith(html, expect.any(Object));

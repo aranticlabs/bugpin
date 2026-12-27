@@ -109,10 +109,6 @@ beforeEach(() => {
   };
   reportsRepo.markPendingSync = async () => undefined;
   reportsRepo.findByGitHubIssueNumber = async () => null;
-  reportsRepo.update = async (_id, payload) => {
-    updateStatusPayload = payload;
-    return reportById;
-  };
 
   reportHistoryRepo.insert = () => 'hist_1';
   realtimeService.publish = () => undefined;
@@ -451,7 +447,6 @@ describe('githubSyncService', () => {
   });
 
   it('does nothing when no report matches the issue', async () => {
-    reportsRepo.findByGitHubIssueNumber = async () => null;
     const result = await githubSyncService.handleWebhook('int_1', 'closed', {
       number: 123,
       state: 'closed',
@@ -587,10 +582,6 @@ describe('githubSyncService', () => {
   });
 
   it('returns null when no auto sync integration exists', async () => {
-    integrationsRepo.findByProjectId = async () =>
-      [
-        { ...baseIntegration, config: { ...baseIntegration.config, syncMode: 'manual' } },
-      ] as Integration[];
     const result = await githubSyncService.getAutoSyncIntegration('prj_1');
     expect(result).toBeNull();
   });

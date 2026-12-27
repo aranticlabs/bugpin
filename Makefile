@@ -1,5 +1,3 @@
-# BugPin Makefile
-# Usage: make [target]
 # Run 'make' or 'make help' for available commands
 
 SHELL := /bin/bash
@@ -31,9 +29,7 @@ NC := \033[0m
 # Runtime data directory (override with: make clean-db DATA_DIR=/path/to/data)
 DATA_DIR ?= data
 
-# ==============================================================================
 # Host development
-# ==============================================================================
 
 dev:
 	@echo "Server: http://localhost:4300"
@@ -64,9 +60,7 @@ build-core build-console build-widget:
 check-widget-size:
 	@bun run check:widget-size
 
-# ==============================================================================
 # Local containers (deploy/docker-compose.local.yml, with HMR)
-# ==============================================================================
 
 build-local:
 	@$(LOCAL_COMPOSE) build
@@ -89,9 +83,7 @@ down-local:
 	@$(LOCAL_COMPOSE) down --remove-orphans
 	@echo "Local containers removed. ./data was kept."
 
-# ==============================================================================
 # Production containers (deploy/docker-compose.yml)
-# ==============================================================================
 
 image:
 	@if [ -z "$$name" ]; then \
@@ -122,9 +114,7 @@ down-prod:
 	@$(PROD_COMPOSE) --profile separate-portal down
 	@echo "Production containers removed. Volumes were kept."
 
-# ==============================================================================
 # Checks (host)
-# ==============================================================================
 
 typecheck:
 	@bun run typecheck
@@ -148,9 +138,7 @@ knip:
 format:
 	@bun run format
 
-# ==============================================================================
 # Seed Data (runs inside bugpin-core-local while it is up, otherwise on the host)
-# ==============================================================================
 
 SEED_CONTAINER := bugpin-core-local
 SEED_CONTAINER_RUNNING = $(shell docker ps -q --filter name=^$(SEED_CONTAINER)$$ --filter status=running --filter "label=com.docker.compose.project.working_dir=$(CURDIR)/deploy" 2>/dev/null)
@@ -193,9 +181,7 @@ seed-clean-reports:
 seed-clean-feedback:
 	@$(SEED) clean-feedback
 
-# ==============================================================================
 # Clean
-# ==============================================================================
 
 clean:
 	@echo "$(BLUE)[INFO]$(NC) Cleaning build artifacts..."
@@ -258,9 +244,7 @@ clean-purge: clean clean-deps
 	@rm -rf "$(DATA_DIR)"
 	@echo "$(GREEN)[SUCCESS]$(NC) Full purge complete (build, deps, and data)"
 
-# ==============================================================================
 # Version Management
-# ==============================================================================
 
 version-check:
 	@echo "$(BLUE)[INFO]$(NC) Checking version consistency..."
@@ -394,9 +378,7 @@ retag:
 	@git push --atomic origin refs/heads/dev "+refs/tags/v$$RETAG_VERSION"
 	@echo "$(GREEN)[SUCCESS]$(NC) Tag v$$RETAG_VERSION re-pushed to origin"
 
-# ==============================================================================
 # Help
-# ==============================================================================
 
 help:
 	@if [ -t 1 ] && [ -z "$${NO_COLOR:-}" ]; then \

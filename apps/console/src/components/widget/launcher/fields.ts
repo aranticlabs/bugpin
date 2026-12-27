@@ -15,7 +15,6 @@ export function clampSizeOnBlur(
   field: SizeField
 ) {
   const current = value[key];
-  if (current === undefined) return;
   const clamped = clampSize(current, field, value.buttonSizeUnit);
   if (clamped !== current) onChange({ ...value, [key]: clamped });
 }

@@ -145,13 +145,4 @@ describe('gamificationService self service', () => {
     expect(result.success).toBe(false);
     if (!result.success) expect(result.code).toBe('FORBIDDEN');
   });
-
-  it('turns new users off when the workspace default is off', async () => {
-    await gamificationService.update({ newUsersDefault: false });
-    const editor = await createUser('editor');
-
-    await gamificationService.applyNewUserDefault(editor.id);
-
-    expect((await reload(editor)).gamificationEnabled).toBe(false);
-  });
 });

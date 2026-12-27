@@ -44,8 +44,6 @@ import {
   type AppSettings,
 } from '@shared/types';
 
-// Types
-
 export interface EmailRecipient {
   email: string;
   name?: string;
@@ -333,8 +331,6 @@ async function reporterMessageVariables(data: ReporterMessageData) {
   };
 }
 
-// Service
-
 export const emailService = {
   /** Wrap compiled template content in the frame that every email shares */
   async frameEmail(
@@ -425,7 +421,6 @@ export const emailService = {
       return { success: false, error: 'Reporter login token recipient mismatch' };
     }
     try {
-      // Load SMTP settings
       const settings = withEffectiveBranding(await settingsCacheService.getAll());
 
       logger.debug('sendEmail called', {
@@ -532,9 +527,6 @@ export const emailService = {
     return resolveTemplate(templateType, locale, overrides);
   },
 
-  /**
-   * Send notification email for new report
-   */
   async sendNewReportNotification(
     recipients: EmailRecipient[],
     data: ReportEmailData
@@ -582,9 +574,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send notification email for report status change
-   */
   async sendStatusChangeNotification(
     recipients: EmailRecipient[],
     data: ReportEmailData & { oldStatus: string; newStatus: string }
@@ -627,9 +616,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send notification email for report priority change
-   */
   async sendPriorityChangeNotification(
     recipients: EmailRecipient[],
     data: ReportEmailData & { oldPriority: string; newPriority: string }
@@ -672,9 +658,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send notification email for report deletion
-   */
   async sendReportDeletedNotification(
     recipients: EmailRecipient[],
     data: ReportEmailData
@@ -719,9 +702,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send notification email for report assignment
-   */
   async sendAssignmentNotification(
     recipients: EmailRecipient[],
     data: ReportEmailData & { assignedToName: string; assignedToEmail?: string }
@@ -862,9 +842,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send status change email to reporter
-   */
   async sendReporterStatusChangeEmail(
     recipient: string,
     data: {
@@ -923,9 +900,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send priority change email to reporter
-   */
   async sendReporterPriorityChangeEmail(
     recipient: string,
     data: {
@@ -984,9 +958,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send assignment change email to reporter
-   */
   async sendReporterAssignmentEmail(
     recipient: string,
     data: {
@@ -1046,9 +1017,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send a direct message email to the reporter
-   */
   async sendReporterMessageEmail(
     recipient: string,
     data: ReporterMessageData
@@ -1093,9 +1061,6 @@ export const emailService = {
     });
   },
 
-  /**
-   * Send invitation email to a new user
-   */
   async sendInvitationEmail(
     recipient: EmailRecipient,
     data: { inviteUrl: string; inviterName: string; expiresInDays: number }
@@ -1168,10 +1133,8 @@ export const emailService = {
           : undefined,
       });
 
-      // Verify connection
       await transporter.verify();
 
-      // Get template and compile
       const settings = withEffectiveBranding(await settingsCacheService.getAll());
       const resolvedAppName = appName || settings.appName || 'BugPin';
       const templateData = {
@@ -1184,7 +1147,6 @@ export const emailService = {
         appName: resolvedAppName,
       });
 
-      // Send test email
       await transporter.sendMail({
         from: `"${resolvedAppName}" <${config.from}>`,
         to: recipientEmail,
@@ -1210,8 +1172,6 @@ export const emailService = {
     }
   },
 };
-
-// Helper Functions
 
 function sanitizeSmtpHost(host: string): string {
   return host.replace(/^https?:\/\//, '').replace(/\/+$/, '');

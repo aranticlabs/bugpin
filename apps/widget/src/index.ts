@@ -18,12 +18,8 @@ import { adoptStylesheet } from './lib/adopt-stylesheet.js';
 // Widget styles (will be injected into Shadow DOM)
 import styles from './styles/main.css?inline';
 
-// Track if widget is already initialized (prevent duplicates)
 let isInitialized = false;
 
-/**
- * Fetch widget configuration from server
- */
 async function fetchConfig(
   apiKey: string,
   serverUrl: string,
@@ -37,7 +33,6 @@ async function fetchConfig(
         return normalizeConfig(data.config);
       }
     } else if (response.status === 403) {
-      // Project is paused - don't initialize widget
       const data = await response.json();
       if (data.error === 'PROJECT_INACTIVE') {
         console.info('[BugPin] Widget disabled - project is paused');
@@ -78,46 +73,34 @@ function applyLanguage(config: WidgetConfig, inputs: InitLanguageInputs): void {
   });
 }
 
-/**
- * Create the widget container with Shadow DOM
- */
 function createWidget(config: WidgetConfig, languageInputs: InitLanguageInputs = {}): void {
-  // Prevent duplicate widgets
   if (isInitialized) {
     console.warn('[BugPin] Widget already initialized');
     return;
   }
   isInitialized = true;
 
-  // Create container element
   const container = document.createElement('div');
   container.id = 'bugpin-widget';
   container.setAttribute('data-bugpin-exclude', 'true');
 
-  // Attach Shadow DOM
   const shadow = container.attachShadow({ mode: 'open' });
 
   adoptStylesheet(shadow, styles);
 
-  // Create render target
   const root = document.createElement('div');
   root.id = 'bugpin-root';
   shadow.appendChild(root);
 
-  // Add container to document
   document.body.appendChild(container);
 
   applyLanguage(config, languageInputs);
 
   configureDiagnostics(config);
 
-  // Render Preact app
   render(h(App, { config }), root);
 }
 
-/**
- * Auto-initialize from script tag attributes
- */
 async function initFromScriptTag(scriptElement: HTMLScriptElement): Promise<void> {
   const data = scriptElement.dataset;
   const apiKey = data.apiKey;
@@ -164,8 +147,6 @@ type InitOptions = Omit<
   language?: string;
 };
 
-// Public API
-
 declare global {
   interface Window {
     BugPin?: typeof invitationApi & {
@@ -179,7 +160,6 @@ declare global {
   }
 }
 
-// Public API object
 const BugPin = {
   ...invitationApi,
   /**
@@ -262,17 +242,14 @@ const BugPin = {
   },
 };
 
-// Expose on window for script tag usage
 if (typeof window !== 'undefined') {
   window.BugPin = BugPin;
 }
 
-// Auto-initialize when loaded as script tag
 // Capture currentScript immediately at load time (before any async operations)
 const loadingScript = document.currentScript as HTMLScriptElement | null;
 
 if (loadingScript?.hasAttribute('data-api-key')) {
-  // Script tag with data-api-key - auto-initialize
   const initWidget = () => initFromScriptTag(loadingScript);
 
   if (document.readyState === 'loading') {

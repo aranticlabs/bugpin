@@ -10,7 +10,6 @@ import { notificationsService } from '../../src/services/notifications.service';
 import { githubSyncService } from '../../src/services/integrations/github-sync.service';
 import { settingsRepo } from '../../src/database/repositories/settings.repo';
 import { settingsCacheService } from '../../src/services/settings-cache.service';
-import { emailService } from '../../src/services/email.service';
 import { Result } from '../../src/utils/result';
 import { hashToken } from '../../src/utils/secure-token';
 import type { Project } from '../../../../packages/shared/src/types';
@@ -195,7 +194,6 @@ it('keeps original text and claimability unchanged when staff edit description o
   );
   await reportsRepo.update(report.id, {
     description: 'Staff notes',
-    reporterEmail: 'other@example.com',
   });
   getDb().run('UPDATE reports SET reporter_email = ? WHERE id = ?', [
     'other@example.com',

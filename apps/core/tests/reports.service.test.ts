@@ -176,7 +176,6 @@ beforeEach(() => {
   };
   reportHistoryRepo.insert = () => 'history';
   reportsRepo.delete = async () => true;
-  reportsRepo.bulkUpdate = async () => 3;
   reportsRepo.getStats = async () =>
     ({ total: 1, byStatus: { open: 1 }, byPriority: { medium: 1 } }) as never;
 
@@ -195,7 +194,6 @@ beforeEach(() => {
   };
   filesRepo.deleteByReportId = async () => 0;
 
-  // Mock EE hooks for webhook tracking
   registerEEHooks({
     ...createDefaultHooks(),
     onReportCreated: async () => {
@@ -805,8 +803,6 @@ describe('reportsService.create', () => {
   });
 
   it('creates manual reports without reporter submission confirmation', async () => {
-    projectsRepo.findById = async () => baseProject;
-
     const result = await reportsService.createManual(
       {
         projectId: 'prj_1',
@@ -834,7 +830,6 @@ describe('reportsService.create', () => {
   });
 
   it('rejects invalid manual assignees', async () => {
-    projectsRepo.findById = async () => baseProject;
     usersService.getAssignableById = async () => Result.fail('Not assignable', 'USER_INACTIVE');
 
     const result = await reportsService.createManual(
@@ -850,8 +845,6 @@ describe('reportsService.create', () => {
   });
 
   it('rejects invalid reporter emails on manual report creation', async () => {
-    projectsRepo.findById = async () => baseProject;
-
     const result = await reportsService.createManual(
       {
         projectId: 'prj_1',

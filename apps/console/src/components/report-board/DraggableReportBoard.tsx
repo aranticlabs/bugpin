@@ -153,7 +153,6 @@ function describePlacement(
 // even while the pointer is over other cards rather than the column's empty area.
 const DropColumnContext = createContext<ReportStatus | null>(null);
 
-// Whether columns can be dragged by their header, and where each column sits among them.
 const ColumnSortContext = createContext<{
   enabled: boolean;
   indexOf: (status: ReportStatus) => number;

@@ -82,7 +82,6 @@ export const ACHIEVEMENTS: Record<AchievementId, { title: string; description: s
   },
 };
 
-/** "Level 3 · Tracker · 2 of 8 achievements" */
 export function progressSummary(game: GamificationProgress): string {
   return `Level ${game.level} · ${levelTitle(game.level)} · ${unlockedCount(game)} of ${game.achievements.length} achievements`;
 }

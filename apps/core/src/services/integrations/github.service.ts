@@ -32,9 +32,6 @@ interface ReportWithFiles extends Report {
   files?: FileRecord[];
 }
 
-/**
- * Create a GitHub issue from a BugPin report
- */
 export async function createGitHubIssue(
   report: ReportWithFiles,
   githubConfig: GitHubConfig,
@@ -50,20 +47,16 @@ export async function createGitHubIssue(
   }
 
   try {
-    // Upload files to GitHub if upload mode is enabled
     let uploadResult: UploadFilesResult | undefined;
     if (githubConfig.fileTransferMode === 'upload' && report.files && report.files.length > 0) {
       uploadResult = await uploadReportFiles(report.files, report.id, githubConfig);
     }
 
-    // Build issue body
     const body = await buildIssueBody(report, githubConfig, uploadResult);
 
-    // Merge labels and assignees
     const labels = [...(githubConfig.labels || []), ...(options?.labels || [])];
     const assignees = [...(githubConfig.assignees || []), ...(options?.assignees || [])];
 
-    // Create issue via GitHub API
     const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
       method: 'POST',
       headers: {
@@ -193,7 +186,6 @@ async function uploadFileToGitHub(
       return { url: existing.html_url };
     }
 
-    // Upload file
     const content = fileBuffer.toString('base64');
     const putResponse = await fetch(
       `https://api.github.com/repos/${owner}/${repo}/contents/${path}`,
@@ -224,10 +216,6 @@ async function uploadFileToGitHub(
   }
 }
 
-/**
- * Read a file buffer from local storage or remote URL (S3)
- */
-
 interface UploadFilesResult {
   uploadedUrls: Map<string, string>;
   uploadError?: string;
@@ -249,7 +237,6 @@ async function uploadReportFiles(
       continue;
     }
 
-    // Skip files larger than 10 MB
     if (file.sizeBytes > MAX_GITHUB_UPLOAD_BYTES) {
       logger.warn(`Skipping file ${file.filename} (${file.sizeBytes} bytes) — exceeds 10 MB limit`);
       continue;
@@ -346,7 +333,6 @@ ${report.description || 'No description provided.'}
   // the other sections leave under GitHub's body limit.
   const liveAnnotationAt = body.length;
 
-  // Add console errors if present
   if (metadata.consoleErrors && metadata.consoleErrors.length > 0) {
     body += `
 ### Console Output (${metadata.consoleErrors.length})
@@ -354,7 +340,6 @@ ${metadata.consoleErrors.map((e) => `- \`[${e.type.toUpperCase()}]\` ${e.message
 `;
   }
 
-  // Add network errors if present
   if (metadata.networkErrors && metadata.networkErrors.length > 0) {
     body += `
 ### Network Errors (${metadata.networkErrors.length})
@@ -364,7 +349,6 @@ ${metadata.networkErrors.map((e) => `| ${e.status === 0 ? 'Failed' : e.status} $
 `;
   }
 
-  // Add user activity trail if present
   if (metadata.userActivity && metadata.userActivity.length > 0) {
     body += `
 ### User Activity Trail (${metadata.userActivity.length} events)
@@ -382,7 +366,6 @@ ${metadata.userActivity
       details = `${a.text ? '"' + a.text + '"' : ''} ${a.url ? '→ ' + a.url : ''}`;
     else if (a.type === 'input')
       details = `${a.inputType || 'text'} ${a.text ? '"' + a.text + '"' : ''}`;
-    else if (a.type === 'select' || a.type === 'checkbox') details = a.text ? `"${a.text}"` : '';
     else details = a.text ? `"${a.text}"` : '';
     return `| ${time} | ${a.type.toUpperCase()} | ${details} |`;
   })
@@ -392,7 +375,6 @@ ${metadata.userActivity
 `;
   }
 
-  // Add storage keys if present
   const hasStorageKeys =
     metadata.storageKeys &&
     ((metadata.storageKeys.cookies?.length || 0) > 0 ||
@@ -422,7 +404,6 @@ ${metadata.userActivity
 `;
   }
 
-  // Add screenshots and attachments if available
   if (report.files && report.files.length > 0) {
     const screenshots = report.files.filter((f) => f.type === 'screenshot');
     const attachments = report.files.filter((f) => f.type !== 'screenshot');
@@ -494,7 +475,6 @@ ${metadata.userActivity
     }
   }
 
-  // Add link to the report if available
   if (reportUrl) {
     body += `
 > [View full report in ${appName}](${reportUrl})
@@ -538,7 +518,6 @@ export async function fetchGitHubRepositories(accessToken: string): Promise<{
     const maxPages = 5; // Limit to 500 repos (5 pages * 100 per page)
 
     while (page <= maxPages) {
-      // Fetch repos with all affiliations (owner, collaborator, org member)
       const url = `https://api.github.com/user/repos?per_page=100&page=${page}&sort=full_name&affiliation=owner,collaborator,organization_member`;
 
       const response = await fetch(url, {
@@ -572,7 +551,6 @@ export async function fetchGitHubRepositories(accessToken: string): Promise<{
 
       allRepos.push(...repos);
 
-      // Check if there are more pages
       const linkHeader = response.headers.get('Link');
       if (!linkHeader || !linkHeader.includes('rel="next"')) {
         break; // No more pages
@@ -595,9 +573,6 @@ export async function fetchGitHubRepositories(accessToken: string): Promise<{
   }
 }
 
-/**
- * Fetch labels from a GitHub repository
- */
 export async function fetchGitHubLabels(
   accessToken: string,
   owner: string,
@@ -650,9 +625,6 @@ export async function fetchGitHubLabels(
   }
 }
 
-/**
- * Fetch assignees (collaborators) from a GitHub repository
- */
 export async function fetchGitHubAssignees(
   accessToken: string,
   owner: string,
@@ -703,9 +675,6 @@ export async function fetchGitHubAssignees(
   }
 }
 
-/**
- * Update an existing GitHub issue
- */
 export async function updateGitHubIssue(
   issueNumber: number,
   report: ReportWithFiles,
@@ -731,10 +700,8 @@ export async function updateGitHubIssue(
     // Build updated issue body
     const body = await buildIssueBody(report, githubConfig, uploadResult);
 
-    // Map report status to GitHub issue state
     const state = isDoneStatus(workflow, report.status) ? 'closed' : 'open';
 
-    // Update issue via GitHub API
     const response = await fetch(
       `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}`,
       {
@@ -902,9 +869,6 @@ export async function createGitHubWebhook(
   }
 }
 
-/**
- * Delete a GitHub webhook
- */
 export async function deleteGitHubWebhook(
   githubConfig: GitHubConfig,
   webhookId: string

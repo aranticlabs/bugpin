@@ -1,7 +1,6 @@
 import { AlertCircle, RotateCw } from 'lucide-react';
 import { Button } from '../ui/button';
 
-/** Shown in place of a card's content when its data failed to load */
 export function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
   return (
     <div role="alert" className="flex flex-col items-center gap-2 px-6 py-10 text-center">

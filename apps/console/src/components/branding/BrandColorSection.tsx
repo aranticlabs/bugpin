@@ -12,7 +12,6 @@ import { SettingsCard } from '../ui/settings-card';
 import { Spinner } from '../ui/spinner';
 import type { ThemeColors } from '@shared/types';
 
-// Neutral gray theme - matching globals.css --primary colors
 const DEFAULT_CONSOLE_COLORS: ThemeColors = {
   lightButtonColor: '#02658D',
   lightTextColor: '#ffffff',

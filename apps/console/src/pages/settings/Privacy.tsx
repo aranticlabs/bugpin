@@ -25,13 +25,8 @@ export function Privacy() {
   });
 
   const save = async () => {
-    try {
-      await mutation.mutateAsync({ privacy: draft.changes });
-      draft.reset();
-      return true;
-    } catch {
-      return false;
-    }
+    await mutation.mutateAsync({ privacy: draft.changes });
+    draft.reset();
   };
 
   if (isLoading) {

@@ -18,9 +18,6 @@ export function buildWidgetConfigUrl(
   return url.toString();
 }
 
-/**
- * Fetch widget configuration from the server
- */
 export async function fetchWidgetConfig(
   apiKey: string,
   serverUrl: string,

@@ -121,9 +121,6 @@ export function License() {
   const removeMutation = useMutation({
     mutationFn: licenseApi.remove,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['license-status'] });
-      queryClient.invalidateQueries({ queryKey: ['license-features'] });
-      queryClient.invalidateQueries({ queryKey: ['branding-config'] });
       invalidateLicense();
       setSelectedIds(null);
       toast.success('License removed');
@@ -252,7 +249,6 @@ export function License() {
           </Button>
         </div>
       )}
-      {/* Current License Status */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -393,12 +389,7 @@ export function License() {
                       />
                       <UnsavedChangesGuard
                         isDirty={selectionChanged}
-                        onSave={() =>
-                          selectionMutation
-                            .mutateAsync(selectedIds ?? [])
-                            .then(() => true)
-                            .catch(() => false)
-                        }
+                        onSave={() => selectionMutation.mutateAsync(selectedIds ?? [])}
                         onDiscard={() => setSelectedIds(null)}
                       />
                     </>
@@ -406,7 +397,6 @@ export function License() {
                 </div>
               )}
 
-              {/* Licensed Features */}
               {status?.features && status.features.length > 0 && (
                 <div>
                   <p className="text-sm text-muted-foreground mb-2">Licensed Features</p>
@@ -420,7 +410,6 @@ export function License() {
                 </div>
               )}
 
-              {/* Remove License */}
               <div className="pt-4 border-t">
                 <AlertDialog onOpenChange={(open) => !open && setRemoveConfirmation('')}>
                   <AlertDialogTrigger asChild>

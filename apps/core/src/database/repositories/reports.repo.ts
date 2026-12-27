@@ -300,8 +300,6 @@ function whereClause(conditions: string[]): string {
 // Reports that were not placed by hand go to the top of their board column.
 const TOP_OF_COLUMN = `(SELECT COALESCE(MIN(board_position), 0) - 1 FROM reports WHERE status = ?)`;
 
-// Database Row Type
-
 interface ReportRow {
   id: string;
   project_id: string;
@@ -344,7 +342,6 @@ interface ReportRow {
   resolved_by: string | null;
   closed_at: string | null;
   forwarded_to: string | null;
-  // GitHub sync fields
   github_sync_status: GitHubSyncStatus | null;
   github_sync_error: string | null;
   github_issue_number: number | null;
@@ -355,8 +352,6 @@ interface ReportRow {
   assignee_email?: string | null;
   assignee_avatar_url?: string | null;
 }
-
-// Row to Entity Mapping
 
 function mapRowLocale(row: ReportRow): LocaleCode {
   const submission = normalizeLocale(row.reporter_locale);
@@ -434,7 +429,6 @@ function mapRowToSubmission(row: ReportRow & { project_name?: string }): Submiss
     resolvedBy: row.resolved_by ?? undefined,
     closedAt: row.closed_at ?? undefined,
     forwardedTo: row.forwarded_to ? JSON.parse(row.forwarded_to) : undefined,
-    // GitHub sync fields
     githubSyncStatus: row.github_sync_status ?? undefined,
     githubSyncError: row.github_sync_error ?? undefined,
     githubIssueNumber: row.github_issue_number ?? undefined,
@@ -446,8 +440,6 @@ function mapRowToSubmission(row: ReportRow & { project_name?: string }): Submiss
   if (row.priority === null) throw new Error('Missing workflow priority');
   return { ...submission, status: row.status, priority: row.priority };
 }
-
-// Repository
 
 export { CreateReportData };
 
@@ -618,9 +610,6 @@ export const reportsRepo = {
     return row ? mapRowToSubmission(row) : null;
   },
 
-  /**
-   * Find a report by ID
-   */
   async findById(id: string): Promise<Submission | null> {
     return this.findByIdSync(id);
   },
@@ -737,9 +726,6 @@ export const reportsRepo = {
     };
   },
 
-  /**
-   * Update a report
-   */
   async update(
     id: string,
     updates: Partial<Report>,
@@ -1035,9 +1021,6 @@ export const reportsRepo = {
     );
   },
 
-  /**
-   * Count reports for a project
-   */
   async countByProject(projectId: string): Promise<number> {
     const db = getDb();
     const result = db
@@ -1067,9 +1050,6 @@ export const reportsRepo = {
     return Object.fromEntries(rows.map((row) => [row.project_id, row.latest]));
   },
 
-  /**
-   * Get report statistics
-   */
   async getStats(projectId?: string): Promise<{
     total: number;
     byStatus: Record<ReportStatus, number>;
@@ -1116,9 +1096,6 @@ export const reportsRepo = {
     };
   },
 
-  /**
-   * Find the IDs of every report
-   */
   async findAllIds(): Promise<string[]> {
     const db = getDb();
     const rows = db.query('SELECT id FROM reports').all() as { id: string }[];
@@ -1220,9 +1197,6 @@ export const reportsRepo = {
     return { channels };
   },
 
-  /**
-   * Find report IDs older than a specified number of days
-   */
   async findIdsOlderThan(days: number): Promise<string[]> {
     const db = getDb();
     const cutoffDate = new Date();
@@ -1236,9 +1210,6 @@ export const reportsRepo = {
     return rows.map((row) => row.id);
   },
 
-  /**
-   * Update GitHub sync status for a report
-   */
   async updateGitHubSyncStatus(
     id: string,
     data: {
@@ -1323,9 +1294,6 @@ export const reportsRepo = {
     return rows.map(mapRowToReport);
   },
 
-  /**
-   * Find report by GitHub issue number
-   */
   async findByGitHubIssueNumber(projectId: string, issueNumber: number): Promise<Report | null> {
     const db = getDb();
 
@@ -1336,9 +1304,6 @@ export const reportsRepo = {
     return row ? mapRowToReport(row) : null;
   },
 
-  /**
-   * Mark report as pending sync
-   */
   async markPendingSync(id: string): Promise<void> {
     const db = getDb();
     db.run('UPDATE reports SET github_sync_status = ?, updated_at = ? WHERE id = ?', [

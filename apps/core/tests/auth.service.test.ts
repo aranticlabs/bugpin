@@ -89,7 +89,6 @@ beforeEach(() => {
     updatedPasswordId = id;
     return true;
   };
-  usersRepo.count = async () => 1;
   usersRepo.setMustChangePassword = async (id, value) => {
     mustChangePasswordUpdate = { id, value };
   };

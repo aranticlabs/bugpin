@@ -345,7 +345,6 @@ export function Reports({
   const sort = requestedSort.key === 'position' ? DEFAULT_REPORT_SORT : requestedSort;
   const boardSort = searchParams.has('sort') ? requestedSort : MANUAL_SORT;
 
-  // Fetch projects for filter
   const { data: projectsData } = useQuery({
     queryKey: ['project-summaries'],
     queryFn: async () => {
@@ -455,7 +454,6 @@ export function Reports({
     },
     onSuccess: (report) => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
-      queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       setShowCreateDialog(false);
       setCreateForm(buildCreateReportForm(report.projectId));
@@ -469,7 +467,6 @@ export function Reports({
     },
   });
 
-  // Bulk update mutation
   const bulkUpdateMutation = useMutation({
     mutationFn: async ({
       ids,
@@ -499,7 +496,6 @@ export function Reports({
       }
       if (count === 0) return;
 
-      // Show appropriate toast message
       const reportText = count === 1 ? 'report' : 'reports';
       if (updates.status) {
         const statusLabel =
@@ -528,7 +524,6 @@ export function Reports({
     },
   });
 
-  // Bulk delete mutation (delete each report individually)
   const bulkDeleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
       await Promise.all(ids.map((id) => api.delete(`/reports/${id}`)));
@@ -548,7 +543,6 @@ export function Reports({
     },
   });
 
-  // Selection handlers
   const handleSelectAll = (checked: boolean) => {
     if (checked && data?.data) {
       setSelectedIds(new Set(data.data.map((r: Report) => r.id)));
@@ -623,7 +617,6 @@ export function Reports({
     }
   };
 
-  // Bulk action handlers
   const handleBulkStatusUpdate = (newStatus: string) => {
     const ids = Array.from(selectedIds);
     const selected = shownReports.filter((report) => selectedIds.has(report.id));
@@ -1147,7 +1140,6 @@ export function Reports({
         </DialogContent>
       </Dialog>
 
-      {/* Delete confirmation dialog */}
       <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>

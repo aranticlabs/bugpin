@@ -210,7 +210,6 @@ async function placeMark(element: Element) {
 beforeEach(() => {
   restoreDom = installDom(PAGE_URL);
   installFakeIndexedDB();
-  window.localStorage.clear();
   container = document.createElement('div');
   container.setAttribute('data-bugpin-exclude', 'true');
   document.body.appendChild(container);
@@ -568,7 +567,6 @@ describe('submitting passes', () => {
         { filename: 'screenshot-2.png', objects: [{ type: 'image', data: { type: 'pixelate' } }] },
       ],
     });
-    expect(uploaded).toContain('screenshot-2.png');
     expect(data.mediaMetadata[2].filename).toBe('screenshot-2.png');
     expect(uploaded).toEqual(['screenshot-0.png', 'screenshot-2.png', 'recording-1.webm']);
   });

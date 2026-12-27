@@ -10,7 +10,6 @@ export interface ISettingsCacheService {
 
 /**
  * Settings cache service with TTL expiry and cache stampede prevention.
- * Eliminates database queries on every request (critical performance optimization).
  */
 export class SettingsCacheService implements ISettingsCacheService {
   private cache: { data: AppSettings; expiresAt: number } | null = null;
@@ -24,24 +23,17 @@ export class SettingsCacheService implements ISettingsCacheService {
     this.ttlMs = ttlSeconds * 1000;
   }
 
-  /**
-   * Get all settings from cache or database.
-   * Automatically deduplicates concurrent requests to prevent cache stampede.
-   */
   async getAll(): Promise<AppSettings> {
     const now = Date.now();
 
-    // Return cached data if still valid
     if (this.cache && this.cache.expiresAt > now) {
       return this.cache.data;
     }
 
-    // Deduplicate concurrent requests (prevent cache stampede)
     if (this.pending) {
       return this.pending;
     }
 
-    // Fetch fresh data
     this.pending = this.settingsRepo
       .getAll()
       .then((data) => {
@@ -77,5 +69,4 @@ export class SettingsCacheService implements ISettingsCacheService {
   }
 }
 
-// Singleton instance for application-wide use
 export const settingsCacheService = new SettingsCacheService(settingsRepo);

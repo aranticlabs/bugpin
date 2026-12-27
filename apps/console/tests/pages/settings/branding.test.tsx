@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderWithQueryAndRouter, screen, userEvent, waitFor } from '../../utils';
 import { Branding } from '../../../src/pages/settings/Branding';
 import { toast } from 'sonner';
-import { http, HttpResponse } from 'msw';
-import { server } from '../../mocks/server';
 import { api } from '../../../src/api/client';
 import { cropImageToPng } from '../../../src/components/branding/cropImage';
 
@@ -98,21 +96,9 @@ describe('Branding', () => {
   const originalRevokeObjectUrl = URL.revokeObjectURL;
 
   beforeEach(() => {
-    server.use(
-      http.get('/api/v2/white-label/config', () =>
-        HttpResponse.json({
-          config: { hideFooterBranding: false, hideEmailBranding: false, customCopyright: '' },
-        })
-      )
-    );
     licenseApiMocks.getFeatures.mockResolvedValue({
       features: {
         'custom-branding': true,
-        's3-storage': true,
-        webhooks: true,
-        'api-access': true,
-        'custom-templates': true,
-        'white-label': true,
       },
     });
 

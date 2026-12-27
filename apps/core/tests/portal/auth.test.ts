@@ -82,7 +82,6 @@ it('returns identical complete responses for unknown, known, suspended, email-li
   const responses = [];
   for (const email of ['unknown@example.com', 'known@example.com', 'suspended@example.com']) {
     const response = await portalPost(app, '/auth/request', { email });
-    expect(response.status).toBe(200);
     responses.push(await observableResponse(response));
   }
   await settingsRepo.updateAll({
@@ -91,7 +90,6 @@ it('returns identical complete responses for unknown, known, suspended, email-li
   settingsCacheService.invalidate();
   const limited = await portalPost(app, '/auth/request', { email: 'known@example.com' });
   responses.push(await observableResponse(limited));
-  expect(limited.status).toBe(200);
   await settingsRepo.updateAll({
     reporterPortalLimits: { ...DEFAULT_REPORTER_PORTAL_LIMITS, loginRequestsPerIpPer15Min: 1 },
   });

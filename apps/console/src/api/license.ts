@@ -27,33 +27,16 @@ export interface FeatureStatus {
 }
 
 export const licenseApi = {
-  /**
-   * Get overall license status
-   */
   async getStatus(): Promise<LicenseStatus> {
     const response = await axios.get<LicenseStatus>(apiUrl('/license/status'));
     return response.data;
   },
 
-  /**
-   * Get all feature availability
-   */
   async getFeatures(): Promise<FeatureStatus> {
     const response = await axios.get<FeatureStatus>(apiUrl('/license/features'));
     return response.data;
   },
 
-  /**
-   * Check if a specific feature is available
-   */
-  async hasFeature(feature: string): Promise<boolean> {
-    const response = await axios.get<{ available: boolean }>(apiUrl(`/license/feature/${feature}`));
-    return response.data.available;
-  },
-
-  /**
-   * Activate a license key
-   */
   async activate(
     licenseKey: string,
     projectIds: string[] | undefined,

@@ -16,14 +16,10 @@ import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 
 const auth = new Hono();
 
-// Login
-
 async function startSession(c: Context, result: LoginResult) {
-  // Get session max age from settings
   const settings = await settingsRepo.getAll();
   const sessionMaxAgeSeconds = settings.sessionMaxAgeDays * 24 * 60 * 60;
 
-  // Set session cookie
   setCookie(c, 'session', result.session.id, {
     httpOnly: true,
     secure: config.isProd,
@@ -38,7 +34,6 @@ async function startSession(c: Context, result: LoginResult) {
 auth.post('/login', staffLoginLimit(), validate({ body: schemas.login }), async (c) => {
   const { email, password } = await c.req.json();
 
-  // Get IP and user agent for session
   const ipAddress = getClientIp(c);
   const userAgent = c.req.header('user-agent');
 
@@ -181,22 +176,17 @@ auth.get('/password-policy', async (c) => {
   return c.json({ success: true, policy: await passwordPolicyService.getPolicy() });
 });
 
-// Logout
-
 auth.post('/logout', authMiddleware, async (c) => {
   const session = c.get('session');
 
   await authService.logout(session.id);
 
-  // Clear session cookie
   deleteCookie(c, 'session', {
     path: '/',
   });
 
   return c.json({ success: true, message: 'Logged out successfully' });
 });
-
-// Get Current User
 
 auth.get('/me', optionalAuth, async (c) => {
   const user = c.get('user');
@@ -206,13 +196,9 @@ auth.get('/me', optionalAuth, async (c) => {
   return c.json({ success: true, authenticated: true, user });
 });
 
-// Team sign-in to the Reporter Portal
-
 auth.get('/portal-team-sign-in', authMiddleware, async (c) => {
   return c.json({ success: true, url: await portalOperatorAuthService.signInUrl() });
 });
-
-// Change Password
 
 auth.post(
   '/change-password',

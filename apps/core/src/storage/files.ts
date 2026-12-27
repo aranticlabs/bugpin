@@ -9,8 +9,6 @@ import { settingsRepo } from '../database/repositories/settings.repo.js';
 import { Result } from '../utils/result.js';
 import type { FileType } from '@shared/types';
 
-// Allowed MIME types per file category
-
 const ALLOWED_IMAGE_MIME_TYPES = [
   'image/png',
   'image/jpeg',
@@ -176,8 +174,6 @@ export function validateFile(options: ValidateFileOptions): Result<void> {
   return Result.ok(undefined);
 }
 
-// File Storage Service
-
 export interface SaveFileOptions {
   reportId: string;
   type: FileType;
@@ -196,9 +192,6 @@ export interface SavedFile {
   height?: number;
 }
 
-/**
- * Get the directory path for a file type
- */
 function getTypeDir(type: FileType): string {
   switch (type) {
     case 'screenshot':
@@ -212,9 +205,6 @@ function getTypeDir(type: FileType): string {
   }
 }
 
-/**
- * Get file extension from mime type
- */
 function getExtension(mimeType: string): string {
   const mimeToExt: Record<string, string> = {
     'image/png': 'png',
@@ -237,9 +227,6 @@ function getExtension(mimeType: string): string {
   return mimeToExt[mimeType] || 'bin';
 }
 
-/**
- * Check if S3 storage should be used
- */
 async function shouldUseS3(): Promise<boolean> {
   try {
     const settings = await settingsRepo.getAll();
@@ -265,7 +252,6 @@ async function shouldUseS3(): Promise<boolean> {
 export async function saveFile(options: SaveFileOptions): Promise<SavedFile> {
   const { reportId, type, mimeType, data } = options;
 
-  // Generate unique filename
   const fileId = generateFileId();
   const ext = getExtension(mimeType);
   const storedFilename = `${fileId}.${ext}`;
@@ -285,11 +271,9 @@ export async function saveFile(options: SaveFileOptions): Promise<SavedFile> {
     }
   }
 
-  // Check if S3 storage should be used
   if (await shouldUseS3()) {
     const storageProvider = getEEHooks().getStorageProvider();
     if (storageProvider) {
-      // Build S3 key: {type}/{reportId}/{filename}
       const s3Key = `${type}/${reportId}/${storedFilename}`;
 
       const result = await storageProvider.upload({
@@ -323,7 +307,6 @@ export async function saveFile(options: SaveFileOptions): Promise<SavedFile> {
         };
       }
 
-      // S3 upload failed - log warning and fall back to local storage
       logger.warn('S3 upload failed, falling back to local storage', {
         error: result.error,
         reportId,
@@ -367,10 +350,6 @@ export async function saveFile(options: SaveFileOptions): Promise<SavedFile> {
   };
 }
 
-/**
- * Get image dimensions from buffer
- * Supports PNG and JPEG
- */
 function getImageDimensions(buffer: Buffer): { width: number; height: number } | null {
   try {
     // PNG: Check for PNG signature and read IHDR chunk
@@ -380,7 +359,6 @@ function getImageDimensions(buffer: Buffer): { width: number; height: number } |
       return { width, height };
     }
 
-    // JPEG: Find SOF0 or SOF2 marker
     if (buffer[0] === 0xff && buffer[1] === 0xd8) {
       let offset = 2;
       while (offset < buffer.length) {
@@ -428,9 +406,6 @@ function getImageDimensions(buffer: Buffer): { width: number; height: number } |
   }
 }
 
-/**
- * Read a file from the filesystem
- */
 export function readFile(filePath: string): Buffer | null {
   try {
     if (!fs.existsSync(filePath)) {
@@ -443,9 +418,6 @@ export function readFile(filePath: string): Buffer | null {
   }
 }
 
-/**
- * Check if a path is an S3 URL
- */
 function isS3Url(path: string): boolean {
   return path.startsWith('https://') || path.startsWith('http://') || path.startsWith('s3://');
 }
@@ -539,7 +511,6 @@ export async function readStoredFile(filePath: string): Promise<Buffer | null> {
  */
 export async function deleteFile(filePath: string): Promise<boolean> {
   try {
-    // Check if this is an S3 URL
     if (isS3Url(filePath)) {
       const storageProvider = getEEHooks().getStorageProvider();
       if (storageProvider) {
@@ -553,7 +524,6 @@ export async function deleteFile(filePath: string): Promise<boolean> {
     }
 
     filePath = resolveLocalFilePath(filePath);
-    // Local file deletion
     if (!fs.existsSync(filePath)) return true;
     fs.unlinkSync(filePath);
     logger.info('File deleted from local storage', { path: filePath });
@@ -637,8 +607,6 @@ export function fileExists(filePath: string): boolean {
   return fs.existsSync(filePath);
 }
 
-// Avatar Functions
-
 export interface SaveAvatarOptions {
   userId: string;
   filename: string;
@@ -646,34 +614,26 @@ export interface SaveAvatarOptions {
   data: Buffer | Uint8Array;
 }
 
-/**
- * Save an avatar to the filesystem
- */
 export async function saveAvatar(options: SaveAvatarOptions): Promise<SavedFile> {
   const { userId, mimeType, data } = options;
 
-  // Generate unique filename
   const fileId = generateFileId();
   const ext = getExtension(mimeType);
   const storedFilename = `${fileId}.${ext}`;
 
-  // Create directory structure: avatars/{userId}/
   const userDir = path.join(config.avatarsDir, userId);
 
   if (!fs.existsSync(userDir)) {
     fs.mkdirSync(userDir, { recursive: true });
   }
 
-  // Full file path
   const filePath = path.join(userDir, storedFilename);
 
-  // Write file
   const buffer = Buffer.from(data);
   fs.writeFileSync(filePath, buffer);
 
   logger.info('Avatar saved', { fileId, userId, path: filePath, size: buffer.length });
 
-  // Get image dimensions
   let width: number | undefined;
   let height: number | undefined;
 
@@ -712,9 +672,6 @@ export function deleteAvatar(userId: string, filename: string): boolean {
   }
 }
 
-/**
- * Delete all avatars for a user
- */
 export function deleteAllAvatars(userId: string): number {
   let count = 0;
   const userDir = path.join(config.avatarsDir, userId);
@@ -731,8 +688,6 @@ export function deleteAllAvatars(userId: string): number {
   logger.info('All avatars deleted', { userId, count });
   return count;
 }
-
-// Branding File Storage
 
 export interface SaveBrandingLogoOptions {
   mode: 'light' | 'dark';
@@ -760,12 +715,10 @@ export async function saveBrandingLogo(options: SaveBrandingLogoOptions): Promis
 
   const modeDir = path.join(config.brandingDir, mode);
 
-  // Ensure directory exists
   if (!fs.existsSync(modeDir)) {
     fs.mkdirSync(modeDir, { recursive: true });
   }
 
-  // Import sharp for image processing
   const sharp = (await import('sharp')).default;
 
   let image = sharp(Buffer.from(data), { limitInputPixels: 16_000_000 });
@@ -808,7 +761,6 @@ export async function saveBrandingFavicon(
 ): Promise<FaviconSet> {
   const sharp = (await import('sharp')).default;
 
-  // Validate source image
   const metadata = await sharp(Buffer.from(data)).metadata();
 
   if (!metadata.width || !metadata.height) {
@@ -819,14 +771,6 @@ export async function saveBrandingFavicon(
     throw new Error('Favicon source must be at least 512x512px');
   }
 
-  const modeDir = path.join(config.brandingDir, mode);
-
-  // Ensure directory exists
-  if (!fs.existsSync(modeDir)) {
-    fs.mkdirSync(modeDir, { recursive: true });
-  }
-
-  // Generate all favicon sizes
   const faviconSet = await generateFaviconSizes(Buffer.from(data), mode);
 
   logger.info('Favicon set generated', { mode, sizes: Object.keys(faviconSet) });
@@ -834,9 +778,6 @@ export async function saveBrandingFavicon(
   return faviconSet;
 }
 
-/**
- * Generate all favicon sizes from source image
- */
 async function generateFaviconSizes(
   sourceBuffer: Buffer,
   mode: 'light' | 'dark'
@@ -844,7 +785,6 @@ async function generateFaviconSizes(
   const sharp = (await import('sharp')).default;
   const modeDir = path.join(config.brandingDir, mode);
 
-  // Ensure directory exists
   if (!fs.existsSync(modeDir)) {
     fs.mkdirSync(modeDir, { recursive: true });
   }

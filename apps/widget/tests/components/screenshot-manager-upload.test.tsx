@@ -27,11 +27,7 @@ class MockFileReader {
   readAsDataURL(_file: Blob) {
     this.result = 'data:image/png;base64,media';
     const trigger = () => this.onload?.(new window.Event('load') as ProgressEvent<FileReader>);
-    if (typeof queueMicrotask === 'function') {
-      queueMicrotask(trigger);
-    } else {
-      setTimeout(trigger, 0);
-    }
+    queueMicrotask(trigger);
   }
 }
 
@@ -41,11 +37,7 @@ class MockImage {
   onload: (() => void) | null = null;
 
   set src(_value: string) {
-    if (typeof queueMicrotask === 'function') {
-      queueMicrotask(() => this.onload?.());
-    } else {
-      setTimeout(() => this.onload?.(), 0);
-    }
+    queueMicrotask(() => this.onload?.());
   }
 }
 

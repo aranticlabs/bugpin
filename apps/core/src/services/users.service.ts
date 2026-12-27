@@ -12,8 +12,6 @@ import { apiTokensRepo } from '../database/repositories/api-tokens.repo.js';
 import { gamificationService } from './gamification.service.js';
 import { portalOperatorsRepo } from '../database/repositories/portal-operators.repo.js';
 
-// Types
-
 export interface CreateUserInput {
   email: string;
   password: string;
@@ -37,8 +35,6 @@ export interface UpdateProfileInput {
 export interface UpdateProfileOptions {
   viaApiToken?: boolean;
 }
-
-// Password Hashing
 
 const BCRYPT_ROUNDS = 12;
 
@@ -106,8 +102,6 @@ function attachDefaultProjectsToMany(users: User[]): User[] {
   }));
 }
 
-// Service
-
 export const usersService = {
   /**
    * Whether a user can be assigned to a report
@@ -116,31 +110,23 @@ export const usersService = {
     return user.isActive && (!user.invitationSentAt || !!user.invitationAcceptedAt);
   },
 
-  /**
-   * Create a new user
-   */
   async create(input: CreateUserInput): Promise<Result<User>> {
-    // Validate email
     if (!input.email || !isValidEmail(input.email)) {
       return Result.fail('Invalid email address', 'INVALID_EMAIL');
     }
 
-    // Check if email already exists
     const exists = await usersRepo.emailExists(input.email);
     if (exists) {
       return Result.fail('Email address already in use', 'EMAIL_EXISTS');
     }
 
-    // Validate password
     const policyCheck = await passwordPolicyService.validate(input.password ?? '');
     if (!policyCheck.success) return policyCheck;
 
-    // Validate name
     if (!input.name || input.name.trim().length < 2) {
       return Result.fail('Name must be at least 2 characters', 'INVALID_NAME');
     }
 
-    // Hash password
     const passwordHash = await hashPassword(input.password);
 
     const userData: CreateUserData = {
@@ -158,9 +144,6 @@ export const usersService = {
     return Result.ok(user);
   },
 
-  /**
-   * Get a user by ID
-   */
   async getById(id: string): Promise<Result<User>> {
     const user = await usersRepo.findById(id);
 
@@ -184,9 +167,6 @@ export const usersService = {
     return Result.ok(user);
   },
 
-  /**
-   * List all users
-   */
   async list(): Promise<Result<User[]>> {
     const users = await usersRepo.findAll();
     const withTwoFactor = await twoFactorRepo.listUserIdsWithTwoFactor();
@@ -196,17 +176,11 @@ export const usersService = {
     );
   },
 
-  /**
-   * List users that can be assigned to reports
-   */
   async listAssignable(): Promise<Result<User[]>> {
     const users = await usersRepo.findAssignable();
     return Result.ok(users);
   },
 
-  /**
-   * Get a user only if they can be assigned to a report
-   */
   async getAssignableById(id: string): Promise<Result<User>> {
     const user = await usersRepo.findById(id);
 
@@ -228,9 +202,6 @@ export const usersService = {
     return Result.ok(user);
   },
 
-  /**
-   * Update a user
-   */
   async update(id: string, input: UpdateUserInput): Promise<Result<User>> {
     const existing = await usersRepo.findById(id);
 
@@ -238,7 +209,6 @@ export const usersService = {
       return Result.fail('User not found', 'NOT_FOUND');
     }
 
-    // Validate name if provided
     if (input.name !== undefined && input.name.trim().length < 2) {
       return Result.fail('Name must be at least 2 characters', 'INVALID_NAME');
     }
@@ -344,9 +314,6 @@ export const usersService = {
     return Result.ok(await attachDefaultProjects(user));
   },
 
-  /**
-   * Delete a user
-   */
   async delete(id: string, currentUserId?: string): Promise<Result<void>> {
     const existing = await usersRepo.findById(id);
 
@@ -354,7 +321,6 @@ export const usersService = {
       return Result.fail('User not found', 'NOT_FOUND');
     }
 
-    // Prevent self-deletion
     if (currentUserId && id === currentUserId) {
       return Result.fail('Cannot delete your own account', 'SELF_DELETE');
     }
@@ -364,10 +330,8 @@ export const usersService = {
       if (!guard.success) return guard;
     }
 
-    // Delete all user sessions
     await sessionsRepo.deleteByUserId(id);
 
-    // Delete user
     await usersRepo.delete(id);
 
     logger.info('User deleted', { userId: id });
@@ -384,11 +348,9 @@ export const usersService = {
       return Result.fail('User not found', 'NOT_FOUND');
     }
 
-    // Validate new password
     const policyCheck = await passwordPolicyService.validate(newPassword);
     if (!policyCheck.success) return policyCheck;
 
-    // Hash and update password
     const passwordHash = await hashPassword(newPassword);
     await usersRepo.updatePassword(id, passwordHash);
 
@@ -407,9 +369,6 @@ export const usersService = {
     return await usersRepo.count();
   },
 
-  /**
-   * Update user's avatar
-   */
   async updateAvatar(userId: string, avatarUrl: string): Promise<Result<User>> {
     const user = await usersRepo.findById(userId);
     if (!user) {
@@ -425,9 +384,6 @@ export const usersService = {
     return Result.ok(updated);
   },
 
-  /**
-   * Delete user's avatar
-   */
   async deleteAvatar(userId: string): Promise<Result<User>> {
     const user = await usersRepo.findById(userId);
     if (!user) {
@@ -460,7 +416,6 @@ export const usersService = {
 
     const updates: Partial<Pick<User, 'name' | 'email'>> = {};
 
-    // Validate and update name if provided
     if (input.name !== undefined) {
       const trimmedName = input.name.trim();
       if (trimmedName.length < 2) {
@@ -469,11 +424,9 @@ export const usersService = {
       updates.name = trimmedName;
     }
 
-    // Validate and update email if provided
     if (input.email !== undefined) {
       const trimmedEmail = input.email.toLowerCase().trim();
 
-      // Validate email format
       if (!isValidEmail(trimmedEmail)) {
         return Result.fail('Invalid email address', 'INVALID_EMAIL');
       }
@@ -500,7 +453,6 @@ export const usersService = {
       }
     }
 
-    // If no updates, return current user
     if (Object.keys(updates).length === 0) {
       return Result.ok(existing);
     }

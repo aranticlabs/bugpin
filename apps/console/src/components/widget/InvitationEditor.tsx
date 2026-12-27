@@ -183,15 +183,13 @@ function InvitationDialog({
           </Label>
           <div className="space-y-2">
             <Label htmlFor="invitation-question">Question</Label>
-            <div className="flex gap-2">
-              <Input
-                id="invitation-question"
-                maxLength={300}
-                value={draft.question.en}
-                placeholder="How was checkout?"
-                onChange={(e) => patch({ question: { ...draft.question, en: e.target.value } })}
-              />
-            </div>
+            <Input
+              id="invitation-question"
+              maxLength={300}
+              value={draft.question.en}
+              placeholder="How was checkout?"
+              onChange={(e) => patch({ question: { ...draft.question, en: e.target.value } })}
+            />
           </div>
           <Disclosure label="Translations and invitation ID">
             <div className="flex gap-2">

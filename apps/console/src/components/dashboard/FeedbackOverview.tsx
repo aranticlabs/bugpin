@@ -40,21 +40,18 @@ const SENTIMENT = [
     key: 'positive',
     label: 'Positive',
     stars: '4–5 ★',
-    color: 'var(--color-emerald-500)',
     bg: WORKFLOW_COLOR_BG.emerald,
   },
   {
     key: 'neutral',
     label: 'Neutral',
     stars: '3 ★',
-    color: 'var(--muted-foreground)',
     bg: WORKFLOW_COLOR_BG.slate,
   },
   {
     key: 'negative',
     label: 'Negative',
     stars: '1–2 ★',
-    color: 'var(--color-red-500)',
     bg: WORKFLOW_COLOR_BG.red,
   },
 ] as const;

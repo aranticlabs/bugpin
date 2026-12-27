@@ -413,7 +413,6 @@ function MigrationSection() {
   const hasLocalFiles = (stats?.localFiles || 0) > 0;
 
   useEffect(() => {
-    // Connect to SSE stream for progress updates
     if (s3Enabled) {
       eventSourceRef.current = new EventSource(apiUrl('/storage/migration/stream'));
 
@@ -424,10 +423,6 @@ function MigrationSection() {
           void queryClient.invalidateQueries({ queryKey: ['storage-stats'] });
         }
       });
-
-      eventSourceRef.current.onerror = () => {
-        // Reconnect will happen automatically
-      };
 
       return () => {
         eventSourceRef.current?.close();
@@ -487,7 +482,6 @@ function MigrationSection() {
       description="Migrate existing files from local storage to S3"
     >
       <div className="space-y-6">
-        {/* Storage Statistics */}
         <div className="grid grid-cols-3 gap-4">
           <div className="rounded-lg border p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
@@ -514,7 +508,6 @@ function MigrationSection() {
           </div>
         </div>
 
-        {/* Migration Progress */}
         {isRunning && progress && (
           <div className="space-y-2">
             <div className="flex justify-between text-sm">
@@ -531,7 +524,6 @@ function MigrationSection() {
           </div>
         )}
 
-        {/* Errors - shown via toast, but we can still show a summary */}
         {progress && progress.errors.length > 0 && (
           <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-sm">
             <div className="font-semibold text-destructive">
@@ -548,7 +540,6 @@ function MigrationSection() {
           </div>
         )}
 
-        {/* Migration Controls */}
         {hasLocalFiles && !isRunning && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
@@ -589,7 +580,6 @@ function MigrationSection() {
           </div>
         )}
 
-        {/* CLI Alternative */}
         <div className="rounded-lg border bg-muted p-4 text-sm">
           <strong>Alternative:</strong> You can also migrate files using the CLI:
           <pre className="mt-2 p-2 bg-background rounded text-xs">bun run migrate-to-s3</pre>

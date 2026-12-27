@@ -17,8 +17,6 @@ import type {
 } from '@simplewebauthn/server';
 import { portalOperatorsRepo } from '../database/repositories/portal-operators.repo.js';
 
-// Types
-
 export interface LoginResult {
   user: User;
   session: Session;
@@ -62,8 +60,6 @@ function secondFactorAttemptRefused(reason: 'expired' | 'locked'): Result<never>
   return Result.fail('The sign-in attempt expired. Sign in again.', 'CHALLENGE_EXPIRED');
 }
 
-// Password Hashing (using Bun's built-in password API)
-
 const BCRYPT_ROUNDS = 12;
 
 async function hashPassword(password: string): Promise<string> {
@@ -85,12 +81,7 @@ async function equalizeTiming(password: string): Promise<void> {
   await verifyPassword(password, await timingHash);
 }
 
-// Service
-
 export const authService = {
-  /**
-   * Login with email and password
-   */
   async login(
     email: string,
     password: string,
@@ -133,14 +124,12 @@ export const authService = {
       return Result.fail('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
-    // Check if user is active
     if (!userWithPassword.isActive) {
       await equalizeTiming(password);
       logger.warn('Login failed: user inactive', { email });
       return Result.fail('Account is disabled', 'ACCOUNT_DISABLED');
     }
 
-    // Verify password
     const isValid = await verifyPassword(password, userWithPassword.passwordHash);
 
     if (!isValid) {
@@ -148,7 +137,6 @@ export const authService = {
       return Result.fail('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
-    // Remove password hash from user object
     const { passwordHash: _, ...user } = userWithPassword;
     return Result.ok(user);
   },
@@ -244,9 +232,6 @@ export const authService = {
     return Result.ok(result);
   },
 
-  /**
-   * Logout (invalidate session)
-   */
   async logout(sessionId: string): Promise<Result<void>> {
     const deleted = await sessionsRepo.delete(sessionId);
 
@@ -258,9 +243,6 @@ export const authService = {
     return Result.ok(undefined);
   },
 
-  /**
-   * Validate session and get user
-   */
   async validateSession(sessionId: string): Promise<Result<{ user: User; session: Session }>> {
     const session = await sessionsRepo.findValidById(sessionId);
 
@@ -280,22 +262,17 @@ export const authService = {
       return Result.fail('Account is disabled', 'ACCOUNT_DISABLED');
     }
 
-    // Update session activity
     await sessionsRepo.updateActivity(sessionId);
 
     return Result.ok({ user: await twoFactorService.describeUser(user), session });
   },
 
-  /**
-   * Change password
-   */
   async changePassword(
     userId: string,
     currentPassword: string,
     newPassword: string,
     currentSessionId?: string
   ): Promise<Result<void>> {
-    // Get user with password
     const user = await usersRepo.findById(userId);
     if (!user) {
       return Result.fail('User not found', 'USER_NOT_FOUND');
@@ -306,13 +283,11 @@ export const authService = {
       return Result.fail('User not found', 'USER_NOT_FOUND');
     }
 
-    // Verify current password
     const isValid = await verifyPassword(currentPassword, userWithPassword.passwordHash);
     if (!isValid) {
       return Result.fail('Current password is incorrect', 'INVALID_PASSWORD');
     }
 
-    // Validate new password
     const policyCheck = await passwordPolicyService.validate(newPassword);
     if (!policyCheck.success) return policyCheck;
 
@@ -392,9 +367,6 @@ export const authService = {
     }
   },
 
-  /**
-   * Clean up expired sessions
-   */
   async cleanupExpiredSessions(): Promise<number> {
     const count = await sessionsRepo.deleteExpired();
     if (count > 0) {

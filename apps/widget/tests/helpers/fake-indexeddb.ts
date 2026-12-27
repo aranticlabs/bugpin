@@ -32,11 +32,6 @@ class FakeRequest extends FakeEventTarget {
     this.result = result;
     this.dispatch('success');
   }
-
-  fail(error: unknown) {
-    this.error = error;
-    this.dispatch('error');
-  }
 }
 
 class FakeDOMStringList extends Array<string> {
@@ -309,15 +304,6 @@ class FakeIndexedDB {
       request.succeed(db);
     });
 
-    return request;
-  }
-
-  deleteDatabase(name: string) {
-    const request = new FakeRequest();
-    queueMicrotask(() => {
-      this.databases.delete(name);
-      request.succeed(undefined);
-    });
     return request;
   }
 }

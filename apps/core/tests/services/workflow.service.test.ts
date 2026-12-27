@@ -172,7 +172,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
       expect(deleteResult.code).toBe('WORKFLOW_ITEM_IN_USE');
     }
 
-    // Attempt to delete 'high' priority (used by the newly created report)
     const deletePriority = cloneDefaultPrioritySettings();
     deletePriority.priorities = deletePriority.priorities.filter((p) => p.id !== 'high');
     const priorityResult = await settingsService.update({ priorities: deletePriority });
@@ -181,7 +180,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
       expect(priorityResult.code).toBe('PRIORITY_ITEM_IN_USE');
     }
 
-    // Attempt to delete 'email' channel (used by the newly created report)
     const deleteChannel = cloneDefaultChannelSettings();
     deleteChannel.channels = deleteChannel.channels.filter((c) => c.id !== 'email');
     const channelResult = await settingsService.update({ channels: deleteChannel });
@@ -190,7 +188,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
       expect(channelResult.code).toBe('CHANNEL_ITEM_IN_USE');
     }
 
-    // Archiving 'high' priority is allowed
     const archivePriority = cloneDefaultPrioritySettings();
     archivePriority.priorities = archivePriority.priorities.map((p) =>
       p.id === 'high' ? { ...p, archived: true } : p
@@ -277,7 +274,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
     const saved = await settingsService.update({ workflow: strict });
     expect(saved.success).toBe(true);
 
-    // Newly created report starts in initialStatusId ('triage')
     const created = await reportsService.createManual(
       { projectId, title: 'Strict workflow report' },
       userId
@@ -286,7 +282,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
     if (!created.success) return;
     expect(created.value.status).toBe('triage');
 
-    // Disallowed jump: triage -> resolved
     const blockedUpdate = await reportsService.update(
       created.value.id,
       { status: 'resolved' },
@@ -297,7 +292,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
       expect(blockedUpdate.code).toBe('INVALID_STATUS_TRANSITION');
     }
 
-    // Disallowed board move: triage -> in_progress
     const blockedMove = await reportsService.moveOnBoard(
       created.value.id,
       { status: 'in_progress' },
@@ -308,7 +302,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
       expect(blockedMove.code).toBe('INVALID_STATUS_TRANSITION');
     }
 
-    // Disallowed bulk update: triage -> resolved
     const blockedBulk = await reportsService.bulkUpdate(
       [created.value.id],
       { status: 'resolved' },
@@ -730,13 +723,11 @@ describe('Workflow Settings & Custom Report Fields', () => {
       expect(blockedRevert.success).toBe(false);
       if (!blockedRevert.success) expect(blockedRevert.code).toBe('PRIORITY_ITEM_IN_USE');
 
-      // Reassigning priority allows reverting
       await reportsService.update(report.value.id, { priority: 'medium' }, userId);
       const reverted = await prioritiesService.resetProject(projectId);
       expect(reverted.success).toBe(true);
       if (reverted.success) expect(reverted.value.isCustom).toBe(false);
 
-      // Custom channels work independently as well
       const customChannels = cloneDefaultChannelSettings();
       customChannels.channels.push({ id: 'pagerduty', label: 'PagerDuty', color: 'red' });
       const savedChan = await channelsService.saveProject(projectId, customChannels);
@@ -767,7 +758,6 @@ describe('Workflow Settings & Custom Report Fields', () => {
         expect(partialGlobal.value.priorities.defaultPriorityId).toBe('highest');
       }
 
-      // Explicitly passing an archived defaultPriorityId fails
       const explicitBad = await settingsService.update({
         priorities: { priorities: archivedMedium, defaultPriorityId: 'medium' },
       });

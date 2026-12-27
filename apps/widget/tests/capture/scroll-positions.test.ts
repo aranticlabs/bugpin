@@ -274,7 +274,6 @@ describe('recordScrollPositions', () => {
     const recorder = recordScrollPositions(document.documentElement, null);
     recorder.observe(() => true)(byId(document, 'box'));
     const clone = cloneLikeHtmlToImage(document.documentElement);
-    byId(clone, 'box').style.position = 'absolute';
 
     recorder.match(clone)();
 

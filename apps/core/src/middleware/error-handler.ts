@@ -4,14 +4,7 @@ import { ZodError } from 'zod';
 import { logger } from '../utils/logger.js';
 import { config } from '../config.js';
 
-// Error Handler
-
-/**
- * Global error handler for Hono
- * Use with app.onError(errorHandler)
- */
 export function errorHandler(error: Error, c: Context): Response {
-  // Handle Hono HTTP exceptions
   if (error instanceof HTTPException) {
     const status = error.status;
     const message = error.message || 'An error occurred';
@@ -28,7 +21,6 @@ export function errorHandler(error: Error, c: Context): Response {
     );
   }
 
-  // Handle Zod validation errors
   if (error instanceof ZodError) {
     const details = error.issues.map((issue) => ({
       field: issue.path.join('.'),
@@ -48,7 +40,6 @@ export function errorHandler(error: Error, c: Context): Response {
     );
   }
 
-  // Handle JSON parse errors
   if (error instanceof SyntaxError && error.message.includes('JSON')) {
     logger.warn('JSON parse error', { path: c.req.path, message: error.message });
 
@@ -62,10 +53,8 @@ export function errorHandler(error: Error, c: Context): Response {
     );
   }
 
-  // Log unexpected errors
   logger.error('Unhandled error', error, { path: c.req.path, method: c.req.method });
 
-  // In development, include error details
   if (config.isDev) {
     return c.json(
       {
@@ -89,10 +78,6 @@ export function errorHandler(error: Error, c: Context): Response {
   );
 }
 
-/**
- * Not found handler
- * Use with app.notFound(notFoundHandler)
- */
 export function notFoundHandler(c: Context): Response {
   return c.json(
     {
@@ -104,9 +89,6 @@ export function notFoundHandler(c: Context): Response {
   );
 }
 
-/**
- * Get error code from HTTP status
- */
 function getErrorCode(status: number): string {
   switch (status) {
     case 400:

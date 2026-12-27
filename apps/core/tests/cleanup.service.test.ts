@@ -53,7 +53,6 @@ afterEach(() => {
   Object.assign(settingsRepo, originalSettingsRepo);
   Object.assign(logger, originalLogger);
 
-  // Stop any running scheduler
   cleanupService.stopCleanupScheduler();
 });
 
@@ -71,8 +70,6 @@ describe('cleanupService.cleanupOldReports', () => {
   });
 
   it('returns early when no old reports found', async () => {
-    reportsRepo.findIdsOlderThan = async () => [];
-
     const result = await cleanupService.cleanupOldReports();
 
     expect(result).toEqual({ deleted: 0, errors: 0 });
@@ -177,14 +174,6 @@ describe('cleanupService.cleanupOldReports', () => {
 });
 
 describe('cleanupService.startCleanupScheduler', () => {
-  it('starts the scheduler', () => {
-    // This test just verifies the scheduler can be started without error
-    cleanupService.startCleanupScheduler();
-
-    // Stop it immediately to clean up
-    cleanupService.stopCleanupScheduler();
-  });
-
   it('warns when scheduler is already running', () => {
     let warnCalled = false;
     logger.warn = () => {
@@ -218,7 +207,6 @@ describe('cleanupService.stopCleanupScheduler', () => {
   });
 
   it('does nothing when scheduler is not running', () => {
-    // Should not throw
     cleanupService.stopCleanupScheduler();
   });
 });

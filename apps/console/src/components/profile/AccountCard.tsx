@@ -53,7 +53,6 @@ function ProfileSection({ user }: { user: User | null }) {
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Cropping state
   const [imageToCrop, setImageToCrop] = useState<string | null>(null);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -111,14 +110,12 @@ function ProfileSection({ user }: { user: User | null }) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate file type
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
     if (!allowedTypes.includes(file.type)) {
       toast.error('Only JPEG, PNG, WebP, and GIF images are allowed');
       return;
     }
 
-    // Validate file size (5MB)
     if (file.size > 5 * 1024 * 1024) {
       toast.error('Image must be less than 5MB');
       return;
@@ -146,7 +143,6 @@ function ProfileSection({ user }: { user: User | null }) {
 
     img.src = objectUrl;
 
-    // Reset input
     if (e.target) {
       e.target.value = '';
     }
@@ -165,7 +161,6 @@ function ProfileSection({ user }: { user: User | null }) {
       setCrop({ x: 0, y: 0 });
       setZoom(1);
 
-      // Upload cropped image
       uploadMutation.mutate(croppedFile);
     } catch {
       toast.error('Failed to crop image');
@@ -205,7 +200,6 @@ function ProfileSection({ user }: { user: User | null }) {
         </div>
       </div>
 
-      {/* Avatar Edit Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -214,7 +208,6 @@ function ProfileSection({ user }: { user: User | null }) {
           </DialogHeader>
 
           <div className="space-y-6 py-4">
-            {/* Current Avatar Preview */}
             <div className="flex justify-center">
               <UserAvatar
                 id={user?.id}
@@ -225,7 +218,6 @@ function ProfileSection({ user }: { user: User | null }) {
               />
             </div>
 
-            {/* Actions */}
             <div className="space-y-3">
               <input
                 type="file"
@@ -287,7 +279,6 @@ function ProfileSection({ user }: { user: User | null }) {
         </DialogContent>
       </Dialog>
 
-      {/* Crop Dialog */}
       <Dialog open={!!imageToCrop} onOpenChange={(open) => !open && handleCropCancel()}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
@@ -296,7 +287,6 @@ function ProfileSection({ user }: { user: User | null }) {
           </DialogHeader>
 
           <div className="space-y-4">
-            {/* Cropper */}
             <div className="relative h-96 bg-muted rounded-lg overflow-hidden">
               {imageToCrop && (
                 <Cropper

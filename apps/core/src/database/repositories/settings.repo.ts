@@ -23,12 +23,9 @@ import {
 } from '@shared/types';
 import { DEFAULT_REPORTER_PORTAL } from '@shared/reporter-portal';
 
-// Database Row Type
-
 interface SettingRow {
   key: string;
   value: string; // JSON string
-  updated_at: string;
 }
 
 // Default values for nested settings
@@ -122,12 +119,7 @@ const KEY_MAP: Record<string, string> = {
   categories: 'categories',
 };
 
-// Repository
-
 export const settingsRepo = {
-  /**
-   * Get a single setting by key
-   */
   async get<T>(key: string): Promise<T | null> {
     const db = getDb();
     const row = db.query('SELECT value FROM settings WHERE key = ?').get(key) as {
@@ -141,9 +133,6 @@ export const settingsRepo = {
     return JSON.parse(row.value) as T;
   },
 
-  /**
-   * Set a single setting
-   */
   async set<T>(key: string, value: T): Promise<void> {
     const db = getDb();
     const now = new Date().toISOString();
@@ -204,9 +193,6 @@ export const settingsRepo = {
     })();
   },
 
-  /**
-   * Get all settings as a structured object
-   */
   async getAll(): Promise<AppSettings> {
     return readAll();
   },
@@ -315,24 +301,19 @@ function readAll(): AppSettings {
     enforceHttps: (settings.enforceHttps as boolean) ?? false,
     twoFactorPolicy: (settings.twoFactorPolicy as TwoFactorPolicy) ?? 'off',
     passwordPolicy: normalizePasswordPolicy(settings.passwordPolicy as Partial<PasswordPolicy>),
-    // Privacy settings
     privacy: {
       ...DEFAULT_PRIVACY,
       ...(settings.privacy as Partial<PrivacySettings>),
     },
-    // SMTP settings
     smtpEnabled: (settings.smtpEnabled as boolean) ?? false,
     smtpConfig: (settings.smtpConfig as AppSettings['smtpConfig']) ?? {},
-    // S3 settings
     s3Enabled: (settings.s3Enabled as boolean) ?? false,
     s3Config: (settings.s3Config as AppSettings['s3Config']) ?? {},
-    // Notification defaults
     notifications: {
       ...DEFAULT_NOTIFICATIONS,
       notifyOnReporterReply: (settings.defaultNotifyOnReporterReply as boolean) ?? true,
       ...(settings.notifications as Partial<NotificationDefaultSettings>),
     },
-    // Reporter notification settings
     reporterNotifications: {
       ...DEFAULT_REPORTER_NOTIFICATIONS,
       ...(settings.reporterNotifications as Partial<ReporterNotificationSettings>),
@@ -341,30 +322,21 @@ function readAll(): AppSettings {
       ...DEFAULT_REPORTER_PORTAL,
       ...(settings.reporterPortal as Partial<ReporterPortalProjectSettings>),
     },
-    // Branding settings
     branding: {
       ...DEFAULT_BRANDING,
       ...(settings.branding as Partial<BrandingSettings>),
     },
-    // Admin Console settings
     consoleButton: {
       ...DEFAULT_CONSOLE_BUTTON,
       ...(settings.consoleButton as Partial<ConsoleButtonColors>),
     },
-    // Workflow settings
     workflow: normalizeWorkflowSettings(settings.workflow),
-    // Priorities and channels
     priorities: normalizePrioritySettings(settings.priorities),
     channels: normalizeChannelSettings(settings.channels),
     categories: (settings.categories as CategoryCatalog | undefined) ?? toCategoryCatalog(),
   };
 }
 
-// Utilities
-
-/**
- * Convert snake_case to camelCase
- */
 function camelCase(str: string): string {
   return str.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
 }

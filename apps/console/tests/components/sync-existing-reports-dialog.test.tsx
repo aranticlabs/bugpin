@@ -25,7 +25,6 @@ describe('SyncExistingReportsDialog', () => {
   it('shows unsynced count in description', () => {
     renderWithProviders(<SyncExistingReportsDialog {...defaultProps} />);
 
-    // Check the description mentions unsynced reports
     expect(screen.getByText(/not yet synced to GitHub/)).toBeInTheDocument();
   });
 
@@ -90,10 +89,8 @@ describe('SyncExistingReportsDialog', () => {
 
     renderWithProviders(<SyncExistingReportsDialog {...defaultProps} onConfirm={onConfirm} />);
 
-    // Select "sync all" option
     await user.click(screen.getByText('Sync all existing reports'));
 
-    // Confirm
     await user.click(screen.getByRole('button', { name: /enable automatic sync/i }));
 
     await waitFor(() => {
@@ -117,13 +114,10 @@ describe('SyncExistingReportsDialog', () => {
 
     renderWithProviders(<SyncExistingReportsDialog {...defaultProps} />);
 
-    // Select "sync all" option
     await user.click(screen.getByText('Sync all existing reports'));
 
-    // Confirm
     await user.click(screen.getByRole('button', { name: /enable automatic sync/i }));
 
-    // Should show loading state
     expect(screen.getByText(/syncing/i)).toBeInTheDocument();
   });
 

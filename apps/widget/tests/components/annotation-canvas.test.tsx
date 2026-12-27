@@ -1,14 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
 import { render } from 'preact';
 import { installDom } from '../helpers/dom';
-import { installFabricMock } from '../helpers/fabric-mock';
 import type { PageMark } from '@shared/page-marks';
-
-installFabricMock();
 
 let restoreDom: (() => void) | null = null;
 let originalGetBoundingClientRect: (() => DOMRect) | undefined;
-const originalMatchMedia = globalThis.window?.matchMedia;
 
 async function waitFor(condition: () => boolean, message: string, timeoutMs = 200) {
   const start = Date.now();
@@ -24,19 +20,6 @@ async function waitFor(condition: () => boolean, message: string, timeoutMs = 20
 beforeEach(() => {
   delete (globalThis as Record<string, unknown>).__fabricCanvasReady;
   restoreDom = installDom();
-  if (globalThis.window?.matchMedia) {
-    globalThis.window.matchMedia = ((query: string) =>
-      ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
-        dispatchEvent: () => false,
-      }) as MediaQueryList) as typeof window.matchMedia;
-  }
   if (globalThis.HTMLElement) {
     originalGetBoundingClientRect = globalThis.HTMLElement.prototype.getBoundingClientRect;
     globalThis.HTMLElement.prototype.getBoundingClientRect = () =>
@@ -54,9 +37,6 @@ beforeEach(() => {
 afterEach(() => {
   if (globalThis.HTMLElement && originalGetBoundingClientRect) {
     globalThis.HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
-  }
-  if (globalThis.window && originalMatchMedia) {
-    globalThis.window.matchMedia = originalMatchMedia;
   }
   restoreDom?.();
   restoreDom = null;

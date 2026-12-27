@@ -49,7 +49,6 @@ export const serveConsole = async (c: Context) => {
   try {
     const file = Bun.file(filePath);
     if (await file.exists()) {
-      // Set content type based on extension
       const ext = path.split('.').pop()?.toLowerCase();
       const contentTypes: Record<string, string> = {
         html: 'text/html',
@@ -80,7 +79,6 @@ export const serveConsole = async (c: Context) => {
     // File not found
   }
 
-  // In development, suggest running the Admin Console dev server
   if (config.isDev) {
     return c.json(
       {
@@ -118,7 +116,6 @@ export const serveBranding = async (c: Context) => {
     filePath = filePath.substring('/branding/'.length);
   }
 
-  // Handle dynamic site.webmanifest generation
   if (filePath.endsWith('site.webmanifest')) {
     const mode = filePath.includes('light/') ? 'light' : 'dark';
     const manifest = {

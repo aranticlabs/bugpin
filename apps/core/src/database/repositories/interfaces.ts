@@ -69,8 +69,6 @@ export interface IWidgetProfilesRepository {
   delete(id: string, reassignTo?: string | null): boolean;
 }
 
-// Report Repository Interface
-
 export interface CreateReportData extends Pick<
   Report,
   | 'categoryId'
@@ -126,8 +124,6 @@ export interface IReportsRepository {
   ): Promise<Report | null>;
 }
 
-// Project Repository Interface
-
 export interface CreateProjectData {
   name: string;
   settings?: ProjectSettings;
@@ -152,8 +148,6 @@ export interface IProjectsRepository {
   count(): Promise<number>;
   findDefaultAssignees(): ProjectDefaultAssignee[];
 }
-
-// User Repository Interface
 
 export interface CreateUserData {
   email: string;
@@ -200,8 +194,6 @@ export interface IUsersRepository {
   emailExists(email: string, excludeId?: string): Promise<boolean>;
 }
 
-// Session Repository Interface
-
 export interface CreateSessionData {
   userId: string;
   expiresAt: string;
@@ -222,8 +214,6 @@ export interface ISessionsRepository {
   extend(id: string, newExpiresAt: string): Promise<boolean>;
 }
 
-// Password Reset Token Repository Interface
-
 export interface PasswordResetToken {
   id: string;
   userId: string;
@@ -239,11 +229,8 @@ export interface IPasswordResetTokensRepository {
   deleteByUserId(userId: string): Promise<number>;
 }
 
-// Workspace View Repository Interfaces
-
 export interface IPinnedProjectsRepository {
   listForUser(userId: string): Promise<ProjectSummary[]>;
-  count(userId: string): Promise<number>;
   pin(userId: string, projectId: string): Promise<void>;
   unpin(userId: string, projectId: string): Promise<boolean>;
   reorder(userId: string, projectIds: string[]): Promise<void>;
@@ -253,8 +240,6 @@ export interface IRecentReportsRepository {
   record(userId: string, reportId: string, keep: number): Promise<void>;
   listForUser(userId: string, limit: number): Promise<RecentReport[]>;
 }
-
-// File Repository Interface
 
 export interface CreateFileData extends Pick<
   FileRecord,
@@ -293,8 +278,6 @@ export interface IFilesRepository {
   getVideoSizeByProjectSince(projectId: string, since: string): number;
 }
 
-// Webhook Repository Interface
-
 export interface CreateWebhookData {
   projectId: string;
   name: string;
@@ -316,8 +299,6 @@ export interface IWebhooksRepository {
   delete(id: string): Promise<boolean>;
 }
 
-// Integration Repository Interface
-
 export interface CreateIntegrationData {
   projectId: string;
   type: IntegrationType;
@@ -337,16 +318,12 @@ export interface IIntegrationsRepository {
   activeTypesPerProject(): Promise<Record<string, IntegrationType[]>>;
 }
 
-// Settings Repository Interface
-
 export interface ISettingsRepository {
   get<T>(key: string): Promise<T | null>;
   set<T>(key: string, value: T): Promise<void>;
   getAll(): Promise<AppSettings>;
   updateAll(updates: Partial<AppSettings>): Promise<AppSettings>;
 }
-
-// Notification Preferences Repository Interface
 
 export interface CreateNotificationPreferencesData {
   userId: string;
@@ -374,8 +351,6 @@ export interface INotificationPreferencesRepository {
   ): Promise<ProjectNotificationDefaults>;
 }
 
-// API Token Repository Interface
-
 export interface CreateApiTokenData {
   userId: string;
   name: string;
@@ -397,8 +372,6 @@ export interface IApiTokensRepository {
   revokeAllForUser(userId: string): Promise<number>;
   deleteExpired(): Promise<number>;
 }
-
-// Report Messages Repository Interface
 
 export type StoredReportMessage = Omit<ReportMessage, 'files'>;
 
@@ -429,8 +402,6 @@ export interface IReportMessagesRepository {
     hidden: boolean
   ): StoredReportMessage | null;
 }
-
-// User Preferences Repository Interface
 
 export interface IUserPreferencesRepository {
   get(userId: string): Promise<UserPreferences>;

@@ -30,8 +30,6 @@ import {
 // Matches the api_key_prefix length stored by the projects repository.
 const API_KEY_PREFIX_LENGTH = 12;
 
-// Types
-
 export interface CreateProjectInput {
   name: string;
   settings?: ProjectSettingsUpdate;
@@ -74,15 +72,9 @@ function withoutClearedOverrides(settings: ProjectSettingsUpdate): ProjectSettin
   return result;
 }
 
-// Service
-
 export const projectsService = {
-  /**
-   * Create a new project
-   */
   create(input: CreateProjectInput): Promise<ProfileResult<Project>> {
     return runSettingsWrite(async () => {
-      // Validate name
       if (!input.name || input.name.trim().length < 2) {
         return Result.fail('Project name must be at least 2 characters', 'INVALID_NAME');
       }
@@ -137,9 +129,6 @@ export const projectsService = {
     });
   },
 
-  /**
-   * Get a project by ID
-   */
   async getById(id: string): Promise<Result<Project>> {
     const project = await projectsRepo.findById(id);
 
@@ -168,9 +157,6 @@ export const projectsService = {
     return Result.ok(project);
   },
 
-  /**
-   * List all projects
-   */
   async list(): Promise<Result<Project[]>> {
     const projects = await projectsRepo.findAll();
     const licensed = licensedProjectIds(projects.map((project) => project.id));
@@ -208,9 +194,6 @@ export const projectsService = {
     );
   },
 
-  /**
-   * Update a project
-   */
   update(id: string, input: UpdateProjectInput): Promise<Result<Project>> {
     // Settings are rewritten as a whole, so this waits for workflow writes to the same project.
     return runSettingsWrite(() => projectsService.applyUpdate(id, input));
@@ -226,7 +209,6 @@ export const projectsService = {
     const access = checkProjectLicense(id);
     if (!access.success) return access;
 
-    // Validate name if provided
     if (input.name !== undefined) {
       if (input.name.trim().length < 2) {
         return Result.fail('Project name must be at least 2 characters', 'INVALID_NAME');
@@ -294,7 +276,6 @@ export const projectsService = {
       }
 
       // Note: Associated reports and files will be kept (soft delete)
-      // They can be cleaned up later if needed
 
       await projectsRepo.delete(id);
       realtimeService.invalidatePortalAccess({ projectId: id });
@@ -328,9 +309,6 @@ export const projectsService = {
     });
   },
 
-  /**
-   * Regenerate API key for a project
-   */
   async regenerateApiKey(id: string): Promise<Result<Project>> {
     const access = checkProjectLicense(id);
     if (!access.success) return access;
@@ -397,7 +375,6 @@ export const projectsService = {
    * Updates project positions based on the order of IDs in the array
    */
   async reorder(projectIds: string[]): Promise<Result<void>> {
-    // Validate that all IDs exist
     const allExist = await projectsRepo.existsAll(projectIds);
     if (!allExist) {
       return Result.fail('One or more project IDs do not exist', 'INVALID_PROJECT_IDS');
@@ -426,14 +403,12 @@ export const projectsService = {
       return Result.fail('Project is not active', 'PROJECT_INACTIVE');
     }
 
-    // Check origin if domain whitelist is configured
     const allowedOrigins = project.settings?.security?.allowedOrigins;
     if (allowedOrigins && allowedOrigins.length > 0 && origin) {
       let originDomain: string;
       try {
         originDomain = new URL(origin).hostname;
       } catch {
-        // Malformed origin - reject
         return Result.fail('Invalid origin format', 'INVALID_ORIGIN');
       }
 

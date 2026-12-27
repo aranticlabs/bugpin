@@ -24,8 +24,6 @@ import {
   type WorkflowSettings,
 } from '@shared/types';
 
-// Types
-
 export interface SyncResult {
   reportId: string;
   success: boolean;
@@ -97,13 +95,11 @@ export const githubSyncService = {
    * Creates a new issue or updates existing one
    */
   async syncReport(reportId: string, integrationId: string): Promise<Result<SyncResult>> {
-    // Load report
     const report = await reportsRepo.findById(reportId);
     if (!report || report.status === null) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
-    // Load integration
     const integration = await integrationsRepo.findById(integrationId);
     if (!integration) {
       return Result.fail('Integration not found', 'NOT_FOUND');
@@ -127,7 +123,6 @@ export const githubSyncService = {
 
     await reportsRepo.markPendingSync(reportId);
 
-    // Load report files
     const files = await filesRepo.findOriginalByReportId(reportId);
 
     const syncAccess = checkProjectLicense(report.projectId);
@@ -137,7 +132,6 @@ export const githubSyncService = {
       let result: SyncResult;
 
       if (report.githubIssueNumber) {
-        // Update existing issue
         const workflow = await workflowService.getForProject(report.projectId);
         const updateResult = await githubService.updateIssue(
           report.githubIssueNumber,
@@ -156,7 +150,6 @@ export const githubSyncService = {
         if (!updateAccess.success) return updateAccess;
 
         if (!updateResult.success) {
-          // Mark as error
           await reportsRepo.updateGitHubSyncStatus(reportId, {
             status: 'error',
             error: updateResult.error,
@@ -172,7 +165,6 @@ export const githubSyncService = {
           issueUrl: updateResult.issueUrl,
         };
       } else {
-        // Create new issue
         const createResult = await githubService.createIssue(
           { ...report, files },
           {
@@ -210,7 +202,6 @@ export const githubSyncService = {
       const resultAccess = checkProjectLicense(report.projectId);
       if (!resultAccess.success) return resultAccess;
 
-      // Update report with sync status
       await reportsRepo.updateGitHubSyncStatus(reportId, {
         status: 'synced',
         issueNumber: result.issueNumber,
@@ -220,7 +211,6 @@ export const githubSyncService = {
       const usageAccess = checkProjectLicense(report.projectId);
       if (!usageAccess.success) return usageAccess;
 
-      // Update integration usage
       await integrationsRepo.updateLastUsed(integrationId);
 
       logger.info('Report synced to GitHub', {
@@ -236,7 +226,6 @@ export const githubSyncService = {
       const errorAccess = checkProjectLicense(report.projectId);
       if (!errorAccess.success) return errorAccess;
 
-      // Mark as error
       await reportsRepo.updateGitHubSyncStatus(reportId, {
         status: 'error',
         error: message,
@@ -365,7 +354,6 @@ export const githubSyncService = {
 
     const githubConfig = integration.config as GitHubIntegrationConfig;
 
-    // Get app settings to retrieve the appUrl
     const settingsResult = await settingsService.getAll();
     if (!settingsResult.success) {
       return Result.fail('Failed to retrieve application settings', 'SETTINGS_ERROR');
@@ -379,14 +367,12 @@ export const githubSyncService = {
       );
     }
 
-    // Generate webhook secret
     const webhookSecret = generateSecureToken();
 
     // Build webhook URL (remove trailing slash from appUrl if present)
     const baseUrl = appUrl.trim().replace(/\/$/, '');
     const webhookUrl = `${baseUrl}/api/webhooks/github/${integrationId}`;
 
-    // Create webhook on GitHub
     const webhookResult = await githubService.createWebhook(
       {
         owner: githubConfig.owner,
@@ -405,7 +391,6 @@ export const githubSyncService = {
       // Continue anyway - we can still do one-way sync
     }
 
-    // Update integration config with sync mode and webhook info
     const updatedConfig: GitHubIntegrationConfig = {
       ...githubConfig,
       syncMode: 'automatic',
@@ -442,7 +427,6 @@ export const githubSyncService = {
 
     const githubConfig = integration.config as GitHubIntegrationConfig;
 
-    // Delete webhook from GitHub if it exists
     if (githubConfig.webhookId) {
       await githubService.deleteWebhook(
         {
@@ -454,7 +438,6 @@ export const githubSyncService = {
       );
     }
 
-    // Update integration config
     const updatedConfig: GitHubIntegrationConfig = {
       ...githubConfig,
       syncMode: 'manual',
@@ -486,10 +469,8 @@ export const githubSyncService = {
     const access = checkProjectLicense(integration.projectId);
     if (!access.success) return access;
 
-    // Find report by issue number
     const report = await reportsRepo.findByGitHubIssueNumber(integration.projectId, issue.number);
     if (!report || report.status === null) {
-      // No matching report, ignore
       logger.debug('No report found for GitHub issue', {
         integrationId,
         issueNumber: issue.number,
@@ -556,16 +537,10 @@ export const githubSyncService = {
     return Result.ok(undefined);
   },
 
-  /**
-   * Get count of unsynced reports for a project
-   */
   async getUnsyncedCount(projectId: string): Promise<number> {
     return reportsRepo.countUnsyncedByProject(projectId);
   },
 
-  /**
-   * Get all unsynced report IDs for a project
-   */
   async getUnsyncedReportIds(projectId: string): Promise<string[]> {
     return reportsRepo.findUnsyncedIdsByProject(projectId);
   },

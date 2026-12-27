@@ -19,10 +19,8 @@ User=bugpin
 Group=bugpin
 WorkingDirectory=/opt/bugpin
 
-# Command to start the server
 ExecStart=/usr/bin/bun run start
 
-# Restart policy
 Restart=always
 RestartSec=10
 

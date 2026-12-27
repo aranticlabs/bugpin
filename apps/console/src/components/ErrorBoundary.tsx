@@ -49,18 +49,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
     this.setState({ errorInfo });
 
-    // Log to console in development
     if (process.env.NODE_ENV === 'development') {
       console.error('ErrorBoundary caught an error:', error, errorInfo);
     }
 
-    // Call optional error handler
     this.props.onError?.(error, errorInfo);
   }
-
-  handleReload = (): void => {
-    window.location.reload();
-  };
 
   handleGoHome = (): void => {
     window.location.href = consolePath('/');
@@ -95,7 +89,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       this.setState({ copied: true });
       setTimeout(() => this.setState({ copied: false }), 2000);
     } catch {
-      // Clipboard not available
       console.error('Failed to copy to clipboard');
     }
   };
@@ -109,7 +102,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       this.setState({ copiedComponentStack: true });
       setTimeout(() => this.setState({ copiedComponentStack: false }), 2000);
     } catch {
-      // Clipboard not available
       console.error('Failed to copy to clipboard');
     }
   };
@@ -131,7 +123,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return fallback;
     }
 
-    // Default error dialog using shadcn components
     return (
       <AlertDialog open={true}>
         <AlertDialogContent className="max-w-lg">
@@ -150,14 +141,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </AlertDialogHeader>
 
           <div className="space-y-4 overflow-hidden">
-            {/* Error message */}
             <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3">
               <p className="text-sm font-medium text-destructive break-words">
                 {error?.message || 'Unknown error'}
               </p>
             </div>
 
-            {/* Expandable details */}
             <div className="min-w-0">
               <Button
                 variant="link"

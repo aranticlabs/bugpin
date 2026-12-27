@@ -56,8 +56,6 @@ export function createApp(): Hono {
   // every path rule below and in the routes applies to both forms.
   const app = new Hono({ getPath: routingPath });
 
-  // Global Middleware
-
   // First, so the link also reaches responses that later middleware rejects
   app.use('/api/*', successorVersionLink);
   app.use('*', proxyTrust);
@@ -66,7 +64,6 @@ export function createApp(): Hono {
   // Host validation precedes redirects so unknown hosts cannot influence their destination.
   app.use('*', httpsEnforcement);
 
-  // Security headers (with exception for widget.js to allow cross-origin loading)
   app.use('*', async (c, next) => {
     // Skip secure headers for widget.js to allow custom CORS
     if (c.req.path === '/widget.js') {
@@ -80,24 +77,20 @@ export function createApp(): Hono {
     })(c, next);
   });
 
-  // Request ID middleware - adds unique ID to each request for tracing
   app.use('*', async (c: Context, next: Next) => {
     const requestId = c.req.header('x-request-id') || crypto.randomUUID();
     c.set('requestId', requestId);
     c.header('X-Request-ID', requestId);
 
-    // Set request ID in logger for correlation
     logger.setRequestId(requestId);
 
     try {
       await next();
     } finally {
-      // Clear request ID after request completes
       logger.setRequestId(undefined);
     }
   });
 
-  // Request logging (development only)
   if (config.isDev) {
     app.use('*', honoLogger());
   }
@@ -109,11 +102,8 @@ export function createApp(): Hono {
 
   app.use('*', requestBodyLimit);
 
-  // Routes
-
   app.route('/internal', internalRoutes);
 
-  // Health check
   app.get('/health', (c) => {
     return c.json({
       success: true,
@@ -123,11 +113,9 @@ export function createApp(): Hono {
     });
   });
 
-  // API routes
   const apiRouter = createApiRouter();
   app.route('/api', apiRouter);
 
-  // Admin Console and branding assets (static files)
   app.get('/branding/email/:file', serveEmailIcon);
   app.get('/branding/*', serveBranding);
   app.get(`${CONSOLE_BASE_PATH}/branding/*`, serveBranding);
@@ -141,7 +129,6 @@ export function createApp(): Hono {
   app.get('/reporter-portal', servePortal);
   app.get('/reporter-portal/*', servePortal);
 
-  // Serve widget script
   app.get('/widget.js', async (c) => {
     const filePath = `${config.widgetDir}/widget.js`;
 
@@ -164,7 +151,6 @@ export function createApp(): Hono {
     return c.json({ success: false, error: 'NOT_FOUND', message: 'Widget not found' }, 404);
   });
 
-  // Root redirect
   app.get('/', (c) => {
     if (c.get('portalHost')) return c.redirect('/reporter-portal/');
     if (config.isProd) {
@@ -178,12 +164,8 @@ export function createApp(): Hono {
     });
   });
 
-  // Error Handling
-
-  // Global error handler
   app.onError(errorHandler);
 
-  // 404 handler
   app.notFound(notFoundHandler);
 
   return app;

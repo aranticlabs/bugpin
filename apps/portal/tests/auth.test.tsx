@@ -456,34 +456,6 @@ it('uses the account locale and respects white-label footer suppression', async 
     http.get('/api/v2/portal/me', () =>
       HttpResponse.json({ success: true, reporter: { ...reporter, locale: 'de' } })
     ),
-    http.get('/api/v2/portal/reports/:id', ({ params }) =>
-      HttpResponse.json({
-        success: true,
-        report: {
-          id: params.id,
-          title: `Report ${params.id}`,
-          status: 'open',
-          statusInfo: {
-            id: 'open',
-            label: 'Open',
-            category: 'open',
-            color: 'sky',
-            icon: 'circle-dot',
-          },
-          project: { id: 'project', name: 'Shop' },
-          description: '',
-          files: [],
-          messages: [],
-          statusEvents: [],
-          environment: null,
-          canReply: false,
-          canSubmitNewReport: false,
-          createdAt: '2026-11-01T10:00:00Z',
-          updatedAt: '2026-11-01T10:00:00Z',
-          assigneeName: null,
-        },
-      })
-    ),
     http.get('/api/v2/portal/config', () =>
       HttpResponse.json({ success: true, config: { ...config, hideFooterBranding: true } })
     )
@@ -496,34 +468,6 @@ it('uses the account locale and respects white-label footer suppression', async 
 
 it('applies the Admin Console button colors in light and dark themes', async () => {
   server.use(
-    http.get('/api/v2/portal/reports/:id', ({ params }) =>
-      HttpResponse.json({
-        success: true,
-        report: {
-          id: params.id,
-          title: `Report ${params.id}`,
-          status: 'open',
-          statusInfo: {
-            id: 'open',
-            label: 'Open',
-            category: 'open',
-            color: 'sky',
-            icon: 'circle-dot',
-          },
-          project: { id: 'project', name: 'Shop' },
-          description: '',
-          files: [],
-          messages: [],
-          statusEvents: [],
-          environment: null,
-          canReply: false,
-          canSubmitNewReport: false,
-          createdAt: '2026-11-01T10:00:00Z',
-          updatedAt: '2026-11-01T10:00:00Z',
-          assigneeName: null,
-        },
-      })
-    ),
     http.get('/api/v2/portal/config', () =>
       HttpResponse.json({
         success: true,

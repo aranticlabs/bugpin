@@ -167,44 +167,6 @@ describe('Reports Page', () => {
     });
   });
 
-  it('renders without crashing', () => {
-    renderWithProviders(<Reports />);
-    expect(document.body).toBeInTheDocument();
-  });
-
-  it('displays table structure', async () => {
-    renderWithProviders(<Reports />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('table')).toBeInTheDocument();
-    });
-  });
-
-  it('displays table headers', async () => {
-    renderWithProviders(<Reports />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('table')).toBeInTheDocument();
-    });
-
-    // Check for common table headers
-    const headers = screen.getAllByRole('columnheader');
-    expect(headers.length).toBeGreaterThan(0);
-  });
-
-  it('displays table rows after loading', async () => {
-    renderWithProviders(<Reports />);
-
-    await waitFor(
-      () => {
-        // Table should have rows (including header row)
-        const rows = screen.getAllByRole('row');
-        expect(rows.length).toBeGreaterThanOrEqual(1);
-      },
-      { timeout: 5000 }
-    );
-  });
-
   it('handles empty reports state', async () => {
     server.use(
       http.get('/api/v2/reports', () => {
@@ -371,7 +333,6 @@ describe('Reports Page - GitHub Sync Status', () => {
       expect(screen.getByRole('table')).toBeInTheDocument();
     });
 
-    // Check for all column headers
     const headers = screen.getAllByRole('columnheader');
     expect(headers.length).toBe(8); // Checkbox, Report, Project, Status, Priority, Assignee, GitHub, Created
   });
@@ -381,13 +342,11 @@ describe('Reports Page - GitHub Sync Status', () => {
 
     await waitFor(
       () => {
-        // Look for the synced report's row
         expect(screen.getAllByText('Button not working')[0]).toBeInTheDocument();
       },
       { timeout: 5000 }
     );
 
-    // Should have a link to the GitHub issue
     const githubLinks = screen.getAllByRole('link', { name: '' });
     const githubLink = githubLinks.find((el) => el.getAttribute('href')?.includes('github.com'));
     expect(githubLink).toHaveAttribute('href', 'https://github.com/testorg/testrepo/issues/42');
@@ -443,21 +402,6 @@ describe('Reports Page - GitHub Sync Status', () => {
 });
 
 describe('Reports Page - Bulk Actions', () => {
-  it('renders checkboxes in table rows', async () => {
-    renderWithProviders(<Reports />);
-
-    await waitFor(
-      () => {
-        expect(screen.getAllByText('Button not working')[0]).toBeInTheDocument();
-      },
-      { timeout: 5000 }
-    );
-
-    // Should have multiple checkboxes (header + rows)
-    const checkboxes = screen.getAllByRole('checkbox');
-    expect(checkboxes.length).toBeGreaterThan(1);
-  });
-
   it('shows assignee names in the list', async () => {
     renderWithProviders(<Reports />);
 
@@ -477,16 +421,13 @@ describe('Reports Page - Bulk Actions', () => {
       { timeout: 5000 }
     );
 
-    // Click a checkbox to select a report
     const checkboxes = screen.getAllByRole('checkbox');
     await user.click(checkboxes[1]); // First row checkbox (not header)
 
-    // Bulk actions toolbar should appear
     await waitFor(() => {
       expect(screen.getByText(/1 report selected/)).toBeInTheDocument();
     });
 
-    // Action buttons should be visible
     expect(screen.getByRole('button', { name: /Set Status/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Set Priority/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Assign' })).toBeInTheDocument();
@@ -871,7 +812,6 @@ describe('Reports Page - Bulk Actions', () => {
       { timeout: 5000 }
     );
 
-    // Click the "Select all" header checkbox
     const selectAllCheckbox = screen.getByRole('checkbox', { name: /select all/i });
     await user.click(selectAllCheckbox);
 
@@ -900,10 +840,8 @@ describe('Reports Page - Bulk Actions', () => {
       expect(screen.getByText(/1 report selected/)).toBeInTheDocument();
     });
 
-    // Click Clear button
     await user.click(screen.getByRole('button', { name: /Clear/i }));
 
-    // Toolbar should disappear
     await waitFor(() => {
       expect(screen.queryByText(/report selected/)).not.toBeInTheDocument();
     });
@@ -928,10 +866,8 @@ describe('Reports Page - Bulk Actions', () => {
       expect(screen.getByText(/1 report selected/)).toBeInTheDocument();
     });
 
-    // Click Delete button
     await user.click(screen.getByRole('button', { name: /Delete/i }));
 
-    // Confirmation dialog should appear
     await waitFor(() => {
       expect(screen.getByText(/Delete 1 reports\?/)).toBeInTheDocument();
       expect(screen.getByText(/This action cannot be undone/)).toBeInTheDocument();

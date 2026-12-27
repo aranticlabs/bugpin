@@ -8,9 +8,6 @@ import { staffOriginCheck } from './origin-check.js';
 import type { ApiTokenValidationResult } from '../types/ee-plugin.js';
 import type { User, Session } from '@shared/types';
 
-// Types
-
-// Extend Hono context with user and session
 declare module 'hono' {
   interface ContextVariableMap {
     user: User;
@@ -18,8 +15,6 @@ declare module 'hono' {
     apiToken: ApiTokenValidationResult;
   }
 }
-
-// Middleware
 
 const PASSWORD_CHANGE_ALLOWED_PATHS = new Set(['/api/auth/change-password', '/api/auth/logout']);
 
@@ -120,8 +115,6 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
 /**
  * Role-based authorization middleware
  * Requires authMiddleware to be applied first
- *
- * @param allowedRoles - Array of roles that are allowed to access the route
  */
 export function authorize(allowedRoles: Array<'admin' | 'editor' | 'viewer'>): MiddlewareHandler {
   return async (c, next) => {

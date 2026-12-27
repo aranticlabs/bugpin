@@ -23,13 +23,8 @@ export function LegalFooter() {
   if (!draft.value) return null;
 
   const save = async () => {
-    try {
-      await mutation.mutateAsync(draft.changes);
-      draft.reset();
-      return true;
-    } catch {
-      return false;
-    }
+    await mutation.mutateAsync(draft.changes);
+    draft.reset();
   };
 
   return (

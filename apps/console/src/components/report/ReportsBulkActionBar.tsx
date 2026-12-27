@@ -115,7 +115,6 @@ function bulkPriorityTargets(
   );
 }
 
-/** Actions for the selected reports, floating over the bottom of the page */
 export function ReportsBulkActionBar({
   selectedCount,
   selectedReports,
@@ -156,7 +155,6 @@ export function ReportsBulkActionBar({
         </Button>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        {/* Status dropdown */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" disabled={updating || readOnly}>
@@ -189,7 +187,6 @@ export function ReportsBulkActionBar({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* Priority dropdown */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" disabled={updating || readOnly}>
@@ -243,7 +240,6 @@ export function ReportsBulkActionBar({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* Delete button */}
         <Button
           variant="outline-destructive"
           size="sm"

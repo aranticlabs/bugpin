@@ -10,7 +10,6 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { BrandingProvider } from './contexts/BrandingContext';
 import './styles/globals.css';
 
-// Create React Query client
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -42,7 +41,6 @@ const router = createBrowserRouter([{ path: '*', element: <AppShell /> }], {
   basename: import.meta.env.BASE_URL,
 });
 
-// Render app
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>

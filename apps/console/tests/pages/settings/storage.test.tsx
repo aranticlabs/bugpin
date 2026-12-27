@@ -58,12 +58,7 @@ describe('Storage', () => {
 
     licenseApiMocks.getFeatures.mockResolvedValue({
       features: {
-        'custom-branding': true,
         's3-storage': true,
-        webhooks: true,
-        'api-access': true,
-        'custom-templates': true,
-        'white-label': true,
       },
     });
 

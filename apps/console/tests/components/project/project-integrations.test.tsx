@@ -82,18 +82,15 @@ describe('ProjectIntegrations', () => {
 
     expect(screen.getByText('GitHub Main')).toBeInTheDocument();
 
-    // Test
     await user.click(screen.getByRole('button', { name: /test/i }));
     expect(mockTestIntegration).toHaveBeenCalledWith('integration-1');
 
-    // Toggle
     await user.click(screen.getByRole('button', { name: /disable/i }));
     expect(mockUpdateIntegration).toHaveBeenCalledWith({
       id: 'integration-1',
       data: { isActive: false },
     });
 
-    // Delete
     await user.click(screen.getByRole('button', { name: /delete/i }));
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
     expect(mockDeleteIntegration).toHaveBeenCalledWith('integration-1');

@@ -388,7 +388,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     return { width: wrapper?.clientWidth ?? 0, height: wrapper?.clientHeight ?? 0 };
   }, []);
 
-  // Initialize Fabric.js canvas
   useEffect(() => {
     if (!canvasRef.current) return;
 
@@ -403,7 +402,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     viewSizeRef.current = measureView();
     canvas.setDimensions(viewSizeRef.current);
 
-    // Load screenshot as background
     fabric.FabricImage.fromURL(screenshot).then((img) => {
       const original = { width: img.width || 800, height: img.height || 600 };
       originalDimensionsRef.current = original;
@@ -434,7 +432,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
 
       const earlier = initial?.objects ?? [];
       if (earlier.length === 0) {
-        // Save initial state
         saveToHistory();
         return;
       }
@@ -480,12 +477,10 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       else panViewport(-dx, -dy);
     });
 
-    // Set up drawing brush
     canvas.freeDrawingBrush = new FreehandBrush(canvas);
     canvas.freeDrawingBrush.color = activeColor;
     canvas.freeDrawingBrush.width = strokeWidth;
 
-    // Save history after pen strokes complete
     canvas.on('path:created', () => {
       saveToHistory();
     });
@@ -512,13 +507,7 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       saveToHistory();
     });
 
-    // Prevent browser context menu on right-click (for right-click pan)
-    const canvasEl = canvasRef.current;
-    const preventContextMenu = (e: Event) => e.preventDefault();
-    canvasEl?.addEventListener('contextmenu', preventContextMenu);
-
     return () => {
-      canvasEl?.removeEventListener('contextmenu', preventContextMenu);
       canvas.dispose();
       if (fabricRef.current === canvas) {
         fabricRef.current = null;
@@ -767,7 +756,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     };
   }, [moveViewport, zoomTo]);
 
-  // Update brush when color/width changes
   useEffect(() => {
     if (!fabricRef.current) return;
     const canvas = fabricRef.current;
@@ -778,7 +766,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     }
   }, [activeColor, strokeWidth]);
 
-  // Update drawing mode based on active tool
   useEffect(() => {
     if (!fabricRef.current) return;
     const canvas = fabricRef.current;
@@ -787,18 +774,14 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     canvas.selection = activeTool === 'select';
     canvas.requestRenderAll();
 
-    // Set cursor based on tool
     if (activeTool === 'select') {
       canvas.defaultCursor = 'default';
     } else if (activeTool === 'pan') {
       canvas.defaultCursor = 'grab';
-    } else if (activeTool === 'pen') {
-      canvas.defaultCursor = 'crosshair';
     } else {
       canvas.defaultCursor = 'crosshair';
     }
 
-    // Update isPanning state based on pan tool
     setIsPanning(activeTool === 'pan');
   }, [activeTool]);
 
@@ -919,7 +902,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     restoreHistory(historyIndexRef.current + 1);
   }, [restoreHistory]);
 
-  // Handle shape drawing
   const handleCanvasMouseDown = useCallback(
     (e: fabric.TPointerEventInfo) => {
       if (
@@ -1112,7 +1094,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       // A blur drag that ends without a region leaves the canvas as it was.
       let changed = true;
       if (drawingShape) {
-        // Check if this is a pixelate/blur operation
         const isPixelateShape = activeTool === 'pixelate' && drawingShape instanceof fabric.Rect;
 
         if (isPixelateShape && canvas.backgroundImage) {
@@ -1154,7 +1135,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
             if (frosted) canvas.add(regionImage);
             changed = frosted;
           } else {
-            // Too small, just remove the placeholder
             canvas.remove(rect);
             changed = false;
           }
@@ -1173,7 +1153,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
           drawingShape.setCoords();
         }
 
-        // Clear the drawing reference
         (canvas as unknown as { _drawingShape?: fabric.FabricObject })._drawingShape = undefined;
       }
 
@@ -1181,7 +1160,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     }
   }, [saveToHistory, activeTool]);
 
-  // Set up mouse event handlers
   useEffect(() => {
     if (!fabricRef.current) return;
     const canvas = fabricRef.current;
@@ -1210,12 +1188,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     const selected = canvas.getActiveObjects();
     canvas.discardActiveObject();
 
-    // Save current zoom and viewport state
-    const currentZoom = canvas.getZoom();
     const currentViewport = canvas.viewportTransform?.slice() || [1, 0, 0, 1, 0, 0];
 
     // Reset zoom and viewport to export full image (not just zoomed area)
-    canvas.setZoom(1);
     canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
     canvas.renderAll();
 
@@ -1291,8 +1266,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
       obj.setCoords();
     });
 
-    // Restore zoom and viewport
-    canvas.setZoom(currentZoom);
     canvas.setViewportTransform(
       currentViewport as [number, number, number, number, number, number]
     );
@@ -1351,7 +1324,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         (evt.buttons === 1 && isPanning) ||
         (evt.buttons === 1 && activeTool === 'pan')
       ) {
-        // Right click or left click while panning mode or pan tool selected
         evt.preventDefault();
         isPanningRef.current = true;
         canvas.selection = false;
@@ -1373,7 +1345,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         isPanningRef.current = false;
         lastPosRef.current = null;
         canvas.setCursor(isPanning || activeTool === 'pan' ? 'grab' : 'default');
-        // Restore selection state based on active tool
         canvas.selection = activeTool === 'select';
       }
     };
@@ -1389,7 +1360,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     };
   }, [isPanning, activeTool, panViewport]);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeElement = document.activeElement;
@@ -1405,7 +1375,6 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
         return;
       }
 
-      // Space key for pan mode
       if (
         e.key === ' ' &&
         !isPanning &&
@@ -1446,11 +1415,9 @@ export const AnnotationCanvas: FunctionComponent<AnnotationCanvasProps> = ({
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      // Release space key
       if (e.key === ' ' && isPanning) {
         setIsPanning(false);
         if (fabricRef.current) {
-          // Keep grab cursor if pan tool is selected, otherwise reset to default
           fabricRef.current.setCursor(activeTool === 'pan' ? 'grab' : 'default');
         }
       }

@@ -3,7 +3,6 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, beforeAll, afterAll, expect, vi } from 'vitest';
 import { server } from './mocks/server';
 
-// Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: vi.fn().mockImplementation((query: string) => ({
@@ -18,7 +17,6 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-// Mock ResizeObserver
 class MockResizeObserver implements ResizeObserver {
   constructor(_callback: ResizeObserverCallback) {}
 
@@ -29,7 +27,6 @@ class MockResizeObserver implements ResizeObserver {
 
 globalThis.ResizeObserver = MockResizeObserver;
 
-// Mock IntersectionObserver
 class MockIntersectionObserver implements IntersectionObserver {
   readonly root = null;
   readonly rootMargin = '';
@@ -92,7 +89,6 @@ beforeAll(() =>
   })
 );
 
-// Reset handlers after each test
 afterEach(() => {
   cleanup();
   server.resetHandlers();
@@ -100,5 +96,4 @@ afterEach(() => {
   expect(unhandledRequests.splice(0), 'Requests without an MSW handler').toEqual([]);
 });
 
-// Close server after all tests
 afterAll(() => server.close());

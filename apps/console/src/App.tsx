@@ -9,7 +9,6 @@ import { Spinner } from './components/ui/spinner';
 import { lazyWithRetry } from './lib/lazyWithRetry';
 import { LEGACY_PATHS, legacySettingsPath } from './lib/legacyRoutes';
 
-// Lazy load pages for code splitting
 const Login = lazyWithRetry(() => import('./pages/Login').then((m) => ({ default: m.Login })));
 const Dashboard = lazyWithRetry(() =>
   import('./pages/workspace/Dashboard').then((m) => ({ default: m.Dashboard }))
@@ -42,7 +41,6 @@ const AcceptInvitation = lazyWithRetry(() =>
   import('./pages/AcceptInvitation').then((m) => ({ default: m.AcceptInvitation }))
 );
 
-// Loading component
 function PageLoader() {
   return (
     <div className="flex items-center justify-center min-h-screen">
@@ -51,7 +49,6 @@ function PageLoader() {
   );
 }
 
-// Protected route wrapper
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
 
@@ -94,19 +91,16 @@ export function App() {
   return (
     <ErrorBoundary
       onError={(error, errorInfo) => {
-        // Log errors in production - could be sent to error tracking service
         console.error('[App Error]', error.message, errorInfo.componentStack);
       }}
     >
       <Suspense fallback={<PageLoader />}>
         <Routes>
-          {/* Public routes */}
           <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
           <Route path="/accept-invitation" element={<AcceptInvitation />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/test-widget" element={<TestWidgetPage />} />
 
-          {/* Protected routes */}
           <Route
             path="/"
             element={
@@ -127,7 +121,6 @@ export function App() {
             ))}
           </Route>
 
-          {/* Catch all */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

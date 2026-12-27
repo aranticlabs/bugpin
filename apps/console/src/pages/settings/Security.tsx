@@ -76,13 +76,9 @@ function useSettingsSection<T extends object>({
 
   const save = async () => {
     if (!draft.value) return false;
-    try {
-      await mutation.mutateAsync(toPayload(draft.changes, draft.value));
-      draft.reset();
-      return true;
-    } catch {
-      return false;
-    }
+    await mutation.mutateAsync(toPayload(draft.changes, draft.value));
+    draft.reset();
+    return true;
   };
 
   const guard: ReactNode = (

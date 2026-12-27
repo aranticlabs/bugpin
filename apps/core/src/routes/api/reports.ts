@@ -23,10 +23,7 @@ import { createFileResponse } from '../../utils/range.js';
 
 const reports = new Hono();
 
-// All reports routes require authentication
 reports.use('*', authMiddleware);
-
-// List Reports
 
 reports.get('/', validate({ query: schemas.reportFilter }), async (c) => {
   const query = c.req.query();
@@ -175,8 +172,6 @@ reports.post(
   }
 );
 
-// Create Manual Report (Admin and Editor)
-
 reports.post('/', authorize(['admin', 'editor']), async (c) => {
   const user = c.get('user');
   const contentType = c.req.header('content-type') ?? '';
@@ -290,8 +285,6 @@ reports.post('/', authorize(['admin', 'editor']), async (c) => {
   );
 });
 
-// Get Report Statistics (must be before /:id to avoid matching "stats" as an ID)
-
 reports.get('/stats/overview', async (c) => {
   const projectId = c.req.query('projectId');
 
@@ -337,8 +330,6 @@ reports.post('/:id/views', validate({ params: schemas.id }), async (c) => {
   return c.json({ success: true });
 });
 
-// Get Report by ID
-
 reports.get('/:id', validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
 
@@ -355,8 +346,6 @@ reports.get('/:id', validate({ params: schemas.id }), async (c) => {
     files: result.value.files,
   });
 });
-
-// Update Report (Admin and Editor)
 
 reports.patch(
   '/:id',
@@ -387,8 +376,6 @@ reports.patch(
     });
   }
 );
-
-// Move Reports on the Board (Admin and Editor)
 
 const boardMoveRateLimit = rateLimiter({
   name: 'report-board-move',
@@ -474,8 +461,6 @@ reports.patch(
   }
 );
 
-// Delete Report (Admin only)
-
 reports.delete('/:id', authorize(['admin']), validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
 
@@ -491,8 +476,6 @@ reports.delete('/:id', authorize(['admin']), validate({ params: schemas.id }), a
     message: 'Report deleted successfully',
   });
 });
-
-// Bulk Update Reports (Admin and Editor)
 
 reports.post(
   '/bulk-update',
@@ -520,8 +503,6 @@ reports.post(
   }
 );
 
-// Forward Report to Integration (Admin only)
-
 reports.post(
   '/:reportId/forward/:integrationId',
   authorize(['admin']),
@@ -531,7 +512,6 @@ reports.post(
     const integrationId = c.req.param('integrationId');
     const body = await c.req.json().catch(() => ({}));
 
-    // Import integrations service
     const { integrationsService } = await import('../../services/integrations.service.js');
 
     const result = await integrationsService.forwardReport(reportId, integrationId, body);
@@ -553,8 +533,6 @@ reports.post(
   }
 );
 
-// Get Report Files
-
 reports.get('/:id/files', validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
 
@@ -572,8 +550,6 @@ reports.get('/:id/files', validate({ params: schemas.id }), async (c) => {
     files: result.value,
   });
 });
-
-// Serve File
 
 reports.get('/:reportId/files/:fileId', async (c) => {
   const fileId = c.req.param('fileId');
@@ -597,8 +573,6 @@ reports.get('/:reportId/files/:fileId', async (c) => {
 
   return response ?? c.json({ success: false, error: 'NOT_FOUND', message: 'File not found' }, 404);
 });
-
-// Retry GitHub Sync (Admin only)
 
 reports.post(
   '/:id/retry-sync',

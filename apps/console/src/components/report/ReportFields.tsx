@@ -23,10 +23,6 @@ export function formatRelativeDate(dateString: string): string {
 }
 
 export function GitHubSyncIcon({ report }: { report: Report }) {
-  if (!report.githubSyncStatus && !report.githubIssueUrl) {
-    return null;
-  }
-
   if (report.githubSyncStatus === 'synced' && report.githubIssueUrl) {
     return (
       <TooltipProvider>

@@ -30,7 +30,6 @@ interface ProjectWorkflowBundle {
   layout: WorkflowLayout;
   isCustom: boolean;
   globalWorkflow: WorkflowSettings;
-  globalLayout: WorkflowLayout;
 }
 
 type ProjectWorkflowResponse = Pick<ProjectWorkflowBundle, 'workflow' | 'layout' | 'isCustom'>;

@@ -30,8 +30,6 @@ import type {
   ReporterNotificationSettings,
 } from '@shared/types';
 
-// Types
-
 export interface UpdateNotificationPreferencesInput {
   notifyOnNewReport?: boolean;
   notifyOnStatusChange?: boolean;
@@ -53,8 +51,6 @@ export interface UpdateProjectNotificationDefaultsInput {
   defaultNotifyOnReporterReply?: boolean;
   defaultEmailEnabled?: boolean;
 }
-
-// Helpers
 
 async function getGlobalNotificationDefaults(): Promise<NotificationDefaultSettings> {
   const settings = await settingsCacheService.getAll();
@@ -103,7 +99,6 @@ function getEffectiveReporterSettings(
 interface ReporterContext {
   project: Project;
   settings: AppSettings;
-  effective: ReporterNotificationSettings;
   recipient: string;
   correspondence: ReporterEmailOptions;
 }
@@ -144,29 +139,21 @@ function prepareReporterContext(
   return {
     project,
     settings,
-    effective,
     recipient: correspondence.value.recipient,
     correspondence: correspondence.value.options,
   };
 }
 
-// Service
-
 export const notificationsService = {
-  /**
-   * Get user's notification preferences for a project
-   */
   async getUserPreferences(
     userId: string,
     projectId: string
   ): Promise<Result<NotificationPreferences>> {
-    // Verify project exists
     const project = await projectsRepo.findById(projectId);
     if (!project) {
       return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
     }
 
-    // Get or create preferences with defaults
     const preferences = await notificationPreferencesRepo.getOrCreate(
       userId,
       projectId,
@@ -181,23 +168,16 @@ export const notificationsService = {
     return Result.ok(await getGlobalNotificationDefaults());
   },
 
-  /**
-   * Get all notification preferences for a user
-   */
   async getAllUserPreferences(userId: string): Promise<Result<NotificationPreferences[]>> {
     const preferences = await notificationPreferencesRepo.findByUser(userId);
     return Result.ok(preferences);
   },
 
-  /**
-   * Update user's notification preferences for a project
-   */
   async updateUserPreferences(
     userId: string,
     projectId: string,
     input: UpdateNotificationPreferencesInput
   ): Promise<Result<NotificationPreferences>> {
-    // Verify project exists
     const project = await projectsRepo.findById(projectId);
     if (!project) {
       return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
@@ -222,7 +202,6 @@ export const notificationsService = {
    * Get project notification defaults (admin only)
    */
   async getProjectDefaults(projectId: string): Promise<Result<ProjectNotificationDefaults | null>> {
-    // Verify project exists
     const project = await projectsRepo.findById(projectId);
     if (!project) {
       return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
@@ -241,7 +220,6 @@ export const notificationsService = {
     projectId: string,
     input: UpdateProjectNotificationDefaultsInput
   ): Promise<Result<ProjectNotificationDefaults>> {
-    // Verify project exists
     const project = await projectsRepo.findById(projectId);
     if (!project) {
       return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
@@ -258,7 +236,6 @@ export const notificationsService = {
    * Delete project notification defaults (admin only)
    */
   async deleteProjectDefaults(projectId: string): Promise<Result<void>> {
-    // Verify project exists
     const project = await projectsRepo.findById(projectId);
     if (!project) {
       return Result.fail('Project not found', 'PROJECT_NOT_FOUND');
@@ -334,9 +311,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send notification for a new report
-   */
   async notifyNewReport(report: Report): Promise<void> {
     try {
       logger.debug('Starting new report notification', {
@@ -344,7 +318,6 @@ export const notificationsService = {
         projectId: report.projectId,
       });
 
-      // Get all users with email notifications enabled for this project
       const preferences = await notificationPreferencesRepo.findByProjectWithEmailEnabled(
         report.projectId,
         await getGlobalNotificationDefaults()
@@ -360,7 +333,6 @@ export const notificationsService = {
         })),
       });
 
-      // Filter users who want new report notifications
       const usersToNotify = preferences.filter((p) => p.notifyOnNewReport);
 
       if (usersToNotify.length === 0) {
@@ -372,7 +344,6 @@ export const notificationsService = {
         return;
       }
 
-      // Get user details and project info
       const users = await Promise.all(usersToNotify.map((p) => usersRepo.findById(p.userId)));
       const project = await projectsRepo.findById(report.projectId);
 
@@ -421,9 +392,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send notification for report status change
-   */
   async notifyStatusChange(report: Report, oldStatus: string, newStatus: string): Promise<void> {
     try {
       logger.debug('Starting status change notification', {
@@ -513,9 +481,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send notification for report assignment
-   */
   async notifyAssignment(report: Report, assignedToUserId: string): Promise<void> {
     try {
       logger.debug('Starting assignment notification', {
@@ -596,9 +561,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send notification for priority change
-   */
   async notifyPriorityChange(
     report: Report,
     oldPriority: string,
@@ -687,9 +649,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send confirmation email to reporter when a report is submitted
-   */
   async notifyReporterSubmission(report: Report): Promise<void> {
     try {
       const ctx = await getReporterContext(report, 'notifyOnNewReport', 'confirmation');
@@ -722,9 +681,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send status change email to reporter
-   */
   async notifyReporterStatusChange(
     report: Report,
     oldStatus: ReportStatus,
@@ -763,9 +719,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send assignment change email to reporter
-   */
   async notifyReporterAssignment(
     report: Report,
     oldAssignedToUserId: string | undefined,
@@ -818,9 +771,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send a direct message email to the reporter
-   */
   async notifyReporterMessage(
     report: Submission,
     message: string,
@@ -889,9 +839,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send notification for report deletion
-   */
   async notifyReportDeleted(report: Report): Promise<void> {
     try {
       logger.debug('Starting report deleted notification', {
@@ -967,9 +914,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Send priority change email to reporter
-   */
   async notifyReporterPriorityChange(
     report: Report,
     oldPriority: ReportPriority,
@@ -1008,9 +952,6 @@ export const notificationsService = {
     }
   },
 
-  /**
-   * Update notification preferences for all projects at once
-   */
   async updateAllUserPreferences(
     userId: string,
     input: UpdateNotificationPreferencesInput

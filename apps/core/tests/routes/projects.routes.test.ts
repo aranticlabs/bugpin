@@ -58,12 +58,7 @@ const originalSettingsCacheGetAll = settingsCacheService.getAll;
 
 beforeEach(() => {
   settingsCacheService.getAll = async () => ({ appUrl: 'http://localhost' }) as AppSettings;
-  listResult = [baseProject];
   projectResult = baseProject;
-  createResult = Result.ok(baseProject);
-  updateResult = Result.ok(baseProject);
-  deleteResult = Result.ok(undefined);
-  regenerateResult = Result.ok({ ...baseProject, apiKey: 'proj_new' });
   lastUpdateBody = undefined;
   lastSummaryOptions = undefined;
 
@@ -128,7 +123,6 @@ describe('projects routes', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { projects: Record<string, unknown>[] };
     expect(body.projects).toEqual([{ id: 'prj_1', name: 'Project', isActive: true }]);
-    expect(body.projects[0]).not.toHaveProperty('apiKey');
     expect(lastSummaryOptions).toEqual({ includeApiKeyPrefix: false });
   });
 

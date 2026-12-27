@@ -721,7 +721,6 @@ describe('versioned widget API', () => {
       success: true,
       config: { projectName: 'Shop' },
     });
-    await Promise.resolve();
     expect(observed).toEqual([
       { projectId: expect.any(String), version: '2.0.0', origin: 'https://customer.example' },
     ]);

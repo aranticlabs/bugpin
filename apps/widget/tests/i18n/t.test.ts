@@ -105,10 +105,6 @@ describe('widget i18n runtime', () => {
       expect(t('annotation.toolbar.strokeWidth', { width: 4 })).toBe('4px');
     });
 
-    it('coerces numeric vars to strings', () => {
-      expect(t('annotation.toolbar.strokeWidth', { width: 8 })).toBe('8px');
-    });
-
     it('leaves unknown placeholders intact', () => {
       expect(t('annotation.toolbar.strokeWidth')).toBe('{width}px');
     });

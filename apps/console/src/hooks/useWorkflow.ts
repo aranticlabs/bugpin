@@ -174,7 +174,6 @@ export function useSaveStatusOrder() {
       toast.error(apiErrorMessage(error, 'Failed to save the column order'));
     },
     onSettled: (_data, _error, { projectId }) => {
-      void queryClient.invalidateQueries({ queryKey: workflowKeys.all });
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
       if (projectId)
         void queryClient.invalidateQueries({ queryKey: workflowKeys.project(projectId) });

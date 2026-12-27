@@ -113,7 +113,6 @@ export const ScreenCaptureConsentDialog: FunctionComponent<ScreenCaptureConsentD
 
               <rect width="200" height="180" rx="10" fill="#ffffff" filter="url(#ff-shadow)" />
 
-              {/* Heading */}
               <text
                 x="16"
                 y="24"
@@ -172,10 +171,8 @@ export const ScreenCaptureConsentDialog: FunctionComponent<ScreenCaptureConsentD
                 Mute website notifications while sharing
               </text>
 
-              {/* Divider */}
               <line x1="0" y1="112" x2="200" y2="112" stroke="#eaeaea" stroke-width="1" />
 
-              {/* Block */}
               <rect
                 x="82"
                 y="119"
@@ -198,7 +195,6 @@ export const ScreenCaptureConsentDialog: FunctionComponent<ScreenCaptureConsentD
                 Block
               </text>
 
-              {/* Allow */}
               <rect x="136" y="117" width="56" height="26" rx="13" fill="#aaa" opacity="0.45" />
               <rect x="138" y="119" width="52" height="22" rx="11" fill="#9ca3af" />
               <text
@@ -235,7 +231,6 @@ export const ScreenCaptureConsentDialog: FunctionComponent<ScreenCaptureConsentD
 
               <rect width="200" height="180" rx="10" fill="#ffffff" filter="url(#ce-shadow)" />
 
-              {/* Heading */}
               <text
                 x="16"
                 y="24"
@@ -247,7 +242,6 @@ export const ScreenCaptureConsentDialog: FunctionComponent<ScreenCaptureConsentD
                 Allow this site to see this tab?
               </text>
 
-              {/* Subtitle */}
               <text
                 x="16"
                 y="43"
@@ -308,7 +302,6 @@ export const ScreenCaptureConsentDialog: FunctionComponent<ScreenCaptureConsentD
                 Cancel
               </text>
 
-              {/* Allow */}
               <rect x="137" y="117" width="56" height="26" rx="13" fill="#aaa" opacity="0.45" />
               <rect x="139" y="119" width="52" height="22" rx="11" fill="#9ca3af" />
               <text

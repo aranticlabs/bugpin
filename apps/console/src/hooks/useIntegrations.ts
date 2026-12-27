@@ -3,8 +3,6 @@ import { toast } from 'sonner';
 import { api } from '../api/client';
 import type { Integration, IntegrationType, IntegrationConfig } from '@shared/types';
 
-// Types
-
 interface CreateIntegrationInput {
   projectId: string;
   type: IntegrationType;
@@ -35,8 +33,6 @@ interface ForwardReportResult {
   url?: string;
 }
 
-// Hooks
-
 export function useIntegrations(projectId: string | undefined) {
   return useQuery({
     queryKey: ['integrations', projectId],
@@ -64,9 +60,6 @@ export function useIntegration(id: string | undefined) {
   });
 }
 
-/**
- * Create a new integration
- */
 export function useCreateIntegration() {
   const queryClient = useQueryClient();
 
@@ -86,9 +79,6 @@ export function useCreateIntegration() {
   });
 }
 
-/**
- * Update an integration
- */
 export function useUpdateIntegration() {
   const queryClient = useQueryClient();
 
@@ -109,9 +99,6 @@ export function useUpdateIntegration() {
   });
 }
 
-/**
- * Delete an integration
- */
 export function useDeleteIntegration() {
   const queryClient = useQueryClient();
 
@@ -129,9 +116,6 @@ export function useDeleteIntegration() {
   });
 }
 
-/**
- * Test integration connection
- */
 export function useTestIntegration() {
   return useMutation({
     mutationFn: async (id: string) => {
@@ -151,9 +135,6 @@ export function useTestIntegration() {
   });
 }
 
-/**
- * Forward report to integration
- */
 export function useForwardReport() {
   const queryClient = useQueryClient();
 
@@ -187,8 +168,6 @@ export function useForwardReport() {
   });
 }
 
-// GitHub Repository Types
-
 export interface GitHubRepository {
   owner: string;
   name: string;
@@ -196,9 +175,6 @@ export interface GitHubRepository {
   private: boolean;
 }
 
-/**
- * Fetch GitHub repositories accessible by a token
- */
 export function useFetchGitHubRepos() {
   return useMutation({
     mutationFn: async (accessToken: string) => {
@@ -211,17 +187,12 @@ export function useFetchGitHubRepos() {
   });
 }
 
-// GitHub Label Type
-
 export interface GitHubLabel {
   name: string;
   color: string;
   description: string | null;
 }
 
-/**
- * Fetch GitHub labels for a repository
- */
 export function useFetchGitHubLabels() {
   return useMutation({
     mutationFn: async ({
@@ -247,16 +218,11 @@ export function useFetchGitHubLabels() {
   });
 }
 
-// GitHub Assignee Type
-
 export interface GitHubAssignee {
   login: string;
   avatarUrl: string;
 }
 
-/**
- * Fetch GitHub assignees for a repository
- */
 export function useFetchGitHubAssignees() {
   return useMutation({
     mutationFn: async ({
@@ -282,8 +248,6 @@ export function useFetchGitHubAssignees() {
   });
 }
 
-// Sync Mode Types
-
 export interface SyncModeResult {
   syncMode: 'manual' | 'automatic';
   unsyncedCount?: number;
@@ -301,9 +265,6 @@ export interface SyncExistingResult {
   message: string;
 }
 
-/**
- * Set sync mode for an integration
- */
 export function useSetSyncMode() {
   const queryClient = useQueryClient();
 
@@ -343,9 +304,6 @@ export function useSyncStatus(id: string | undefined) {
   });
 }
 
-/**
- * Sync existing reports to GitHub
- */
 export function useSyncExistingReports() {
   const queryClient = useQueryClient();
 

@@ -86,8 +86,6 @@ import type {
 } from '@shared/types';
 import type { MediaMetadata } from '@shared/media-metadata';
 
-// Types
-
 export interface MediaFile extends MediaMetadata {
   data: Buffer | Uint8Array;
   filename: string;
@@ -99,22 +97,16 @@ export interface CreateReportInput extends SubmissionInput {
   invitationId?: string;
   invitationQuestion?: string;
   apiKey: string;
-  priority?: ReportPriority;
   files?: MediaFile[];
   annotations?: SubmittedReportAnnotations;
   metadata: ReportMetadata;
-  reporterEmail?: string;
-  reporterName?: string;
   reporterLocale?: LocaleCode;
 }
 
 export interface CreateManualReportInput extends SubmissionInput {
   projectId: string;
-  priority?: ReportPriority;
   assignedTo?: string | null;
   reporterLocale?: LocaleCode;
-  reporterEmail?: string;
-  reporterName?: string;
   url?: string;
   channel?: ManualReportChannel;
   files?: MediaFile[];
@@ -126,7 +118,6 @@ export interface UpdateReportInput {
   status?: ReportStatus;
   priority?: ReportPriority;
   assignedTo?: string | null;
-  resolvedBy?: string;
   /** Stored in the history when the status transition asks for one */
   reason?: string;
 }
@@ -330,9 +321,6 @@ async function saveSubmittedFiles(
     if (file.isRecording && recordingPolicy) {
       const policyCheck = await checkRecordingPolicy(file, recordingPolicy);
       if (!policyCheck.success) {
-        if (strict) {
-          return policyCheck;
-        }
         logger.warn('Submitted file rejected', {
           filename: file.filename,
           mimeType: file.mimeType,
@@ -449,11 +437,8 @@ async function createForProject(
   input: SubmissionInput & {
     invitationId?: string;
     invitationQuestion?: string;
-    priority?: ReportPriority;
     annotations?: SubmittedReportAnnotations;
     metadata: ReportMetadata;
-    reporterEmail?: string;
-    reporterName?: string;
     reporterLocale?: LocaleCode;
     files?: MediaFile[];
   },
@@ -720,14 +705,11 @@ async function createForProject(
   return Result.ok(report);
 }
 
-// Service
-
 type ReportChanges = Record<string, { old: unknown; new: unknown }>;
 
 /** Webhooks, notifications, and GitHub sync for committed report changes; none of them block */
 function announceReportChanges(report: Report, changes: ReportChanges): void {
   realtimeService.publish('report.updated', { reportId: report.id, projectId: report.projectId });
-  // Trigger webhooks via EE hooks if there are changes (async, don't block)
   if (Object.keys(changes).length > 0) {
     getEEHooks()
       .onReportUpdated(report, changes)
@@ -738,7 +720,6 @@ function announceReportChanges(report: Report, changes: ReportChanges): void {
       });
   }
 
-  // Send email notifications for changes (async, don't block)
   if (changes.status) {
     notificationsService
       .notifyStatusChange(report, changes.status.old as string, changes.status.new as string)
@@ -746,7 +727,6 @@ function announceReportChanges(report: Report, changes: ReportChanges): void {
         logger.error('Failed to send status change notification', error, { reportId: report.id });
       });
 
-    // Notify reporter of status change (async, don't block)
     notificationsService
       .notifyReporterStatusChange(
         report,
@@ -767,7 +747,6 @@ function announceReportChanges(report: Report, changes: ReportChanges): void {
         logger.error('Failed to send priority change notification', error, { reportId: report.id });
       });
 
-    // Notify reporter of priority change (async, don't block)
     notificationsService
       .notifyReporterPriorityChange(
         report,
@@ -801,7 +780,6 @@ function announceReportChanges(report: Report, changes: ReportChanges): void {
       });
   }
 
-  // If report has GitHub issue and there are changes, queue update sync (async, don't block)
   if (report.githubIssueNumber && Object.keys(changes).length > 0) {
     githubSyncService
       .getAutoSyncIntegration(report.projectId)
@@ -967,13 +945,8 @@ function validatePriorityField(
   return Result.ok(undefined);
 }
 
-function validateChannelField(
-  channels: ChannelSettings,
-  value: string | undefined,
-  existingValue?: string
-): Result<void> {
+function validateChannelField(channels: ChannelSettings, value: string | undefined): Result<void> {
   if (value === undefined) return Result.ok(undefined);
-  if (existingValue !== undefined && value === existingValue) return Result.ok(undefined);
   const found = channels.channels.find((c) => c.id === value && !c.archived);
   if (!found) return Result.fail(`Invalid channel: "${value}"`, 'INVALID_CHANNEL');
   return Result.ok(undefined);
@@ -1294,9 +1267,6 @@ export const reportsService = {
     );
   },
 
-  /**
-   * Get a report by ID
-   */
   async getById(id: string): Promise<Result<Submission>> {
     const report = await reportsRepo.findById(id);
 
@@ -1307,9 +1277,6 @@ export const reportsService = {
     return Result.ok(report);
   },
 
-  /**
-   * Get a report by ID with files
-   */
   async getByIdWithFiles(
     id: string
   ): Promise<
@@ -1333,9 +1300,6 @@ export const reportsService = {
     });
   },
 
-  /**
-   * List reports with filtering and pagination
-   */
   async list(
     filter: ReportFilter & { dashboard?: boolean }
   ): Promise<Result<PaginatedResponse<Report>>> {
@@ -1372,9 +1336,6 @@ export const reportsService = {
     });
   },
 
-  /**
-   * Update a report
-   */
   async update(id: string, input: UpdateReportInput, userId?: string): Promise<Result<Report>> {
     let result: Result<{ report: Report; changes: ReportChanges }>;
     try {
@@ -1620,9 +1581,6 @@ export const reportsService = {
     return Result.ok(moved);
   },
 
-  /**
-   * Delete a report
-   */
   async delete(id: string): Promise<Result<void>> {
     const existing = await reportsRepo.findById(id);
 
@@ -1659,7 +1617,6 @@ export const reportsService = {
           logger.error('Failed to trigger webhooks for report deletion', error, { reportId: id });
         });
 
-      // Send deletion notification after deleting (async, don't block)
       notificationsService.notifyReportDeleted(existing).catch((error) => {
         logger.error('Failed to send report deleted notification', error, { reportId: id });
       });
@@ -1669,9 +1626,6 @@ export const reportsService = {
     return Result.ok(undefined);
   },
 
-  /**
-   * Bulk update reports
-   */
   async bulkUpdate(
     ids: string[],
     updates: Pick<UpdateReportInput, 'status' | 'priority' | 'assignedTo' | 'reason'>,
@@ -1735,9 +1689,6 @@ export const reportsService = {
     return Result.ok(count);
   },
 
-  /**
-   * Get report statistics
-   */
   async getStats(
     projectId?: string
   ): Promise<Result<Awaited<ReturnType<typeof reportsRepo.getStats>>>> {

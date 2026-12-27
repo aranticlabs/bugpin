@@ -53,7 +53,6 @@
   @apply inline-flex items-center rounded border border-primary/20 bg-primary/10 px-1.5 py-0.5 font-mono text-xs font-medium text-primary;
 }
 
-/* Active/Inactive status */
 .status-active {
   @apply text-emerald-600 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-900/50;
 }
@@ -71,7 +70,6 @@
   display: none;
 }
 
-/* Connection status */
 .status-online {
   @apply text-emerald-600 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-900/50;
 }
@@ -82,7 +80,6 @@
   @apply text-slate-600 bg-slate-100 dark:text-slate-300 dark:bg-slate-800/50;
 }
 
-/* Base styles */
 @layer base {
   html {
     @apply h-full;

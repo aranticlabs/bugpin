@@ -33,13 +33,10 @@ describe('AlertDialog', () => {
       </AlertDialog>
     );
 
-    // Dialog should not be visible initially
     expect(screen.queryByText('Confirm Action')).not.toBeInTheDocument();
 
-    // Click trigger to open
     await user.click(screen.getByText('Open Dialog'));
 
-    // Dialog should now be visible
     await waitFor(() => {
       expect(screen.getByText('Confirm Action')).toBeInTheDocument();
     });
@@ -65,16 +62,13 @@ describe('AlertDialog', () => {
       </AlertDialog>
     );
 
-    // Open dialog
     await user.click(screen.getByText('Open Dialog'));
     await waitFor(() => {
       expect(screen.getByText('Confirm')).toBeInTheDocument();
     });
 
-    // Click cancel
     await user.click(screen.getByText('Cancel'));
 
-    // Dialog should close
     await waitFor(() => {
       expect(screen.queryByText('Confirm')).not.toBeInTheDocument();
     });
@@ -100,13 +94,11 @@ describe('AlertDialog', () => {
       </AlertDialog>
     );
 
-    // Open dialog
     await user.click(screen.getByText('Open Dialog'));
     await waitFor(() => {
       expect(screen.getByText('Delete Item')).toBeInTheDocument();
     });
 
-    // Click action
     await user.click(screen.getByText('Delete'));
 
     expect(handleAction).toHaveBeenCalledTimes(1);
@@ -131,13 +123,10 @@ describe('AlertDialog', () => {
       </AlertDialog>
     );
 
-    // Dialog should be visible (controlled open=true)
     expect(screen.getByText('Controlled Dialog')).toBeInTheDocument();
 
-    // Click cancel
     await user.click(screen.getByText('Cancel'));
 
-    // onOpenChange should be called with false
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
@@ -164,7 +153,6 @@ describe('AlertDialog', () => {
 
     await waitFor(() => {
       const action = screen.getByTestId('action');
-      // Action button should have button styles
       expect(action).toHaveClass('inline-flex', 'items-center');
     });
   });

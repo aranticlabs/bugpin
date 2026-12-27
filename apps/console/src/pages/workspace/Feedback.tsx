@@ -543,8 +543,7 @@ export function Feedback({ category, review, pending }: Props) {
                         <article
                           key={item.id}
                           className={cn(
-                            'flex min-w-0 gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-foreground/15',
-                            status === 'new' && item.review === 'reviewed' && 'opacity-60'
+                            'flex min-w-0 gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-foreground/15'
                           )}
                         >
                           {editable && (

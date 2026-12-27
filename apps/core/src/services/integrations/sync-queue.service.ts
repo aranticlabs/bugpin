@@ -5,19 +5,15 @@ import { reportsRepo } from '../../database/repositories/reports.repo.js';
 import { logger } from '../../utils/logger.js';
 import { Result } from '../../utils/result.js';
 
-// Types
-
 interface SyncTask {
   id: string;
   reportId: string;
   integrationId: string;
   projectId: string;
-  createdAt: number;
   attempts: number;
   nextAttempt: number;
 }
 
-// Configuration
 const QUEUE_CONFIG = {
   validationBatchSize: 512,
   processInterval: 5000, // Check queue every 5 seconds
@@ -26,17 +22,11 @@ const QUEUE_CONFIG = {
   retryDelays: [1000, 5000, 15000], // Delays between retries
 };
 
-// Queue state
 let queue: SyncTask[] = [];
 let processing = false;
 let intervalId: ReturnType<typeof setInterval> | null = null;
 
-// Service
-
 export const syncQueueService = {
-  /**
-   * Add a report to the sync queue
-   */
   async enqueue(reportId: string, integrationId: string): Promise<Result<void>> {
     const result = await this.enqueueBatch([reportId], integrationId);
     return result.success ? Result.ok(undefined) : result;
@@ -85,7 +75,6 @@ export const syncQueueService = {
       reportId,
       integrationId,
       projectId: integration.projectId,
-      createdAt: now,
       attempts: 0,
       nextAttempt: now,
     }));
@@ -101,9 +90,6 @@ export const syncQueueService = {
     return Result.ok(tasks.length);
   },
 
-  /**
-   * Process the queue
-   */
   async processQueue(): Promise<void> {
     if (processing) {
       return;
@@ -114,7 +100,6 @@ export const syncQueueService = {
     try {
       const now = Date.now();
 
-      // Get tasks ready to process
       const readyTasks = queue
         .filter((t) => t.nextAttempt <= now)
         .slice(0, QUEUE_CONFIG.maxConcurrent);
@@ -125,7 +110,6 @@ export const syncQueueService = {
 
       logger.debug(`Processing ${readyTasks.length} sync tasks`);
 
-      // Process tasks in parallel
       const results = await Promise.allSettled(
         readyTasks.map(async (task) => {
           task.attempts++;
@@ -141,11 +125,9 @@ export const syncQueueService = {
           }
 
           if (result.success) {
-            // Success - remove from queue
             queue = queue.filter((t) => t.id !== task.id);
             logger.info('Sync task completed', { reportId: task.reportId });
           } else {
-            // Failed
             if (task.attempts >= QUEUE_CONFIG.maxAttempts) {
               if (checkProjectLicense(task.projectId).success) {
                 try {
@@ -165,7 +147,6 @@ export const syncQueueService = {
                 error: result.error,
               });
             } else {
-              // Schedule retry
               const delay = QUEUE_CONFIG.retryDelays[task.attempts - 1] || 15000;
               task.nextAttempt = Date.now() + delay;
               logger.warn('Sync task failed, scheduling retry', {
@@ -180,7 +161,6 @@ export const syncQueueService = {
         })
       );
 
-      // Log summary
       const succeeded = results.filter((r) => r.status === 'fulfilled' && r.value.success).length;
       const failed = results.filter(
         (r) => r.status === 'rejected' || (r.status === 'fulfilled' && !r.value.success)
@@ -194,9 +174,6 @@ export const syncQueueService = {
     }
   },
 
-  /**
-   * Start the queue processor
-   */
   start(): void {
     if (intervalId) {
       return;
@@ -211,9 +188,6 @@ export const syncQueueService = {
     logger.info('Sync queue processor started');
   },
 
-  /**
-   * Stop the queue processor
-   */
   stop(): void {
     if (intervalId) {
       clearInterval(intervalId);
@@ -222,9 +196,6 @@ export const syncQueueService = {
     }
   },
 
-  /**
-   * Get queue status
-   */
   getStatus(): {
     queueLength: number;
     processing: boolean;
@@ -254,25 +225,14 @@ export const syncQueueService = {
   },
 
   /**
-   * Remove a specific report from the queue
-   */
-  remove(reportId: string): boolean {
-    const initialLength = queue.length;
-    queue = queue.filter((t) => t.reportId !== reportId);
-    return queue.length < initialLength;
-  },
-
-  /**
    * Retry sync for a specific report (validates integration exists)
    */
   async retrySyncForReport(reportId: string): Promise<Result<void>> {
-    // Get report
     const report = await reportsRepo.findById(reportId);
     if (!report || report.status === null) {
       return Result.fail('Report not found', 'NOT_FOUND');
     }
 
-    // Find GitHub integration for this project
     const integrations = await integrationsRepo.findByProjectId(report.projectId);
     const githubIntegration = integrations.find((i) => i.type === 'github' && i.isActive);
 
@@ -280,7 +240,6 @@ export const syncQueueService = {
       return Result.fail('No active GitHub integration found', 'INTEGRATION_NOT_FOUND');
     }
 
-    // Queue for sync
     return this.enqueue(reportId, githubIntegration.id);
   },
 };

@@ -31,7 +31,6 @@ interface ReasonRequest {
   id: number;
   title: string;
   description: string;
-  /** Sends the change with the reason that was entered */
   submit: (reason: string) => void;
 }
 
@@ -108,7 +107,6 @@ export function useStatusChange(): {
     status: string,
     send: (reason: string) => void
   ) => boolean;
-  /** Whether changing these reports to the status asks for a reason first */
   needsReason: (reports: readonly StatusChangeReport[], status: string) => boolean;
   reasonDialog: ReactNode;
 } {

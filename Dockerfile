@@ -1,11 +1,6 @@
-# BugPin Dockerfile
-# Multi-stage build for optimized production image
 
 ARG BUN_VERSION=1.4.5
 
-# =============================================================================
-# Stage 1: Builder
-# =============================================================================
 FROM oven/bun:${BUN_VERSION}-alpine AS dev
 
 # Pull latest Alpine security patches (libssl3, libcrypto3, musl, zlib, etc.)
@@ -14,7 +9,6 @@ RUN apk update && apk upgrade --no-cache
 WORKDIR /app
 
 # Install dependencies first (better layer caching)
-# Copy package manifests and the required lockfile
 COPY package.json bun.lock ./
 COPY apps/console/package.json ./apps/console/
 COPY apps/core/package.json ./apps/core/
@@ -23,10 +17,8 @@ COPY apps/widget/package.json ./apps/widget/
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/shared-ui/package.json ./packages/shared-ui/
 
-# Install the exact dependency graph from the committed lockfile
 RUN bun install --frozen-lockfile
 
-# Copy source code
 COPY . .
 
 FROM dev AS builder
@@ -38,7 +30,6 @@ RUN if [ -n "$APP_VERSION" ]; then \
     bun -e "const fs=require('fs');const p='./package.json';const j=JSON.parse(fs.readFileSync(p));j.version='$APP_VERSION';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"; \
   fi
 
-# Build Admin Console, reporter portal, and widget
 RUN bun run build:console && bun run build:portal && bun run build:widget
 
 # Build EE module (compile TypeScript to JavaScript) if submodule is present
@@ -48,9 +39,6 @@ RUN if [ -d "ee/src" ]; then bun run check:ee; fi && \
     (test -f ee/package.json || echo '{}' > ee/package.json) && \
     (test -f ee/tsconfig.json || echo '{}' > ee/tsconfig.json)
 
-# =============================================================================
-# Stage 2: Production
-# =============================================================================
 FROM oven/bun:${BUN_VERSION}-alpine AS runtime
 
 WORKDIR /app
@@ -59,7 +47,6 @@ WORKDIR /app
 # and install tini for signal handling and wget for health checks.
 RUN apk update && apk upgrade --no-cache && apk add --no-cache tini wget
 
-# Copy the workspace manifests and lockfile before installing server dependencies
 COPY package.json bun.lock ./
 COPY apps/console/package.json ./apps/console/
 COPY apps/core/package.json ./apps/core/
@@ -88,26 +75,21 @@ COPY --from=builder /app/apps/widget/dist ./apps/widget/dist
 # Copy default branding assets (required for fallback when no custom branding uploaded)
 COPY --from=builder /app/apps/console/public/branding ./apps/console/public/branding
 
-# Create data directory and fix permissions for bun user
 RUN mkdir -p /data/uploads /run/bugpin && chown -R bun:bun /data /app /run/bugpin
 
-# Environment configuration
 ENV NODE_ENV=production
 ENV DATA_DIR=/data
 ENV PORT=7300
 ENV HOST=0.0.0.0
 
-# Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://localhost:7300/health || exit 1
 
-# Switch to non-root user
 USER bun
 
 # Use tini as init system for proper signal handling
 ENTRYPOINT ["/sbin/tini", "--"]
 
-# Start server
 CMD ["bun", "run", "apps/core/src/index.ts"]
 
 FROM runtime AS core

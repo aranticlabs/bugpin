@@ -367,9 +367,7 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
             </div>
           )}
 
-          {/* Body */}
           <div class="flex-auto min-h-0 flex flex-col">
-            {/* Details Tab */}
             {currentTab === 'details' && (
               <form
                 class="flex-auto min-h-0 overflow-y-auto p-6 flex flex-col gap-4"
@@ -557,7 +555,6 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
               </form>
             )}
 
-            {/* Media Tab */}
             {currentTab === 'media' && (
               <ScreenshotManager
                 media={images}
@@ -588,7 +585,6 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
               />
             )}
 
-            {/* Videos Tab */}
             {currentTab === 'recording' && (
               <ScreenRecordingPanel
                 clips={videos}
@@ -606,7 +602,6 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
             )}
           </div>
 
-          {/* Footer */}
           <div class="shrink-0 flex flex-col gap-3 p-6 border-t border-solid border-border bg-muted">
             {isSubmitting && uploadProgress !== null && (
               <div
@@ -647,7 +642,6 @@ export const WidgetDialog: FunctionComponent<WidgetDialogProps> = ({
         </>
       )}
 
-      {/* Branding */}
       {!hidePoweredBy && !submitted && (
         <div class="shrink-0 py-3 px-6 text-center text-xs text-muted-foreground border-t border-solid border-border bg-background">
           {t('dialog.branding.poweredBy')}{' '}

@@ -3,10 +3,6 @@ import { createImage, getCroppedImg } from '../../src/lib/imageUtils';
 
 class TestImage {
   private listeners: Record<string, Array<(event?: unknown) => void>> = {};
-  onload: (() => void) | null = null;
-  onerror: ((error: unknown) => void) | null = null;
-  width = 200;
-  height = 200;
 
   addEventListener(type: string, listener: (event?: unknown) => void) {
     if (!this.listeners[type]) {
@@ -15,14 +11,9 @@ class TestImage {
     this.listeners[type].push(listener);
   }
 
-  removeEventListener(type: string, listener: (event?: unknown) => void) {
-    this.listeners[type] = (this.listeners[type] || []).filter((item) => item !== listener);
-  }
-
   set src(_value: string) {
     queueMicrotask(() => {
       (this.listeners.load || []).forEach((listener) => listener());
-      this.onload?.();
     });
   }
 }

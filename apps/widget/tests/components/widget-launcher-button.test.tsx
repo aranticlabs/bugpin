@@ -7,8 +7,6 @@ import { LAUNCHER_TOOLTIP_DELAY_MS } from '@shared/tooltip-position.js';
 const waitForTooltipDelay = () =>
   new Promise((resolve) => setTimeout(resolve, LAUNCHER_TOOLTIP_DELAY_MS + 20));
 
-const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
-
 let restoreDom: (() => void) | null = null;
 
 beforeEach(() => {
@@ -26,23 +24,20 @@ beforeEach(() => {
     return 0 as never;
   }) as typeof requestAnimationFrame;
 
-  if (globalThis.HTMLElement) {
-    globalThis.HTMLElement.prototype.getBoundingClientRect = () =>
-      ({
-        width: 120,
-        height: 40,
-        left: 0,
-        top: 0,
-        right: 120,
-        bottom: 40,
-      }) as DOMRect;
-  }
+  globalThis.HTMLElement.prototype.getBoundingClientRect = () =>
+    ({
+      width: 120,
+      height: 40,
+      left: 0,
+      top: 0,
+      right: 120,
+      bottom: 40,
+    }) as DOMRect;
 });
 
 afterEach(() => {
   restoreDom?.();
   restoreDom = null;
-  globalThis.requestAnimationFrame = originalRequestAnimationFrame;
 });
 
 describe('WidgetLauncherButton', () => {

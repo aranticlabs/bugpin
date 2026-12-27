@@ -5,8 +5,6 @@ import { Card, CardContent } from '../ui/card';
 import { SettingsCard } from '../ui/settings-card';
 import { Spinner } from '../ui/spinner';
 
-// Titles and descriptions shared by the project defaults pages and the project settings tabs,
-// so both places always describe a section the same way.
 export const SETTINGS_SECTIONS = {
   launcher: {
     title: 'General',

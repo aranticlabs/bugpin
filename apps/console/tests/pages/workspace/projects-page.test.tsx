@@ -103,11 +103,6 @@ function rowOf(name: string): HTMLElement {
 beforeEach(() => {
   requests = [];
   vi.spyOn(licenseApi, 'getStatus').mockResolvedValue({ eeAvailable: false, licensed: false });
-  Object.defineProperty(navigator, 'clipboard', {
-    value: { writeText: vi.fn().mockResolvedValue(undefined), readText: vi.fn() },
-    writable: true,
-    configurable: true,
-  });
   server.use(
     http.put('/api/v2/projects/:id/pin', ({ request }) => record(request)),
     http.delete('/api/v2/projects/:id/pin', ({ request }) => record(request)),
@@ -445,7 +440,6 @@ describe('ProjectsPage', () => {
     expect(screen.queryByRole('button', { name: 'Pause Beta' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'More actions for Beta' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reorder Beta' })).not.toBeInTheDocument();
-    expect(screen.queryByText('proj_betakey…')).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
   });
 

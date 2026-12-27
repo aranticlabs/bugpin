@@ -2,8 +2,6 @@ import { getDb, transaction } from '../database.js';
 import { generateId } from '../../utils/id.js';
 import type { Passkey } from '@shared/types';
 
-// Database Row Types
-
 interface TotpRow {
   user_id: string;
   secret_encrypted: string;
@@ -65,8 +63,6 @@ function mapPasskey(row: PasskeyRow): PasskeyCredential {
     lastUsedAt: row.last_used_at ?? undefined,
   };
 }
-
-// Repository
 
 export const twoFactorRepo = {
   // Authenticator app (TOTP)

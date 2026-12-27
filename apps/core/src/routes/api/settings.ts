@@ -24,7 +24,6 @@ import { errorStatus } from '../../utils/http-status.js';
 import { getEffectiveOrigin, requiredTrustProxy } from '../../utils/client-ip.js';
 import type { EmailTemplateType } from '@shared/types';
 
-// Email template routes require 'custom-templates' EE feature
 const requireEmailTemplates = requireEEFeature('custom-templates');
 
 const settings = new Hono();
@@ -38,7 +37,6 @@ settings.use('/proxy-token/*', async (c, next) => {
   await next();
 });
 
-// All settings routes require authentication
 settings.use('*', authMiddleware);
 
 // Global workflow plus every project's custom workflow, readable by all staff so pickers and
@@ -164,8 +162,6 @@ settings.post('/reporter-portal/claim-existing', authorize(['admin']), (c) => {
   return c.json({ success: true, count: result.value });
 });
 
-// Get Settings (Admin only)
-
 settings.get('/', authorize(['admin']), async (c) => {
   const result = await settingsService.getAllRedacted();
 
@@ -182,8 +178,6 @@ settings.get('/', authorize(['admin']), async (c) => {
   });
 });
 
-// Update Settings
-
 const validateSettingsUpdate = validate({
   body: schemas.updateSettings,
   prepareBody: acceptLegacySettingsNames,
@@ -192,7 +186,6 @@ const validateSettingsUpdate = validate({
 settings.put('/', authorize(['admin']), validateSettingsUpdate, async (c) => {
   const body = validatedBody(c, schemas.updateSettings);
 
-  // Check if S3 storage is being enabled without EE license
   if (
     (body.s3Enabled !== undefined || body.s3Config !== undefined) &&
     !hasEEFeature('s3-storage')
@@ -235,8 +228,6 @@ settings.put('/', authorize(['admin']), validateSettingsUpdate, async (c) => {
     settings: withLegacySettingsNames(c, result.value),
   });
 });
-
-// Test Email Configuration
 
 const testEmailSchema = z.object({
   smtpConfig: z.object({
@@ -306,8 +297,6 @@ settings.post('/test-email', authorize(['admin']), async (c) => {
   }
 });
 
-// Preview Email Template
-
 const previewTemplateSchema = z.object({
   type: z.enum(['newReport', 'statusChange', 'assignment', 'invitation', 'testEmail']),
   subject: z.string().min(1, 'Subject is required'),
@@ -365,8 +354,6 @@ settings.post(
   }
 );
 
-// Send Test Email with Custom Template
-
 const sendTestTemplateSchema = z.object({
   type: z.enum(['newReport', 'statusChange', 'assignment', 'invitation', 'testEmail']),
   subject: z.string().min(1, 'Subject is required'),
@@ -410,7 +397,6 @@ settings.post(
 
       const appSettings = withEffectiveBranding(result.value);
 
-      // Check if SMTP is configured
       if (!appSettings.smtpEnabled) {
         return c.json(
           {
@@ -427,7 +413,6 @@ settings.post(
         html,
       });
 
-      // Send the email
       const sendResult = await emailService.sendEmail({
         to: [{ email: recipientEmail }],
         subject: `[TEST] ${rendered.subject}`,
@@ -462,8 +447,6 @@ settings.post(
     }
   }
 );
-
-// Get Default Email Template
 
 settings.get(
   '/email-templates/defaults/:type',

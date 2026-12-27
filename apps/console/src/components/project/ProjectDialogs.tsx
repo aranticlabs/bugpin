@@ -46,7 +46,6 @@ export function CreateProjectDialog({
     defaultValues: { name: '' },
   });
 
-  // Reset form when modal opens/closes
   useEffect(() => {
     if (open) {
       reset({ name: '' });

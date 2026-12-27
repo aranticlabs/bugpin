@@ -74,8 +74,6 @@ function isRequestTimeoutServer(value: unknown): value is RequestTimeoutServer {
   );
 }
 
-// Validation Schemas
-
 const submitReportSchema = z.object({
   mediaMetadata: z
     .array(
@@ -172,8 +170,6 @@ const submitReportSchema = z.object({
   annotations: reportAnnotationsSchema.optional(),
 });
 
-// Submit Report
-
 widget.post(
   '/submit',
   dynamicRateLimiter({ keyGenerator: widgetSubmitKeyGenerator }),
@@ -190,7 +186,6 @@ widget.post(
       );
     }
 
-    // Get API key from header only
     const apiKey = c.req.header('x-api-key');
 
     if (!apiKey) {
@@ -212,7 +207,6 @@ widget.post(
       );
     }
 
-    // Parse request body
     const contentType = c.req.header('content-type') ?? '';
     let body: Record<string, unknown>;
     let mediaFiles: Array<{ file: File; isRecording: boolean }> = [];
@@ -220,7 +214,6 @@ widget.post(
     if (contentType.includes('multipart/form-data')) {
       const formData = await c.req.parseBody({ all: true });
 
-      // Extract JSON data
       const dataStr = formData['data'] as string;
       if (dataStr) {
         try {
@@ -505,12 +498,9 @@ widget.post(
   }
 );
 
-// Get Widget Config
-
 widget.get('/config/:apiKey', async (c) => {
   const apiKey = c.req.param('apiKey');
 
-  // Validate API key and get project
   const projectResult = await projectsService.validateWidgetAccess(apiKey);
 
   if (!projectResult.success) {
@@ -525,7 +515,6 @@ widget.get('/config/:apiKey', async (c) => {
 
   void widgetPackageCompatibilityService.observeConfigRequest(widgetConfigRequest(c, project.id));
 
-  // Get global app settings
   const settingsResult = await settingsService.getAll();
   if (!settingsResult.success) {
     return c.json(

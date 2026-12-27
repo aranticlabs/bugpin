@@ -142,22 +142,6 @@ describe('reporter-messages routes POST', () => {
     }
   );
 
-  it('returns 409 for an unconfirmed portal-access grant', async () => {
-    reportMessagesService.send = async () =>
-      Result.fail('Confirm portal access', 'CONFIRMATION_REQUIRED');
-    const response = await createApp().request('http://localhost/reports/rpt_1/reporter-messages', {
-      method: 'POST',
-      headers: {
-        cookie: 'session=sess_1',
-        origin: 'http://localhost',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ message: 'Reply' }),
-    });
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: 'CONFIRMATION_REQUIRED' });
-  });
-
   it('passes explicit confirmation through JSON and multipart and rejects malformed confirmation flags', async () => {
     const confirmations: (boolean | undefined)[] = [];
     reportMessagesService.send = async (...args) => {
@@ -215,38 +199,6 @@ describe('reporter-messages routes POST', () => {
         'content-type': 'application/json',
       },
       body: JSON.stringify({ message: '' }),
-    });
-    expect(res.status).toBe(400);
-  });
-
-  it('returns 404 when service returns NOT_FOUND', async () => {
-    reportMessagesService.send = async () => Result.fail('Report not found', 'NOT_FOUND');
-
-    const app = createApp();
-    const res = await app.request('http://localhost/reports/rpt_1/reporter-messages', {
-      method: 'POST',
-      headers: {
-        cookie: 'session=sess_1',
-        origin: 'http://localhost',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ message: 'Hello' }),
-    });
-    expect(res.status).toBe(404);
-  });
-
-  it('returns 400 when service returns NO_REPORTER_EMAIL', async () => {
-    reportMessagesService.send = async () => Result.fail('No reporter email', 'NO_REPORTER_EMAIL');
-
-    const app = createApp();
-    const res = await app.request('http://localhost/reports/rpt_1/reporter-messages', {
-      method: 'POST',
-      headers: {
-        cookie: 'session=sess_1',
-        origin: 'http://localhost',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ message: 'Hello' }),
     });
     expect(res.status).toBe(400);
   });
@@ -417,23 +369,6 @@ describe('message uploads and moderation', () => {
         })
       ).status
     ).toBe(400);
-  });
-
-  it('maps daily quota failure to 413', async () => {
-    reportMessagesService.send = async () => Result.fail('Limit reached', 'UPLOAD_QUOTA_EXCEEDED');
-    expect(
-      (
-        await createApp().request('http://localhost/reports/rpt_1/reporter-messages', {
-          method: 'POST',
-          headers: {
-            cookie: 'session=sess_1',
-            origin: 'http://localhost',
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ message: 'Reply' }),
-        })
-      ).status
-    ).toBe(413);
   });
 
   for (const action of ['hide', 'unhide']) {

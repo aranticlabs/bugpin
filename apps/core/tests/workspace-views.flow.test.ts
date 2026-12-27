@@ -134,7 +134,6 @@ describe('recent reports', () => {
 
     await workspaceViewsService.recordReportView(user.id, first.id);
     await workspaceViewsService.recordReportView(user.id, second.id);
-    await Bun.sleep(5);
     await workspaceViewsService.recordReportView(user.id, first.id);
 
     const recent = await workspaceViewsService.listRecentReports(user.id, 3);

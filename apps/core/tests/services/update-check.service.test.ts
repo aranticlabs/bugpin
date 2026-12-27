@@ -45,9 +45,6 @@ function installRepoStubs() {
     if (key === CACHE_KEY) {
       store.cache = value as CacheRow;
     }
-    if (key === SETTING_KEY) {
-      store.setting = value as boolean;
-    }
   };
 }
 
@@ -265,7 +262,6 @@ describe('updateCheckService.getStatus', () => {
     await service.getStatus();
     expect(fetchCalls).toBe(1);
 
-    // Manually expire the cache
     store.cache = {
       ...(store.cache as CacheRow),
       checkedAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),

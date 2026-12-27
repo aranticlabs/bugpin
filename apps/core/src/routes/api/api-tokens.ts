@@ -4,7 +4,6 @@ import { requireEEFeature } from '../../utils/ee.js';
 
 const app = new Hono();
 
-// All routes require authentication and the api-access EE feature
 app.use('*', authMiddleware);
 app.use('*', requireEEFeature('api-access'));
 
@@ -19,38 +18,23 @@ app.use('*', requireEEFeature('api-access'));
  * - ee/src/features/api-access/api-tokens.routes.ts
  */
 
-/**
- * GET /api/tokens - List all API tokens (EE required)
- */
 app.get('/', async (c) => {
   // This handler is never reached - requireEEFeature returns 402
   return c.json({ success: true, tokens: [] });
 });
 
-/**
- * POST /api/tokens - Create a new API token (EE required)
- */
 app.post('/', async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * GET /api/tokens/:id - Get a specific token (EE required)
- */
 app.get('/:id', async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * DELETE /api/tokens/:id - Revoke a token (EE required)
- */
 app.delete('/:id', async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * DELETE /api/tokens - Revoke all tokens (EE required)
- */
 app.delete('/', async (c) => {
   return c.json({ success: true });
 });

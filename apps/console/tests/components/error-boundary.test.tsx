@@ -25,15 +25,6 @@ function HookThrower() {
 describe('ErrorBoundary', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    // Mock clipboard API on navigator
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        writeText: vi.fn().mockResolvedValue(undefined),
-        readText: vi.fn(),
-      },
-      writable: true,
-      configurable: true,
-    });
   });
 
   afterEach(() => {

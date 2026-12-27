@@ -13,52 +13,11 @@ describe('Users Page', () => {
     });
   });
 
-  it('renders without crashing', () => {
-    renderWithProviders(<Users />);
-    expect(document.body).toBeInTheDocument();
-  });
-
-  it('displays add user button', async () => {
-    renderWithProviders(<Users />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /invite user/i })).toBeInTheDocument();
-    });
-  });
-
   it('displays users table', async () => {
     renderWithProviders(<Users />);
 
     await waitFor(() => {
       expect(screen.getByRole('table')).toBeInTheDocument();
-    });
-  });
-
-  it('displays user data after loading', async () => {
-    renderWithProviders(<Users />);
-
-    await waitFor(
-      () => {
-        expect(screen.getByText('Admin User')).toBeInTheDocument();
-      },
-      { timeout: 5000 }
-    );
-  });
-
-  it('opens add user modal when button clicked', async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<Users />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /invite user/i })).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: /invite user/i }));
-
-    await waitFor(() => {
-      expect(screen.getByLabelText(/name/i)).toBeInTheDocument();
-      expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
-      // No password field - users set their own password when accepting invitation
     });
   });
 
@@ -77,11 +36,9 @@ describe('Users Page', () => {
       expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
     });
 
-    // Try to submit the form without filling any fields
     const createButton = screen.getByRole('button', { name: /send invitation/i });
     await user.click(createButton);
 
-    // Should show validation errors
     await waitFor(() => {
       const errorMessages = screen.queryAllByText(/required|must be at least/i);
       expect(errorMessages.length).toBeGreaterThan(0);

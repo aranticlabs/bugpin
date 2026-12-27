@@ -70,9 +70,6 @@ function parseCache(raw: unknown): UpdateCheckCache | null {
 
 async function loadCache(): Promise<UpdateCheckCache | null> {
   const raw = await settingsRepo.get<unknown>(CACHE_KEY);
-  if (raw === null || raw === undefined) {
-    return null;
-  }
   return parseCache(raw);
 }
 
@@ -219,9 +216,7 @@ export const updateCheckService = {
         now - new Date(cache.checkedAt).getTime() < TTL_MS;
 
       const isWithinCooldown =
-        cache?.nextAttemptAt !== undefined &&
-        cache?.nextAttemptAt !== null &&
-        now < new Date(cache.nextAttemptAt).getTime();
+        cache?.nextAttemptAt !== undefined && now < new Date(cache.nextAttemptAt).getTime();
 
       if (isWithinTtl || isWithinCooldown) {
         return Result.ok(buildStatus(cache, true));

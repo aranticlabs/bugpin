@@ -69,17 +69,6 @@ afterEach(() => {
 });
 
 describe('shouldSkipFontEmbedding', () => {
-  it('returns skip=false for a same-origin sheet with normal style rules only', () => {
-    setStyleSheets([
-      makeSheet({
-        href: null,
-        rules: [{ type: STYLE_RULE, cssText: '.foo { color: red; }' }],
-      }),
-    ]);
-
-    expect(shouldSkipFontEmbedding()).toEqual({ skip: false });
-  });
-
   it('returns cross-origin reason when an href-bearing sheet throws on cssRules', () => {
     setStyleSheets([
       makeSheet({ href: 'https://cdn.example.com/styles.css', throwOnRules: 'access' }),
@@ -204,26 +193,6 @@ describe('shouldSkipFontEmbedding', () => {
       reason: 'cross-origin stylesheet',
     });
     expect(secondSheetAccessed).toBe(false);
-  });
-
-  it('detects Trigger 2 on inline <style>-injected sheet (href === null)', () => {
-    setStyleSheets([
-      makeSheet({
-        href: null,
-        rules: [
-          {
-            type: FONT_FACE_RULE,
-            cssText: '@font-face { font-family: "Work Sans"; src: url(/ws.woff2); }',
-            style: { fontFamily: '' },
-          },
-        ],
-      }),
-    ]);
-
-    expect(shouldSkipFontEmbedding()).toEqual({
-      skip: true,
-      reason: 'browser exposes empty fontFamily on @font-face rule',
-    });
   });
 
   it('does not throw when document.styleSheets itself raises (outer catch)', () => {

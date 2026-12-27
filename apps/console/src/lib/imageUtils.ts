@@ -1,6 +1,5 @@
 import type { Area } from 'react-easy-crop';
 
-// Helper function to create image from file
 export const createImage = (url: string): Promise<HTMLImageElement> =>
   new Promise((resolve, reject) => {
     const image = new Image();
@@ -23,11 +22,9 @@ export async function getCroppedImg(
     throw new Error('No 2d context');
   }
 
-  // Set canvas size to match the crop area
   canvas.width = pixelCrop.width;
   canvas.height = pixelCrop.height;
 
-  // Draw the cropped image
   ctx.drawImage(
     image,
     pixelCrop.x,
@@ -40,7 +37,6 @@ export async function getCroppedImg(
     pixelCrop.height
   );
 
-  // Return as blob
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => {

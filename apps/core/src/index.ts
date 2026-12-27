@@ -21,31 +21,25 @@ async function main(): Promise<void> {
     if (!proxyToken.success) throw new Error(proxyToken.error);
   }
 
-  // Database Initialization
   logger.info('Initializing database...');
   try {
     await initDatabase();
-    logger.info('Database initialized successfully');
   } catch (error) {
     logger.error('Failed to initialize database', error);
     process.exit(1);
   }
 
-  // Initialize base schema
   logger.info('Initializing database schema...');
   try {
     await initSchema();
-    logger.info('Database schema initialized');
   } catch (error) {
     logger.error('Failed to initialize schema', error);
     process.exit(1);
   }
 
-  // Run migrations (for future schema changes)
   logger.info('Running database migrations...');
   try {
     await runMigrations();
-    logger.info('Database migrations completed');
   } catch (error) {
     logger.error('Failed to run migrations', error);
     process.exit(1);
@@ -64,8 +58,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Bootstrap Admin User
-
   logger.info('Checking admin user...');
   const result = await authService.bootstrapAdmin();
 
@@ -79,8 +71,6 @@ async function main(): Promise<void> {
     logger.warn('Failed to bootstrap admin user', { error: result.error });
   }
 
-  // Initialize Branding Assets
-
   logger.info('Initializing branding assets...');
   try {
     await initDefaultBrandingUrls();
@@ -89,16 +79,12 @@ async function main(): Promise<void> {
     logger.warn('Failed to initialize branding assets', { error });
   }
 
-  // Initialize Enterprise Edition (if available)
-
   logger.info('Checking Enterprise Edition...');
   try {
     await initializeEE();
   } catch (error) {
     logger.warn('Failed to initialize Enterprise Edition', { error });
   }
-
-  // Create and Start Server
 
   const app = createApp();
 
@@ -113,7 +99,6 @@ async function main(): Promise<void> {
   logger.info(`BugPin server running at http://${server.hostname}:${server.port}`);
   logger.info(`Environment: ${config.nodeEnv}`);
 
-  // Start background services
   cleanupService.startCleanupScheduler();
   syncQueueService.start();
 
@@ -132,7 +117,6 @@ async function main(): Promise<void> {
   process.on('SIGTERM', shutdown);
 }
 
-// Run the server
 main().catch((error) => {
   logger.error('Fatal error starting server', error);
   process.exit(1);

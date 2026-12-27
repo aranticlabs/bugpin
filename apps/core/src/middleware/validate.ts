@@ -362,8 +362,6 @@ export const widgetDiagnosticsSchema = z
   })
   .strict();
 
-// Types
-
 interface ValidationOptions {
   body?: ZodSchema;
   /** Rewrites the parsed request body before the body schema checks it */
@@ -371,8 +369,6 @@ interface ValidationOptions {
   query?: ZodSchema;
   params?: ZodSchema;
 }
-
-// Middleware
 
 // Updates do not carry the integration type, so typed keys are checked for every integration.
 // Only GitHub reads publicVideoLinks; it must be a real boolean because it grants public access.
@@ -405,7 +401,6 @@ export function validate(options: ValidationOptions): MiddlewareHandler {
   return async (c, next) => {
     const errors: Array<{ field: string; message: string }> = [];
 
-    // Validate body
     if (options.body) {
       try {
         const contentType = c.req.header('content-type') ?? '';
@@ -429,7 +424,6 @@ export function validate(options: ValidationOptions): MiddlewareHandler {
             });
           }
         } else {
-          // Store validated body in context
           c.set('validatedBody' as never, result.data as never);
         }
       } catch (error) {
@@ -440,7 +434,6 @@ export function validate(options: ValidationOptions): MiddlewareHandler {
       }
     }
 
-    // Validate query parameters
     if (options.query) {
       const query = c.req.query();
       const result = options.query.safeParse(query);
@@ -457,7 +450,6 @@ export function validate(options: ValidationOptions): MiddlewareHandler {
       }
     }
 
-    // Validate path parameters
     if (options.params) {
       const params = c.req.param();
       const result = options.params.safeParse(params);
@@ -474,7 +466,6 @@ export function validate(options: ValidationOptions): MiddlewareHandler {
       }
     }
 
-    // Return validation errors if any
     if (errors.length > 0) {
       return c.json(
         {
@@ -562,23 +553,19 @@ export const schemas = {
   reporterActivitySeen: z
     .object({ lastReporterActivityAt: z.string().datetime({ offset: true }) })
     .strict(),
-  // ID parameter
   id: z.object({
     id: z.string().min(1, 'ID is required'),
   }),
 
-  // Project ID parameter
   projectId: z.object({
     projectId: z.string().min(1, 'Project ID is required'),
   }),
 
-  // Pagination query
   pagination: z.object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
   }),
 
-  // Report filter query
   reportFilter: z.object({
     dashboard: z.literal('true').optional(),
     categoryId: submissionFields.categoryId,
@@ -599,19 +586,16 @@ export const schemas = {
     after: z.string().min(1).max(2048).optional(),
   }),
 
-  // Login request
   login: z.object({
     email: z.string().email('Invalid email address'),
     password: z.string().min(1, 'Password is required'),
   }),
 
-  // Change password request
   changePassword: z.object({
     currentPassword: z.string().min(1, 'Current password is required'),
     newPassword: z.string().min(8, 'New password must be at least 8 characters'),
   }),
 
-  // Create user request
   createUser: z.object({
     email: z.string().email('Invalid email address'),
     password: z.string().min(8, 'Password must be at least 8 characters'),
@@ -619,7 +603,6 @@ export const schemas = {
     role: z.enum(['admin', 'editor', 'viewer']).optional(),
   }),
 
-  // Update user request
   updateUser: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').optional(),
     role: z.enum(['admin', 'editor', 'viewer']).optional(),
@@ -634,20 +617,17 @@ export const schemas = {
     currentPassword: z.string().max(200).optional(),
   }),
 
-  // Create project request
   createProject: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
     settings: projectSettingsSchema.optional(),
   }),
 
-  // Update project request
   updateProject: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100).optional(),
     settings: projectSettingsSchema.optional(),
     isActive: z.boolean().optional(),
   }),
 
-  // Update report request
   updateReport: z
     .object({
       rating: z.never().optional(),
@@ -669,7 +649,6 @@ export const schemas = {
     })
     .strict(),
 
-  // Bulk update reports request
   bulkUpdateReports: z.object({
     ids: z.array(z.string()).min(1).max(100),
     updates: z
@@ -707,7 +686,6 @@ export const schemas = {
     channel: workflowIdSchema.optional(),
   }),
 
-  // Create webhook request
   createWebhook: z.object({
     name: z.string().min(1, 'Name is required'),
     url: z.string().url('Invalid URL'),
@@ -715,7 +693,6 @@ export const schemas = {
     events: z.array(webhookEventSchema).min(1).optional(),
   }),
 
-  // Update webhook request
   updateWebhook: z.object({
     name: z.string().min(1).optional(),
     url: z.string().url().optional(),
@@ -782,7 +759,6 @@ export const schemas = {
     })
     .strict(),
 
-  // Update settings request
   updateSettings: z
     .object({
       invitationExpirationDays: z.number().int().min(1).max(365).optional(),
@@ -917,7 +893,6 @@ export const schemas = {
     })
     .strict(),
 
-  // Create integration request
   createIntegration: z.object({
     projectId: z.string().min(1, 'Project ID is required'),
     type: z.enum(['github', 'jira', 'slack', 'linear', 'webhook']),
@@ -925,25 +900,21 @@ export const schemas = {
     config: integrationConfigSchema,
   }),
 
-  // Update integration request
   updateIntegration: z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100).optional(),
     config: integrationConfigSchema.optional(),
     isActive: z.boolean().optional(),
   }),
 
-  // Integration query filter
   integrationQuery: z.object({
     projectId: z.string().optional(),
   }),
 
-  // Forward report request
   forwardReport: z.object({
     labels: z.array(z.string()).optional(),
     assignees: z.array(z.string()).optional(),
   }),
 
-  // Update user notification preferences
   updateNotificationPreferences: z.object({
     notifyOnNewReport: z.boolean().optional(),
     notifyOnStatusChange: z.boolean().optional(),
@@ -955,7 +926,6 @@ export const schemas = {
     emailEnabled: z.boolean().optional(),
   }),
 
-  // Update project notification defaults
   updateProjectNotificationDefaults: z.object({
     defaultNotifyOnNewReport: z.boolean().optional(),
     defaultNotifyOnStatusChange: z.boolean().optional(),
@@ -967,42 +937,36 @@ export const schemas = {
     defaultEmailEnabled: z.boolean().optional(),
   }),
 
-  // Set integration sync mode
   setSyncMode: z.object({
     syncMode: z.enum(['manual', 'automatic'], {
       error: 'syncMode must be "manual" or "automatic"',
     }),
   }),
 
-  // Reorder projects request
   reorderProjects: z.object({
     projectIds: z
       .array(z.string().min(1, 'Project ID cannot be empty'))
       .min(1, 'At least one project ID is required'),
   }),
 
-  // Invite user request
   inviteUser: z.object({
     email: z.string().email('Invalid email address'),
     name: z.string().min(2, 'Name must be at least 2 characters'),
     role: z.enum(['admin', 'editor', 'viewer']).optional(),
   }),
 
-  // Reporter message request
   reporterMessage: z.object({
     confirmPortalAccess: z.boolean().optional(),
     message: z.string().trim().max(5000, 'Message must be at most 5000 characters'),
     ccSender: z.boolean().optional(),
   }),
 
-  // Accept invitation request
   acceptInvitation: z.object({
     token: z.string().min(1, 'Token is required'),
     name: z.string().min(2, 'Name must be at least 2 characters'),
     password: z.string().min(8, 'Password must be at least 8 characters'),
   }),
 
-  // Token parameter
   token: z.object({
     token: z.string().min(1, 'Token is required'),
   }),

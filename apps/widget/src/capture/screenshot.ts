@@ -41,12 +41,8 @@ const MAX_TOTAL_PIXELS = 40_000_000;
 const HAVE_CURRENT_DATA = 2;
 const METADATA_TIMEOUT_MS = 10_000;
 
-// Data attribute used to exclude elements from capture
 const EXCLUDE_ATTRIBUTE = 'data-bugpin-exclude';
 
-/**
- * Wait for fonts to be ready
- */
 async function waitForFonts(): Promise<void> {
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
@@ -152,7 +148,6 @@ function getSafePixelRatio(
   const w = Math.ceil(width);
   const h = Math.ceil(height);
 
-  // First check if dimensions are impossible even at DPR 1
   if (w > MAX_CANVAS_DIMENSION || h > MAX_CANVAS_DIMENSION) {
     if (mode === 'fullpage') {
       throw new Error(
@@ -183,7 +178,6 @@ function getSafePixelRatio(
     typeof override === 'number' && override > 0 ? override : window.devicePixelRatio || 1;
   let dpr = Math.min(baseDpr, MAX_PIXEL_RATIO);
 
-  // Check if output would exceed limits and reduce DPR if needed
   let outputWidth = w * dpr;
   let outputHeight = h * dpr;
   let totalPixels = outputWidth * outputHeight;
@@ -203,17 +197,11 @@ function getSafePixelRatio(
   return Math.max(1, dpr);
 }
 
-/**
- * Filter function to exclude BugPin elements from capture
- * Excludes: SCRIPT tags, elements with data-bugpin-exclude attribute
- */
 function shouldIncludeNode(node: Node): boolean {
   if (node instanceof HTMLElement) {
-    // Exclude script tags
     if (node.tagName === 'SCRIPT') {
       return false;
     }
-    // Exclude any element marked with the exclude attribute
     if (node.hasAttribute(EXCLUDE_ATTRIBUTE)) {
       return false;
     }
@@ -323,7 +311,6 @@ function getBackgroundColor(): string {
 }
 
 // 1x1 transparent PNG used as fallback for cross-origin images that fail to fetch.
-// Avoids slow CORS fetch timeouts during screenshot capture.
 const TRANSPARENT_PIXEL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIABQABNjN9GQAAAAlwSFlzAAAWJQAAFiUBSVIk8AAAAA0lEQVQI12P4z8BQDwAEgAF/QualzQAAAABJRU5ErkJggg==';
 
@@ -360,21 +347,17 @@ export function shouldSkipFontEmbedding(): FontSkipResult {
       }
 
       if (!rules) continue;
-      try {
-        for (let i = 0; i < rules.length; i += 1) {
-          const rule = rules[i];
-          if (rule.type !== CSSRule.FONT_FACE_RULE) continue;
-          const fontFaceRule = rule as CSSFontFaceRule;
-          const fontFamily = fontFaceRule.style?.fontFamily;
-          if (!fontFamily && FONT_FAMILY_DECLARATION.test(fontFaceRule.cssText)) {
-            return {
-              skip: true,
-              reason: 'browser exposes empty fontFamily on @font-face rule',
-            };
-          }
+      for (let i = 0; i < rules.length; i += 1) {
+        const rule = rules[i];
+        if (rule.type !== CSSRule.FONT_FACE_RULE) continue;
+        const fontFaceRule = rule as CSSFontFaceRule;
+        const fontFamily = fontFaceRule.style?.fontFamily;
+        if (!fontFamily && FONT_FAMILY_DECLARATION.test(fontFaceRule.cssText)) {
+          return {
+            skip: true,
+            reason: 'browser exposes empty fontFamily on @font-face rule',
+          };
         }
-      } catch {
-        return { skip: true, reason: 'unreadable stylesheet' };
       }
     }
   } catch {
@@ -539,7 +522,6 @@ export interface CapturedScreenshot {
 
 /**
  * Capture screenshot of the current page using html-to-image
- * @param options Capture options
  * @returns Base64 data URL of the screenshot
  */
 export async function captureScreenshot(options: CaptureOptions = {}): Promise<string> {
@@ -578,7 +560,6 @@ export async function captureScreenshotWithArea(
     }
   }
 
-  // Get the element to capture
   let element: HTMLElement;
 
   switch (method) {
@@ -687,7 +668,6 @@ export async function captureScreenshotWithArea(
   });
 
   try {
-    // Wait for fonts and images to be ready
     await waitForFonts();
     // Keep an extra viewport below both the live screen and the requested crop
     // for nearby images. The scrolled-area fallback has its own coordinate system.
@@ -697,7 +677,6 @@ export async function captureScreenshotWithArea(
         : undefined;
     await waitForImages(element, imageViewport);
 
-    // For visible mode: render the viewport scrolled like the live page
     if (method === 'visible') {
       const dpr = getSafePixelRatio(viewportWidth, viewportHeight, 'visible', pixelRatioOverride);
       const bgColor = getBackgroundColor();
@@ -748,7 +727,6 @@ export async function captureScreenshotWithArea(
         throw new Error('Failed to get canvas context');
       }
 
-      // Fill background first
       ctx.fillStyle = bgColor;
       ctx.fillRect(0, 0, croppedCanvas.width, croppedCanvas.height);
 
@@ -774,7 +752,6 @@ export async function captureScreenshotWithArea(
       };
     }
 
-    // For fullpage mode: capture the entire document
     if (method === 'fullpage') {
       const fullWidth = Math.max(
         document.body.scrollWidth,
@@ -811,7 +788,6 @@ export async function captureScreenshotWithArea(
       };
     }
 
-    // For element mode: capture the specific element
     const rect = element.getBoundingClientRect();
     elementArea = boxOf(rect);
     const dpr = getSafePixelRatio(rect.width, rect.height, 'element', pixelRatioOverride);
@@ -828,7 +804,6 @@ export async function captureScreenshotWithArea(
     const canvas = await renderToCanvas(element, toCanvasOptions, null, renderReady);
     return { dataUrl: canvas.toDataURL('image/png'), area: elementArea, shift, pixelRatio: dpr };
   } finally {
-    // Restore visibility of all BugPin elements
     bugpinElements.forEach((el) => {
       if (el instanceof HTMLElement) {
         el.style.visibility = originalVisibilities.get(el) || '';

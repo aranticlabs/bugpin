@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { applyButtonColors } from '@shared-ui/theme/button-colors';
 import { portalFetch } from '../api/client';
 import type { ConsoleButtonColors } from '@shared/types';
-import type { Locale } from '../i18n/catalog';
 
 interface PortalConfig {
   appName: string;
@@ -15,7 +14,6 @@ interface PortalConfig {
     faviconDarkVersion: string;
   };
   hideFooterBranding: boolean;
-  locales: Locale[];
   teamSignIn: boolean;
 }
 const COLORS_STYLE_ID = 'bugpin-portal-colors';

@@ -48,7 +48,6 @@ function request(path: string, method: string, body?: unknown) {
     headers: {
       cookie: 'session=sess_1',
       origin: 'http://localhost',
-      'x-forwarded-for': `10.0.0.${Math.floor(Math.random() * 250) + 1}`,
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),

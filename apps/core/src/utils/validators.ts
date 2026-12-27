@@ -1,11 +1,6 @@
 import { z } from 'zod';
 import { Result } from '../utils/result.js';
 
-// Validation Utilities
-
-/**
- * Simple URL validation
- */
 export function normalizeUrl(url: string): string {
   const trimmed = url.trim();
 
@@ -39,11 +34,6 @@ function isValidUrlHost(hostname: string): boolean {
   if (h.includes('.')) {
     return true;
   }
-  // IPv4
-  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(h)) {
-    return true;
-  }
-  // IPv6 (WHATWG hostname omits brackets)
   if (h.includes(':')) {
     return true;
   }
@@ -66,9 +56,6 @@ export function isValidUrl(url: string): boolean {
   }
 }
 
-/**
- * Simple email validation
- */
 export function isValidEmail(email: string): boolean {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return emailRegex.test(email);
