@@ -9,7 +9,6 @@ import type { Session, User } from '../../../../packages/shared/src/types';
 // Mock EE module to ensure requireEEFeature returns 402. The real exports stay in place
 // because the mock is process-wide and other test files import the rest of the module.
 const eeUrl = new URL('../../src/utils/ee.js', import.meta.url).href;
-// mock.module replaces the module for every later test file, so keep its other exports.
 const realEE = { ...(await import(eeUrl)) };
 mock.module(eeUrl, () => ({
   ...realEE,

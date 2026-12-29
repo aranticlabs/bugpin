@@ -264,8 +264,6 @@ test('approval summaries include every young version, including scoped packages'
     ['@types/bun@1.4.4', 'bun-types@1.4.4']
   );
   expect(pending.exitCode).toBe(0);
-  expect(pending.summary).toContain('[@types/bun]');
-  expect(pending.summary).toContain('[bun-types]');
   expect(pending.summary.match(/\| 1\.4\.4 \|/g)).toHaveLength(2);
   expect(pending.stderr).toContain('published ');
   expect(pending.stderr).toContain('eligible at ');

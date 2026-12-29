@@ -1,10 +1,6 @@
 /* Tailwind v4 - Shadow DOM provides style isolation */
 @import 'tailwindcss' source('..');
 
-/* Dark mode variant for .bugpin-theme-dark */
-/* @custom-variant is a Tailwind CSS v4 feature - ignore unknown at-rule warning */
-@custom-variant dark (&:is(.bugpin-theme-dark *));
-
 /*
  * Browsers ignore @property inside a shadow root, and Tailwind only emits its unconditional
  * fallback for older engines, so the --tw-* variables that shadow, ring, translate, scale,
@@ -133,10 +129,8 @@
   --radius-4xl: 32px;
 }
 
-/* Design tokens via @theme inline (Tailwind v4 pattern) */
 /* stylelint-disable-next-line at-rule-no-unknown */
 @theme inline {
-  /* UI colors mapped to CSS variables */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
@@ -168,13 +162,11 @@
   --color-brand: var(--bugpin-primary-700);
   --color-brand-hover: var(--bugpin-primary-800);
 
-  /* Radius tokens */
   --radius-sm: calc(var(--bugpin-radius) - 4px);
   --radius-md: calc(var(--bugpin-radius) - 2px);
   --radius-lg: var(--bugpin-radius);
   --radius-xl: calc(var(--bugpin-radius) + 4px);
 
-  /* Shadow tokens */
   --shadow-sm: var(--bugpin-shadow-sm);
   --shadow: var(--bugpin-shadow);
   --shadow-lg: var(--bugpin-shadow-lg);
@@ -247,7 +239,6 @@
     color: var(--foreground);
   }
 
-  /* Widget root CSS variables */
   #bugpin-root {
     /* Inherited properties set on the host page would otherwise reach every element. */
     all: initial;
@@ -314,7 +305,6 @@
     --tab-hover-foreground: var(--tab-text-hover-color, var(--active-tab-foreground));
   }
 
-  /* Dark theme variable overrides */
   .bugpin-theme-dark,
   .bugpin-container.bugpin-theme-dark {
     color-scheme: dark;
@@ -368,7 +358,6 @@
     }
   }
 
-  /* Keyframe animations */
   @keyframes fadeIn {
     from {
       opacity: 0;

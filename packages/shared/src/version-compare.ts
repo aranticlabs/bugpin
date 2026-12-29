@@ -1,4 +1,3 @@
-// \d+ matches only non-negative integers; floats, negatives, and empty segments fail the regex.
 const THREE_SEGMENT = /^(\d+)\.(\d+)\.(\d+)$/;
 
 export interface ParsedVersion {

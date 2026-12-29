@@ -111,7 +111,6 @@ describe('github service', () => {
         let uploads = 0;
         fetchStub = async (input, init) => {
           const url = String(input);
-          if (url.startsWith('https://storage.example.com/')) return new Response('abc');
           if (url.includes('/contents/')) {
             const path = url.split('/contents/')[1];
             const content = {
@@ -446,10 +445,7 @@ describe('github service', () => {
     it('stays within the cap when escaping expands every character', async () => {
       const section = sectionOf(await issueBodyFor(maxLengthReport('|')));
       expect(section.length).toBeLessThanOrEqual(LIVE_ANNOTATION_SECTION_MAX_LENGTH);
-      const lines = section.trimEnd().split('\n');
       // Escaping makes every row too long, so only the heading and the notice remain.
-      expect(lines.filter((line) => line.startsWith('|'))).toEqual([]);
-      expect(lines[lines.length - 1]).toBe(noticeFor(100, ''));
       expect(section).toBe(`\n### Live annotation\n\n${noticeFor(100, '')}\n`);
     });
 

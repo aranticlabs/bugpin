@@ -3,8 +3,6 @@ import { generateFileId } from '../../utils/id.js';
 import type { CreateFileData, IFilesRepository } from './interfaces.js';
 import type { FileRecord, FileType } from '@shared/types';
 
-// Database Row Type
-
 interface FileRow {
   id: string;
   report_id: string;
@@ -22,8 +20,6 @@ interface FileRow {
   recording_quality: FileRecord['recordingQuality'] | null;
   created_at: string;
 }
-
-// Row to Entity Mapping
 
 function mapRowToFile(row: FileRow): FileRecord {
   return {
@@ -45,14 +41,9 @@ function mapRowToFile(row: FileRow): FileRecord {
   };
 }
 
-// Repository
-
 export { CreateFileData };
 
 export const filesRepo = {
-  /**
-   * Create a new file record
-   */
   async create(data: CreateFileData): Promise<FileRecord> {
     return this.insert(data);
   },
@@ -100,18 +91,12 @@ export const filesRepo = {
     return file;
   },
 
-  /**
-   * Find a file by ID
-   */
   async findById(id: string): Promise<FileRecord | null> {
     const db = getDb();
     const row = db.query('SELECT * FROM files WHERE id = ?').get(id) as FileRow | null;
     return row ? mapRowToFile(row) : null;
   },
 
-  /**
-   * Find all files for a report
-   */
   async findByReportId(reportId: string): Promise<FileRecord[]> {
     const db = getDb();
     const rows = db
@@ -176,9 +161,6 @@ export const filesRepo = {
     return result.changes > 0;
   },
 
-  /**
-   * Delete all files for a report
-   */
   async deleteByReportId(reportId: string): Promise<number> {
     const db = getDb();
     const result = db.run('DELETE FROM files WHERE report_id = ?', [reportId]);
@@ -219,9 +201,6 @@ export const filesRepo = {
     return result.total ?? 0;
   },
 
-  /**
-   * Get all files
-   */
   async findAll(): Promise<FileRecord[]> {
     const db = getDb();
     const rows = db.query('SELECT * FROM files ORDER BY created_at DESC').all() as FileRow[];
@@ -237,9 +216,6 @@ export const filesRepo = {
     return result.changes > 0;
   },
 
-  /**
-   * Count files by storage type
-   */
   async countByStorageType(): Promise<{ local: number; s3: number }> {
     const db = getDb();
     const counts = db

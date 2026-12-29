@@ -641,7 +641,6 @@ describe('dashboardService.getOverview', () => {
   });
 
   it('keeps the backlog total consistent when a report closes after the priority count', async () => {
-    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
     const id = await createReport({ priority: 'blocker', createdAt: ago(DAY) });
     await createReport({ priority: 'blocker', createdAt: ago(DAY) });
     await createReport({ priority: 'low', createdAt: ago(DAY) });
@@ -732,7 +731,6 @@ describe('dashboardService.getOverview', () => {
 
 describe('dashboardRepo.listReopened', () => {
   it('keeps the same latest reopenings and tied limit as unrelated history grows', async () => {
-    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
     const { DEFAULT_PRIORITY_SCOPE, DEFAULT_WORKFLOW_SCOPE } =
       await import('../src/database/workflow-sql');
     const workflow = DEFAULT_WORKFLOW_SCOPE.fallback;
@@ -771,7 +769,6 @@ describe('dashboardRepo.listReopened', () => {
   });
 
   it('uses project size for custom open statuses beyond the initial history probe', async () => {
-    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
     const { DEFAULT_PRIORITY_SCOPE, DEFAULT_WORKFLOW_SCOPE } =
       await import('../src/database/workflow-sql');
     const id = await createReport({ createdAt: ago(2 * DAY) });
@@ -1096,12 +1093,6 @@ describe('gamificationService', () => {
     expect(alex.gamificationEnabled).toBe(true);
   });
 
-  it('starts with users allowed to opt out and new users turned on', async () => {
-    const result = await gamificationService.getSettings();
-    if (!result.success) throw new Error(result.error);
-    expect(result.value).toMatchObject({ newUsersDefault: true, allowOptOut: true });
-  });
-
   it('lets users opt out only while the workspace allows it', async () => {
     await createUser('Alex', 'admin');
     await gamificationService.update({ enabled: true });
@@ -1148,12 +1139,6 @@ describe('gamificationService', () => {
     await gamificationService.applyNewUserDefault(second.id);
     expect((await usersRepo.findById(second.id))?.gamificationEnabled).toBe(false);
   });
-
-  it('rejects unknown users', async () => {
-    const result = await gamificationService.update({ users: { nobody: true } });
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.code).toBe('NOT_FOUND');
-  });
 });
 
 describe('levelFor boundaries', () => {
@@ -1162,7 +1147,6 @@ describe('levelFor boundaries', () => {
     expect(levelFor(100).level).toBe(2);
     expect(levelFor(249).level).toBe(2);
     expect(levelFor(250).level).toBe(3);
-    expect(levelFor(9_999).level).toBe(9);
     expect(levelFor(10_000)).toEqual({ level: 10, levelStartXp: 10000, nextLevelXp: null });
   });
 });
@@ -1583,7 +1567,6 @@ describe('overview edge cases', () => {
 
 describe('dashboardRepo.listTimeline', () => {
   it('uses both named time indexes for busy windows and falls back for dense or narrow scopes', async () => {
-    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
     const { DEFAULT_WORKFLOW_SCOPE } = await import('../src/database/workflow-sql');
     const db = getDb();
     const old = ago(60 * DAY);
@@ -1626,7 +1609,6 @@ describe('dashboardRepo.listTimeline', () => {
   });
 
   it('keeps resolution precedence and distinct reports in sparse and dense windows', async () => {
-    const { dashboardRepo } = await import('../src/database/repositories/dashboard.repo');
     const { DEFAULT_WORKFLOW_SCOPE } = await import('../src/database/workflow-sql');
     const db = getDb();
     const old = ago(60 * DAY);

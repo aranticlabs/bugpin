@@ -80,7 +80,6 @@ describe('Report Settings settings page', () => {
     expect(screen.getByText('Blocker')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument();
 
-    // Switch to Channels: save bar stays visible, and a channel edit can be made too
     await user.click(screen.getByRole('tab', { name: 'Channels' }));
     expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /add channel/i }));
@@ -88,11 +87,9 @@ describe('Report Settings settings page', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(screen.getByText('Slack')).toBeInTheDocument();
 
-    // Return to Priorities: the unsaved Blocker priority is still there
     await user.click(screen.getByRole('tab', { name: 'Priorities' }));
     expect(screen.getByText('Blocker')).toBeInTheDocument();
 
-    // Return to Channels: the unsaved Slack channel is still there
     await user.click(screen.getByRole('tab', { name: 'Channels' }));
     expect(screen.getByText('Slack')).toBeInTheDocument();
   });

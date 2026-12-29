@@ -623,8 +623,6 @@ export function toJson(report: ExportReport, opts: ExportOptions): string {
 function formatActivity(event: UserActivity): string {
   const time = event.timestamp ? ` @ ${event.timestamp}` : '';
   switch (event.type) {
-    case 'button':
-      return `button "${event.text ?? ''}"${time}`;
     case 'link':
       return `link "${event.text ?? ''}"${event.url ? ` → ${event.url}` : ''}${time}`;
     case 'input': {
@@ -632,10 +630,6 @@ function formatActivity(event: UserActivity): string {
       const value = event.text ? ` "${event.text}"` : '';
       return `input ${kind}${value}${time}`;
     }
-    case 'select':
-      return `select "${event.text ?? ''}"${time}`;
-    case 'checkbox':
-      return `checkbox "${event.text ?? ''}"${time}`;
     default:
       return `${event.type} "${event.text ?? ''}"${time}`;
   }
@@ -729,10 +723,7 @@ export function sectionCount(report: ExportReport, section: ExportSection): numb
 }
 
 export function byteSize(value: string): number {
-  if (typeof TextEncoder !== 'undefined') {
-    return new TextEncoder().encode(value).length;
-  }
-  return value.length;
+  return new TextEncoder().encode(value).length;
 }
 
 export function formatByteSize(bytes: number): string {

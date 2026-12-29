@@ -115,9 +115,6 @@ beforeEach(() => {
   };
   settingsRepo.isStored = () => true;
   settingsRepo.get = async <T>(key: string) => {
-    if (key === 'missing') {
-      return null;
-    }
     return (baseSettings as unknown as Record<string, T>)[key] ?? null;
   };
 });

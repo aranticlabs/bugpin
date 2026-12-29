@@ -13,16 +13,13 @@ import { config } from '../config.js';
  * The actual license validation logic lives in ee/src/licensing/
  */
 
-// Cache EE availability check
 let eeAvailable: boolean | null = null;
 
 // Resolved EE module path (dist/ in production, src/ in development)
 let eeModulePath: string | null = null;
 
-// Cached EE plugin instance
 let eePlugin: EEPlugin | null = null;
 
-// Flag to track if EE has been initialized
 let eeInitialized = false;
 
 let bundledCoreWarningLogged = false;
@@ -72,9 +69,6 @@ export function isEEAvailable(): boolean {
   return eeAvailable;
 }
 
-/**
- * Get the EE license service if available
- */
 export function getEELicenseService() {
   const path = resolveEEPath();
   if (!path) return null;
@@ -102,9 +96,6 @@ export async function syncEELicense(): Promise<import('./result.js').Result<bool
   return refresh();
 }
 
-/**
- * Get the EE plugin if available
- */
 export function getEEPlugin(): EEPlugin | null {
   if (!isEEAvailable()) return null;
   if (eePlugin) return eePlugin;

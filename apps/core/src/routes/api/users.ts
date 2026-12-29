@@ -16,10 +16,7 @@ import type { User } from '@shared/types';
 
 const users = new Hono();
 
-// All user routes require authentication
 users.use('*', authMiddleware);
-
-// List Users (Admin only)
 
 users.get('/', authorize(['admin']), async (c) => {
   const result = await usersService.list();
@@ -34,8 +31,6 @@ users.get('/', authorize(['admin']), async (c) => {
   });
 });
 
-// List assignable users (Admin and Editor)
-
 users.get('/assignable', authorize(['admin', 'editor']), async (c) => {
   const result = await usersService.listAssignable();
 
@@ -48,8 +43,6 @@ users.get('/assignable', authorize(['admin', 'editor']), async (c) => {
     users: result.value,
   });
 });
-
-// Get User by ID (Admin only)
 
 users.get('/:id', authorize(['admin']), validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
@@ -66,8 +59,6 @@ users.get('/:id', authorize(['admin']), validate({ params: schemas.id }), async 
     user: result.value,
   });
 });
-
-// Create User (Admin only)
 
 users.post('/', authorize(['admin']), validate({ body: schemas.createUser }), async (c) => {
   const body = validatedBody(c, schemas.createUser);
@@ -87,8 +78,6 @@ users.post('/', authorize(['admin']), validate({ body: schemas.createUser }), as
     201
   );
 });
-
-// Invite User (Admin only)
 
 users.post('/invite', authorize(['admin']), validate({ body: schemas.inviteUser }), async (c) => {
   const body = validatedBody(c, schemas.inviteUser);
@@ -117,8 +106,6 @@ users.post('/invite', authorize(['admin']), validate({ body: schemas.inviteUser 
     201
   );
 });
-
-// Resend Invitation (Admin only)
 
 users.post(
   '/:id/resend-invitation',
@@ -149,8 +136,6 @@ users.post(
   }
 );
 
-// Update User (Admin only)
-
 users.patch(
   '/:id',
   authorize(['admin']),
@@ -172,8 +157,6 @@ users.patch(
     });
   }
 );
-
-// Reset a user's two-factor authentication (Admin only)
 
 users.delete(
   '/:id/two-factor',
@@ -293,13 +276,10 @@ users.delete('/:id/sessions', authorize(['admin']), validate({ params: schemas.i
   return c.json({ success: true, ended: result.value });
 });
 
-// Delete User (Admin only)
-
 users.delete('/:id', authorize(['admin']), validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
   const currentUser = c.get('user');
 
-  // Prevent self-deletion
   if (id === currentUser.id) {
     return c.json(
       { success: false, error: 'INVALID_OPERATION', message: 'Cannot delete your own account' },
@@ -320,8 +300,6 @@ users.delete('/:id', authorize(['admin']), validate({ params: schemas.id }), asy
   });
 });
 
-// Upload Avatar (for current user)
-
 users.post('/me/avatar', authMiddleware, async (c) => {
   const currentUser = c.get('user') as User;
   const body = await c.req.parseBody();
@@ -331,7 +309,6 @@ users.post('/me/avatar', authMiddleware, async (c) => {
     return c.json({ success: false, error: 'INVALID_INPUT', message: 'No file provided' }, 400);
   }
 
-  // Validate file type
   const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
   if (!allowedTypes.includes(file.type)) {
     return c.json(
@@ -344,7 +321,6 @@ users.post('/me/avatar', authMiddleware, async (c) => {
     );
   }
 
-  // Validate file size (max 5MB)
   const maxSize = 5 * 1024 * 1024;
   if (file.size > maxSize) {
     return c.json(
@@ -354,10 +330,8 @@ users.post('/me/avatar', authMiddleware, async (c) => {
   }
 
   try {
-    // Delete old avatars
     deleteAllAvatars(currentUser.id);
 
-    // Save new avatar
     const buffer = await file.arrayBuffer();
     const savedFile = await saveAvatar({
       userId: currentUser.id,
@@ -366,10 +340,8 @@ users.post('/me/avatar', authMiddleware, async (c) => {
       data: new Uint8Array(buffer),
     });
 
-    // Build URL path
     const avatarUrl = `${API_V2_BASE_PATH}/users/me/avatar/${savedFile.filename}`;
 
-    // Update user record
     const result = await usersService.updateAvatar(currentUser.id, avatarUrl);
 
     if (!result.success) {
@@ -388,8 +360,6 @@ users.post('/me/avatar', authMiddleware, async (c) => {
     );
   }
 });
-
-// Get Avatar (for current user)
 
 users.get('/me/avatar/:filename', authMiddleware, async (c) => {
   const currentUser = c.get('user') as User;
@@ -414,15 +384,11 @@ users.get('/me/avatar/:filename', authMiddleware, async (c) => {
   }
 });
 
-// Delete Avatar (for current user)
-
 users.delete('/me/avatar', authMiddleware, async (c) => {
   const currentUser = c.get('user') as User;
 
-  // Delete all avatars
   deleteAllAvatars(currentUser.id);
 
-  // Update user record
   const result = await usersService.deleteAvatar(currentUser.id);
 
   if (!result.success) {
@@ -435,8 +401,6 @@ users.delete('/me/avatar', authMiddleware, async (c) => {
     message: 'Avatar deleted successfully',
   });
 });
-
-// Update Profile (for current user)
 
 users.patch('/me/profile', authMiddleware, validate({ body: schemas.updateProfile }), async (c) => {
   const currentUser = c.get('user');

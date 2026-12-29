@@ -261,7 +261,6 @@ function WorkflowDiagramInner({
     [workflow.statuses, workflow.transitions, onChange, addTransition, selectTransition]
   );
 
-  // Runs when one end of an existing connection is dragged onto another dot.
   const handleReconnect = useCallback(
     (edge: WorkflowFlowEdge, connection: Connection) => {
       const sides = sidesFromHandles(connection.sourceHandle, connection.targetHandle);

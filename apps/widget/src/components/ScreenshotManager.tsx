@@ -320,7 +320,6 @@ export const ScreenshotManager: FunctionComponent<ScreenshotManagerProps> = ({
       {/* Fixed top section: capture button and related controls stay visible
           while the media grid below scrolls independently. */}
       <div class="shrink-0 flex flex-col gap-4 px-6 pt-6 pb-4">
-        {/* Action button */}
         <div class="flex gap-2">
           {onCapture && (
             <Button class="flex-1" onClick={onCapture} disabled={isCapturing}>
@@ -338,7 +337,6 @@ export const ScreenshotManager: FunctionComponent<ScreenshotManagerProps> = ({
           />
         </div>
 
-        {/* Privacy notice */}
         <p class="text-xs text-muted-foreground">{t('screenshot.privacyTip')}</p>
 
         <MediaCaptureFeedback
@@ -361,7 +359,6 @@ export const ScreenshotManager: FunctionComponent<ScreenshotManagerProps> = ({
       {/* Scrollable area: only the media grid and helper text scroll, so the
           scrollbar appears below the fixed top section, not alongside it. */}
       <div class="flex-auto min-h-0 overflow-y-auto px-6 pb-6 flex flex-col gap-4">
-        {/* Drop zone / Media grid */}
         <div
           class={cn(
             'shrink-0 transition-colors',
@@ -390,7 +387,6 @@ export const ScreenshotManager: FunctionComponent<ScreenshotManagerProps> = ({
                 >
                   <div class="relative aspect-video bg-gray-800">
                     <ImagePreview item={item} />
-                    {/* Badges */}
                     <div class="absolute top-1.5 left-1.5 flex gap-1">
                       {item.annotated && (
                         <span class="px-2 py-0.5 rounded text-2xs font-medium uppercase tracking-wide bg-primary text-primary-foreground">
@@ -444,7 +440,6 @@ export const ScreenshotManager: FunctionComponent<ScreenshotManagerProps> = ({
           )}
         </div>
 
-        {/* Helper text */}
         <p class="text-xs text-muted-foreground text-center">
           {t('screenshot.helperText', { imageSize: maxImageSizeMb })}
         </p>

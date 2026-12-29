@@ -16,17 +16,14 @@ const LOG_LEVEL_PRIORITY: Record<LogLevel, number> = {
   error: 3,
 };
 
-// Get log level based on environment
 function getConfiguredLogLevel(): LogLevel {
   const envLevel = process.env.LOG_LEVEL?.toLowerCase();
   if (envLevel && envLevel in LOG_LEVEL_PRIORITY) {
     return envLevel as LogLevel;
   }
-  // debug in development, info in production
   return process.env.NODE_ENV === 'development' ? 'debug' : 'info';
 }
 
-// Check if a log level should be output based on configured level
 function shouldLog(level: LogLevel): boolean {
   const configuredLevel = getConfiguredLogLevel();
   return LOG_LEVEL_PRIORITY[level] >= LOG_LEVEL_PRIORITY[configuredLevel];
@@ -71,13 +68,6 @@ export const logger = {
    */
   getRequestId(): string | undefined {
     return currentRequestId;
-  },
-
-  /**
-   * Get the current log level
-   */
-  getLogLevel(): LogLevel {
-    return getConfiguredLogLevel();
   },
 
   debug(message: string, context?: Record<string, unknown>): void {

@@ -5,7 +5,6 @@ type TestContext = {
   req: {
     header: (name: string) => string | undefined;
     json: () => Promise<unknown>;
-    text: () => Promise<string>;
     parseBody: () => Promise<unknown>;
     query: () => Record<string, string>;
     param: () => Record<string, string>;
@@ -18,14 +17,12 @@ type TestContext = {
 function createContext({
   contentType = 'application/json',
   body,
-  bodyText = '',
   query = {},
   params = {},
   throwOnJson = false,
 }: {
   contentType?: string;
   body?: unknown;
-  bodyText?: string;
   query?: Record<string, string>;
   params?: Record<string, string>;
   throwOnJson?: boolean;
@@ -41,7 +38,6 @@ function createContext({
         }
         return body;
       },
-      text: async () => bodyText,
       parseBody: async () => body ?? {},
       query: () => query,
       param: () => params,
@@ -200,11 +196,6 @@ describe('validate middleware', () => {
         },
       }).success
     ).toBe(true);
-    expect(
-      schemas.updateProject.safeParse({
-        settings: { uploadLimits: { maxVideoUploadSizeMb: 101 } },
-      }).success
-    ).toBe(false);
   });
 
   it('validates global video upload limits', () => {

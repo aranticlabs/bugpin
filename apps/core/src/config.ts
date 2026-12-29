@@ -66,7 +66,6 @@ function readEnv(name: string): string | undefined {
 function getSecretKey(dataDir: string): string {
   const secretFilePath = path.join(dataDir, '.secret');
 
-  // Try to read existing key
   try {
     if (fs.existsSync(secretFilePath)) {
       const existingKey = fs.readFileSync(secretFilePath, 'utf-8').trim();
@@ -78,10 +77,8 @@ function getSecretKey(dataDir: string): string {
     // File doesn't exist or can't be read, will generate new key
   }
 
-  // Generate new secret key
   const newKey = crypto.randomBytes(32).toString('base64');
 
-  // Ensure data directory exists
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
   }
@@ -101,7 +98,6 @@ function loadConfig() {
   // Default data directory is at project root, not relative to apps/core
   const dataDir = process.env.DATA_DIR || path.join(projectRoot, 'data');
 
-  // Get or generate secret key
   const secretKey =
     isDevelopment || isTest
       ? 'development-secret-key-for-local-testing-only'
@@ -127,7 +123,6 @@ function loadConfig() {
     // Escape hatch for an instance locked out by the "Enforce HTTPS" setting
     disableHttpsEnforcement: readEnv('DISABLE_HTTPS_ENFORCEMENT')?.trim().toLowerCase() === 'true',
     adminEmail: parsed.adminEmail.toLowerCase(),
-    // Derived values
     version: VERSION,
     projectRoot,
     dbPath: path.join(parsed.dataDir, 'bugpin.db'),
@@ -148,4 +143,3 @@ function loadConfig() {
 }
 
 export const config = loadConfig();
-export type Config = typeof config;

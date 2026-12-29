@@ -98,9 +98,6 @@ beforeEach(() => {
     return Result.ok({ ...reportResult, ...(body as Partial<Report>) });
   };
   reportsService.delete = async () => {
-    if (!reportResult) {
-      return Result.fail('Not found', 'NOT_FOUND');
-    }
     return Result.ok(undefined);
   };
   reportsService.bulkUpdate = async () => Result.ok(2);
@@ -129,7 +126,6 @@ beforeEach(() => {
   reportsService.getStats = async () =>
     Result.ok({ total: 1, byStatus: { open: 1 }, byPriority: { medium: 1 } } as never);
 
-  filesRepo.findByReportId = async () => [];
   filesRepo.findOriginalByReportId = async () => [];
   filesRepo.findById = async () => null;
 });
@@ -225,6 +221,28 @@ describe('reports routes', () => {
       body: JSON.stringify({ rating: 3 }),
     });
     expect(edit.status).toBe(400);
+  });
+
+  it('identifies a previously saved manual submission on retry', async () => {
+    reportsService.createManual = async () => ({
+      success: true,
+      value: baseReport,
+      replayed: true,
+    });
+    const res = await createApp().request('http://localhost/reports', {
+      method: 'POST',
+      headers: {
+        cookie: 'session=sess_1',
+        origin: 'http://localhost',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        projectId: 'prj_1',
+        title: 'Edited title',
+        submissionId: 'manual_01',
+      }),
+    });
+    expect(await res.json()).toMatchObject({ replayed: true, report: { id: baseReport.id } });
   });
 
   it('creates a manual report for admin/editor', async () => {
@@ -617,9 +635,6 @@ describe('reports routes', () => {
 
   it('passes a reason on and rejects one without a status', async () => {
     const received: unknown[] = [];
-    const update = reportsService.update;
-    const bulkUpdate = reportsService.bulkUpdate;
-    const moveManyOnBoard = reportsService.moveManyOnBoard;
     reportsService.update = async (_id, input) => {
       received.push(input);
       return Result.fail('Stop here', 'INVALID_STATUS');
@@ -644,23 +659,17 @@ describe('reports routes', () => {
       });
       expect(response.status).toBe(400);
     };
-    try {
-      const change = { status: 'closed', reason: ' Duplicate ' };
-      await send('rpt_1', 'PATCH', change);
-      await send('bulk-update', 'POST', { ids: ['rpt_1'], updates: change });
-      await send('bulk-board-position', 'POST', { ids: ['rpt_1'], ...change });
-      const expected = { status: 'closed', reason: 'Duplicate' };
-      expect(received).toEqual([expected, expected, expected]);
+    const change = { status: 'closed', reason: ' Duplicate ' };
+    await send('rpt_1', 'PATCH', change);
+    await send('bulk-update', 'POST', { ids: ['rpt_1'], updates: change });
+    await send('bulk-board-position', 'POST', { ids: ['rpt_1'], ...change });
+    const expected = { status: 'closed', reason: 'Duplicate' };
+    expect(received).toEqual([expected, expected, expected]);
 
-      await send('rpt_1', 'PATCH', { reason: 'No status' });
-      await send('bulk-update', 'POST', { ids: ['rpt_1'], updates: { reason: 'No status' } });
-      await send('rpt_1', 'PATCH', { status: 'closed', reason: 'x'.repeat(1001) });
-      expect(received).toHaveLength(3);
-    } finally {
-      reportsService.update = update;
-      reportsService.bulkUpdate = bulkUpdate;
-      reportsService.moveManyOnBoard = moveManyOnBoard;
-    }
+    await send('rpt_1', 'PATCH', { reason: 'No status' });
+    await send('bulk-update', 'POST', { ids: ['rpt_1'], updates: { reason: 'No status' } });
+    await send('rpt_1', 'PATCH', { status: 'closed', reason: 'x'.repeat(1001) });
+    expect(received).toHaveLength(3);
   });
 
   it('returns report stats', async () => {

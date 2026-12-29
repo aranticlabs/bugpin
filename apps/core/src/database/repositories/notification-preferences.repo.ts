@@ -8,8 +8,6 @@ import type {
 
 const toFlag = (value: boolean): number => (value ? 1 : 0);
 
-// Database Row Types
-
 interface NotificationPreferencesRow {
   id: string;
   user_id: string;
@@ -40,8 +38,6 @@ interface ProjectNotificationDefaultsRow {
   created_at: string;
   updated_at: string;
 }
-
-// Row Mapping
 
 function mapRowToPreferences(row: NotificationPreferencesRow): NotificationPreferences {
   return {
@@ -78,12 +74,7 @@ function mapRowToDefaults(row: ProjectNotificationDefaultsRow): ProjectNotificat
   };
 }
 
-// Repository
-
 export const notificationPreferencesRepo = {
-  /**
-   * Get user's preferences for a specific project
-   */
   async findByUserAndProject(
     userId: string,
     projectId: string
@@ -96,9 +87,6 @@ export const notificationPreferencesRepo = {
     return row ? mapRowToPreferences(row) : null;
   },
 
-  /**
-   * Get all preferences for a user (across all projects)
-   */
   async findByUser(userId: string): Promise<NotificationPreferences[]> {
     const db = getDb();
     const rows = db
@@ -118,7 +106,6 @@ export const notificationPreferencesRepo = {
   ): Promise<NotificationPreferences[]> {
     const db = getDb();
 
-    // LEFT JOIN users with their notification preferences and the project defaults.
     // Precedence per flag: user preferences row -> project defaults -> global defaults.
     const rows = db
       .query(
@@ -160,9 +147,6 @@ export const notificationPreferencesRepo = {
     return rows.map(mapRowToPreferences);
   },
 
-  /**
-   * Create or update notification preferences
-   */
   async upsert(
     userId: string,
     projectId: string,
@@ -174,11 +158,9 @@ export const notificationPreferencesRepo = {
     const db = getDb();
     const now = new Date().toISOString();
 
-    // Check if exists
     const existing = await this.findByUserAndProject(userId, projectId);
 
     if (existing) {
-      // Update
       const sets: string[] = ['updated_at = ?'];
       const params: (string | number)[] = [now];
 
@@ -295,9 +277,6 @@ export const notificationPreferencesRepo = {
     return result.changes > 0;
   },
 
-  /**
-   * Get or create preferences with defaults
-   */
   async getOrCreate(
     userId: string,
     projectId: string,
@@ -312,12 +291,7 @@ export const notificationPreferencesRepo = {
   },
 };
 
-// Project Notification Defaults Repository
-
 export const projectNotificationDefaultsRepo = {
-  /**
-   * Get default notification settings for a project
-   */
   async findByProject(projectId: string): Promise<ProjectNotificationDefaults | null> {
     const db = getDb();
     const row = db
@@ -327,9 +301,6 @@ export const projectNotificationDefaultsRepo = {
     return row ? mapRowToDefaults(row) : null;
   },
 
-  /**
-   * Create or update project defaults
-   */
   async upsert(
     projectId: string,
     defaults: Partial<
@@ -342,7 +313,6 @@ export const projectNotificationDefaultsRepo = {
     const existing = await this.findByProject(projectId);
 
     if (existing) {
-      // Update
       const sets: string[] = ['updated_at = ?'];
       const params: (string | number)[] = [now];
 
@@ -386,7 +356,6 @@ export const projectNotificationDefaultsRepo = {
 
       return (await this.findByProject(projectId))!;
     } else {
-      // Create
       const id = randomUUID();
       db.run(
         `INSERT INTO project_notification_defaults (
@@ -415,9 +384,6 @@ export const projectNotificationDefaultsRepo = {
     }
   },
 
-  /**
-   * Delete project defaults
-   */
   async delete(projectId: string): Promise<boolean> {
     const db = getDb();
     const result = db.run('DELETE FROM project_notification_defaults WHERE project_id = ?', [

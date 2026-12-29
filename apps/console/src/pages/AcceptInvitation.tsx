@@ -69,7 +69,6 @@ export function AcceptInvitation() {
     },
   });
 
-  // Validate token on mount
   useEffect(() => {
     async function validateToken() {
       if (!token) {
@@ -123,7 +122,6 @@ export function AcceptInvitation() {
       if (response.data.success) {
         // Refresh auth context to pick up the new session
         await refreshUser();
-        // Redirect to dashboard
         navigate('/', { replace: true });
       } else {
         setSubmitError(response.data.message || 'Failed to accept invitation');
@@ -142,7 +140,6 @@ export function AcceptInvitation() {
     }
   };
 
-  // Loading state
   if (isValidating) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted/40 py-12 px-4 sm:px-6 lg:px-8">
@@ -158,7 +155,6 @@ export function AcceptInvitation() {
     );
   }
 
-  // Error state
   if (validationError) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted/40 py-12 px-4 sm:px-6 lg:px-8">
@@ -180,7 +176,6 @@ export function AcceptInvitation() {
     );
   }
 
-  // Success form
   return (
     <div className="min-h-screen flex items-center justify-center bg-muted/40 py-12 px-4 sm:px-6 lg:px-8">
       <Card className="w-full max-w-md">

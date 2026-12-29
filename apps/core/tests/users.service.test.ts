@@ -74,7 +74,6 @@ beforeEach(() => {
   usersRepo.emailExists = async () => emailExistsValue;
   usersRepo.findById = async () => userById;
   usersRepo.findByEmail = async () => userByEmail;
-  usersRepo.findAll = async () => [baseUser];
   usersRepo.countSignInAdminsExcept = async () => otherSignInAdmins;
   usersRepo.findPasswordHash = async () => storedPasswordHash;
   apiTokensRepo.revokeAllForUser = async (id) => {

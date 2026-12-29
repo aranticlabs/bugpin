@@ -13,11 +13,8 @@ import { projectWidgetProfileRoutes } from './widget-profiles.js';
 
 const projects = new Hono();
 
-// All projects routes require authentication
 projects.use('*', authMiddleware);
 projects.route('/', projectWidgetProfileRoutes);
-
-// List Projects (Admin only)
 
 projects.get('/', authorize(['admin']), async (c) => {
   const result = await projectsService.list();
@@ -85,8 +82,6 @@ projects.delete('/:id/pin', validate({ params: schemas.id }), async (c) => {
   return c.json({ success: true });
 });
 
-// Get Project by ID (Admin only)
-
 projects.get('/:id', authorize(['admin']), validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
 
@@ -102,8 +97,6 @@ projects.get('/:id', authorize(['admin']), validate({ params: schemas.id }), asy
     project: result.value,
   });
 });
-
-// Create Project (Admin only)
 
 projects.post('/', authorize(['admin']), validate({ body: schemas.createProject }), async (c) => {
   const body = validatedBody(c, schemas.createProject);
@@ -134,8 +127,6 @@ projects.post('/', authorize(['admin']), validate({ body: schemas.createProject 
     201
   );
 });
-
-// Update Project (Admin only)
 
 projects.patch(
   '/:id',
@@ -195,8 +186,6 @@ projects.post(
   }
 );
 
-// Delete Project (Admin only)
-
 projects.delete('/:id', authorize(['admin']), validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
 
@@ -212,8 +201,6 @@ projects.delete('/:id', authorize(['admin']), validate({ params: schemas.id }), 
     message: 'Project deleted successfully',
   });
 });
-
-// Regenerate API Key (Admin only)
 
 projects.post(
   '/:id/regenerate-key',
@@ -423,8 +410,6 @@ projects.delete(
     return c.json({ success: true, ...result.value });
   }
 );
-
-// Reorder Projects (Admin only)
 
 projects.put(
   '/reorder',

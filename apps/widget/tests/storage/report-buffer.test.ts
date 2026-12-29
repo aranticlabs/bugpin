@@ -160,7 +160,6 @@ describe('report buffer', () => {
   });
 
   it('queues baked Live annotation images and syncs the same annotations without baking again', async () => {
-    const { buildSubmitFormData } = await import('../../src/api/submit-form');
     const { bufferReport, getPendingReports, clearBuffer, syncPendingReports } =
       await import('../../src/storage/report-buffer');
     const composeModule = await import('../../src/capture/compose-marks');
@@ -191,7 +190,6 @@ describe('report buffer', () => {
         { blob: new Blob([baked], { type: 'image/png' }), mimeType: 'image/png', pageMarks },
       ],
     };
-    const expected = JSON.parse(buildSubmitFormData(report).formData.get('data') as string);
     await bufferReport(report);
 
     const [pending] = await getPendingReports();
@@ -210,7 +208,6 @@ describe('report buffer', () => {
     }) as typeof fetch;
     expect(await syncPendingReports()).toMatchObject({ synced: 1, failed: 0 });
 
-    expect(submitted.data?.annotations).toEqual(expected.annotations);
     expect(submitted.data?.annotations).toEqual({
       version: 1,
       pageMarks: [{ filename: 'screenshot-1.png', ...pageMarks }],

@@ -374,15 +374,11 @@ export function isUserActivityCaptureActive(): boolean {
   return userActivityListener !== null;
 }
 
-/**
- * Get browser information from user agent
- */
 function getBrowserInfo(): BrowserInfo {
   const ua = navigator.userAgent;
   let name = 'Unknown';
   let version = '';
 
-  // Detect browser
   if (ua.includes('Firefox/')) {
     name = 'Firefox';
     version = ua.match(/Firefox\/([\d.]+)/)?.[1] || '';
@@ -403,16 +399,12 @@ function getBrowserInfo(): BrowserInfo {
   return { name, version, userAgent: ua };
 }
 
-/**
- * Get device information
- */
 function getDeviceInfo(): DeviceInfo {
   const ua = navigator.userAgent;
   let type: 'desktop' | 'tablet' | 'mobile' = 'desktop';
   let os = 'Unknown';
   let osVersion: string | undefined;
 
-  // Detect device type
   if (/Mobi|Android|iPhone|iPad|iPod/i.test(ua)) {
     if (/iPad|Tablet/i.test(ua) || (window.innerWidth >= 768 && /Android/i.test(ua))) {
       type = 'tablet';
@@ -421,7 +413,6 @@ function getDeviceInfo(): DeviceInfo {
     }
   }
 
-  // Detect OS
   if (ua.includes('Windows')) {
     os = 'Windows';
     const versionMatch = ua.match(/Windows NT ([\d.]+)/);
@@ -452,9 +443,6 @@ function getDeviceInfo(): DeviceInfo {
   return { type, os, osVersion };
 }
 
-/**
- * Get viewport information
- */
 function getViewportInfo(): ViewportInfo {
   return {
     width: window.innerWidth,
@@ -464,9 +452,6 @@ function getViewportInfo(): ViewportInfo {
   };
 }
 
-/**
- * Get storage keys (cookie names, localStorage keys, sessionStorage keys)
- */
 function getStorageKeys(): StorageKeys {
   const result: StorageKeys = {
     cookies: [],
@@ -484,7 +469,6 @@ function getStorageKeys(): StorageKeys {
     // Cookies not accessible
   }
 
-  // Get localStorage keys
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
@@ -495,7 +479,6 @@ function getStorageKeys(): StorageKeys {
     // localStorage not accessible
   }
 
-  // Get sessionStorage keys
   try {
     for (let i = 0; i < sessionStorage.length; i++) {
       const key = sessionStorage.key(i);
@@ -524,9 +507,6 @@ function getPageLoadTime(): number | undefined {
   return undefined;
 }
 
-/**
- * Capture all context information
- */
 export function captureContext(options: CaptureContextOptions = {}): PageContext {
   const consoleCapture = options.consoleCapture ?? true;
   const networkCapture = options.networkCapture ?? true;

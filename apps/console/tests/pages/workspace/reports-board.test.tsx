@@ -397,13 +397,16 @@ describe('reports board selection', () => {
     );
   });
 
-  async function pendingGroupMove() {
+  async function pendingMove() {
     boardServer();
     let disconnect!: () => void;
     const pending = new Promise<Response>((resolve) => {
       disconnect = () => resolve(HttpResponse.error());
     });
-    server.use(http.post('/api/v2/reports/bulk-board-position', () => pending));
+    server.use(
+      http.post('/api/v2/reports/bulk-board-position', () => pending),
+      http.patch('/api/v2/reports/:id/board-position', () => pending)
+    );
     const { queryClient } = renderWithProviders(<Reports />, { initialEntries: ['/reports'] });
     await screen.findByRole('region', { name: 'Open, 2 reports' });
     await screen.findByRole('region', { name: 'In Progress, 1 report' });
@@ -433,7 +436,7 @@ describe('reports board selection', () => {
   }
 
   it('batches mixed sources and rolls back only their cards on a dropped connection', async () => {
-    const { open, progress, disconnect } = await pendingGroupMove();
+    const { open, progress, disconnect } = await pendingMove();
     const [first, second, third] = ['report-1', 'report-2', 'report-3'].map(report);
     const anchor = { ...second, id: 'anchor', title: 'Anchor' };
     await act(async () => {
@@ -474,7 +477,7 @@ describe('reports board selection', () => {
   it.each(['partial', 'full', 'overlapping pages'])(
     'restores only missing cards after a source refetch (%s)',
     async (restored) => {
-      const { open, progress, disconnect } = await pendingGroupMove();
+      const { open, progress, disconnect } = await pendingMove();
       const [first, second, third] = ['report-1', 'report-2', 'report-3'].map(report);
       const lead = { ...first, id: 'lead', title: 'Lead' };
       const middle = { ...first, id: 'middle', title: 'Middle' };
@@ -527,8 +530,32 @@ describe('reports board selection', () => {
     }
   );
 
+  it('counts a stale destination card once during a single move and rollback', async () => {
+    const { open, progress, disconnect } = await pendingMove();
+    const first = report('report-1');
+    const second = report('report-2');
+    const stale = { ...first, status: second.status };
+    await act(async () => progress.seed([[stale], [stale, second]]));
+    const writes = progress.writes();
+    await act(async () => {
+      board.props!.onReorder!(
+        first,
+        { status: second.status, previousId: second.id, nextId: null },
+        { status: first.status, previousId: null, nextId: 'report-3' }
+      );
+    });
+    await waitFor(() => expect(progress.writes()).toBe(writes + 1));
+    expect(progress.totals()).toEqual([2, 2]);
+    expect(open.totals()).toEqual([1]);
+    disconnect();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(progress.ids()).toEqual([second.id]);
+    expect(progress.totals()).toEqual([1, 1]);
+    expect(open.totals()).toEqual([2]);
+  });
+
   it('keeps the group together at the first visible copy of a stale destination card', async () => {
-    const { progress, disconnect } = await pendingGroupMove();
+    const { progress, disconnect } = await pendingMove();
     const [first, second, third] = ['report-1', 'report-2', 'report-3'].map(report);
     const stale = { ...first, status: second.status };
     await act(async () => progress.seed([[stale], [stale, second]]));
@@ -544,14 +571,16 @@ describe('reports board selection', () => {
       expect(cardTitles(/^In Progress/)).toEqual([first.title, third.title, second.title])
     );
     expect(progress.writes()).toBe(writes + 1);
+    expect(progress.totals()).toEqual([3, 3]);
     disconnect();
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(progress.ids()).toEqual([second.id]);
+    expect(progress.totals()).toEqual([1, 1]);
     expect(progress.writes()).toBe(writes + 2);
   });
 
   it('publishes a same-column group once per phase and restores separated cards', async () => {
-    const { open, disconnect } = await pendingGroupMove();
+    const { open, disconnect } = await pendingMove();
     const first = report('report-1');
     const third = report('report-3');
     const second = { ...first, id: 'second', title: 'Second' };
@@ -1001,7 +1030,6 @@ describe('reports board with a custom workflow', () => {
   it('asks once for a bulk change across projects and reports the skipped ones', async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
-    boardServer();
     const reject = { id: 'reject', from: 'open', to: 'closed', label: 'Reject' };
     server.use(
       http.get('/api/v2/reports', () =>

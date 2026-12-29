@@ -30,14 +30,12 @@ export function getDb(): Database {
  * Creates the data directory and database file if they don't exist
  */
 export async function initDatabase(): Promise<void> {
-  // Create data directories
   const dataDir = path.dirname(config.dbPath);
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
     logger.info('Created data directory', { path: dataDir });
   }
 
-  // Create uploads directories
   for (const dir of [
     config.screenshotsDir,
     config.attachmentsDir,
@@ -50,10 +48,8 @@ export async function initDatabase(): Promise<void> {
     }
   }
 
-  // Initialize SQLite database
   db = new Database(config.dbPath);
 
-  // Set pragmas for optimal performance
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA busy_timeout = 5000;
@@ -123,7 +119,6 @@ export async function initSchema(): Promise<void> {
   migrationRunner!.prepare();
   logger.info('Initializing database schema');
 
-  // Projects table
   db.exec(`
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY,
@@ -156,7 +151,6 @@ export async function initSchema(): Promise<void> {
     db.exec(`ALTER TABLE projects ADD COLUMN api_key TEXT NOT NULL DEFAULT ''`);
   }
 
-  // Users table
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -184,7 +178,6 @@ export async function initSchema(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_users_invitation_token ON users(invitation_token) WHERE invitation_token IS NOT NULL`
   );
 
-  // Sessions table
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -336,7 +329,6 @@ export async function initSchema(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_report_messages_reporter ON report_messages(reporter_id) WHERE reporter_id IS NOT NULL`
   );
 
-  // Files table
   const filesExist = hasColumn(db, 'files', 'id');
   db.exec(`
     CREATE TABLE IF NOT EXISTS files (
@@ -364,7 +356,6 @@ export async function initSchema(): Promise<void> {
     db.exec(FILE_MESSAGE_INDEXES);
   }
 
-  // Webhooks table
   db.exec(`
     CREATE TABLE IF NOT EXISTS webhooks (
       id TEXT PRIMARY KEY,
@@ -386,7 +377,6 @@ export async function initSchema(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_webhooks_active ON webhooks(is_active) WHERE is_active = 1`
   );
 
-  // Integrations table
   db.exec(`
     CREATE TABLE IF NOT EXISTS integrations (
       id TEXT PRIMARY KEY,
@@ -410,7 +400,6 @@ export async function initSchema(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_integrations_active ON integrations(is_active) WHERE is_active = 1`
   );
 
-  // Notification preferences table
   db.exec(`
     CREATE TABLE IF NOT EXISTS notification_preferences (
       id TEXT PRIMARY KEY,
@@ -437,14 +426,12 @@ export async function initSchema(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_notification_preferences_enabled ON notification_preferences(email_enabled) WHERE email_enabled = 1`
   );
 
-  // Add notify_on_deletion column to existing databases
   if (!hasColumn(db, 'notification_preferences', 'notify_on_deletion')) {
     db.exec(
       `ALTER TABLE notification_preferences ADD COLUMN notify_on_deletion INTEGER DEFAULT 1 NOT NULL`
     );
   }
 
-  // Project notification defaults table
   db.exec(`
     CREATE TABLE IF NOT EXISTS project_notification_defaults (
       id TEXT PRIMARY KEY,
@@ -460,7 +447,6 @@ export async function initSchema(): Promise<void> {
     )
   `);
 
-  // Add default_notify_on_deletion column to existing databases
   if (!hasColumn(db, 'project_notification_defaults', 'default_notify_on_deletion')) {
     db.exec(
       `ALTER TABLE project_notification_defaults ADD COLUMN default_notify_on_deletion INTEGER DEFAULT 1 NOT NULL`
@@ -528,7 +514,6 @@ export async function initSchema(): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_api_tokens_expires ON api_tokens(expires_at) WHERE revoked_at IS NULL`
   );
 
-  // Settings table
   db.exec(`
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
@@ -549,7 +534,6 @@ export async function initSchema(): Promise<void> {
       ('update_check_enabled', 'true')
   `);
 
-  // Initialize full-text search
   db.exec(`
     CREATE VIRTUAL TABLE IF NOT EXISTS reports_fts USING fts5(
       title,
@@ -597,9 +581,6 @@ export async function runMigrations(): Promise<void> {
   migrationRunner.run();
 }
 
-/**
- * Close the database connection
- */
 export function closeDatabase(): void {
   if (db) {
     db.close();

@@ -3,30 +3,18 @@ export type Result<T> =
   | { success: false; error: string; code?: string; details?: string[] };
 
 export const Result = {
-  /**
-   * Create a successful result
-   */
   ok<T>(value: T): Result<T> {
     return { success: true, value };
   },
 
-  /**
-   * Create a failed result
-   */
   fail<T>(error: string, code?: string, details?: string[]): Result<T> {
     return { success: false, error, code, ...(details ? { details } : {}) };
   },
 
-  /**
-   * Check if result is successful
-   */
   isOk<T>(result: Result<T>): result is { success: true; value: T } {
     return result.success;
   },
 
-  /**
-   * Check if result is failed
-   */
   isFail<T>(result: Result<T>): result is { success: false; error: string; code?: string } {
     return !result.success;
   },

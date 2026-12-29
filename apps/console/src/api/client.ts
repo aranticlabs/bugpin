@@ -79,7 +79,6 @@ function getRetryDelay(error: AxiosError, retryCount: number): number | null {
   return RETRY_DELAY_MS * Math.pow(2, retryCount);
 }
 
-// Create axios instance
 export const api = axios.create({
   baseURL: API_BASE,
   withCredentials: true,
@@ -97,15 +96,12 @@ api.interceptors.request.use((config: ExtendedAxiosRequestConfig) => {
   return config;
 });
 
-// Response interceptor for error handling and retries
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const config = error.config as ExtendedAxiosRequestConfig | undefined;
 
-    // Handle 401 - redirect to login (don't retry)
     if (error.response?.status === 401) {
-      // Only redirect if not already on login page
       if (
         !isTestEnv &&
         typeof window !== 'undefined' &&
@@ -146,14 +142,12 @@ api.interceptors.response.use(
   }
 );
 
-// Helper to check if an error is an Axios error
 export function isApiError(
   error: unknown
 ): error is AxiosError<{ message?: string; error?: string }> {
   return axios.isAxiosError(error);
 }
 
-// Helper to extract error message from API response
 export function getApiErrorMessage(
   error: unknown,
   fallback = 'An unexpected error occurred'

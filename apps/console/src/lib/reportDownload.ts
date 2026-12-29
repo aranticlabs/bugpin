@@ -1,7 +1,3 @@
-/**
- * Triggers a browser download for a Blob and revokes the object URL afterward.
- * Removes the temporary anchor from the DOM once the click is dispatched.
- */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

@@ -12,7 +12,6 @@ import { BrandingProvider } from '../src/contexts/BrandingContext';
 import { ThemeProvider } from '../src/contexts/ThemeContext';
 import { UnsavedChangesBar, UnsavedChangesProvider } from '../src/components/UnsavedChangesGuard';
 
-// Create a new QueryClient for each test
 export function createTestQueryClient() {
   return new QueryClient({
     defaultOptions: {
@@ -157,6 +156,5 @@ export function renderWithRouter(
   return render(ui, { wrapper: Wrapper, ...options });
 }
 
-// Re-export everything from testing-library
 export * from '@testing-library/react';
 export { default as userEvent } from '@testing-library/user-event';

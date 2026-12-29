@@ -32,7 +32,6 @@ describe('ThemeColorPicker', () => {
       />
     );
 
-    // Switch to dark mode tab where the generate button lives
     const user = userEvent.setup();
     await user.click(screen.getByRole('tab', { name: 'Dark' }));
 

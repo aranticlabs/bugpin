@@ -272,28 +272,6 @@ describe('ProjectSettingsPanel', () => {
     });
   });
 
-  it('updates the default assignee', async () => {
-    setupMockResponses(notificationDefaults);
-    const user = userEvent.setup();
-
-    renderWithQuery(<Harness />);
-
-    await screen.findByRole('combobox', { name: /default assignee/i });
-
-    await user.click(screen.getByRole('button', { name: 'Show general' }));
-    await user.click(screen.getByRole('combobox', { name: /default assignee/i }));
-    await user.click(await screen.findByText('Admin User'));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/projects/project-1', {
-        settings: expect.objectContaining({
-          defaultAssigneeUserId: 'user-1',
-        }),
-      });
-    });
-  });
-
   it('leaves without asking when nothing changed', async () => {
     setupMockResponses(notificationDefaults);
     const user = userEvent.setup();

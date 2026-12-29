@@ -181,7 +181,6 @@ export function NavMain() {
     },
     enabled: canLoadData,
     refetchInterval: 10000,
-    refetchIntervalInBackground: false,
   });
 
   const { data: viewCounts } = useQuery({
@@ -190,7 +189,6 @@ export function NavMain() {
       (await api.get<{ counts: ReportViewCounts }>('/reports/views/counts')).data.counts,
     enabled: canLoadData,
     refetchInterval: 10000,
-    refetchIntervalInBackground: false,
   });
 
   const { data: projects } = useQuery({
@@ -206,7 +204,6 @@ export function NavMain() {
       (await api.get<{ projects: PinnedProject[] }>('/projects/pinned')).data.projects,
     enabled: canLoadData,
     refetchInterval: 30000,
-    refetchIntervalInBackground: false,
   });
 
   const { data: recentReports = [] } = useQuery({

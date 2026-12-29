@@ -1,5 +1,4 @@
 import {
-  mergeChannels,
   normalizeChannelSettings,
   type ChannelSettings,
   type ChannelUsageCounts,
@@ -15,12 +14,6 @@ import { Result } from '../utils/result.js';
 import { logger } from '../utils/logger.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 
-export interface EffectiveChannelsCollection {
-  global: ChannelSettings;
-  byProject: Map<string, ChannelSettings>;
-  merged: ChannelSettings;
-}
-
 export interface ClientChannelsBundle {
   channels: ChannelSettings;
   projectChannels: Record<string, ChannelSettings>;
@@ -30,11 +23,6 @@ export const channelsService = {
   async getGlobal(): Promise<ChannelSettings> {
     const { channels } = await settingsCacheService.getAll();
     return channels ?? normalizeChannelSettings(undefined);
-  },
-
-  async getForProject(projectId: string): Promise<ChannelSettings> {
-    const project = await projectsRepo.findById(projectId);
-    return this.getForProjectSettings(project?.settings);
   },
 
   /** The channels of an already loaded project, without reading the project again */
@@ -62,29 +50,6 @@ export const channelsService = {
       : globalChannels;
 
     return Result.ok({ channels, isCustom, globalChannels });
-  },
-
-  async getEffectiveForProjects(
-    projectIds?: readonly string[]
-  ): Promise<EffectiveChannelsCollection> {
-    const [global, allProjects] = await Promise.all([this.getGlobal(), projectsRepo.findAll()]);
-    const targetIds = projectIds ? new Set(projectIds) : null;
-    const byProject = new Map<string, ChannelSettings>();
-    const customOverrides: ChannelSettings[] = [];
-
-    for (const project of allProjects) {
-      if (targetIds && !targetIds.has(project.id)) continue;
-      if (project.settings.channels) {
-        const normalized = normalizeChannelSettings(project.settings.channels);
-        byProject.set(project.id, normalized);
-        customOverrides.push(normalized);
-      } else {
-        byProject.set(project.id, global);
-      }
-    }
-
-    const merged = mergeChannels(global, customOverrides);
-    return { global, byProject, merged };
   },
 
   async getAllForClient(): Promise<ClientChannelsBundle> {

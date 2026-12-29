@@ -43,76 +43,71 @@ export function ProjectWhitelistForm({ value, onChange }: ProjectWhitelistFormPr
 
   return (
     <div className="space-y-4">
-      <>
-        {/* Info Alert */}
-        <Alert role="note" className="border-primary/20 bg-primary/10">
-          <Info className="h-4 w-4" />
-          <AlertDescription>
-            <strong>Origin Whitelist:</strong> Only websites from allowed domains can use your
-            project's widget. Leave empty to allow all origins (not recommended for production).
-          </AlertDescription>
-        </Alert>
+      <Alert role="note" className="border-primary/20 bg-primary/10">
+        <Info className="h-4 w-4" />
+        <AlertDescription>
+          <strong>Origin Whitelist:</strong> Only websites from allowed domains can use your
+          project's widget. Leave empty to allow all origins (not recommended for production).
+        </AlertDescription>
+      </Alert>
 
-        {/* Origins List */}
-        <div className="space-y-3">
-          <Label>Allowed Origins ({value.length})</Label>
+      <div className="space-y-3">
+        <Label>Allowed Origins ({value.length})</Label>
 
-          {value.length > 0 ? (
-            <div className="space-y-2">
-              {value.map((origin, index) => (
-                <div
-                  key={index}
-                  className="flex items-center gap-2 p-2 border rounded-lg bg-muted/50"
+        {value.length > 0 ? (
+          <div className="space-y-2">
+            {value.map((origin, index) => (
+              <div
+                key={index}
+                className="flex items-center gap-2 p-2 border rounded-lg bg-muted/50"
+              >
+                <Globe className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                <span className="flex-1 text-sm font-mono">{origin}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleRemoveOrigin(index)}
+                  className="h-7 w-7 p-0"
                 >
-                  <Globe className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                  <span className="flex-1 text-sm font-mono">{origin}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleRemoveOrigin(index)}
-                    className="h-7 w-7 p-0"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertDescription>
-                <strong>Warning:</strong> No origins configured. The widget can be used from any
-                website.
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {/* Add New Origin */}
-          <div className="flex gap-2">
-            <Input
-              placeholder="example.com"
-              className="font-mono"
-              value={newOrigin}
-              onChange={(e) => setNewOrigin(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddOrigin();
-                }
-              }}
-            />
-            <Button type="button" variant="secondary" onClick={handleAddOrigin}>
-              <Plus className="h-4 w-4 mr-2" />
-              Add
-            </Button>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
           </div>
+        ) : (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>
+              <strong>Warning:</strong> No origins configured. The widget can be used from any
+              website.
+            </AlertDescription>
+          </Alert>
+        )}
 
-          <p className="text-xs text-muted-foreground">
-            Enter domains without protocol (e.g., "example.com", "localhost", or "127.0.0.1")
-          </p>
+        <div className="flex gap-2">
+          <Input
+            placeholder="example.com"
+            className="font-mono"
+            value={newOrigin}
+            onChange={(e) => setNewOrigin(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddOrigin();
+              }
+            }}
+          />
+          <Button type="button" variant="secondary" onClick={handleAddOrigin}>
+            <Plus className="h-4 w-4 mr-2" />
+            Add
+          </Button>
         </div>
-      </>
+
+        <p className="text-xs text-muted-foreground">
+          Enter domains without protocol (e.g., "example.com", "localhost", or "127.0.0.1")
+        </p>
+      </div>
     </div>
   );
 }

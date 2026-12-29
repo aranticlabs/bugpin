@@ -31,7 +31,6 @@ describe('draft storage', () => {
 
     await draftStorage.save(TEST_API_KEY, formData, 'details', []);
 
-    // Check localStorage directly
     const key = `bugpin-draft-${TEST_API_KEY}`;
     const stored = localStorage.getItem(key);
     expect(stored).not.toBeNull();
@@ -49,7 +48,6 @@ describe('draft storage', () => {
   it('loads form data from localStorage', async () => {
     const { draftStorage } = await import('../../src/storage/draft-storage.js');
 
-    // Manually set localStorage data
     const key = `bugpin-draft-${TEST_API_KEY}`;
     const draftData = {
       formData: {
@@ -159,7 +157,6 @@ describe('draft storage', () => {
   it('clears form data from localStorage', async () => {
     const { draftStorage } = await import('../../src/storage/draft-storage.js');
 
-    // Set up a draft
     const key = `bugpin-draft-${TEST_API_KEY}`;
     localStorage.setItem(
       key,
@@ -170,12 +167,10 @@ describe('draft storage', () => {
       })
     );
 
-    // Verify it exists
     expect(localStorage.getItem(key)).not.toBeNull();
 
     await draftStorage.clear(TEST_API_KEY);
 
-    // Verify it's gone
     expect(localStorage.getItem(key)).toBeNull();
   });
 
@@ -201,7 +196,6 @@ describe('draft storage', () => {
     await draftStorage.save('api-key-1', formData1, 'details', []);
     await draftStorage.save('api-key-2', formData2, 'details', []);
 
-    // Check they're stored separately
     const stored1 = JSON.parse(localStorage.getItem('bugpin-draft-api-key-1')!);
     const stored2 = JSON.parse(localStorage.getItem('bugpin-draft-api-key-2')!);
 

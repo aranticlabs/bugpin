@@ -84,9 +84,7 @@ beforeEach(() => {
   usersService.deleteAvatar = async () => Result.ok(baseUser);
 
   const userDir = path.join(config.avatarsDir, baseUser.id);
-  if (fs.existsSync(userDir)) {
-    fs.rmSync(userDir, { recursive: true, force: true });
-  }
+  fs.rmSync(userDir, { recursive: true, force: true });
 });
 
 afterEach(() => {

@@ -430,7 +430,6 @@ export const handlers = [
     }
     if (source) filtered = filtered.filter((r) => r.source === source);
 
-    // Apply limit
     const limited = filtered.slice(0, limit);
 
     return HttpResponse.json({
@@ -709,12 +708,6 @@ export const handlers = [
   }),
 
   // Stats endpoints
-  http.get('/api/v2/stats/dashboard', () => {
-    return HttpResponse.json({
-      success: true,
-      stats: mockStats,
-    });
-  }),
 
   http.get('/api/v2/dashboard/overview', () =>
     HttpResponse.json({ success: true, overview: mockDashboardOverview })
@@ -887,7 +880,6 @@ export const handlers = [
     });
   }),
 
-  // Storage stats
   http.get('/api/v2/storage/stats', () => {
     return HttpResponse.json({
       success: true,
@@ -899,7 +891,6 @@ export const handlers = [
     });
   }),
 
-  // Password change
   http.post('/api/v2/auth/change-password', async ({ request }) => {
     const body = (await request.json()) as { currentPassword: string; newPassword: string };
 
@@ -1057,7 +1048,6 @@ export const handlers = [
   }),
 ];
 
-// Mock integrations data
 const mockIntegrations = [
   {
     id: 'integration-1',

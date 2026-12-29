@@ -8,8 +8,6 @@ import type {
 } from './interfaces.js';
 import type { User, UserRole } from '@shared/types';
 
-// Database Row Type
-
 interface UserRow {
   id: string;
   email: string;
@@ -30,8 +28,6 @@ interface UserRow {
   invitation_sent_at: string | null;
   invitation_accepted_at: string | null;
 }
-
-// Row to Entity Mapping
 
 function mapRowToUser(row: UserRow): User {
   return {
@@ -68,14 +64,9 @@ function mapRowToUserWithInvitationToken(row: UserRow): UserWithInvitationToken 
   };
 }
 
-// Repository
-
 export { CreateUserData, CreateInvitedUserData, UserWithPassword, UserWithInvitationToken };
 
 export const usersRepo = {
-  /**
-   * Create a new user
-   */
   async create(data: CreateUserData): Promise<User> {
     const db = getDb();
     const id = generateUserId();
@@ -105,18 +96,12 @@ export const usersRepo = {
     return user;
   },
 
-  /**
-   * Find a user by ID
-   */
   async findById(id: string): Promise<User | null> {
     const db = getDb();
     const row = db.query('SELECT * FROM users WHERE id = ?').get(id) as UserRow | null;
     return row ? mapRowToUser(row) : null;
   },
 
-  /**
-   * Find a user by email
-   */
   async findByEmail(email: string): Promise<User | null> {
     const db = getDb();
     const row = db
@@ -125,9 +110,6 @@ export const usersRepo = {
     return row ? mapRowToUser(row) : null;
   },
 
-  /**
-   * Find a user by email with password hash
-   */
   async findByEmailWithPassword(email: string): Promise<UserWithPassword | null> {
     const db = getDb();
     const row = db
@@ -136,9 +118,6 @@ export const usersRepo = {
     return row ? mapRowToUserWithPassword(row) : null;
   },
 
-  /**
-   * Find all users
-   */
   async findAll(): Promise<User[]> {
     const db = getDb();
     const rows = db.query('SELECT * FROM users ORDER BY created_at DESC').all() as UserRow[];
@@ -189,9 +168,6 @@ export const usersRepo = {
     return result.count;
   },
 
-  /**
-   * Find a user's password hash
-   */
   async findPasswordHash(id: string): Promise<string | null> {
     const db = getDb();
     const row = db.query('SELECT password_hash FROM users WHERE id = ?').get(id) as {
@@ -200,9 +176,6 @@ export const usersRepo = {
     return row ? row.password_hash : null;
   },
 
-  /**
-   * Update a user
-   */
   async update(
     id: string,
     updates: Partial<Pick<User, 'name' | 'email' | 'avatarUrl' | 'role' | 'isActive'>>
@@ -244,9 +217,6 @@ export const usersRepo = {
     return this.findById(id);
   },
 
-  /**
-   * Update user password
-   */
   async updatePassword(id: string, passwordHash: string): Promise<boolean> {
     const db = getDb();
     const now = new Date().toISOString();
@@ -290,18 +260,12 @@ export const usersRepo = {
     })();
   },
 
-  /**
-   * Update last login timestamp
-   */
   async updateLastLogin(id: string): Promise<void> {
     const db = getDb();
     const now = new Date().toISOString();
     db.run('UPDATE users SET last_login_at = ? WHERE id = ?', [now, id]);
   },
 
-  /**
-   * Update user's avatar URL
-   */
   async updateAvatarUrl(id: string, avatarUrl: string | null): Promise<User | null> {
     const db = getDb();
     const now = new Date().toISOString();
@@ -309,27 +273,18 @@ export const usersRepo = {
     return this.findById(id);
   },
 
-  /**
-   * Delete a user
-   */
   async delete(id: string): Promise<boolean> {
     const db = getDb();
     const result = db.run('DELETE FROM users WHERE id = ?', [id]);
     return result.changes > 0;
   },
 
-  /**
-   * Count all users
-   */
   async count(): Promise<number> {
     const db = getDb();
     const result = db.query('SELECT COUNT(*) as count FROM users').get() as { count: number };
     return result.count;
   },
 
-  /**
-   * Check if email is already taken
-   */
   async emailExists(email: string, excludeId?: string): Promise<boolean> {
     const db = getDb();
     const query = excludeId
@@ -371,9 +326,6 @@ export const usersRepo = {
     return user;
   },
 
-  /**
-   * Find a user by invitation token with token details
-   */
   async findByInvitationToken(token: string): Promise<UserWithInvitationToken | null> {
     const db = getDb();
     const row = db

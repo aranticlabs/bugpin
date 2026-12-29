@@ -549,7 +549,6 @@ describe('DraggableReportBoard keyboard drop', () => {
     });
     expect(screen.queryByTestId('board-drag-overlay-card')).not.toBeInTheDocument();
 
-    // Clear selection and drag the same card solo: no stack layers should appear.
     rerender(
       <DraggableReportBoard
         {...boardProps([column('open', [crash, third]), column('in_progress', [typo])])}

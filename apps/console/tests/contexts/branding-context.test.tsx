@@ -56,7 +56,6 @@ describe('buildButtonColorsCss', () => {
 
 describe('BrandingProvider', () => {
   it('applies admin theme colors through one stylesheet', async () => {
-    const user = userEvent.setup();
     renderWithQuery(
       <BrandingProvider>
         <BrandingConsumer />
@@ -65,8 +64,6 @@ describe('BrandingProvider', () => {
 
     expect(await screen.findByText(mockBrandingConfig.primaryColor)).toBeInTheDocument();
     expect(themeCss()).toBe(buildButtonColorsCss(mockBrandingConfig.consoleThemeColors));
-
-    await user.click(screen.getByRole('button', { name: 'Refetch' }));
   });
 });
 

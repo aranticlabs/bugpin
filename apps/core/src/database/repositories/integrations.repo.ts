@@ -3,8 +3,6 @@ import { generateId } from '../../utils/id.js';
 import type { CreateIntegrationData } from './interfaces.js';
 import type { Integration, IntegrationType, IntegrationConfig } from '@shared/types';
 
-// Database Row Type
-
 interface IntegrationRow {
   id: string;
   project_id: string;
@@ -17,8 +15,6 @@ interface IntegrationRow {
   created_at: string;
   updated_at: string;
 }
-
-// Row to Entity Mapping
 
 function mapRowToIntegration(row: IntegrationRow): Integration {
   return {
@@ -35,14 +31,9 @@ function mapRowToIntegration(row: IntegrationRow): Integration {
   };
 }
 
-// Repository
-
 export { CreateIntegrationData };
 
 export const integrationsRepo = {
-  /**
-   * Create a new integration
-   */
   async create(data: CreateIntegrationData): Promise<Integration> {
     const db = getDb();
     const id = generateId('int');
@@ -70,9 +61,6 @@ export const integrationsRepo = {
     return integration;
   },
 
-  /**
-   * Find an integration by ID
-   */
   async findById(id: string): Promise<Integration | null> {
     const db = getDb();
     const row = db
@@ -81,9 +69,6 @@ export const integrationsRepo = {
     return row ? mapRowToIntegration(row) : null;
   },
 
-  /**
-   * Find all integrations for a project
-   */
   async findByProjectId(projectId: string): Promise<Integration[]> {
     const db = getDb();
     const rows = db
@@ -105,9 +90,6 @@ export const integrationsRepo = {
     return rows.map(mapRowToIntegration);
   },
 
-  /**
-   * Find active integrations for a project
-   */
   async findActiveByProjectId(projectId: string): Promise<Integration[]> {
     const db = getDb();
     const rows = db
@@ -118,9 +100,6 @@ export const integrationsRepo = {
     return rows.map(mapRowToIntegration);
   },
 
-  /**
-   * Update an integration
-   */
   async update(
     id: string,
     updates: Partial<Pick<Integration, 'name' | 'config' | 'isActive'>>
@@ -152,9 +131,6 @@ export const integrationsRepo = {
     return this.findById(id);
   },
 
-  /**
-   * Delete an integration
-   */
   async delete(id: string): Promise<boolean> {
     const db = getDb();
     const result = db.run('DELETE FROM integrations WHERE id = ?', [id]);

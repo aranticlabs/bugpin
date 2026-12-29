@@ -69,7 +69,6 @@ export function ConfirmActionDialog({
             variant={confirmation?.destructive ? 'outline-destructive' : 'default'}
             onClick={() => {
               confirmation?.onConfirm();
-              onClose();
             }}
           >
             {confirmation?.action}

@@ -10,10 +10,7 @@ import type { GitHubIntegrationConfig } from '@shared/types';
 
 const integrations = new Hono();
 
-// All integrations routes require authentication
 integrations.use('*', authMiddleware);
-
-// List Integrations (Admin only)
 
 integrations.get(
   '/',
@@ -43,8 +40,6 @@ integrations.get(
   }
 );
 
-// Get Integration by ID (Admin only)
-
 integrations.get('/:id', authorize(['admin']), validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
 
@@ -60,8 +55,6 @@ integrations.get('/:id', authorize(['admin']), validate({ params: schemas.id }),
     integration: result.value,
   });
 });
-
-// Create Integration (Admin only)
 
 integrations.post(
   '/',
@@ -87,8 +80,6 @@ integrations.post(
   }
 );
 
-// Update Integration (Admin only)
-
 integrations.patch(
   '/:id',
   authorize(['admin']),
@@ -111,8 +102,6 @@ integrations.patch(
   }
 );
 
-// Delete Integration (Admin only)
-
 integrations.delete('/:id', authorize(['admin']), validate({ params: schemas.id }), async (c) => {
   const id = c.req.param('id');
 
@@ -127,8 +116,6 @@ integrations.delete('/:id', authorize(['admin']), validate({ params: schemas.id 
     success: true,
   });
 });
-
-// Test Integration Connection (Admin only)
 
 integrations.post(
   '/:id/test',
@@ -151,9 +138,6 @@ integrations.post(
   }
 );
 
-// Fetch GitHub Repositories (Admin only)
-// This endpoint accepts a token and returns available repositories
-
 integrations.post('/github/repositories', authorize(['admin']), async (c) => {
   const body = (await c.req.json()) as { accessToken?: string };
 
@@ -175,8 +159,6 @@ integrations.post('/github/repositories', authorize(['admin']), async (c) => {
     repositories: result.repositories,
   });
 });
-
-// Fetch GitHub Labels for a repository (Admin only)
 
 integrations.post('/github/labels', authorize(['admin']), async (c) => {
   const body = (await c.req.json()) as {
@@ -224,8 +206,6 @@ integrations.post('/github/labels', authorize(['admin']), async (c) => {
   });
 });
 
-// Fetch GitHub Assignees for a repository (Admin only)
-
 integrations.post('/github/assignees', authorize(['admin']), async (c) => {
   const body = (await c.req.json()) as {
     accessToken?: string;
@@ -272,11 +252,7 @@ integrations.post('/github/assignees', authorize(['admin']), async (c) => {
   });
 });
 
-// =============================================================================
 // GitHub Sync Endpoints
-// =============================================================================
-
-// Set sync mode for an integration (Admin only)
 
 integrations.post(
   '/:id/sync-mode',
@@ -286,7 +262,6 @@ integrations.post(
     const id = c.req.param('id');
     const body = c.get('validatedBody' as never) as { syncMode: 'manual' | 'automatic' };
 
-    // Get integration to check type
     const integration = await integrationsRepo.findById(id);
     if (!integration) {
       return c.json({ success: false, error: 'NOT_FOUND', message: 'Integration not found' }, 404);
@@ -306,7 +281,6 @@ integrations.post(
     const currentConfig = integration.config as GitHubIntegrationConfig;
     const currentMode = currentConfig.syncMode || 'manual';
 
-    // Check if mode is actually changing
     if (currentMode === body.syncMode) {
       return c.json({
         success: true,
@@ -326,7 +300,6 @@ integrations.post(
       return c.json({ success: false, error: result.code, message: result.error }, 400);
     }
 
-    // Get count of unsynced reports if enabling automatic sync
     let unsyncedCount = 0;
     if (body.syncMode === 'automatic') {
       unsyncedCount = await githubSyncService.getUnsyncedCount(integration.projectId);
@@ -339,8 +312,6 @@ integrations.post(
     });
   }
 );
-
-// Sync existing reports (Admin only)
 
 integrations.post(
   '/:id/sync-existing',
@@ -370,7 +341,6 @@ integrations.post(
     let reportIds: string[];
 
     if (body.reportIds === 'all') {
-      // Get all unsynced report IDs
       reportIds = await githubSyncService.getUnsyncedReportIds(integration.projectId);
     } else if (Array.isArray(body.reportIds)) {
       reportIds = body.reportIds;
@@ -403,8 +373,6 @@ integrations.post(
     });
   }
 );
-
-// Get sync status for an integration (Admin only)
 
 integrations.get(
   '/:id/sync-status',

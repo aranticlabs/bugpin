@@ -60,7 +60,6 @@ interface IntegrationDialogProps {
   projectId: string;
 }
 
-// Form schema - accessToken is conditionally required based on isEditing
 const createFormSchema = (isEditing: boolean) =>
   z.object({
     name: z.string().min(1, 'Integration name is required'),
@@ -128,7 +127,6 @@ export function IntegrationDialog({
   const [showConfigDialog, setShowConfigDialog] = useState(false);
   const setSyncModeMutation = useSetSyncMode();
 
-  // Load integration data when editing
   useEffect(() => {
     if (open) {
       if (integration) {
@@ -149,7 +147,6 @@ export function IntegrationDialog({
         setPublicVideoLinks(config.publicVideoLinks === true);
         setSyncMode(config.syncMode || 'manual');
 
-        // Auto-fetch labels and assignees for editing when toggles are enabled
         if (hasLabels && config.owner && config.repo) {
           fetchLabelsMutation
             .mutateAsync({
@@ -173,7 +170,6 @@ export function IntegrationDialog({
             .catch(() => setAssigneesError(true));
         }
       } else {
-        // Reset for new integration
         reset({
           name: '',
           accessToken: '',
@@ -285,7 +281,6 @@ export function IntegrationDialog({
     }
 
     if (enabled) {
-      // Switching to automatic - check for unsynced reports
       try {
         const response = await fetch(apiUrl(`/integrations/${integration.id}/sync-status`), {
           headers: { 'Content-Type': 'application/json' },
@@ -300,7 +295,6 @@ export function IntegrationDialog({
       } catch {
         // If we can't fetch status, proceed without dialog
       }
-      // No unsynced reports, enable directly
       try {
         await setSyncModeMutation.mutateAsync({ id: integration.id, syncMode: 'automatic' });
         setSyncMode('automatic');
@@ -323,7 +317,6 @@ export function IntegrationDialog({
         // Other errors will be handled by the mutation's onError
       }
     } else {
-      // Switching to manual
       await setSyncModeMutation.mutateAsync({ id: integration.id, syncMode: 'manual' });
       setSyncMode('manual');
     }
@@ -378,7 +371,6 @@ export function IntegrationDialog({
           config: { ...sharedConfig, accessToken: newAccessToken },
         });
 
-        // Enable automatic sync after creation if the user toggled it on
         if (syncMode === 'automatic' && created?.id) {
           try {
             await setSyncModeMutation.mutateAsync({ id: created.id, syncMode: 'automatic' });
@@ -434,7 +426,6 @@ export function IntegrationDialog({
                 </Label>
 
                 {isEditing && !showTokenInput ? (
-                  // Show "token saved" state when editing
                   <div className="flex items-center gap-2">
                     <div className="flex-1 flex items-center gap-2 px-3 py-2 bg-muted rounded-md border">
                       <CheckCircle className="h-4 w-4 text-success" />
@@ -446,7 +437,6 @@ export function IntegrationDialog({
                     </Button>
                   </div>
                 ) : (
-                  // Show input field for new integrations or when changing token
                   <>
                     <div className="flex gap-2">
                       <Input
@@ -509,7 +499,6 @@ export function IntegrationDialog({
                 </p>
               </div>
 
-              {/* Repository Selection */}
               <div className="space-y-2">
                 <Label>Repository</Label>
 
@@ -530,7 +519,6 @@ export function IntegrationDialog({
                     </SelectContent>
                   </Select>
                 ) : watchedOwner && watchedRepo ? (
-                  // Show current repo when editing (no repos loaded yet)
                   <div className="flex items-center gap-2 px-3 py-2 bg-muted rounded-md border">
                     <Lock className="h-4 w-4 text-muted-foreground" />
                     <span className="font-medium">
@@ -563,7 +551,6 @@ export function IntegrationDialog({
                 <input type="hidden" {...register('repo')} />
               </div>
 
-              {/* Labels Toggle */}
               <div className="space-y-2 border rounded-lg p-3">
                 <div className="flex items-center justify-between gap-4">
                   <div className="space-y-0.5">
@@ -652,7 +639,6 @@ export function IntegrationDialog({
                 )}
               </div>
 
-              {/* Assignees Toggle */}
               <div className="space-y-2 border rounded-lg p-3">
                 <div className="flex items-center justify-between gap-4">
                   <div className="space-y-0.5">
@@ -742,7 +728,6 @@ export function IntegrationDialog({
                 )}
               </div>
 
-              {/* File Transfer Mode Toggle */}
               <div className="space-y-2 border rounded-lg p-3">
                 <div className="flex items-center justify-between gap-4">
                   <Label htmlFor="enable-upload">Upload files to GitHub</Label>
@@ -778,7 +763,6 @@ export function IntegrationDialog({
                 </p>
               </div>
 
-              {/* Automatic Sync Toggle */}
               <div className="space-y-2 border rounded-lg p-3">
                 <div className="flex items-center justify-between gap-4">
                   <Label htmlFor="enable-sync">Automatic sync</Label>
@@ -846,7 +830,6 @@ export function IntegrationDialog({
         />
       )}
 
-      {/* Application URL Configuration Dialog */}
       <AlertDialog open={showConfigDialog} onOpenChange={setShowConfigDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>

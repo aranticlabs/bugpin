@@ -27,7 +27,6 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     refetchInterval: 30_000,
   });
 
-  // Apply Admin Console colors when config changes or theme changes
   useEffect(() => {
     if (!config) return;
 
@@ -47,9 +46,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       if (link.href !== url.href) link.href = url.href;
     }
 
-    if (config.consoleThemeColors) {
-      applyButtonColors(CONSOLE_THEME_STYLE_ID, config.consoleThemeColors);
-    }
+    applyButtonColors(CONSOLE_THEME_STYLE_ID, config.consoleThemeColors);
   }, [config]);
 
   const refetch = () => {

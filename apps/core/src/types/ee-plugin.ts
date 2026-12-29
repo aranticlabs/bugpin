@@ -50,9 +50,6 @@ export interface StorageStatus {
   endpoint?: string;
 }
 
-/**
- * API tokens service interface
- */
 export interface ApiTokenService {
   isApiAccessEnabled(): boolean;
   validateToken(rawToken: string): Promise<Result<ApiTokenValidationResult>>;
@@ -73,9 +70,6 @@ export interface ApiTokenValidationResult extends ApiTokenInfo {
   user: User;
 }
 
-/**
- * Custom email template
- */
 export interface CustomEmailTemplate {
   subject: string;
   html: string;
@@ -121,9 +115,6 @@ export interface WhiteLabelConfig {
   customCopyright?: string;
 }
 
-/**
- * White-label service interface
- */
 export interface WhiteLabelService {
   getConfig(): Promise<WhiteLabelConfig>;
   updateConfig(updates: Partial<Omit<WhiteLabelConfig, 'enabled'>>): Promise<void>;
@@ -169,22 +160,17 @@ export interface EEHooks {
   onReportMessageCreated(event: ReportMessageCreatedEvent): Promise<void>;
   onReportOwnerChanged(event: ReportOwnerChangedEvent): Promise<void>;
 
-  // Storage provider hook
   getStorageProvider(): StorageProvider | null;
 
-  // Email template hook
   getCustomEmailTemplate(templateType: EmailTemplateType): Promise<CustomEmailTemplate | null>;
 
   // Per-locale email template overrides hook
   getCustomEmailTemplates(): Promise<CustomEmailTemplates | null>;
 
-  // API token hooks
   getApiTokenService(): ApiTokenService | null;
 
-  // Admin Console branding hooks
   getConsoleBrandingService(): ConsoleBrandingService | null;
 
-  // White-label hooks
   getWhiteLabelService(): WhiteLabelService | null;
 }
 
@@ -211,9 +197,6 @@ export interface EEPlugin {
    */
   name: string;
 
-  /**
-   * Plugin version
-   */
   version: string;
 
   /**
@@ -228,9 +211,6 @@ export interface EEPlugin {
    */
   getRoutes(): Map<string, Hono>;
 
-  /**
-   * Get EE hooks for extension points
-   */
   getHooks(): EEHooks;
 
   /**
@@ -249,27 +229,22 @@ export interface EEPlugin {
  */
 export function createDefaultHooks(): EEHooks {
   return {
-    // Webhook hooks - no-op
     onReportCreated: async () => {},
     onReportUpdated: async () => {},
     onReportDeleted: async () => {},
     onReportMessageCreated: async () => {},
     onReportOwnerChanged: async () => {},
 
-    // Storage provider - not available
     getStorageProvider: () => null,
 
     // Email template - not available (use default)
     getCustomEmailTemplate: async () => null,
     getCustomEmailTemplates: async () => null,
 
-    // API token service - not available
     getApiTokenService: () => null,
 
-    // Admin Console branding service - not available
     getConsoleBrandingService: () => null,
 
-    // White-label service - not available
     getWhiteLabelService: () => null,
   };
 }

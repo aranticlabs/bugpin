@@ -23,7 +23,6 @@ interface StatusMenuProps {
   onSelect: (statusId: string) => void;
 }
 
-/** Shows a report's status and the steps its workflow offers from there */
 export function StatusMenu({
   status,
   savedStatus,

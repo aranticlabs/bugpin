@@ -2,8 +2,6 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { settingsCacheService } from '../services/settings-cache.service.js';
 import { getClientIp, rateLimitAddress } from '../utils/client-ip.js';
 
-// Types
-
 interface RateLimitEntry {
   count: number;
   resetAt: number;
@@ -19,13 +17,8 @@ interface RateLimitOptions {
   exposeHeaders?: boolean;
 }
 
-// Rate Limit Store
-
-// In-memory store for rate limiting
-// For production with multiple instances, use SQLite or external store
 const rateLimitStore = new Map<string, RateLimitEntry>();
 
-// Clean up expired entries periodically
 const cleanupInterval = setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of rateLimitStore.entries()) {
@@ -36,14 +29,6 @@ const cleanupInterval = setInterval(() => {
 }, 60000); // Clean up every minute
 cleanupInterval.unref?.();
 
-// Middleware
-
-/**
- * Rate limiting middleware factory
- *
- * @param options - Rate limit options
- * @returns Middleware function
- */
 export function rateLimiter(options: RateLimitOptions = {}): MiddlewareHandler {
   const windowSeconds = options.window ?? 60; // Default: 60 seconds
   const windowMs = windowSeconds * 1000;
@@ -56,33 +41,27 @@ export function rateLimiter(options: RateLimitOptions = {}): MiddlewareHandler {
     const key = options.name ? `${options.name}|${baseKey}` : baseKey;
     const now = Date.now();
 
-    // Get or create rate limit entry
     let entry = rateLimitStore.get(key);
 
     if (!entry || entry.resetAt < now) {
-      // Create new entry or reset expired one
       entry = {
         count: 0,
         resetAt: now + windowMs,
       };
     }
 
-    // Increment count
     entry.count++;
     rateLimitStore.set(key, entry);
 
-    // Calculate remaining
     const remaining = Math.max(0, max - entry.count);
     const resetSeconds = Math.ceil((entry.resetAt - now) / 1000);
 
-    // Set rate limit headers
     if (options.exposeHeaders !== false) {
       c.header('X-RateLimit-Limit', max.toString());
       c.header('X-RateLimit-Remaining', remaining.toString());
       c.header('X-RateLimit-Reset', resetSeconds.toString());
     }
 
-    // Check if over limit
     if (entry.count > max) {
       if (options.onLimit) return options.onLimit(c);
       if (options.exposeHeaders !== false) c.header('Retry-After', resetSeconds.toString());
@@ -122,9 +101,6 @@ function defaultKeyGenerator(c: Context): string {
   return `ip:${address ? rateLimitAddress(address) : 'unknown'}`;
 }
 
-/**
- * Create key generator for user-based rate limiting
- */
 export function userKeyGenerator(c: Context): string {
   const user = c.get('user');
   if (user) {

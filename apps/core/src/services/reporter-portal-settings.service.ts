@@ -69,8 +69,6 @@ export const reporterPortalSettingsService = {
   async overview(): Promise<Result<{ prerequisites: string[]; claimableReports: number }>> {
     try {
       const prerequisites = await this.checkPrerequisites();
-      if (!prerequisites.success && prerequisites.code !== 'PORTAL_PREREQUISITES_MISSING')
-        return prerequisites;
       return Result.ok({
         prerequisites: prerequisites.success ? [] : (prerequisites.details ?? []),
         claimableReports: reporterOwnershipService.countClaimable(),

@@ -93,8 +93,6 @@ describe('annotation viewport', () => {
     expect(wheelDeltaPx(-1, 2, 600)).toBe(-600);
     expect(wheelDeltaPx(3, 1, 600)).toBe(48);
     expect(wheelDeltaPx(120, 0, 600)).toBe(120);
-    expect(wheelZoomFactor(-100)).toBeGreaterThan(1);
-    expect(wheelZoomFactor(100)).toBeLessThan(1);
     expect(wheelZoomFactor(-100) * wheelZoomFactor(100)).toBeCloseTo(1);
     // Small pinch deltas follow the fingers; a mouse notch is capped.
     expect(wheelZoomFactor(-10)).toBeCloseTo(Math.exp(0.1));

@@ -7,9 +7,6 @@
 @source '../../../packages/shared-ui/src';
 
 @layer base {
-  body {
-    @apply m-0;
-  }
   button,
   a,
   input,

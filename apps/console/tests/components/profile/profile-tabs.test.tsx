@@ -57,7 +57,6 @@ describe('ProfileTabs', () => {
     expect((await screen.findAllByText(/Level 3 · Tracker/)).length).toBeGreaterThan(0);
     const tablists = screen.getAllByRole('tablist');
     const tabs = tablists[tablists.length - 1];
-    if (!tabs) throw new Error('missing inner tabs');
     expect(within(tabs).getByRole('tab', { name: 'Team' })).toBeInTheDocument();
   });
 

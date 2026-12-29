@@ -55,7 +55,6 @@ describe('Project Reporter Portal', () => {
         missing={['https']}
         instance={{
           ...globalSettings,
-          appUrl: 'https://bugpin.example.com',
           portalBaseUrl: 'http://portal.example.com',
         }}
       />

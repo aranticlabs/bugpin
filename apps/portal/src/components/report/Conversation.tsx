@@ -43,7 +43,6 @@ function timeline(report: PortalReportDetail): Item[] {
   ].sort((a, b) => a.at - b.at);
 }
 
-/** Keeps a scrollable panel at its newest entry when it opens and when entries arrive */
 function useScrollToLatest(enabled: boolean, count: number) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

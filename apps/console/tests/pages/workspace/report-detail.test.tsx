@@ -227,7 +227,26 @@ describe('ReportDetail', () => {
     expect(screen.getByRole('textbox', { name: 'Message to reporter' })).toBeInTheDocument();
   });
 
+  it('refreshes Recent after deletion even when the report view was already recorded', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderReportDetail();
+    const key = ['viewed-reports'];
+    queryClient.setQueryDefaults(key, { gcTime: Infinity });
+    queryClient.setQueryData(key, [mockReports[0]]);
+    await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true));
+    queryClient.setQueryData(key, [mockReports[0]]);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await user.click(dialog.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true));
+  });
+
   it('sends a resolution message through the shared conversation and refreshes the thread', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     const sent: unknown[] = [];
     let messages: typeof mockConversationMessages = [];
     server.use(
@@ -237,6 +256,7 @@ describe('ReportDetail', () => {
       http.post('/api/v2/reports/:id/reporter-messages', async ({ request }) => {
         const body = (await request.json()) as { message: string; ccSender: boolean };
         sent.push(body);
+        await pending;
         const message = { ...mockConversationMessages[0], message: body.message, files: [] };
         messages = [message];
         return HttpResponse.json({ success: true, reporterMessage: message });
@@ -263,8 +283,16 @@ describe('ReportDetail', () => {
     await waitFor(() =>
       expect(sent).toEqual([{ message: 'Resolved with a workaround', ccSender: true }])
     );
+    expect(
+      screen.getByPlaceholderText('Optional message to send to the reporter...')
+    ).toBeDisabled();
+    expect(screen.getAllByRole('checkbox', { name: 'Send me a copy' })[1]).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel message' })).toBeDisabled();
+    finish();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument()
+    );
     expect(await screen.findByText('Resolved with a workaround')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel message' })).not.toBeInTheDocument();
   });
 
   it('edits the resolution draft without reformatting report and conversation dates', async () => {

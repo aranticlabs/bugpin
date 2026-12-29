@@ -370,7 +370,6 @@ it('replaces the reply composer with the read-only notice on a report', async ()
     await screen.findByText('Reply to the reporter in the Admin Console.')
   ).toBeInTheDocument();
   expect(screen.getByText('Read-only team view')).toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: 'Email notifications' })).not.toBeInTheDocument();
   expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();

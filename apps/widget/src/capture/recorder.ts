@@ -331,7 +331,6 @@ export function startRecording(
   try {
     recorder.start(1000);
     segmentStartedAt = performance.now();
-    refreshDimensions();
     notifyTick();
     timer = setInterval(() => {
       notifyTick();

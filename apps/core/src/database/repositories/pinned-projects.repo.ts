@@ -26,18 +26,6 @@ export const pinnedProjectsRepo: IPinnedProjectsRepository = {
     }));
   },
 
-  async count(userId) {
-    const row = getDb()
-      .query(
-        `SELECT COUNT(*) as count
-         FROM user_pinned_projects up
-         JOIN projects p ON p.id = up.project_id
-         WHERE up.user_id = ? AND p.deleted_at IS NULL`
-      )
-      .get(userId) as { count: number };
-    return row.count;
-  },
-
   async pin(userId, projectId) {
     getDb().run(
       `INSERT OR IGNORE INTO user_pinned_projects (user_id, project_id, created_at, position)

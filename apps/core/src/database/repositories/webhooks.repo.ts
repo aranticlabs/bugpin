@@ -3,8 +3,6 @@ import { generateWebhookId } from '../../utils/id.js';
 import type { CreateWebhookData } from './interfaces.js';
 import type { Webhook, WebhookEvent } from '@shared/types';
 
-// Database Row Type
-
 interface WebhookRow {
   id: string;
   project_id: string;
@@ -19,8 +17,6 @@ interface WebhookRow {
   created_at: string;
   updated_at: string;
 }
-
-// Row to Entity Mapping
 
 function mapRowToWebhook(row: WebhookRow): Webhook {
   return {
@@ -39,14 +35,9 @@ function mapRowToWebhook(row: WebhookRow): Webhook {
   };
 }
 
-// Repository
-
 export { CreateWebhookData };
 
 export const webhooksRepo = {
-  /**
-   * Create a new webhook
-   */
   async create(data: CreateWebhookData): Promise<Webhook> {
     const db = getDb();
     const id = generateWebhookId();
@@ -75,27 +66,18 @@ export const webhooksRepo = {
     return webhook;
   },
 
-  /**
-   * Find a webhook by ID
-   */
   async findById(id: string): Promise<Webhook | null> {
     const db = getDb();
     const row = db.query('SELECT * FROM webhooks WHERE id = ?').get(id) as WebhookRow | null;
     return row ? mapRowToWebhook(row) : null;
   },
 
-  /**
-   * Find all webhooks
-   */
   async findAll(): Promise<Webhook[]> {
     const db = getDb();
     const rows = db.query('SELECT * FROM webhooks ORDER BY created_at DESC').all() as WebhookRow[];
     return rows.map(mapRowToWebhook);
   },
 
-  /**
-   * Find all webhooks for a project
-   */
   async findByProjectId(projectId: string): Promise<Webhook[]> {
     const db = getDb();
     const rows = db
@@ -135,9 +117,6 @@ export const webhooksRepo = {
     return rows.map(mapRowToWebhook);
   },
 
-  /**
-   * Update a webhook
-   */
   async update(
     id: string,
     updates: Partial<Pick<Webhook, 'name' | 'url' | 'secret' | 'events' | 'isActive'>>
@@ -179,9 +158,6 @@ export const webhooksRepo = {
     return this.findById(id);
   },
 
-  /**
-   * Record webhook trigger result
-   */
   async recordTrigger(id: string, statusCode: number, success: boolean): Promise<void> {
     const db = getDb();
     const now = new Date().toISOString();
@@ -199,9 +175,6 @@ export const webhooksRepo = {
     }
   },
 
-  /**
-   * Delete a webhook
-   */
   async delete(id: string): Promise<boolean> {
     const db = getDb();
     const result = db.run('DELETE FROM webhooks WHERE id = ?', [id]);

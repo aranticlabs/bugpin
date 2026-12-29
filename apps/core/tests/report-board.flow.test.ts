@@ -409,7 +409,6 @@ describe('board positions', () => {
       })
     ).rejects.toThrow('disk full');
 
-    Object.assign(reportsRepo, originalReportsRepo);
     expect((await reportsRepo.findById(moving.id))?.status).toBe('closed');
     expect(await reportHistoryRepo.findByReportId(moving.id)).toEqual([]);
     expect(await column('open')).toEqual(['High', 'Low']);
@@ -528,7 +527,6 @@ describe('moving several reports', () => {
       reportsService.moveManyOnBoard([one.id, two.id], { status: 'closed' })
     ).rejects.toThrow('disk full');
 
-    Object.assign(reportsRepo, originalReportsRepo);
     expect(await column('open')).toEqual(['Two', 'One']);
     expect(await column('closed')).toEqual([]);
     expect(await reportHistoryRepo.findByReportId(one.id)).toEqual([]);

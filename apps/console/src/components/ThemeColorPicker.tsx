@@ -27,7 +27,6 @@ interface ThemeColorPickerProps {
   onModeChange?: (mode: ColorMode) => void;
 }
 
-// Utility function to generate dark mode colors from light mode colors
 const INVERTED_DIALOG_COLORS = [
   ['lightBackgroundColor', 'darkBackgroundColor'],
   ['lightSecondaryColor', 'darkSecondaryColor'],
@@ -45,7 +44,6 @@ const INVERTED_DIALOG_COLORS = [
 ] as const satisfies ReadonlyArray<readonly [keyof ThemeColors, keyof ThemeColors]>;
 
 function generateDarkModeColors(lightColors: ThemeColors) {
-  // Helper to parse hex color to RGB
   const hexToRgb = (hex: string): { r: number; g: number; b: number } | null => {
     const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
     return result
@@ -57,7 +55,6 @@ function generateDarkModeColors(lightColors: ThemeColors) {
       : null;
   };
 
-  // Helper to convert RGB to hex
   const rgbToHex = (r: number, g: number, b: number): string => {
     return (
       '#' +
@@ -65,7 +62,6 @@ function generateDarkModeColors(lightColors: ThemeColors) {
     );
   };
 
-  // Helper to lighten/darken color
   const adjustColor = (hex: string, amount: number): string => {
     const rgb = hexToRgb(hex);
     if (!rgb) return hex;
@@ -74,7 +70,6 @@ function generateDarkModeColors(lightColors: ThemeColors) {
     return rgbToHex(adjust(rgb.r), adjust(rgb.g), adjust(rgb.b));
   };
 
-  // Invert a color (light ↔ dark)
   const invertColor = (hex: string): string => {
     const rgb = hexToRgb(hex);
     if (!rgb) return hex;

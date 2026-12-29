@@ -17,7 +17,6 @@ const themes: { value: Theme; label: MessageKey; icon: LucideIcon }[] = [
   { value: 'system', label: 'themeSystem', icon: Monitor },
 ];
 
-/** The Light, Dark and System choices, for a dropdown menu or submenu */
 export function ThemeRadioGroup({ icons = false }: { icons?: boolean }) {
   const { theme, setTheme } = useTheme();
   const { t } = useI18n();

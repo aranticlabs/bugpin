@@ -22,7 +22,6 @@ export function AppSidebar() {
   const inSettings =
     location.pathname === '/settings' || location.pathname.startsWith('/settings/');
 
-  // Get the appropriate URLs based on current theme
   const logoUrl = resolvedTheme === 'dark' ? config?.logoDarkUrl : config?.logoLightUrl;
   const iconUrl = resolvedTheme === 'dark' ? config?.iconDarkUrl : config?.iconLightUrl;
 
@@ -38,7 +37,6 @@ export function AppSidebar() {
               className="overflow-hidden hover:bg-transparent active:bg-transparent"
             >
               <Link to="/">
-                {/* Icon - visible when collapsed */}
                 <img
                   src={
                     iconUrl ||
@@ -49,7 +47,6 @@ export function AppSidebar() {
                   alt="Icon"
                   className="!size-8 shrink-0 hidden group-data-[collapsible=icon]:block"
                 />
-                {/* Logo - visible when expanded */}
                 <img
                   src={
                     logoUrl ||

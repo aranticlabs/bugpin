@@ -9,8 +9,6 @@ import { projectsRepo } from '../src/database/repositories/projects.repo';
 import { settingsRepo } from '../src/database/repositories/settings.repo';
 import { settingsCacheService } from '../src/services/settings-cache.service';
 import { emailService } from '../src/services/email.service';
-import { reportersRepo } from '../src/database/repositories/reporters.repo';
-import { reporterSuppressionsRepo } from '../src/database/repositories/reporter-suppressions.repo';
 import { logger } from '../src/utils/logger';
 import type {
   NotificationDefaultSettings,
@@ -27,8 +25,6 @@ const originalUsersRepo = { ...usersRepo };
 const originalProjectsRepo = { ...projectsRepo };
 const originalSettingsRepo = { ...settingsRepo };
 const originalEmailService = { ...emailService };
-const originalReporterLookup = reportersRepo.findByEmail;
-const originalSuppressionHas = reporterSuppressionsRepo.has;
 const originalLogger = { ...logger };
 
 const baseProject: Project = {
@@ -117,7 +113,6 @@ const globalNotifications: NotificationDefaultSettings = {
 let projectById: Project | null = baseProject;
 let preferencesByProject: NotificationPreferences[] = [basePreferences];
 let userById: User | null = baseUser;
-let preferencesByUser: NotificationPreferences[] = [basePreferences];
 let preferencesByUserProject: NotificationPreferences | null = basePreferences;
 let defaultsByProject: ProjectNotificationDefaults | null = baseDefaults;
 let notificationSettings: NotificationDefaultSettings = globalNotifications;
@@ -128,23 +123,17 @@ const sendStatusChangeNotification = mock(async (..._args: unknown[]) => ({ succ
 const sendAssignmentNotification = mock(async (..._args: unknown[]) => ({ success: true }));
 const sendPriorityChangeNotification = mock(async (..._args: unknown[]) => ({ success: true }));
 const sendReportDeletedNotification = mock(async (..._args: unknown[]) => ({ success: true }));
-const sendEmail = mock(async () => ({ success: true }));
 
 beforeEach(() => {
-  reportersRepo.findByEmail = () => null;
-  reporterSuppressionsRepo.has = () => false;
   projectById = baseProject;
   preferencesByProject = [basePreferences];
   userById = baseUser;
-  preferencesByUser = [basePreferences];
   preferencesByUserProject = basePreferences;
   defaultsByProject = baseDefaults;
   notificationSettings = globalNotifications;
   lastGlobalDefaults = null;
 
-  notificationPreferencesRepo.getOrCreate = async () => basePreferences;
   notificationPreferencesRepo.upsert = async () => basePreferences;
-  notificationPreferencesRepo.findByUser = async () => preferencesByUser;
   notificationPreferencesRepo.findByProjectWithEmailEnabled = async (
     _projectId,
     globalDefaults
@@ -170,22 +159,18 @@ beforeEach(() => {
   emailService.sendAssignmentNotification = sendAssignmentNotification;
   emailService.sendPriorityChangeNotification = sendPriorityChangeNotification;
   emailService.sendReportDeletedNotification = sendReportDeletedNotification;
-  emailService.sendEmail = sendEmail;
 
   sendNewReportNotification.mockClear();
   sendStatusChangeNotification.mockClear();
   sendAssignmentNotification.mockClear();
   sendPriorityChangeNotification.mockClear();
   sendReportDeletedNotification.mockClear();
-  sendEmail.mockClear();
 
   logger.info = () => undefined;
   logger.error = () => undefined;
 });
 
 afterEach(() => {
-  reportersRepo.findByEmail = originalReporterLookup;
-  reporterSuppressionsRepo.has = originalSuppressionHas;
   Object.assign(notificationPreferencesRepo, originalNotificationPreferencesRepo);
   Object.assign(projectNotificationDefaultsRepo, originalProjectDefaultsRepo);
   Object.assign(usersRepo, originalUsersRepo);

@@ -187,7 +187,7 @@ function CreateReportTitle({
           const value = e.target.value;
           setTitle(value);
           if (error) {
-            const nextError = validateReportTitle(value);
+            const nextError = validateReportTitle(value, rule);
             if (nextError !== error) onErrorChange(nextError);
           }
         }}
@@ -345,7 +345,6 @@ export function Reports({
   const sort = requestedSort.key === 'position' ? DEFAULT_REPORT_SORT : requestedSort;
   const boardSort = searchParams.has('sort') ? requestedSort : MANUAL_SORT;
 
-  // Fetch projects for filter
   const { data: projectsData } = useQuery({
     queryKey: ['project-summaries'],
     queryFn: async () => {
@@ -417,6 +416,12 @@ export function Reports({
     (report) => report.licenseLocked && selectedIds.has(report.id)
   );
 
+  const lastAttempt = useRef<{
+    submissionId: string;
+    data: string;
+    files?: File[];
+    edited: boolean;
+  } | null>(null);
   const createReportMutation = useMutation({
     mutationFn: async (form: CreateReportFormState & { title: string }) => {
       const formData = new FormData();
@@ -443,25 +448,36 @@ export function Reports({
         channel: form.channel === NO_CHANNEL ? undefined : (form.channel as ManualReportChannel),
       };
 
-      formData.append('data', JSON.stringify(payload));
-      for (const file of fields?.media === 'hidden' ? [] : form.files) {
-        formData.append('files', file);
-      }
+      const data = JSON.stringify(payload);
+      const files = fields?.media === 'hidden' ? undefined : form.files;
+      const previous = lastAttempt.current;
+      // After multiple lost responses, any earlier attempt may be the one that was saved.
+      const edited =
+        previous?.submissionId === form.submissionId &&
+        (previous.edited || previous.data !== data || previous.files !== files);
+      lastAttempt.current = { submissionId: form.submissionId, data, files, edited };
+      formData.append('data', data);
+      for (const file of files ?? []) formData.append('files', file);
 
-      const response = await api.post('/reports', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      return response.data.report as Submission;
+      const response = await api.post<{ report: Submission; replayed?: boolean }>(
+        '/reports',
+        formData,
+        {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        }
+      );
+      return { report: response.data.report, keepDraft: response.data.replayed && edited };
     },
-    onSuccess: (report) => {
+    onSuccess: ({ report, keepDraft }) => {
+      lastAttempt.current = null;
       queryClient.invalidateQueries({ queryKey: ['reports'] });
-      queryClient.invalidateQueries({ queryKey: ['recent-reports'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      void queryClient.invalidateQueries({ queryKey: ['feedback'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      if (keepDraft) return;
       setShowCreateDialog(false);
       setCreateForm(buildCreateReportForm(report.projectId));
       setCreateFormErrors({});
-      void queryClient.invalidateQueries({ queryKey: ['feedback'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       toast.success(report.status === null ? 'Feedback recorded' : 'Report created successfully');
     },
     onError: (error) => {
@@ -469,7 +485,10 @@ export function Reports({
     },
   });
 
-  // Bulk update mutation
+  const savedReport = createReportMutation.data?.keepDraft
+    ? createReportMutation.data.report
+    : null;
+
   const bulkUpdateMutation = useMutation({
     mutationFn: async ({
       ids,
@@ -499,7 +518,6 @@ export function Reports({
       }
       if (count === 0) return;
 
-      // Show appropriate toast message
       const reportText = count === 1 ? 'report' : 'reports';
       if (updates.status) {
         const statusLabel =
@@ -528,27 +546,27 @@ export function Reports({
     },
   });
 
-  // Bulk delete mutation (delete each report individually)
   const bulkDeleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
-      await Promise.all(ids.map((id) => api.delete(`/reports/${id}`)));
-      return ids.length;
+      const results = await Promise.allSettled(ids.map((id) => api.delete(`/reports/${id}`)));
+      return ids.filter((_, index) => results[index]?.status === 'rejected');
     },
-    onSuccess: (count) => {
+    onSuccess: (failed, ids) => {
       queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['viewed-reports'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-      setSelectedIds(new Set());
+      setSelectedIds(new Set(failed));
       setShowDeleteConfirm(false);
 
-      const reportText = count === 1 ? 'report' : 'reports';
-      toast.success(`Deleted ${count} ${reportText}`);
-    },
-    onError: () => {
-      toast.error('Failed to delete reports');
+      if (failed.length) {
+        toast.error(`Failed to delete ${failed.length} of ${ids.length} selected reports`);
+        return;
+      }
+      const reportText = ids.length === 1 ? 'report' : 'reports';
+      toast.success(`Deleted ${ids.length} ${reportText}`);
     },
   });
 
-  // Selection handlers
   const handleSelectAll = (checked: boolean) => {
     if (checked && data?.data) {
       setSelectedIds(new Set(data.data.map((r: Report) => r.id)));
@@ -572,6 +590,8 @@ export function Reports({
   };
 
   const openCreateDialog = () => {
+    lastAttempt.current = null;
+    createReportMutation.reset();
     const available = projectsData?.filter(
       (project) => !project.licenseLocked && project.isActive !== false
     );
@@ -623,7 +643,6 @@ export function Reports({
     }
   };
 
-  // Bulk action handlers
   const handleBulkStatusUpdate = (newStatus: string) => {
     const ids = Array.from(selectedIds);
     const selected = shownReports.filter((report) => selectedIds.has(report.id));
@@ -757,6 +776,7 @@ export function Reports({
 
   const handleCreateReport = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (createReportMutation.isPending || savedReport) return;
     const title = String(new FormData(e.currentTarget).get('title') ?? '');
     const nextErrors: CreateReportFormErrors = {
       title: validateReportTitle(title, fields?.title),
@@ -864,8 +884,16 @@ export function Reports({
 
       {reasonDialog}
 
-      <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl">
+      <Dialog
+        open={showCreateDialog}
+        onOpenChange={(open) => {
+          if (!createReportMutation.isPending) setShowCreateDialog(open);
+        }}
+      >
+        <DialogContent
+          showCloseButton={!createReportMutation.isPending}
+          className="max-h-[calc(100dvh-2rem)] max-w-2xl"
+        >
           <DialogHeader>
             <DialogTitle>Create Report</DialogTitle>
             <DialogDescription>
@@ -878,69 +906,151 @@ export function Reports({
             noValidate
             className="flex min-h-0 flex-1 flex-col gap-4"
           >
-            <DialogBody className="flex-1" contentClassName="space-y-4 py-1">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="create-report-project">Project</Label>
-                  <Select
-                    value={createForm.projectId}
-                    onValueChange={(value) => updateCreateForm('projectId', value)}
-                  >
-                    <SelectTrigger id="create-report-project">
-                      <SelectValue placeholder="Select project" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {projectsData?.map((project) => (
-                        <SelectItem
-                          key={project.id}
-                          value={project.id}
-                          disabled={project.licenseLocked || project.isActive === false}
-                        >
-                          {project.name}
-                          {project.licenseLocked ? ' (read-only)' : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+            <fieldset disabled={createReportMutation.isPending} className="contents">
+              <DialogBody className="flex-1" contentClassName="space-y-4 py-1">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="create-report-project">Project</Label>
+                    <Select
+                      value={createForm.projectId}
+                      onValueChange={(value) => updateCreateForm('projectId', value)}
+                    >
+                      <SelectTrigger id="create-report-project">
+                        <SelectValue placeholder="Select project" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {projectsData?.map((project) => (
+                          <SelectItem
+                            key={project.id}
+                            value={project.id}
+                            disabled={project.licenseLocked || project.isActive === false}
+                          >
+                            {project.name}
+                            {project.licenseLocked ? ' (read-only)' : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="create-report-category">Category</Label>
+                    <Select
+                      value={intakeCategory?.id ?? ''}
+                      onValueChange={(id) => updateCreateForm('categoryId', id)}
+                    >
+                      <SelectTrigger id="create-report-category">
+                        <SelectValue placeholder="Choose a category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {intakeCategories.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-sm text-muted-foreground">
+                      {intakeCategory
+                        ? sendsFeedback
+                          ? 'Sends to Feedback'
+                          : 'Sends to Reports'
+                        : 'Choose an available category to continue'}
+                    </p>
+                  </div>
+                  {fields?.priority !== 'hidden' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="create-report-priority">Priority</Label>
+                      <Select
+                        value={createForm.priority}
+                        onValueChange={(value) => updateCreateForm('priority', value)}
+                      >
+                        <SelectTrigger id="create-report-priority">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {visiblePriorities.map((item) => (
+                            <SelectItem key={item.id} value={item.id}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="create-report-category">Category</Label>
-                  <Select
-                    value={intakeCategory?.id ?? ''}
-                    onValueChange={(id) => updateCreateForm('categoryId', id)}
-                  >
-                    <SelectTrigger id="create-report-category">
-                      <SelectValue placeholder="Choose a category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {intakeCategories.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-sm text-muted-foreground">
-                    {intakeCategory
-                      ? sendsFeedback
-                        ? 'Sends to Feedback'
-                        : 'Sends to Reports'
-                      : 'Choose an available category to continue'}
-                  </p>
-                </div>
-                {fields?.priority !== 'hidden' && (
+                {fields && fields.rating !== 'hidden' && (
+                  <StarRating
+                    label="Rating"
+                    clearLabel="Clear rating"
+                    value={createForm.rating}
+                    required={fields.rating === 'required'}
+                    onChange={(rating) => updateCreateForm('rating', rating)}
+                    starLabel={(score) => `${score} out of 5 stars`}
+                  />
+                )}
+                <CreateReportTitle
+                  key={createDialogKey}
+                  rule={fields?.title}
+                  error={createFormErrors.title}
+                  onErrorChange={(title) =>
+                    setCreateFormErrors((current) => ({ ...current, title }))
+                  }
+                />
+
+                {fields?.description !== 'hidden' && (
                   <div className="space-y-2">
-                    <Label htmlFor="create-report-priority">Priority</Label>
+                    <Label htmlFor="create-report-description">Description</Label>
+                    <Textarea
+                      id="create-report-description"
+                      required={fields?.description === 'required'}
+                      value={createForm.description}
+                      onChange={(e) => updateCreateForm('description', e.target.value)}
+                      placeholder="Add context, reproduction notes, or customer details"
+                      rows={4}
+                    />
+                  </div>
+                )}
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  {!sendsFeedback && (
+                    <div className="space-y-2">
+                      <Label htmlFor="create-report-assignee">Assignee</Label>
+                      <Select
+                        value={createForm.assignedTo}
+                        onValueChange={(value) => updateCreateForm('assignedTo', value)}
+                      >
+                        <SelectTrigger id="create-report-assignee">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={PROJECT_DEFAULT_ASSIGNEE}>
+                            Use project default
+                          </SelectItem>
+                          <SelectItem value={UNASSIGNED_ASSIGNEE}>Unassigned</SelectItem>
+                          {assignableUsers.map((assignee) => (
+                            <SelectItem key={assignee.id} value={assignee.id}>
+                              {assignee.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <Label htmlFor="create-report-channel">Channel</Label>
                     <Select
-                      value={createForm.priority}
-                      onValueChange={(value) => updateCreateForm('priority', value)}
+                      value={createForm.channel}
+                      onValueChange={(value) => updateCreateForm('channel', value)}
                     >
-                      <SelectTrigger id="create-report-priority">
+                      <SelectTrigger id="create-report-channel">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {visiblePriorities.map((item) => (
+                        <SelectItem value={NO_CHANNEL}>No channel</SelectItem>
+                        {visibleChannels.map((item) => (
                           <SelectItem key={item.id} value={item.id}>
                             {item.label}
                           </SelectItem>
@@ -948,164 +1058,102 @@ export function Reports({
                       </SelectContent>
                     </Select>
                   </div>
-                )}
-              </div>
+                </div>
 
-              {fields && fields.rating !== 'hidden' && (
-                <StarRating
-                  label="Rating"
-                  clearLabel="Clear rating"
-                  value={createForm.rating}
-                  required={fields.rating === 'required'}
-                  onChange={(rating) => updateCreateForm('rating', rating)}
-                  starLabel={(score) => `${score} out of 5 stars`}
-                />
-              )}
-              <CreateReportTitle
-                key={createDialogKey}
-                rule={fields?.title}
-                error={createFormErrors.title}
-                onErrorChange={(title) => setCreateFormErrors((current) => ({ ...current, title }))}
-              />
+                <div className="grid gap-4 md:grid-cols-2">
+                  {fields?.name !== 'hidden' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="create-report-reporter-name">Reporter Name</Label>
+                      <Input
+                        id="create-report-reporter-name"
+                        required={fields?.name === 'required'}
+                        value={createForm.reporterName}
+                        onChange={(e) => updateCreateForm('reporterName', e.target.value)}
+                      />
+                    </div>
+                  )}
 
-              {fields?.description !== 'hidden' && (
+                  {fields?.email !== 'hidden' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="create-report-reporter-email">Reporter Email</Label>
+                      <Input
+                        id="create-report-reporter-email"
+                        required={fields?.email === 'required'}
+                        type="email"
+                        value={createForm.reporterEmail}
+                        onChange={(e) => updateCreateForm('reporterEmail', e.target.value)}
+                        onBlur={(e) =>
+                          setCreateFormErrors((current) => ({
+                            ...current,
+                            reporterEmail: validateReporterEmail(e.target.value),
+                          }))
+                        }
+                        aria-invalid={!!createFormErrors.reporterEmail}
+                        aria-describedby={
+                          createFormErrors.reporterEmail
+                            ? 'create-report-reporter-email-error'
+                            : undefined
+                        }
+                      />
+                      {createFormErrors.reporterEmail && (
+                        <p
+                          id="create-report-reporter-email-error"
+                          className="text-xs text-destructive"
+                        >
+                          {createFormErrors.reporterEmail}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div className="space-y-2">
-                  <Label htmlFor="create-report-description">Description</Label>
-                  <Textarea
-                    id="create-report-description"
-                    required={fields?.description === 'required'}
-                    value={createForm.description}
-                    onChange={(e) => updateCreateForm('description', e.target.value)}
-                    placeholder="Add context, reproduction notes, or customer details"
-                    rows={4}
+                  <Label htmlFor="create-report-url">URL</Label>
+                  <Input
+                    id="create-report-url"
+                    type="text"
+                    inputMode="url"
+                    value={createForm.url}
+                    onChange={(e) => updateCreateForm('url', e.target.value)}
+                    onBlur={(e) =>
+                      updateCreateForm('url', normalizeManualReportUrl(e.target.value))
+                    }
+                    placeholder="https://example.com/page"
                   />
                 </div>
-              )}
 
-              <div className="grid gap-4 md:grid-cols-2">
-                {!sendsFeedback && (
+                {fields?.media !== 'hidden' && (
                   <div className="space-y-2">
-                    <Label htmlFor="create-report-assignee">Assignee</Label>
-                    <Select
-                      value={createForm.assignedTo}
-                      onValueChange={(value) => updateCreateForm('assignedTo', value)}
-                    >
-                      <SelectTrigger id="create-report-assignee">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={PROJECT_DEFAULT_ASSIGNEE}>
-                          Use project default
-                        </SelectItem>
-                        <SelectItem value={UNASSIGNED_ASSIGNEE}>Unassigned</SelectItem>
-                        {assignableUsers.map((assignee) => (
-                          <SelectItem key={assignee.id} value={assignee.id}>
-                            {assignee.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  <Label htmlFor="create-report-channel">Channel</Label>
-                  <Select
-                    value={createForm.channel}
-                    onValueChange={(value) => updateCreateForm('channel', value)}
-                  >
-                    <SelectTrigger id="create-report-channel">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NO_CHANNEL}>No channel</SelectItem>
-                      {visibleChannels.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                {fields?.name !== 'hidden' && (
-                  <div className="space-y-2">
-                    <Label htmlFor="create-report-reporter-name">Reporter Name</Label>
-                    <Input
-                      id="create-report-reporter-name"
-                      required={fields?.name === 'required'}
-                      value={createForm.reporterName}
-                      onChange={(e) => updateCreateForm('reporterName', e.target.value)}
+                    <Label htmlFor="create-report-files">
+                      Files{fields?.media === 'required' && ' (image or video required)'}
+                    </Label>
+                    <FileDropzone
+                      id="create-report-files"
+                      files={createForm.files}
+                      onChange={(files) => updateCreateForm('files', files)}
+                      accept="image/*,video/*,application/pdf,text/plain,application/json,.json,.txt,.pdf"
+                      helperText="Supported: images, videos, PDF, text, and JSON files"
+                      disabled={createReportMutation.isPending}
                     />
                   </div>
                 )}
+              </DialogBody>
+            </fieldset>
 
-                {fields?.email !== 'hidden' && (
-                  <div className="space-y-2">
-                    <Label htmlFor="create-report-reporter-email">Reporter Email</Label>
-                    <Input
-                      id="create-report-reporter-email"
-                      required={fields?.email === 'required'}
-                      type="email"
-                      value={createForm.reporterEmail}
-                      onChange={(e) => updateCreateForm('reporterEmail', e.target.value)}
-                      onBlur={(e) =>
-                        setCreateFormErrors((current) => ({
-                          ...current,
-                          reporterEmail: validateReporterEmail(e.target.value),
-                        }))
-                      }
-                      aria-invalid={!!createFormErrors.reporterEmail}
-                      aria-describedby={
-                        createFormErrors.reporterEmail
-                          ? 'create-report-reporter-email-error'
-                          : undefined
-                      }
-                    />
-                    {createFormErrors.reporterEmail && (
-                      <p
-                        id="create-report-reporter-email-error"
-                        className="text-xs text-destructive"
-                      >
-                        {createFormErrors.reporterEmail}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="create-report-url">URL</Label>
-                <Input
-                  id="create-report-url"
-                  type="text"
-                  inputMode="url"
-                  value={createForm.url}
-                  onChange={(e) => updateCreateForm('url', e.target.value)}
-                  onBlur={(e) => updateCreateForm('url', normalizeManualReportUrl(e.target.value))}
-                  placeholder="https://example.com/page"
-                />
-              </div>
-
-              {fields?.media !== 'hidden' && (
-                <div className="space-y-2">
-                  <Label htmlFor="create-report-files">
-                    Files{fields?.media === 'required' && ' (image or video required)'}
-                  </Label>
-                  <FileDropzone
-                    id="create-report-files"
-                    files={createForm.files}
-                    onChange={(files) => updateCreateForm('files', files)}
-                    accept="image/*,video/*,application/pdf,text/plain,application/json,.json,.txt,.pdf"
-                    helperText="Supported: images, videos, PDF, text, and JSON files"
-                    disabled={createReportMutation.isPending}
-                  />
-                </div>
-              )}
-            </DialogBody>
-
+            {savedReport && (
+              <p role="alert" className="text-sm">
+                Your earlier submission was saved. Later edits may be missing. Copy any edits you
+                want to keep before closing.{' '}
+                <Link
+                  className="underline"
+                  to={`/reports/${savedReport.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open saved submission
+                </Link>
+              </p>
+            )}
             <DialogFooter>
               <Button
                 type="button"
@@ -1113,11 +1161,12 @@ export function Reports({
                 onClick={() => setShowCreateDialog(false)}
                 disabled={createReportMutation.isPending}
               >
-                Cancel
+                {savedReport ? 'Done' : 'Cancel'}
               </Button>
               <Button
                 type="submit"
                 disabled={
+                  !!savedReport ||
                   createReportMutation.isPending ||
                   !createForm.projectId ||
                   !intakeCategory ||
@@ -1147,7 +1196,6 @@ export function Reports({
         </DialogContent>
       </Dialog>
 
-      {/* Delete confirmation dialog */}
       <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>

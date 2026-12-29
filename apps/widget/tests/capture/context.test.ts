@@ -74,7 +74,6 @@ const sharedWindow = {
 const sharedDocument = {
   title: 'Test Page',
   referrer: 'https://referrer.test',
-  addEventListener: () => undefined,
   cookie: '',
 };
 
@@ -98,18 +97,10 @@ function configureDom(options?: {
   userAgent?: string;
   width?: number;
   height?: number;
-  devicePixelRatio?: number;
-  locationHref?: string;
-  title?: string;
-  referrer?: string;
   performanceEntries?: Array<{ startTime: number; loadEventEnd: number }>;
 }) {
   sharedWindow.innerWidth = options?.width ?? 1280;
   sharedWindow.innerHeight = options?.height ?? 720;
-  sharedWindow.devicePixelRatio = options?.devicePixelRatio ?? 2;
-  sharedWindow.location.href = options?.locationHref ?? 'https://example.com/page';
-  sharedDocument.title = options?.title ?? 'Test Page';
-  sharedDocument.referrer = options?.referrer ?? 'https://referrer.test';
   sharedNavigator.userAgent = options?.userAgent ?? 'Mozilla/5.0 (Macintosh) Chrome/120.0.0.0';
   performanceEntries = options?.performanceEntries ?? [{ startTime: 0, loadEventEnd: 1200 }];
 }
@@ -120,15 +111,12 @@ beforeAll(async () => {
   globalThis.navigator = sharedNavigator as unknown as typeof globalThis.navigator;
   globalThis.performance = sharedPerformance as unknown as typeof globalThis.performance;
 
-  // Mock XMLHttpRequest
   globalThis.XMLHttpRequest = class MockXMLHttpRequest extends EventTarget {
     status = 500;
     statusText = 'Error';
     open() {}
     send() {}
   } as unknown as typeof XMLHttpRequest;
-
-  configureDom();
 
   // Isolate the installed browser listeners from other widget initializations.
   const mod = (await import(
@@ -138,7 +126,6 @@ beforeAll(async () => {
   captureContext = mod.captureContext;
   startErrorCapture = mod.startErrorCapture;
 
-  // Start error capture after module is loaded
   startErrorCapture();
 });
 
@@ -147,7 +134,6 @@ beforeEach(() => {
 });
 
 afterAll(() => {
-  // Restore console before restoring globals
   console.error = originalConsoleError;
   console.warn = originalConsoleWarn;
 

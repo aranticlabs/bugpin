@@ -3,7 +3,6 @@ import { SettingsCacheService } from '../src/services/settings-cache.service';
 import type { ISettingsRepository } from '../src/database/repositories/interfaces';
 import type { AppSettings } from '../../../packages/shared/src/types';
 
-// Mock settings data
 const mockSettings = {
   appName: 'BugPin Test',
   appUrl: 'http://localhost:3000',
@@ -23,7 +22,6 @@ describe('SettingsCacheService', () => {
   let cache: SettingsCacheService;
 
   beforeEach(() => {
-    // Reset mock before each test
     mockSettingsRepo = {
       getAll: mock(() => Promise.resolve(mockSettings)),
       get: mock(() => Promise.resolve(null)),
@@ -51,7 +49,6 @@ describe('SettingsCacheService', () => {
     it('should fetch fresh data after TTL expires', async () => {
       await cache.getAll();
 
-      // Wait for TTL to expire (1 second)
       await new Promise((resolve) => setTimeout(resolve, 1100));
 
       await cache.getAll();
@@ -60,7 +57,6 @@ describe('SettingsCacheService', () => {
     });
 
     it('should deduplicate concurrent requests (prevent cache stampede)', async () => {
-      // Fire 10 concurrent requests
       const promises = Array.from({ length: 10 }, () => cache.getAll());
       await Promise.all(promises);
 
@@ -69,13 +65,10 @@ describe('SettingsCacheService', () => {
     });
 
     it('should deduplicate concurrent requests after cache expiry', async () => {
-      // First call - cache populated
       await cache.getAll();
 
-      // Wait for cache to expire
       await new Promise((resolve) => setTimeout(resolve, 1100));
 
-      // Fire 10 concurrent requests after expiry
       const promises = Array.from({ length: 10 }, () => cache.getAll());
       await Promise.all(promises);
 
@@ -94,14 +87,11 @@ describe('SettingsCacheService', () => {
 
   describe('invalidate()', () => {
     it('should clear cache and force next getAll() to fetch from DB', async () => {
-      // First call - populates cache
       await cache.getAll();
       expect(mockSettingsRepo.getAll).toHaveBeenCalledTimes(1);
 
-      // Invalidate cache
       cache.invalidate();
 
-      // Second call - should fetch from DB again
       await cache.getAll();
       expect(mockSettingsRepo.getAll).toHaveBeenCalledTimes(2);
     });
@@ -113,10 +103,8 @@ describe('SettingsCacheService', () => {
       // Invalidate while request is pending
       cache.invalidate();
 
-      // Await the original request
       await promise;
 
-      // Should still have called DB only once
       expect(mockSettingsRepo.getAll).toHaveBeenCalledTimes(1);
     });
   });
@@ -127,7 +115,6 @@ describe('SettingsCacheService', () => {
 
       expect(mockSettingsRepo.getAll).toHaveBeenCalledTimes(1);
 
-      // Subsequent call should use cache
       await cache.getAll();
       expect(mockSettingsRepo.getAll).toHaveBeenCalledTimes(1); // Still only once
     });
@@ -158,20 +145,17 @@ describe('SettingsCacheService', () => {
       await defaultCache.getAll();
       await defaultCache.getAll();
 
-      // Should use cache (no expiry in test timeframe)
       expect(mockSettingsRepo.getAll).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('Cache stampede prevention', () => {
     it('should handle mixed cached and expired concurrent requests', async () => {
-      // Populate cache
       await cache.getAll();
 
       // Wait for partial TTL expiry
       await new Promise((resolve) => setTimeout(resolve, 600));
 
-      // Some requests before expiry, some after
       const beforeExpiry1 = cache.getAll();
       await new Promise((resolve) => setTimeout(resolve, 600)); // Total: 1200ms (expired)
       const afterExpiry = cache.getAll();
@@ -200,12 +184,10 @@ describe('SettingsCacheService', () => {
       const result1 = await cache.getAll();
       const result2 = await cache.getAll();
 
-      // Should be the exact same reference (cached)
       expect(result1).toBe(result2);
     });
 
     it('should return different data objects after invalidation', async () => {
-      // Update mock to return new object each time
       mockSettingsRepo.getAll = mock(() => Promise.resolve({ ...mockSettings }));
       const freshCache = new SettingsCacheService(mockSettingsRepo, 1);
 
@@ -213,26 +195,20 @@ describe('SettingsCacheService', () => {
       freshCache.invalidate();
       const result2 = await freshCache.getAll();
 
-      // Different objects (fresh fetch)
       expect(result1).not.toBe(result2);
-      // But equal values
       expect(result1).toEqual(result2);
     });
 
     it('should handle settings updates correctly', async () => {
       const updatedSettings = { ...mockSettings, appName: 'BugPin Updated' };
 
-      // First fetch
       await cache.getAll();
 
-      // Simulate settings update
       mockSettingsRepo.getAll = mock(() => Promise.resolve(updatedSettings));
 
-      // Should still return old cached data
       const cachedResult = await cache.getAll();
       expect(cachedResult.appName).toBe('BugPin Test');
 
-      // After invalidation, should get new data
       cache.invalidate();
       const freshResult = await cache.getAll();
       expect(freshResult.appName).toBe('BugPin Updated');

@@ -227,11 +227,9 @@ export function TestWidgetPage() {
     };
   }, [qaPage.zoom]);
 
-  // Load widget script when API key is available
   useEffect(() => {
     if (!apiKey) return;
 
-    // Check if widget script already exists
     const existingScript = document.querySelector('script[data-api-key]');
     if (existingScript) {
       existingScript.remove();
@@ -296,7 +294,6 @@ export function TestWidgetPage() {
     window.BugPin?.setLanguage?.(code);
   };
 
-  // Don't render until we've checked for API key
   if (key.initializing) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-background">
@@ -331,7 +328,6 @@ export function TestWidgetPage() {
         qaPage.windowScroll ? 'min-h-screen' : 'fixed inset-0'
       )}
     >
-      {/* API Key Modal */}
       <Dialog open={key.open} onOpenChange={(open) => !open && key.cancel()}>
         <DialogContent className="sm:max-w-md" showCloseButton={!!apiKey}>
           <DialogHeader>
@@ -415,7 +411,6 @@ export function TestWidgetPage() {
         </DialogContent>
       </Dialog>
 
-      {/* API Key Notice Banner */}
       {apiKey && (
         <div className="flex-shrink-0 bg-primary px-5 py-3 text-center text-sm text-primary-foreground">
           API key:{' '}
@@ -456,7 +451,6 @@ export function TestWidgetPage() {
       )}
 
       <div className="flex flex-1 min-h-0">
-        {/* Sidebar */}
         <aside className="w-64 flex-shrink-0 bg-zinc-800 dark:bg-zinc-900 text-white overflow-y-auto">
           <div className="px-5 py-5 border-b border-zinc-700">
             <div className="flex items-center gap-3">
@@ -491,9 +485,7 @@ export function TestWidgetPage() {
           </nav>
         </aside>
 
-        {/* Main Content */}
         <main className="flex-1 flex flex-col min-h-0">
-          {/* Header */}
           <header className="bg-background border-b px-8 h-16 flex items-center justify-between flex-shrink-0">
             <h1 className="text-xl font-semibold">Dashboard Overview</h1>
             <div className="flex items-center gap-2">
@@ -528,9 +520,7 @@ export function TestWidgetPage() {
             </div>
           </header>
 
-          {/* Scrollable Content Area */}
           <MainScroll windowScroll={qaPage.windowScroll}>
-            {/* Stats Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
               {STATS.map((stat) => (
                 <Card key={stat.label}>
@@ -550,7 +540,6 @@ export function TestWidgetPage() {
               ))}
             </div>
 
-            {/* Monthly Performance Chart */}
             <Card className="mb-5">
               <CardHeader className="flex-row items-center justify-between space-y-0">
                 <CardTitle>Monthly Performance</CardTitle>
@@ -581,7 +570,6 @@ export function TestWidgetPage() {
               </CardContent>
             </Card>
 
-            {/* Recent Transactions Table */}
             <Card className="mb-5">
               <CardHeader className="flex-row items-center justify-between space-y-0">
                 <CardTitle>Recent Transactions</CardTitle>
@@ -622,7 +610,6 @@ export function TestWidgetPage() {
               </CardContent>
             </Card>
 
-            {/* Project Progress */}
             <Card className="mb-5">
               <CardHeader>
                 <CardTitle>Project Progress</CardTitle>
@@ -640,7 +627,6 @@ export function TestWidgetPage() {
               </CardContent>
             </Card>
 
-            {/* Error Testing */}
             <Card className="mb-5 border-dashed border-2 border-slate-200 dark:border-slate-700">
               <CardHeader>
                 <CardTitle className="text-slate-700 dark:text-slate-300">
@@ -687,7 +673,6 @@ export function TestWidgetPage() {
               </CardContent>
             </Card>
 
-            {/* User Activity Tracking Demo */}
             <Card className="mb-5 border-dashed border-2 border-slate-200 dark:border-slate-700">
               <CardHeader>
                 <CardTitle className="text-slate-700 dark:text-slate-300">
@@ -700,7 +685,6 @@ export function TestWidgetPage() {
                   and will appear in the bug report.
                 </p>
 
-                {/* Action Buttons */}
                 <div>
                   <Label className="text-xs uppercase text-muted-foreground mb-2 block">
                     Action Buttons
@@ -721,7 +705,6 @@ export function TestWidgetPage() {
                   </div>
                 </div>
 
-                {/* Links */}
                 <div>
                   <Label className="text-xs uppercase text-muted-foreground mb-2 block">
                     Navigation Links
@@ -768,7 +751,6 @@ export function TestWidgetPage() {
                   </div>
                 </div>
 
-                {/* Form Inputs */}
                 <div>
                   <Label className="text-xs uppercase text-muted-foreground mb-2 block">
                     Form Interactions
@@ -794,7 +776,6 @@ export function TestWidgetPage() {
               </CardContent>
             </Card>
 
-            {/* Storage Keys Demo */}
             <Card className="mb-5 border-dashed border-2 border-slate-200 dark:border-slate-700">
               <CardHeader>
                 <CardTitle className="text-slate-700 dark:text-slate-300">
@@ -874,7 +855,6 @@ export function TestWidgetPage() {
 
             <LiveAnnotationFixtures />
 
-            {/* Screenshot Mode Toggle */}
             <div className="flex justify-center py-8">
               <Button
                 variant="outline"

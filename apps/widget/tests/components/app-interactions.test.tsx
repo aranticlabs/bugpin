@@ -3,10 +3,7 @@ import { render } from 'preact';
 import type { WidgetConfig } from '../../src/config';
 import { DEFAULT_PRIORITIES } from '@shared/priorities.js';
 import { installDom } from '../helpers/dom';
-import { installFabricMock } from '../helpers/fabric-mock';
 import { installMockXMLHttpRequest } from '../helpers/xhr';
-
-installFabricMock();
 
 async function waitFor<T>(resolver: () => T | null | undefined, message: string, timeoutMs = 300) {
   const started = Date.now();
@@ -106,12 +103,10 @@ const baseConfig: WidgetConfig = {
 };
 
 const originalFetch = globalThis.fetch;
-const originalNavigator = globalThis.navigator;
 const originalSetInterval = globalThis.setInterval;
 const originalClearInterval = globalThis.clearInterval;
 const originalFileReader = globalThis.FileReader;
 const originalImage = globalThis.Image;
-const originalGetBoundingClientRect = globalThis.HTMLElement?.prototype.getBoundingClientRect;
 
 let restoreDom: (() => void) | null = null;
 let submittedForms: FormData[] = [];
@@ -124,11 +119,7 @@ class MockFileReader {
   readAsDataURL(_file: Blob) {
     this.result = 'data:image/png;base64,media';
     const trigger = () => this.onload?.(new window.Event('load') as ProgressEvent<FileReader>);
-    if (typeof queueMicrotask === 'function') {
-      queueMicrotask(trigger);
-    } else {
-      setTimeout(trigger, 0);
-    }
+    queueMicrotask(trigger);
   }
 }
 
@@ -140,11 +131,7 @@ class MockImage {
 
   set src(_value: string) {
     const trigger = () => this.onload?.();
-    if (typeof queueMicrotask === 'function') {
-      queueMicrotask(trigger);
-    } else {
-      setTimeout(trigger, 0);
-    }
+    queueMicrotask(trigger);
   }
 }
 
@@ -180,17 +167,15 @@ beforeEach(() => {
   globalThis.FileReader = MockFileReader as unknown as typeof FileReader;
   globalThis.Image = MockImage as unknown as typeof Image;
 
-  if (globalThis.HTMLElement) {
-    globalThis.HTMLElement.prototype.getBoundingClientRect = () =>
-      ({
-        width: 800,
-        height: 600,
-        top: 0,
-        left: 0,
-        bottom: 600,
-        right: 800,
-      }) as DOMRect;
-  }
+  globalThis.HTMLElement.prototype.getBoundingClientRect = () =>
+    ({
+      width: 800,
+      height: 600,
+      top: 0,
+      left: 0,
+      bottom: 600,
+      right: 800,
+    }) as DOMRect;
 });
 
 afterEach(() => {
@@ -200,15 +185,10 @@ afterEach(() => {
   restoreXhr = null;
 
   globalThis.fetch = originalFetch;
-  globalThis.navigator = originalNavigator;
   globalThis.setInterval = originalSetInterval;
   globalThis.clearInterval = originalClearInterval;
   globalThis.FileReader = originalFileReader;
   globalThis.Image = originalImage;
-
-  if (globalThis.HTMLElement && originalGetBoundingClientRect) {
-    globalThis.HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
-  }
 });
 
 describe('App interactions', () => {
@@ -364,9 +344,7 @@ describe('App interactions', () => {
       () => (container.textContent ?? '').includes('Annotated'),
       'Annotated badge not shown'
     );
-    expect(container.textContent).toContain('Annotated');
 
-    delete (globalThis as Record<string, unknown>).__fabricCanvasReady;
     const reopenButton = await waitFor(
       () => container.querySelector('button[title="Annotate"]') as HTMLButtonElement | null,
       'Annotate button not shown again'

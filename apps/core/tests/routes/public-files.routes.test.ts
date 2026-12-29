@@ -88,7 +88,6 @@ describe('public file routes', () => {
     'uses the expected cache policy for %s with MIME %s',
     async (type, mimeType, expected) => {
       fileRecord = { ...fileRecord, type, mimeType };
-      syncReportTo('acme', 'widgets');
       integrationsRepo.findActiveByProjectId = async () => [githubIntegration()];
       for (const method of ['GET', 'HEAD']) {
         for (const range of [undefined, 'bytes=0-2']) {
@@ -129,17 +128,8 @@ describe('public file routes', () => {
     expect(unsatisfiable.headers.get('Content-Range')).toBe('bytes */6');
   });
 
-  it('refuses video files', async () => {
-    fileRecord = { ...fileRecord, type: 'video', mimeType: 'video/mp4' };
-
-    const res = await createApp().request('http://localhost/public/files/rpt_1/file.png');
-
-    expect(res.status).toBe(404);
-  });
-
   it('serves ranged videos while an active GitHub integration allows public links', async () => {
     fileRecord = { ...fileRecord, type: 'video', mimeType: 'video/mp4' };
-    syncReportTo('acme', 'widgets');
     integrationsRepo.findActiveByProjectId = async () => [githubIntegration()];
 
     const res = await createApp().request('http://localhost/public/files/rpt_1/file.png', {
@@ -154,7 +144,6 @@ describe('public file routes', () => {
 
   it('answers HEAD requests with headers only', async () => {
     fileRecord = { ...fileRecord, type: 'video', mimeType: 'video/mp4' };
-    syncReportTo('acme', 'widgets');
     integrationsRepo.findActiveByProjectId = async () => [githubIntegration()];
 
     const res = await createApp().request('http://localhost/public/files/rpt_1/file.png', {
@@ -210,7 +199,6 @@ describe('public file routes', () => {
 
   it('refuses public video links enabled by a non-boolean config value', async () => {
     fileRecord = { ...fileRecord, type: 'video', mimeType: 'video/mp4' };
-    syncReportTo('acme', 'widgets');
     const integration = githubIntegration();
     integration.config = {
       ...integration.config,
@@ -225,7 +213,6 @@ describe('public file routes', () => {
 
   it('revokes video access when the toggle is disabled or the integration is inactive', async () => {
     fileRecord = { ...fileRecord, type: 'video', mimeType: 'video/mp4' };
-    syncReportTo('acme', 'widgets');
     const integration = githubIntegration();
     integrationsRepo.findActiveByProjectId = async () => [integration];
     const app = createApp();

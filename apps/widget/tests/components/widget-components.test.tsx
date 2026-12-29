@@ -1,15 +1,3 @@
-// Set up global mocks for animation frame APIs that Preact hooks require
-// This must be done before any imports that might trigger Preact hooks
-if (!globalThis.requestAnimationFrame) {
-  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
-    cb(0);
-    return 0 as never;
-  }) as typeof requestAnimationFrame;
-}
-if (!globalThis.cancelAnimationFrame) {
-  globalThis.cancelAnimationFrame = (() => undefined) as typeof cancelAnimationFrame;
-}
-
 import { afterAll, beforeAll, describe, it, expect } from 'bun:test';
 import { installDom } from '../helpers/dom';
 import { renderToString } from 'preact-render-to-string';

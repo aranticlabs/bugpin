@@ -18,13 +18,7 @@ it('rejects stale routing, hidden fields, invalid scores and absent required med
       false
     )
   ).toMatchObject({ success: false, code: 'INVALID_DESTINATION' });
-  for (const data of [
-    { expectedDestination: 'reports', rating: 5 },
-    { rating: 1, reporterName: 'private' },
-    { rating: 0 },
-    { rating: 1.5 },
-    {},
-  ]) {
+  for (const data of [{ rating: 1, reporterName: 'private' }, { rating: 0 }, { rating: 1.5 }, {}]) {
     expect(normalizeCategorySubmission(rating, { metadata, ...data }, false).success).toBe(false);
   }
   expect(

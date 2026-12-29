@@ -86,6 +86,7 @@ it('keeps a single immutable manual score across retries and permits a new inten
   const results = await Promise.all([create(), create()]);
   const first = Result.unwrap(results[0]);
   expect(Result.unwrap(results[1]).id).toBe(first.id);
+  expect(results.filter((result) => result.replayed)).toHaveLength(1);
   expect(first).toMatchObject({
     rating: 1,
     title: 'Product rating — 1/5',

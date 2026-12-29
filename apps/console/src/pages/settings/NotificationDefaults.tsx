@@ -38,14 +38,9 @@ export function NotificationDefaults() {
       ...(team.isDirty && { notifications: team.changes }),
       ...(reporter.isDirty && { reporterNotifications: reporter.changes }),
     };
-    try {
-      await mutation.mutateAsync(update);
-      team.reset();
-      reporter.reset();
-      return true;
-    } catch {
-      return false;
-    }
+    await mutation.mutateAsync(update);
+    team.reset();
+    reporter.reset();
   };
 
   return (

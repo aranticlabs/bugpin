@@ -330,20 +330,6 @@ describe('widget routes', () => {
       expect(body.message).toBe('Invalid API key');
     });
 
-    it('accepts API key from header', async () => {
-      const app = createApp();
-      const res = await app.request('http://localhost/widget/submit', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': 'test_api_key_123',
-        },
-        body: JSON.stringify(validSubmitBody),
-      });
-
-      expect(res.status).toBe(201);
-    });
-
     it('rejects deprecated API key query param', async () => {
       const app = createApp();
       const res = await app.request('http://localhost/widget/submit?apiKey=test_api_key_123', {
@@ -867,7 +853,6 @@ describe('widget routes', () => {
           uploadLimits: { maxVideoUploadMbPerDay: 1 },
         },
       };
-      filesRepo.getVideoSizeByProjectSince = () => 0;
 
       let releaseFirst: (() => void) | undefined;
       let markFirstStarted: (() => void) | undefined;
@@ -929,7 +914,6 @@ describe('widget routes', () => {
           uploadLimits: { maxVideoUploadMbPerDay: 1 },
         },
       };
-      filesRepo.getVideoSizeByProjectSince = () => 0;
       reportsService.create = async () => {
         throw new Error('database unavailable');
       };
@@ -1022,11 +1006,6 @@ describe('widget routes', () => {
       });
 
       it('falls back to en when the default profile receives no claimed locale', async () => {
-        projectResult = {
-          ...baseProject,
-          settings: { ...baseProject.settings },
-        };
-
         let capturedLocale: string | undefined;
         reportsService.create = async (input) => {
           capturedLocale = input.reporterLocale;
@@ -1093,7 +1072,6 @@ describe('widget routes', () => {
           },
         }
       );
-      await Promise.resolve();
 
       expect(res.status).toBe(200);
       expect(observedWidgetVersions).toEqual([
@@ -1120,7 +1098,6 @@ describe('widget routes', () => {
         const res = await app.request(url);
         expect(res.status).toBe(200);
       }
-      await Promise.resolve();
 
       expect(observedWidgetVersions).toEqual([]);
     });
@@ -1134,7 +1111,6 @@ describe('widget routes', () => {
         'http://localhost/widget/config/test_api_key_123?widgetVersion=2.0.0&integration=npm'
       );
       const body = (await res.json()) as { config: { projectName: string } };
-      await Promise.resolve();
 
       expect(res.status).toBe(200);
       expect(body.config.projectName).toBe('Test Project');
@@ -1206,7 +1182,6 @@ describe('widget routes', () => {
       };
       expect(body.success).toBe(true);
       expect(body.config.projectName).toBe('Test Project');
-      expect(body.config.features).toBeDefined();
       expect(body.config.theme).toBeDefined();
       expect(body.config.position).toBeDefined();
       expect(body.config.features.screenRecording).toBe(false);

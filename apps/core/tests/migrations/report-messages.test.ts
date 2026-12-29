@@ -236,7 +236,6 @@ it('keeps author snapshots, returns both authors and their files, and counts onl
     { userId: 'staff', reportId: 'report', at: staffMessage.createdAt },
   ]);
   const messages = await reportMessagesService.listByReport('report');
-  expect(messages.success).toBe(true);
   if (!messages.success) throw new Error(messages.error);
   expect(messages.value).toMatchObject([
     { authorName: 'Original name', hiddenAt: '2026-01-02', files: [] },

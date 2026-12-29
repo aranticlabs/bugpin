@@ -39,7 +39,6 @@ beforeEach(() => {
   // Invalidate settings cache so mocked settingsRepo.getAll takes effect
   settingsCacheService.invalidate();
 
-  // Mock createTransporter to return a fake transport
   emailService.createTransporter = () => ({ sendMail, verify }) as never;
 
   settingsRepo.getAll = async () =>

@@ -6,14 +6,10 @@ import type { User } from '@shared/types';
 
 const notificationPreferences = new Hono();
 
-// All routes require authentication
 notificationPreferences.use('*', authMiddleware);
 
 // User Notification Preferences
 
-/**
- * Get all notification preferences for current user
- */
 notificationPreferences.get('/me', async (c) => {
   const user = c.get('user') as User;
 
@@ -35,9 +31,6 @@ notificationPreferences.get('/me', async (c) => {
   });
 });
 
-/**
- * Get user's notification preferences for a specific project
- */
 notificationPreferences.get(
   '/me/projects/:projectId',
   validate({ params: schemas.projectId }),
@@ -59,9 +52,6 @@ notificationPreferences.get(
   }
 );
 
-/**
- * Update notification preferences for all projects
- */
 notificationPreferences.patch(
   '/me/all-projects',
   validate({ body: schemas.updateNotificationPreferences }),
@@ -82,9 +72,6 @@ notificationPreferences.patch(
   }
 );
 
-/**
- * Update user's notification preferences for a project
- */
 notificationPreferences.patch(
   '/me/projects/:projectId',
   validate({ params: schemas.projectId, body: schemas.updateNotificationPreferences }),
@@ -109,9 +96,6 @@ notificationPreferences.patch(
 
 // Project Notification Defaults (Admin Only)
 
-/**
- * Get project notification defaults
- */
 notificationPreferences.get(
   '/projects/:projectId/defaults',
   authorize(['admin']),
@@ -134,9 +118,6 @@ notificationPreferences.get(
   }
 );
 
-/**
- * Update project notification defaults
- */
 notificationPreferences.patch(
   '/projects/:projectId/defaults',
   authorize(['admin']),

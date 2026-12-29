@@ -46,10 +46,8 @@ describe('Login Page', () => {
     const user = userEvent.setup();
     renderLogin();
 
-    // Try to submit without filling email
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    // Should show validation error for email
     await waitFor(() => {
       expect(screen.getByText(/email is required/i)).toBeInTheDocument();
     });
@@ -59,11 +57,9 @@ describe('Login Page', () => {
     const user = userEvent.setup();
     renderLogin();
 
-    // Fill email but not password
     await user.type(screen.getByLabelText(/email/i), 'test@example.com');
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    // Should show validation error for password
     await waitFor(() => {
       expect(screen.getByText(/password is required/i)).toBeInTheDocument();
     });

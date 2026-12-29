@@ -64,16 +64,11 @@ export function Gamification() {
       : 0;
 
   const save = async () => {
-    try {
-      await mutation.mutateAsync({
-        ...Object.fromEntries(workspaceChanges.map((key) => [key, draft[key]])),
-        ...(Object.keys(users).length > 0 && { users }),
-      });
-      setDraft(null);
-      return true;
-    } catch {
-      return false;
-    }
+    await mutation.mutateAsync({
+      ...Object.fromEntries(workspaceChanges.map((key) => [key, draft[key]])),
+      ...(Object.keys(users).length > 0 && { users }),
+    });
+    setDraft(null);
   };
   const setAll = (enabled: boolean) =>
     setDraft({

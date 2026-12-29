@@ -35,7 +35,6 @@ jobs:
   build-and-push:
     needs: age-policy
     runs-on: ubuntu-latest
-    # Runs on: version tags only (v1.0.0 for production, v1.0.0-dev for development)
     permissions:
       contents: read
       packages: write

@@ -188,7 +188,6 @@ function LauncherPreview({
 
   const iconSizePx = toPx(buttonIconSize, buttonSizeUnit);
 
-  // Get the icon component
   const IconComponent = open ? X : AVAILABLE_ICONS.find((i) => i.value === buttonIcon)?.icon;
 
   const tooltipBelow = edge ? edgePosition !== 'lower' : position.startsWith('top');
@@ -383,7 +382,6 @@ function LauncherPreview({
           )}
         </button>
 
-        {/* Tooltip */}
         {!open && tooltipEnabled && tooltipText && tooltipVisible && (
           <div
             ref={tooltipRef}

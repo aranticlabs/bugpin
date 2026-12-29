@@ -2,7 +2,6 @@ import { describe, it, expect, mock, beforeEach, afterEach } from 'bun:test';
 import { logger } from '../src/utils/logger';
 
 describe('Logger', () => {
-  // Store original console methods
   const originalConsole = {
     debug: console.debug,
     info: console.info,
@@ -10,7 +9,6 @@ describe('Logger', () => {
     error: console.error,
   };
 
-  // Mock console methods
   let debugMock: ReturnType<typeof mock>;
   let infoMock: ReturnType<typeof mock>;
   let warnMock: ReturnType<typeof mock>;
@@ -27,12 +25,10 @@ describe('Logger', () => {
     console.warn = warnMock;
     console.error = errorMock;
 
-    // Clear request ID between tests
     logger.setRequestId(undefined);
   });
 
   afterEach(() => {
-    // Restore original console methods
     console.debug = originalConsole.debug;
     console.info = originalConsole.info;
     console.warn = originalConsole.warn;

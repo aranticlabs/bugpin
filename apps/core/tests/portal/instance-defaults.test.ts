@@ -334,7 +334,6 @@ describe('settingsService.update with reporterPortal', () => {
       enabled: true,
       allowNewReports: false,
     });
-    settingsCacheService.invalidate();
     expect((await settingsCacheService.getAll()).reporterPortal.enabled).toBe(true);
   });
 

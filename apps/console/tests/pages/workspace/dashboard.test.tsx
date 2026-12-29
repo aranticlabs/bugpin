@@ -128,7 +128,6 @@ describe('Dashboard Page', () => {
 
   it('shows the real totals and links each list to the Reports page', async () => {
     const user = userEvent.setup();
-    const { mockDashboardOverview } = await import('../../mocks/handlers');
     server.use(
       http.get('/api/v2/dashboard/overview', () =>
         HttpResponse.json({
@@ -302,7 +301,6 @@ describe('Dashboard Page', () => {
     server.use(
       http.get('/api/v2/dashboard/overview', async ({ request }) => {
         ranges.push(new URL(request.url).searchParams.get('range') ?? '');
-        const { mockDashboardOverview } = await import('../../mocks/handlers');
         return HttpResponse.json({ success: true, overview: mockDashboardOverview });
       })
     );

@@ -30,15 +30,12 @@ describe('useIntegrations hook', () => {
       expect(result.current.isSuccess).toBe(true);
     });
 
-    expect(result.current.data).toBeDefined();
     expect(result.current.data?.length).toBeGreaterThan(0);
   });
 
   it('returns empty array when no project ID', async () => {
     const { result } = renderHook(() => useIntegrations(undefined), { wrapper: createWrapper() });
 
-    // Query is disabled when no projectId, so data should be undefined initially
-    // and fetchStatus should be idle
     expect(result.current.fetchStatus).toBe('idle');
     expect(result.current.data).toBeUndefined();
   });
@@ -102,7 +99,6 @@ describe('useSyncStatus hook', () => {
       expect(result.current.isSuccess).toBe(true);
     });
 
-    expect(result.current.data).toBeDefined();
     expect(result.current.data?.syncMode).toBe('manual');
     expect(result.current.data?.unsyncedCount).toBe(5);
   });
@@ -110,7 +106,6 @@ describe('useSyncStatus hook', () => {
   it('returns null when no integration ID', async () => {
     const { result } = renderHook(() => useSyncStatus(undefined), { wrapper: createWrapper() });
 
-    // Query should be disabled
     expect(result.current.fetchStatus).toBe('idle');
   });
 });
@@ -130,17 +125,6 @@ describe('useSyncExistingReports hook', () => {
   });
 
   it('syncs specific reports', async () => {
-    server.use(
-      http.post('/api/v2/integrations/:id/sync-existing', async ({ request }) => {
-        const body = (await request.json()) as { reportIds: string[] };
-        return HttpResponse.json({
-          success: true,
-          message: `Queued ${body.reportIds.length} reports for sync`,
-          queued: body.reportIds.length,
-        });
-      })
-    );
-
     const { result } = renderHook(() => useSyncExistingReports(), { wrapper: createWrapper() });
 
     result.current.mutate({

@@ -24,7 +24,6 @@ async function cleanupOldReports(): Promise<{ deleted: number; errors: number }>
   const settings = await settingsRepo.getAll();
   const retentionDays = settings.retentionDays;
 
-  // Skip cleanup if retention is set to 0 (never delete)
   if (retentionDays === 0) {
     logger.info('Data retention cleanup skipped (retention set to 0 = never delete)');
     return { deleted: 0, errors: 0 };
@@ -113,7 +112,6 @@ function startCleanupScheduler(): void {
     });
   }, 5000);
 
-  // Run cleanup every 24 hours
   const oneDayMs = 24 * 60 * 60 * 1000;
   cleanupInterval = setInterval(() => {
     runScheduledCleanup().catch((error) => {
@@ -124,9 +122,6 @@ function startCleanupScheduler(): void {
   logger.info('Data retention cleanup scheduler started (runs every 24 hours)');
 }
 
-/**
- * Stop the cleanup scheduler
- */
 function stopCleanupScheduler(): void {
   if (initialCleanupTimeout) {
     clearTimeout(initialCleanupTimeout);

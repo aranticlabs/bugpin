@@ -16,7 +16,6 @@ function mockProjectPrioritiesChannels({
 } = {}) {
   const calls = {
     priorityPuts: [] as PrioritySettings[],
-    priorityDeletes: 0,
     channelPuts: [] as ChannelSettings[],
     channelDeletes: 0,
   };
@@ -38,12 +37,6 @@ function mockProjectPrioritiesChannels({
       priorities = (await request.json()) as PrioritySettings;
       calls.priorityPuts.push(priorities);
       isCustomPriorities = true;
-      return HttpResponse.json({ success: true, priorities, isCustom: isCustomPriorities });
-    }),
-    http.delete('/api/v2/projects/prj_1/priorities', () => {
-      calls.priorityDeletes += 1;
-      isCustomPriorities = false;
-      priorities = DEFAULT_PRIORITY_SETTINGS;
       return HttpResponse.json({ success: true, priorities, isCustom: isCustomPriorities });
     }),
     http.get('/api/v2/settings/priorities/usage', () =>
@@ -93,7 +86,6 @@ describe('Project priorities and channels tab', () => {
     expect(calls.channelPuts).toHaveLength(0);
     expect(await screen.findByRole('button', { name: /reset to defaults/i })).toBeInTheDocument();
 
-    // Channels tab still inherits global channels and links directly to the global Channels tab
     await user.click(screen.getByRole('tab', { name: 'Channels' }));
     expect(await screen.findByText(/Inherits the global channels/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: /custom channels/i })).not.toBeChecked();

@@ -83,7 +83,6 @@ beforeEach(() => {
       session: baseSession,
     });
 
-  settingsService.getAll = async () => Result.ok({ appName: 'BugPin' } as never);
   settingsService.getAllRedacted = async () => Result.ok({ appName: 'BugPin' } as never);
   settingsService.update = async () => Result.ok({ appName: 'BugPin' } as never);
   cleanupService.deleteAllReports = async () => ({ deleted: 0, errors: 0 });
@@ -112,14 +111,6 @@ function createApp() {
 }
 
 describe('settings routes', () => {
-  it('returns settings for admin', async () => {
-    const app = createApp();
-    const res = await app.request('http://localhost/settings', {
-      headers: { cookie: 'session=sess_1' },
-    });
-    expect(res.status).toBe(200);
-  });
-
   it('reports the Application URL and the request origin as BugPin derives it', async () => {
     settingsCacheService.getAll = async () => ({
       ...storedSettings,

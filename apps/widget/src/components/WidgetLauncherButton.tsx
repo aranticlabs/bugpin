@@ -61,7 +61,6 @@ export const WidgetLauncherButton: FunctionComponent<WidgetLauncherButtonProps> 
   edgeSide = 'right',
   edgePosition,
   formDisplay,
-  quickRate: _quickRate,
   buttonText,
   buttonShape,
   buttonIcon,

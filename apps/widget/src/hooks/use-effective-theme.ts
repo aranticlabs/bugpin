@@ -2,7 +2,6 @@ import { useState, useEffect } from 'preact/hooks';
 
 type ResolvedTheme = 'light' | 'dark';
 
-// Class names that indicate dark mode (checked on <html> and <body>)
 const DARK_CLASS_NAMES = [
   'dark',
   'theme-dark',
@@ -12,12 +11,10 @@ const DARK_CLASS_NAMES = [
   'wp-dark-mode-active',
   'flavor-dark',
   'is-dark',
-  // Other common patterns
   'night',
   'night-mode',
 ];
 
-// Class names that indicate light mode
 const LIGHT_CLASS_NAMES = [
   'light',
   'theme-light',
@@ -27,7 +24,6 @@ const LIGHT_CLASS_NAMES = [
   'is-light',
 ];
 
-// Data attributes commonly used for theme switching
 const THEME_ATTRIBUTES = [
   'data-theme',
   'data-bs-theme',
@@ -38,7 +34,6 @@ const THEME_ATTRIBUTES = [
   'data-dark-mode',
 ];
 
-// All attributes the MutationObserver should watch
 const OBSERVED_ATTRIBUTES = ['class', 'style', 'color-scheme', ...THEME_ATTRIBUTES];
 
 function parseCssColor(color: string): { r: number; g: number; b: number } | null {
@@ -70,14 +65,10 @@ function detectFromExplicitOverride(): ResolvedTheme | null {
   return null;
 }
 
-/**
- * Detect theme from DOM class names and data attributes on <html> and <body>.
- */
 function detectFromDomSignals(): ResolvedTheme | null {
   const html = document.documentElement;
   const body = document.body;
 
-  // Check class-based indicators on <html> and <body>
   for (const el of [html, body]) {
     if (!el) continue;
     for (const cls of DARK_CLASS_NAMES) {
@@ -88,7 +79,6 @@ function detectFromDomSignals(): ResolvedTheme | null {
     }
   }
 
-  // Check data attributes (exact match and contains-dark heuristic)
   for (const attr of THEME_ATTRIBUTES) {
     for (const el of [html, body]) {
       if (!el) continue;
@@ -99,7 +89,6 @@ function detectFromDomSignals(): ResolvedTheme | null {
     }
   }
 
-  // Check color-scheme HTML attribute (not computed style)
   for (const el of [html, body]) {
     if (!el) continue;
     const colorScheme = el.getAttribute('color-scheme')?.toLowerCase();
@@ -107,13 +96,11 @@ function detectFromDomSignals(): ResolvedTheme | null {
     if (colorScheme?.includes('light')) return 'light';
   }
 
-  // Check color-scheme computed CSS property
   if (typeof getComputedStyle !== 'undefined') {
     const htmlStyle = getComputedStyle(html);
     const scheme = htmlStyle.colorScheme?.toLowerCase();
     if (scheme) {
       // Can be "dark", "light", "dark light", "light dark", "normal", etc.
-      // If it explicitly starts with "dark", treat as dark
       if (scheme === 'dark' || scheme.startsWith('dark ')) return 'dark';
       if (scheme === 'light' || scheme.startsWith('light ')) return 'light';
     }
@@ -147,9 +134,6 @@ function detectFromBackgroundColor(): ResolvedTheme | null {
   return null;
 }
 
-/**
- * Fallback: use the OS-level prefers-color-scheme media query.
- */
 function detectFromMediaQuery(): ResolvedTheme {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -157,13 +141,6 @@ function detectFromMediaQuery(): ResolvedTheme {
   return 'light';
 }
 
-/**
- * Detect the effective theme by checking multiple signals in priority order:
- * 1. Explicit override via data-bugpin-theme attribute on the script tag
- * 2. DOM signals (classes, data attributes, color-scheme)
- * 3. Background color luminance of <body>
- * 4. OS prefers-color-scheme media query (fallback)
- */
 function detectEffectiveTheme(): ResolvedTheme {
   return (
     detectFromExplicitOverride() ??
@@ -193,7 +170,6 @@ export function useEffectiveTheme(theme: 'auto' | 'light' | 'dark'): ResolvedThe
     const update = () => setResolved(detectEffectiveTheme());
     update();
 
-    // Watch for class/attribute changes on <html> and <body>
     let observer: MutationObserver | null = null;
     if (typeof MutationObserver !== 'undefined') {
       observer = new MutationObserver(update);
@@ -225,7 +201,6 @@ export function useEffectiveTheme(theme: 'auto' | 'light' | 'dark'): ResolvedThe
       }
     }
 
-    // Also listen for OS-level preference changes
     let mediaQuery: MediaQueryList | null = null;
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');

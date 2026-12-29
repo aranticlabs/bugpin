@@ -141,7 +141,6 @@ describe('feedback analytics', () => {
     expect(list('feedback').entries.some((item) => item.review === null)).toBe(false);
     expect(list('feedback', { status: 'new' }).total).toBe(2);
     expect(list('feedback').entries.map((item) => item.id)).not.toContain('request');
-    expect(overview().followUp.map((item) => item.id)).toContain('request');
     expect(list('feedback', { status: 'new' }).facets).toEqual({
       status: { all: 2, new: 2, reviewed: 0 },
       ratings: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 1, none: 1 },

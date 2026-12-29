@@ -201,7 +201,6 @@ describe('recordScrollbars', () => {
       '<div id="root"><div id="row" style="overflow-x: auto; overflow-y: hidden; box-sizing: border-box; border: 0; padding: 0"></div></div>';
     const row = document.getElementById('row')!;
     setLayout(row, { offsetWidth: 200, clientWidth: 200, offsetHeight: 100, clientHeight: 85 });
-    Object.defineProperty(row, 'scrollWidth', { value: 200, configurable: true });
 
     const clone = containerIn(applyTo(document.getElementById('root')!), 'row');
 

@@ -153,15 +153,6 @@ class FabricObject {
     return undefined;
   }
 
-  getBoundingRect() {
-    return {
-      left: this.left,
-      top: this.top,
-      width: this.width,
-      height: this.height,
-    };
-  }
-
   toObject(propertiesToInclude?: string[]) {
     const result: Record<string, unknown> = {};
     if (propertiesToInclude?.includes('data')) {
@@ -184,17 +175,8 @@ class FabricImage extends FabricObject {
     return new FabricImage(undefined, { width: 1600, height: 1200 });
   }
 
-  applyFilters() {
-    return undefined;
-  }
-
   getElement() {
     return globalThis.document?.createElement?.('img') ?? ({} as HTMLImageElement);
-  }
-
-  scaleToWidth(width: number) {
-    const base = this.width || 1;
-    this.scaleX = width / base;
   }
 }
 
@@ -246,10 +228,6 @@ class Canvas {
     this.viewportTransform = transform;
   }
 
-  zoomToPoint(_point: unknown, zoom: number) {
-    this.setZoom(zoom);
-  }
-
   getViewportPoint(event?: { offsetX?: number; offsetY?: number }) {
     return { x: event?.offsetX ?? 0, y: event?.offsetY ?? 0 };
   }
@@ -264,10 +242,6 @@ class Canvas {
 
   requestRenderAll() {
     return undefined;
-  }
-
-  getScenePoint(event?: { clientX?: number; clientY?: number }) {
-    return { x: event?.clientX ?? 0, y: event?.clientY ?? 0 };
   }
 
   add(obj: FabricObject) {

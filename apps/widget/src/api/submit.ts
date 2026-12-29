@@ -9,7 +9,6 @@ import {
 import { buildWidgetConfigUrl, WIDGET_API_PATH } from './config-url.js';
 import { t } from '../i18n/index.js';
 
-// Start auto-sync on module load
 startAutoSync();
 
 export type { MediaItem } from './submit-form.js';
@@ -47,9 +46,6 @@ class SubmissionNetworkError extends Error {
 
 const REACHABILITY_TIMEOUT_MS = 5000;
 
-/**
- * Check if we're online
- */
 function isOnline(): boolean {
   return navigator.onLine !== false;
 }

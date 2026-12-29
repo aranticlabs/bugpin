@@ -404,7 +404,6 @@ describe('github-webhook routes', () => {
 
       const body = (await res.json()) as { error?: string; message?: string };
 
-      expect(body.error).not.toBe('UNAUTHORIZED');
       expect(body.message).not.toBe('Authentication required');
       expect(res.status).toBe(401);
       expect(body.error).toBe('Missing signature');

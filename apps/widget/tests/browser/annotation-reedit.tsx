@@ -3,7 +3,6 @@ import { AnnotationCanvas, type EditorAnnotations } from '../../src/annotate/Ann
 import { fitViewport } from '../../src/annotate/viewport';
 
 interface SavedObject {
-  type?: string;
   left?: number;
   data?: { type?: string; number?: number };
 }

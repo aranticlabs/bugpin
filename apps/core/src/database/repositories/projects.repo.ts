@@ -14,8 +14,6 @@ import {
 } from './categories.repo.js';
 import { portalSetting } from '../reporter-portal-sql.js';
 
-// Database Row Type
-
 interface ProjectRow {
   id: string;
   name: string;
@@ -31,8 +29,6 @@ interface ProjectRow {
   updated_at: string;
   deleted_at: string | null;
 }
-
-// Row to Entity Mapping
 
 function parseProjectSettings(json: string): ProjectSettings {
   const settings = readProjectSettings(json);
@@ -74,8 +70,6 @@ function reserveProject(id: string) {
   }
 }
 
-// Repository
-
 export { CreateProjectData };
 
 export const projectsRepo = {
@@ -105,7 +99,6 @@ export const projectsRepo = {
     db.transaction(() => {
       reserveProject(id);
 
-      // Shift all existing projects down by 1 position
       db.run(
         'UPDATE projects SET position = position + 1, updated_at = ? WHERE deleted_at IS NULL',
         [now]
@@ -134,9 +127,6 @@ export const projectsRepo = {
     return project;
   },
 
-  /**
-   * Find a project by ID
-   */
   async findById(id: string): Promise<Project | null> {
     const db = getDb();
     const row = db
@@ -183,9 +173,6 @@ export const projectsRepo = {
     return rows.map(({ id, settings }) => ({ id, settings: parseProjectSettings(settings) }));
   },
 
-  /**
-   * Find all projects
-   */
   async findAll(includeDeleted = false): Promise<Project[]> {
     const db = getDb();
     const whereClause = includeDeleted ? '' : 'WHERE deleted_at IS NULL';
@@ -212,9 +199,6 @@ export const projectsRepo = {
     return assignees;
   },
 
-  /**
-   * Update a project
-   */
   async update(
     id: string,
     updates: Partial<Pick<Project, 'name' | 'settings' | 'isActive'>>
@@ -309,9 +293,6 @@ export const projectsRepo = {
       .immediate();
   },
 
-  /**
-   * Regenerate API key for a project
-   */
   async regenerateApiKey(id: string): Promise<Project | null> {
     const db = getDb();
     const newApiKey = generateApiKey();
@@ -330,9 +311,6 @@ export const projectsRepo = {
     return null;
   },
 
-  /**
-   * Count all projects
-   */
   async count(): Promise<number> {
     const db = getDb();
     const result = db
@@ -359,9 +337,6 @@ export const projectsRepo = {
     }
   },
 
-  /**
-   * Check if all project IDs exist
-   */
   async existsAll(projectIds: string[]): Promise<boolean> {
     const db = getDb();
     const placeholders = projectIds.map(() => '?').join(', ');

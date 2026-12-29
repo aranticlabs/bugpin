@@ -257,7 +257,6 @@ export function TwoFactorCard({ className }: { className?: string }) {
             { password }
           );
           setNewCodes(response.data.recoveryCodes);
-          await refresh();
         }}
       />
 

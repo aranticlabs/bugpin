@@ -367,7 +367,6 @@ export function WorkflowEditor({
               onEditStatus={(index) => {
                 const status = draft.statuses[index];
                 if (!status) return;
-                setIdTouched(true);
                 setEditorError(null);
                 setEditor({ index, draft: { ...status } });
               }}
@@ -489,7 +488,6 @@ export function WorkflowEditor({
                         label={status.label}
                         archived={status.archived}
                         onEdit={() => {
-                          setIdTouched(true);
                           setEditorError(null);
                           setEditor({ index, draft: { ...status } });
                         }}

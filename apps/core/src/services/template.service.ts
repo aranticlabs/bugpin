@@ -1,5 +1,3 @@
-import type { Result } from '../utils/result.js';
-
 const PLACEHOLDER = /\{\{(\w+(?:\.\w+)*)\}\}/g;
 
 /** Inserted values must not read as the color placeholders that the email frame fills in */
@@ -33,47 +31,6 @@ export const templateService = {
       const value = getNestedValue(data, path);
       return value === undefined ? match : String(value).replace(/[\r\n]+/g, ' ');
     });
-  },
-
-  /**
-   * Validate a template string for syntax errors
-   */
-  validateTemplate(template: string): Result<boolean> {
-    // Check for unclosed braces
-    const openCount = (template.match(/\{\{/g) || []).length;
-    const closeCount = (template.match(/\}\}/g) || []).length;
-
-    if (openCount !== closeCount) {
-      return {
-        success: false,
-        code: 'INVALID_TEMPLATE',
-        error: 'Template has mismatched braces',
-      };
-    }
-
-    // Check for empty variable names
-    const emptyVarMatch = template.match(/\{\{\s*\}\}/);
-    if (emptyVarMatch) {
-      return {
-        success: false,
-        code: 'INVALID_TEMPLATE',
-        error: 'Template has empty variable placeholder',
-      };
-    }
-
-    return { success: true, value: true };
-  },
-
-  /**
-   * Extract all variable names used in a template
-   */
-  extractVariables(template: string): string[] {
-    const matches = template.matchAll(/\{\{(\w+(?:\.\w+)*)\}\}/g);
-    const variables = new Set<string>();
-    for (const match of matches) {
-      variables.add(match[1]);
-    }
-    return Array.from(variables);
   },
 };
 

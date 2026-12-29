@@ -478,8 +478,6 @@ describe('normalizeViewportRect', () => {
     scrollable(document.documentElement, { clientWidth: 800, clientHeight: 600 });
     const rect = normalizeViewportRect({ left: -200, top: 450, width: 700, height: 300 });
     expect(rect).toEqual({ x: 0, y: 0.75, width: 0.625, height: 0.25 });
-    expect(rect.x + rect.width).toBeLessThanOrEqual(1);
-    expect(rect.y + rect.height).toBeLessThanOrEqual(1);
     expect(normalizeViewportRect({ left: 900, top: -50, width: 1, height: 1 })).toEqual({
       x: 1,
       y: 0,

@@ -13,7 +13,6 @@ const DB_VERSION = 2; // Bump version for schema change
 const STORE_NAME = 'pending-reports';
 const SYNC_LOCK_NAME = 'bugpin-report-sync';
 
-// Retry configuration
 const MAX_RETRIES = 5;
 const INITIAL_RETRY_DELAY = 5000; // 5 seconds
 const MAX_RETRY_DELAY = 300000; // 5 minutes
@@ -63,9 +62,6 @@ interface SyncResult {
   failed: number;
 }
 
-/**
- * Initialize the IndexedDB database
- */
 async function initDB(): Promise<IDBPDatabase<ReportBufferDB>> {
   if (db) return db;
 
@@ -85,31 +81,19 @@ async function initDB(): Promise<IDBPDatabase<ReportBufferDB>> {
   }
 }
 
-/**
- * Generate a unique ID for pending reports
- */
 function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
 }
 
-/**
- * Check if we're online
- */
 function isOnline(): boolean {
   return navigator.onLine !== false;
 }
 
-/**
- * Calculate next retry delay with exponential backoff
- */
 function getRetryDelay(retryCount: number): number {
   const delay = INITIAL_RETRY_DELAY * Math.pow(BACKOFF_MULTIPLIER, retryCount);
   return Math.min(delay, MAX_RETRY_DELAY);
 }
 
-/**
- * Add a report to the buffer (for offline storage)
- */
 export async function bufferReport(
   report: Omit<PendingReport, 'id' | 'createdAt' | 'retryCount'>
 ): Promise<string> {
@@ -124,7 +108,6 @@ export async function bufferReport(
 
   await saveRecovery(pendingReport);
 
-  // Try to sync if we're online
   if (isOnline()) {
     // Don't await - let it happen in background
     syncPendingReports().catch(console.error);
@@ -133,9 +116,6 @@ export async function bufferReport(
   return pendingReport.id;
 }
 
-/**
- * Get all pending reports
- */
 export async function getPendingReports(): Promise<PendingReport[]> {
   try {
     const database = await initDB();
@@ -171,9 +151,6 @@ export async function nextRecovery(
   return undefined;
 }
 
-/**
- * Get count of pending reports
- */
 export async function getPendingCount(): Promise<number> {
   try {
     const database = await initDB();
@@ -183,9 +160,6 @@ export async function getPendingCount(): Promise<number> {
   }
 }
 
-/**
- * Remove a report from the buffer
- */
 export async function removeBufferedReport(id: string): Promise<void> {
   try {
     const database = await initDB();
@@ -195,9 +169,6 @@ export async function removeBufferedReport(id: string): Promise<void> {
   }
 }
 
-/**
- * Update a buffered report (e.g., after a failed retry)
- */
 export async function saveRecovery(report: PendingReport): Promise<void> {
   const database = await initDB();
   await database.put(STORE_NAME, sanitizeSubmission(report, report.recoverUntil !== undefined));
@@ -211,9 +182,6 @@ async function updateBufferedReport(report: PendingReport): Promise<void> {
   }
 }
 
-/**
- * Submit a single report to the server
- */
 async function submitReport(
   report: PendingReport,
   configs: Map<string, ReturnType<typeof fetchWidgetConfig>>
@@ -244,7 +212,6 @@ async function submitReport(
         report = { ...report, metadata };
       }
     }
-    // Build URL
     const url = new URL(`${WIDGET_API_PATH}/submit`, report.serverUrl);
 
     const { formData } = buildSubmitFormData(report);
@@ -321,7 +288,6 @@ async function syncAll(): Promise<SyncResult> {
       if (Date.now() >= report.recoverUntil) await removeBufferedReport(report.id);
       continue;
     }
-    // Check if enough time has passed since last retry
     if (report.lastRetryAt) {
       const lastRetry = new Date(report.lastRetryAt).getTime();
       const nextRetryAt = lastRetry + getRetryDelay(report.retryCount);
@@ -375,12 +341,10 @@ async function syncAll(): Promise<SyncResult> {
         continue;
       }
 
-      // Update retry count
       report.retryCount++;
       report.lastRetryAt = new Date().toISOString();
       report.error = retryError instanceof Error ? retryError.message : 'Unknown error';
 
-      // If max retries exceeded, remove the report
       if (report.retryCount >= MAX_RETRIES) {
         console.error('[BugPin] Max retries exceeded, removing report:', report.submissionId);
         await removeBufferedReport(report.id);
@@ -393,9 +357,6 @@ async function syncAll(): Promise<SyncResult> {
   return { synced, failed };
 }
 
-/**
- * Start automatic sync when coming back online
- */
 export function startAutoSync(): void {
   const sync = () => syncPendingReports().catch(console.error);
   window.addEventListener('online', sync);
@@ -403,9 +364,6 @@ export function startAutoSync(): void {
   void sync();
 }
 
-/**
- * Stop automatic sync
- */
 export function stopAutoSync(): void {
   if (syncInterval !== null) {
     clearInterval(syncInterval);

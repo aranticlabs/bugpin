@@ -32,10 +32,7 @@ function totals(): Totals {
 }
 
 function isFeedback(row: FeedbackMetricRow) {
-  return (
-    row.preset !== 'feature-request' &&
-    (row.destination === 'feedback' || row.preset === 'feedback' || row.preset === 'rating')
-  );
+  return row.destination === 'feedback' || row.preset === 'feedback' || row.preset === 'rating';
 }
 
 function add(row: FeedbackMetricRow, total: Totals) {

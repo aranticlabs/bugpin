@@ -33,9 +33,6 @@ interface DraftFormData {
 
 let db: IDBPDatabase<DraftMediaDB> | null = null;
 
-/**
- * Initialize the IndexedDB database for media storage
- */
 async function initDB(): Promise<IDBPDatabase<DraftMediaDB>> {
   if (db) return db;
 
@@ -54,9 +51,6 @@ async function initDB(): Promise<IDBPDatabase<DraftMediaDB>> {
   }
 }
 
-/**
- * Get the localStorage key for a specific API key
- */
 function getFormDraftKey(apiKey: string): string {
   return `${DRAFT_KEY_PREFIX}${apiKey}`;
 }
@@ -70,9 +64,6 @@ function isExpired(savedAt: string): boolean {
   return !Number.isFinite(timestamp) || Date.now() - timestamp >= MEDIA_EXPIRY_MS;
 }
 
-/**
- * Save form data to localStorage
- */
 function normalizeOwnerEmail(ownerEmail?: string): string | undefined {
   const normalized = ownerEmail?.trim().toLowerCase();
   return normalized || undefined;
@@ -100,9 +91,6 @@ function saveFormDraft(
   }
 }
 
-/**
- * Load form data from localStorage
- */
 function loadFormDraft(apiKey: string, strict = false): DraftFormData | null {
   try {
     const data = localStorage.getItem(getFormDraftKey(apiKey));
@@ -117,9 +105,6 @@ function loadFormDraft(apiKey: string, strict = false): DraftFormData | null {
   }
 }
 
-/**
- * Clear form data from localStorage
- */
 function clearFormDraft(apiKey: string): void {
   try {
     localStorage.removeItem(getFormDraftKey(apiKey));
@@ -128,9 +113,6 @@ function clearFormDraft(apiKey: string): void {
   }
 }
 
-/**
- * Save media to IndexedDB
- */
 async function saveMediaDraft(apiKey: string, media: CapturedMedia[]): Promise<void> {
   try {
     const database = await initDB();
@@ -147,9 +129,6 @@ async function saveMediaDraft(apiKey: string, media: CapturedMedia[]): Promise<v
   }
 }
 
-/**
- * Load media from IndexedDB
- */
 async function loadMediaDraft(apiKey: string): Promise<CapturedMedia[] | null> {
   try {
     const database = await initDB();
@@ -168,9 +147,6 @@ async function loadMediaDraft(apiKey: string): Promise<CapturedMedia[] | null> {
   }
 }
 
-/**
- * Clear media from IndexedDB
- */
 async function clearMediaDraft(apiKey: string): Promise<boolean> {
   try {
     const database = await initDB();
@@ -201,9 +177,6 @@ async function hasDraft(apiKey: string): Promise<boolean> {
   return loadFormDraft(apiKey) !== null;
 }
 
-/**
- * Save complete draft (form data + media)
- */
 async function saveDraft(
   apiKey: string,
   formData: FormData,
@@ -239,9 +212,6 @@ async function replaceDraftMedia(apiKey: string, media: CapturedMedia[]): Promis
   }
 }
 
-/**
- * Load complete draft (form data + media)
- */
 async function loadDraft(
   apiKey: string,
   ownerEmail?: string
@@ -273,9 +243,6 @@ async function loadDraft(
   };
 }
 
-/**
- * Clear complete draft (form data + media)
- */
 async function clearDraft(apiKey: string): Promise<void> {
   clearFormDraft(apiKey);
   await clearMediaDraft(apiKey);

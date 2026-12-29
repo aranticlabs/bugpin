@@ -1334,8 +1334,6 @@ describe('WidgetDialog recording tab', () => {
   });
 
   it('blocks submitting while a clip is over the upload limit', async () => {
-    const onSubmit = mock(noop);
-    const onActiveTabChange = mock(noop);
     const submitButton = () =>
       [...container.querySelectorAll('button')].find(
         (element) => element.textContent === t('dialog.buttons.submit')
@@ -1344,8 +1342,6 @@ describe('WidgetDialog recording tab', () => {
       <WidgetDialog
         {...dialogProps}
         formData={{ ...dialogProps.formData, title: 'Broken checkout' }}
-        onSubmit={onSubmit}
-        onActiveTabChange={onActiveTabChange}
         media={[clip('recording', 'recording')]}
         activeTab="recording"
         recordingEnabled
@@ -1361,7 +1357,6 @@ describe('WidgetDialog recording tab', () => {
       <WidgetDialog
         {...dialogProps}
         formData={{ ...dialogProps.formData, title: 'Broken checkout' }}
-        onSubmit={onSubmit}
         media={[clip('recording', 'recording')]}
         activeTab="recording"
         recordingEnabled

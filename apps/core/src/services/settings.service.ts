@@ -43,8 +43,6 @@ import { categoriesService } from './categories.service.js';
 import { channelsService } from './channels.service.js';
 import { runSettingsWrite } from '../utils/settings-write-queue.js';
 
-// Types
-
 export interface UpdateSettingsInput {
   // System settings
   invitationExpirationDays?: number;
@@ -66,9 +64,7 @@ export interface UpdateSettingsInput {
   enforceHttps?: boolean;
   twoFactorPolicy?: TwoFactorPolicy;
   passwordPolicy?: PasswordPolicy;
-  // Privacy settings
   privacy?: Partial<PrivacySettings>;
-  // SMTP settings
   smtpEnabled?: boolean;
   smtpConfig?: {
     host?: string;
@@ -77,7 +73,6 @@ export interface UpdateSettingsInput {
     password?: string;
     from?: string;
   };
-  // S3 settings
   s3Enabled?: boolean;
   s3Config?: {
     bucket?: string;
@@ -86,17 +81,12 @@ export interface UpdateSettingsInput {
     secretAccessKey?: string;
     endpoint?: string;
   };
-  // Notification defaults
   notifications?: Partial<NotificationDefaultSettings>;
-  // Branding settings
   branding?: Partial<BrandingSettings>;
   // Admin Console settings
   consoleButton?: Partial<ConsoleButtonColors>;
-  // Workflow settings
   workflow?: Partial<WorkflowSettings>;
-  // Priority settings
   priorities?: Partial<PrioritySettings>;
-  // Channel settings
   channels?: Partial<ChannelSettings>;
   categories?: CategoryCatalog;
 }
@@ -120,8 +110,6 @@ export interface DeleteAllReportsOutcome {
 
 type SmtpConfig = AppSettings['smtpConfig'];
 type S3Config = AppSettings['s3Config'];
-
-// Helpers
 
 /** Shallow merge that ignores keys whose patch value is undefined; null is kept as a value */
 function mergeDefined<T extends object>(current: T, patch: Partial<T> | undefined): T {
@@ -174,8 +162,6 @@ function toClientSettings(settings: AppSettings): AppSettings {
   };
 }
 
-// Service
-
 async function applySettingsUpdate(
   input: UpdateSettingsInput
 ): Promise<ProfileResult<AppSettings>> {
@@ -194,7 +180,6 @@ async function applySettingsUpdate(
     !SUPPORTED_LOCALES.includes(input.correspondenceLanguage)
   )
     return Result.fail('Invalid correspondence language', 'VALIDATION_ERROR');
-  // Validate appName if provided
   if (input.appName !== undefined) {
     if (input.appName.trim().length < 1) {
       return Result.fail('App name cannot be empty', 'INVALID_APP_NAME');
@@ -204,7 +189,6 @@ async function applySettingsUpdate(
     }
   }
 
-  // Validate appUrl if provided
   if (input.appUrl !== undefined && input.appUrl.length > 0) {
     if (!isValidUrl(input.appUrl)) {
       return Result.fail('Invalid app URL format', 'INVALID_APP_URL');
@@ -218,7 +202,6 @@ async function applySettingsUpdate(
     }
   }
 
-  // Validate rateLimitPerMinute if provided
   if (input.rateLimitPerMinute !== undefined) {
     if (input.rateLimitPerMinute < 1 || input.rateLimitPerMinute > 1000) {
       return Result.fail(
@@ -228,7 +211,6 @@ async function applySettingsUpdate(
     }
   }
 
-  // Validate sessionMaxAgeDays if provided
   if (input.sessionMaxAgeDays !== undefined) {
     if (input.sessionMaxAgeDays < 1 || input.sessionMaxAgeDays > 365) {
       return Result.fail(
@@ -238,7 +220,6 @@ async function applySettingsUpdate(
     }
   }
 
-  // Validate branding primary color if provided
   if (input.branding?.primaryColor !== undefined) {
     if (!isValidHexColor(input.branding.primaryColor)) {
       return Result.fail('Invalid hex color format. Must be #RRGGBB', 'INVALID_COLOR');
@@ -447,7 +428,6 @@ async function applySettingsUpdate(
   }
   const settings = await settingsRepo.updateAll(updates);
 
-  // Invalidate settings cache to force reload on next access
   settingsCacheService.invalidate();
 
   if (
@@ -495,9 +475,6 @@ export const settingsService = {
     return Result.ok(toClientSettings(settings));
   },
 
-  /**
-   * Update application settings
-   */
   async update(input: UpdateSettingsInput): Promise<ProfileResult<AppSettings>> {
     return runSettingsWrite(() => applySettingsUpdate(input));
   },

@@ -13,7 +13,6 @@ const LABELED_TOKEN_PATTERN =
 
 function passesLuhnCheck(value: string): boolean {
   const digits = value.replace(/\D/g, '');
-  if (digits.length < 13 || digits.length > 19) return false;
 
   let sum = 0;
   let doubleDigit = false;

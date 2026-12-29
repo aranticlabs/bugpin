@@ -5,14 +5,12 @@ import { logger } from '../../utils/logger.js';
 
 const githubWebhook = new Hono();
 
-// GitHub Webhook Handler
 githubWebhook.post('/:integrationId', async (c) => {
   const integrationId = c.req.param('integrationId');
 
   // Get raw body for signature verification
   const rawBody = await c.req.text();
 
-  // Get GitHub headers
   const signature = c.req.header('X-Hub-Signature-256') || '';
   const event = c.req.header('X-GitHub-Event') || '';
   const deliveryId = c.req.header('X-GitHub-Delivery') || '';
@@ -27,7 +25,6 @@ githubWebhook.post('/:integrationId', async (c) => {
   const verified = await githubSyncService.verifyWebhook(integrationId, rawBody, signature);
   if (!verified.success) return c.json({ error: verified.error }, errorStatus(verified.code));
 
-  // Parse payload
   let payload: {
     action?: string;
     issue?: {
@@ -50,7 +47,6 @@ githubWebhook.post('/:integrationId', async (c) => {
     return c.json({ message: 'pong' });
   }
 
-  // Handle issues event
   if (event === 'issues' && payload.issue) {
     const action = payload.action || '';
     const supportedActions = ['opened', 'closed', 'reopened'];
@@ -83,7 +79,6 @@ githubWebhook.post('/:integrationId', async (c) => {
     return c.json({ message: 'Webhook processed' });
   }
 
-  // Unknown or unhandled event
   return c.json({ message: 'Event ignored' });
 });
 

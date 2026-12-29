@@ -4,8 +4,6 @@ import { hashApiKey, extractApiKeyPrefix } from '../../utils/crypto.js';
 import type { CreateApiTokenData, ApiTokenWithHash } from './interfaces.js';
 import type { ApiToken, ApiTokenScope } from '@shared/types';
 
-// Database Row Type
-
 interface ApiTokenRow {
   id: string;
   user_id: string;
@@ -18,8 +16,6 @@ interface ApiTokenRow {
   created_at: string;
   revoked_at: string | null;
 }
-
-// Row to Entity Mapping
 
 function mapRowToApiToken(row: ApiTokenRow): ApiToken {
   return {
@@ -41,8 +37,6 @@ function mapRowToApiTokenWithHash(row: ApiTokenRow): ApiTokenWithHash {
     tokenHash: row.token_hash,
   };
 }
-
-// Repository
 
 export { CreateApiTokenData };
 
@@ -82,9 +76,6 @@ export const apiTokensRepo = {
     return { token, rawToken };
   },
 
-  /**
-   * Find an API token by ID
-   */
   async findById(id: string): Promise<ApiToken | null> {
     const db = getDb();
     const row = db
@@ -111,9 +102,6 @@ export const apiTokensRepo = {
     return row ? mapRowToApiTokenWithHash(row) : null;
   },
 
-  /**
-   * Find all API tokens for a user
-   */
   async findByUserId(userId: string): Promise<ApiToken[]> {
     const db = getDb();
     const rows = db
@@ -124,9 +112,6 @@ export const apiTokensRepo = {
     return rows.map(mapRowToApiToken);
   },
 
-  /**
-   * Update last used timestamp
-   */
   async updateLastUsed(id: string): Promise<boolean> {
     const db = getDb();
     const now = new Date().toISOString();
@@ -134,9 +119,6 @@ export const apiTokensRepo = {
     return result.changes > 0;
   },
 
-  /**
-   * Revoke an API token
-   */
   async revoke(id: string): Promise<boolean> {
     const db = getDb();
     const now = new Date().toISOString();
@@ -147,9 +129,6 @@ export const apiTokensRepo = {
     return result.changes > 0;
   },
 
-  /**
-   * Revoke all API tokens for a user
-   */
   async revokeAllForUser(userId: string): Promise<number> {
     const db = getDb();
     const now = new Date().toISOString();
@@ -160,9 +139,6 @@ export const apiTokensRepo = {
     return result.changes;
   },
 
-  /**
-   * Delete expired tokens (cleanup)
-   */
   async deleteExpired(): Promise<number> {
     const db = getDb();
     const now = new Date().toISOString();

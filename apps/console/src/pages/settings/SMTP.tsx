@@ -112,25 +112,13 @@ function SMTPSettingsSection() {
       setShowErrors(true);
       return false;
     }
-    try {
-      await mutation.mutateAsync(toUpdate(draft.changes));
-      draft.reset();
-      setShowErrors(false);
-      return true;
-    } catch {
-      return false;
-    }
+    await mutation.mutateAsync(toUpdate(draft.changes));
+    draft.reset();
+    setShowErrors(false);
+    return true;
   };
 
   const handleTestEmail = () => {
-    if (!form.host || !form.from) {
-      toast.error('Please fill in SMTP host and from address first');
-      return;
-    }
-    if (!user?.email) {
-      toast.error('User email not found');
-      return;
-    }
     testEmailMutation.mutate(form);
   };
 

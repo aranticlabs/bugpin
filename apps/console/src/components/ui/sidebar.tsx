@@ -47,16 +47,11 @@ function readSidebarCookie(): boolean | undefined {
 
 type SidebarContext = {
   state: 'expanded' | 'collapsed';
-  open: boolean;
-  setOpen: (open: boolean) => void;
   openMobile: boolean;
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
   width: number;
-  minWidth: number;
-  maxWidth: number;
-  resizing: boolean;
   setResizing: (resizing: boolean) => void;
   previewWidth: (width: number) => void;
   commitWidth: (width: number) => void;
@@ -103,8 +98,6 @@ const SidebarProvider = React.forwardRef<
   ) => {
     const [openMobile, setOpenMobile] = React.useState(false);
 
-    // This is the internal state of the sidebar.
-    // We use openProp and setOpenProp for controlled component.
     const [_open, _setOpen] = React.useState(() => readSidebarCookie() ?? defaultOpen);
     const open = openProp ?? _open;
     const setOpen = React.useCallback(
@@ -169,12 +162,10 @@ const SidebarProvider = React.forwardRef<
       [clampWidth, onWidthChange]
     );
 
-    // Helper to toggle the sidebar.
     const toggleSidebar = React.useCallback(() => {
       return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
     }, [isMobile, setOpen, setOpenMobile]);
 
-    // Adds a keyboard shortcut to toggle the sidebar.
     React.useEffect(() => {
       const handleKeyDown = (event: KeyboardEvent) => {
         if (event.key === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
@@ -194,35 +185,16 @@ const SidebarProvider = React.forwardRef<
     const contextValue = React.useMemo<SidebarContext>(
       () => ({
         state,
-        open,
-        setOpen,
         isMobile,
         openMobile,
         setOpenMobile,
         toggleSidebar,
         width,
-        minWidth,
-        maxWidth,
-        resizing,
         setResizing,
         previewWidth,
         commitWidth,
       }),
-      [
-        state,
-        open,
-        setOpen,
-        isMobile,
-        openMobile,
-        setOpenMobile,
-        toggleSidebar,
-        width,
-        minWidth,
-        maxWidth,
-        resizing,
-        previewWidth,
-        commitWidth,
-      ]
+      [state, isMobile, openMobile, setOpenMobile, toggleSidebar, width, previewWidth, commitWidth]
     );
 
     return (
@@ -283,11 +255,9 @@ const Sidebar = React.forwardRef<
     if (isMobile) {
       return (
         <>
-          {/* Backdrop */}
           {openMobile && (
             <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setOpenMobile(false)} />
           )}
-          {/* Mobile sidebar */}
           <div
             data-sidebar="sidebar"
             data-mobile="true"

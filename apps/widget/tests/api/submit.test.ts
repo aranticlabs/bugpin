@@ -65,9 +65,7 @@ describe('submit API', () => {
 
     expect(submitUrl).toBe('https://example.com/api/v2/widget/submit');
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.reportId).toBe('rpt_1');
-    }
+    expect(result.reportId).toBe('rpt_1');
     restoreXhr();
   });
 

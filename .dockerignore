@@ -1,5 +1,4 @@
 # Dependencies
-node_modules/
 **/node_modules/
 
 # Build outputs (rebuilt in container)
@@ -15,7 +14,6 @@ scripts/*
 !scripts/seed/
 apps/console/prototypes/
 *.log
-server.log
 .server.pid
 
 # IDE
@@ -33,7 +31,6 @@ Thumbs.db
 .gitignore
 
 # Environment files (use Docker env vars instead)
-.env
 **/.env
 .env.local
 .env.*.local

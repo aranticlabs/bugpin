@@ -259,7 +259,6 @@ describe('SettingsRouter', () => {
     }
 
     expect(get).not.toHaveBeenCalledWith('/tokens');
-    expect(get).not.toHaveBeenCalledWith('/webhooks');
     expect(get).not.toHaveBeenCalledWith('/storage/stats');
   });
 

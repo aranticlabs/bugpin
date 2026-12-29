@@ -40,44 +40,23 @@ app.get('/config', async (c) => {
   }
 });
 
-// ============================================================================
-// Admin Branding Routes (EE Feature)
-// These are stub routes that return 402 when EE is not available.
-// When EE is available, EE routes are mounted first and handle these endpoints.
-// ============================================================================
-
-/**
- * POST /api/branding/logo/:mode - Upload logo (admin only, EE required)
- */
 app.post('/logo/:mode', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
   // This handler is never reached - requireBranding returns 402
   return c.json({ success: true });
 });
 
-/**
- * POST /api/branding/favicon/:mode - Upload favicon (admin only, EE required)
- */
 app.post('/favicon/:mode', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * POST /api/branding/icon/:mode - Upload icon (admin only, EE required)
- */
 app.post('/icon/:mode', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * PUT /api/branding/primary-color - Update primary color (admin only, EE required)
- */
 app.put('/primary-color', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * PUT /api/branding/console-theme-colors - Update Admin Console theme colors (admin only, EE required)
- */
 app.use(LEGACY_CONSOLE_THEME_COLORS_PATH, legacyRouteAlias);
 app.on(
   'PUT',
@@ -90,30 +69,18 @@ app.on(
   }
 );
 
-/**
- * DELETE /api/branding/logo/:mode - Reset logo to default (admin only, EE required)
- */
 app.delete('/logo/:mode', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * DELETE /api/branding/icon/:mode - Reset icon to default (admin only, EE required)
- */
 app.delete('/icon/:mode', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * DELETE /api/branding/favicon/:mode - Reset favicon to default (admin only, EE required)
- */
 app.delete('/favicon/:mode', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
   return c.json({ success: true });
 });
 
-/**
- * POST /api/branding/reset - Reset all branding to defaults (admin only, EE required)
- */
 app.post('/reset', authMiddleware, authorize(['admin']), requireBranding, async (c) => {
   return c.json({ success: true });
 });
